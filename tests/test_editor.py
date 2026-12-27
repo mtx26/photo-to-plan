@@ -132,7 +132,7 @@ class EditorTest(unittest.TestCase):
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_it_begins_with_the_photos_and_a_mark_is_named_once(self):
         with self.page() as (b, until):
-            self.assertEqual(b.run("mode"), "photos")  # nothing drawn yet
+            self.assertEqual(b.run("[mode, pillow]"), ["photos", editor.PILLOW])  # nothing drawn yet; what the program can do is known at once
             b.run("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 9, 9); const B = await new Promise(ok => c.toBlob(ok, 'image/png'));
                 const d = new DataTransfer(); for (const n of ['one.png', 'two.png']) d.items.add(new File([B], n, { type: 'image/png' })); d.items.add(new File(['?'], 'notes.txt', { type: 'text/plain' }));
                 dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) })()""")

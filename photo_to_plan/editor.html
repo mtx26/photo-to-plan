@@ -162,10 +162,10 @@ let adjusting = false, todo = null; // the step that is missing first, as the pr
 let nextUp = null, asking = null, version = null, saving = false, clash = false; // what to do next, and which mark is being looked for; the files as last read
 let follow = true, lastLook = 0, scenes = [], scene = null, busy = false, moving = null, active = 0; // what an AI or another page does, shown as it happens: the images it looks at, one after the other, and what moves on the plan
 
-let ours = 0; // requests of this page under way: what the program does meanwhile is not the work of others
-const api = (method, path, body, more) => { const mine = !path.startsWith("/api/live"); ours += mine; return fetch(path, { method, headers: { "X-From": "page", ...(body ? { "Content-Type": "application/json" } : {}), ...more }, body: body && JSON.stringify(body) }).then(async r => ({ ok: r.ok, ...(await r.json()) })).finally(() => ours -= mine) };
+const api = (method, path, body, more) => fetch(path, { method, headers: { "X-From": "page", ...(body ? { "Content-Type": "application/json" } : {}), ...more }, body: body && JSON.stringify(body) }).then(async r => ({ ok: r.ok, ...(await r.json()) }));
 const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : "" };
-const wait = async (said, work) => { const t0 = Date.now(), say = () => status(`${said} ${Math.round((Date.now() - t0) / 1000)} s`), every = setInterval(say, 1000); say(); try { return await work } finally { clearInterval(every) } }; // a long calculation: that it goes on is seen
+let ours = 0; // long calculations this page asked for: what the program does meanwhile is not the work of others
+const wait = async (said, work) => { ours++; const t0 = Date.now(), say = () => status(`${said} ${Math.round((Date.now() - t0) / 1000)} s`), every = setInterval(say, 1000); say(); try { return await work } finally { clearInterval(every); ours-- } }; // a long calculation: that it goes on is seen
 const snap = v => Math.round(v * 20) / 20, esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const bare = () => { const { photos, marks, ties, ...plan } = site; return plan }; // the site file, without the photos and their marks: the engine never sees them
 const imaged = () => ["cameras", "photos"].includes(sel?.part); // what is selected has an image to click in
@@ -576,17 +576,17 @@ let bests = {}, bestsRead = 0; // the images proposed for each camera, until one
 const whenOf = at => new Date(at * 1000).toLocaleString(FR ? "fr-FR" : "en-GB", { dateStyle: "short", timeStyle: "short" });
 async function bestImage(camera, more) { // written by the program itself, like an image set right
   if (dirty) await save(); if (dirty) return;
-  const r = await wait(t(more ? "working" : "bestWait"), api("POST", "/api/best", { camera, ...more })); if (!r.ok) return status(r.errors.join("; "), true);
+  const r = await wait(t(more ? "working" : "bestWait"), api("POST", "/api/best", { camera, ...more }).then(async r => { if (r.photo) { delete shots[r.photo]; delete layers[r.photo]; await reread() } return r })); if (!r.ok) return status(r.errors.join("; "), true);
   status("");
   if (r.images) { bests[camera] = r; bestsRead++; return panel() }
-  delete bests[camera]; delete shots[r.photo]; delete layers[r.photo]; await reread(); setMode("photos"); sel = { part: "photos", i: site.photos.findIndex(p => p.id === r.photo) }; big = true; zoom = null; draw(); panel();
+  delete bests[camera]; setMode("photos"); sel = { part: "photos", i: site.photos.findIndex(p => p.id === r.photo) }; big = true; zoom = null; draw(); panel();
 }
 const bestList = (camera, photo) => (bests[camera]?.join_refused ? `<p class="hint">${t("bestDoubt")}</p>` : "") + (bests[camera]?.images || []).map(o => `<figure style="margin:0 0 10px"><img src="/api/best/${encodeURIComponent(camera)}/${o.choice}?${bestsRead}" alt="${esc(camera)}, ${esc(o.moments.map(whenOf).join(" + "))}" style="width:100%;display:block"><figcaption>${o.choice === 1 ? `<b>${t("bestFirstOne")}</b>, ` : ""}${esc(o.moments.map(whenOf).join(" + "))}, ${Math.round(100 * o.usable)} % ${t("bestRead")}${o.moments.length > 1 ? `<br><b>${t("bestMade")}</b>` : ""}</figcaption><button data-best="${esc(camera)}" data-choice="${o.choice}" data-of="${esc(photo || "")}">${t("bestUse")}</button></figure>`).join("");
 const bestFirst = () => frigate.length && pillow ? `<h2>${t("bestT")}</h2><p class="hint">${t("bestHint")}</p>` + frigate.map(c => { const has = site.photos.findIndex(p => p.device === c.name); return `<div class="row">${has < 0 ? `<span>${esc(c.name)}</span><button data-best="${esc(c.name)}">${t("bestTake")}</button>` : `<button class="link" data-photo="${has}">${esc(c.name)}</button><span class="hint">✓</span>`}</div>${has < 0 ? bestList(c.name) : ""}` }).join("") : "";
 const otherMoments = o => (o.joins ? `<p><b>${t("bestMade")}</b> : ${esc(o.moments.map(whenOf).join(" + "))}.</p><p class="hint">${t("bestMadeHint")}</p>` : "") + (frigate.some(c => c.name === o.device) && pillow ? `<h2>${t("bestOther")}</h2><p class="hint">${t("bestOtherHint")}</p>${bestList(o.device, o.id)}<button data-best="${esc(o.device)}">${t("bestTake")}</button>` : "");
 async function setRight(o, more, said = t("working")) { // on what is saved: the image itself changes, and all that is clicked in it
   lining = null; if (dirty) await save(); if (dirty) return;
-  const id = o.id, r = await wait(said, api("POST", "/api/lens", { photo: id, ...more })); await reread(); panel();
+  const id = o.id, r = await wait(said, api("POST", "/api/lens", { photo: id, ...more }).then(async r => { await reread(); return r })); panel();
   if (!r.ok) return status(r.errors.join("; "), true);
   righted[id] = r; status(""); panel();
 }
@@ -611,8 +611,8 @@ async function placeCamera(o) { // on what is shown; written when the plan is sa
 }
 async function cameraBack(o) {
   if (dirty) await save(); if (dirty) return;
-  const r = await api("POST", "/api/camera", { camera: o.id, undo: true }); if (!r.ok) return status(r.errors.join("; "), true);
-  await reread(); panel();
+  const r = await wait(t("working"), api("POST", "/api/camera", { camera: o.id, undo: true }).then(async r => { if (r.ok) await reread(); return r })); if (!r.ok) return status(r.errors.join("; "), true);
+  panel();
 }
 function cameraPanel(o) {
   const r = camReport[o.id], m = r?.margin, cam = site.cameras.find(c => c.id === r?.camera.id) || site.cameras.find(c => o.name.startsWith(c.name) || o.name.includes(c.frigate || c.id));
@@ -972,7 +972,7 @@ async function save(over) { // refused when someone else, another page or an AI,
 }
 $("save").onclick = () => save();
 async function read() {
-  version = (await api("GET", "/api/live?after=9000000000")).version; // before reading: what is written meanwhile will show as a change
+  const now = await api("GET", "/api/live?after=9000000000"); version = now.version; pillow = now.pillow; todo = now.step ?? null; // before reading: what is written meanwhile will show as a change
   const [r, kept, tied] = await Promise.all(["/api/site", "/api/photos", "/api/marks"].map(p => api("GET", p))); photosRead = kept.ok && tied.ok;
   site = { ...r.site, photos: kept.photos || [], marks: tied.marks || [], ties: tied.ties || [] }; last = JSON.stringify(site); $("file").textContent = r.file;
   return [kept, tied].filter(k => !k.ok);
