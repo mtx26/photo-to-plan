@@ -71,6 +71,8 @@ A local tool to draw a site and calibrate its cameras, whose product is the site
 
 The magnifier over an image shows what was clicked and drawn there too, see-through. Holding Shift over an image or the plan slows the mouse down five times: a cross takes the place of the pointer, and clicks, drags and the wheel act where the cross is.
 
+On a touch screen, two fingers zoom and move the plan or the large image. One finger over an image shows the magnifier, and the click is made where it is lifted; a point put on the plan too. A second finger cancels what the first one was doing.
+
 Every change can be undone. Save writes the site file, one element per line, and refuses one the program could not read.
 
 ### Photos laid on the plan
