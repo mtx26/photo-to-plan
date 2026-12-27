@@ -59,7 +59,7 @@ class AiTest(unittest.TestCase):
         for name in ("status", "base", "add_photos", "look", "click", "adjust", "next", "draw", "erase"):
             self.assertIn(name, said)
         for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, image"),
-                                 ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("draw", {"name": "a", "does": "wall", "points": []}, "does: one of enclosed, line"),
+                                 ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
                                  ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "photo and image together"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
                                  ("known", {"marks": "p1"}, "marks: array expected"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
             self.assertIn(told, self.tool(name, **args)[1])
@@ -74,7 +74,9 @@ class AiTest(unittest.TestCase):
         again = self.tool("click", photo="South", clicks=[{"mark": "lamp ", "image": [905, 901]}, {"mark": "p1", "at": "top", "unseen": True}])["clicks"]
         self.assertNotIn("new", again[0])
         c = photos.load(self.file)[0]
-        self.assertEqual([p["image"] for p in c["marks"] if p["mark"] == again[0]["mark"]], [[905, 901]])
+        self.assertEqual(again[0]["mark"], "Lamp")
+        lamp = next(m["id"] for m in net.load(self.file)["marks"] if m["name"] == "Lamp")
+        self.assertEqual([p["image"] for p in c["marks"] if p["mark"] == lamp], [[905, 901]])
         self.assertEqual(c["unseen"], [{"mark": "p1", "at": "top"}])
         self.assertNotIn(("p1", "top"), [(p["mark"], p.get("at")) for p in c["marks"]])
         before = self.call("GET", "/api/photos")[1]
@@ -82,7 +84,7 @@ class AiTest(unittest.TestCase):
             self.assertIs(self.tool("click", **wrong)[0], False)
         self.assertEqual(self.call("GET", "/api/photos")[1], before)
         self.tool("erase", name="Lamp")
-        self.assertNotIn(again[0]["mark"], [p["mark"] for p in photos.load(self.file)[0]["marks"]])
+        self.assertNotIn(lamp, [p["mark"] for p in photos.load(self.file)[0]["marks"]])
 
     def test_adjusted_then_told_what_to_do_next(self):
         self.scene(but={("south", "s6"), ("north", "s1"), ("east", "s1")})
@@ -95,9 +97,9 @@ class AiTest(unittest.TestCase):
             if k in at and not c.get("at"):
                 self.assertLess(math.dist(c["image"], at[k]), 2 * c["around_px"], k)
         self.assertLess(abs(self.tool("measure", a={"mark": "p1"}, b={"mark": "p4"})["metres"] - 7.5), .1)
-        d = self.tool("draw", name="Fence", does="line", points=[{"mark": "p1"}, {"mark": "p4"}])
-        self.assertLess(math.dist(d["points"][0]["plan"], POSTS["p1"]), .15)
-        self.tool("draw", name="fence", does="line", points=[{"mark": "p1"}, {"mark": "p3"}])
+        d = self.tool("draw", things=[dict(name="Fence", does="line", points=[{"mark": "p1"}, {"mark": "p4"}])])
+        self.assertLess(math.dist(d["things"][0]["points"][0]["plan"], POSTS["p1"]), .15)
+        self.tool("draw", things=[dict(name="fence", does="line", points=[{"mark": "p1"}, {"mark": "p3"}])])
         self.assertEqual(len(json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]), 1)
 
     @unittest.skipUnless(Image, "pictures need Pillow")
@@ -454,14 +456,27 @@ class AiTest(unittest.TestCase):
         self.assertEqual(photos.load(self.file), [])
         self.assertIn("files", self.tool("look")[1])
 
+    def test_several_things_are_drawn_at_once_or_none(self):
+        at = lambda *P: [{"plan": p} for p in P]
+        cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}
+        door = {"name": "Door", "does": "opening", "points": at([2, 4], [3, 4])}
+        self.assertIn("nothing was drawn", self.tool("draw", things=[cabin, {**door, "points": at([1, 1], [2, 1], [3, 1])}])[1])
+        self.assertIn("nothing was drawn", self.tool("draw", things=[cabin, {"name": "Path", "does": "ground", "points": at([1, 1])}])[1])
+        self.assertFalse(os.path.exists(self.file))
+        self.assertEqual([t["drawn"] for t in self.tool("draw", things=[cabin, door])["things"]], ["Cabin", "Door"])
+        o, = json.loads(self.call("GET", "/api/site")[1])["site"]["openings"]
+        self.assertEqual((o["x"], o["y"], o["width_m"]), (2.5, 4, 1))
+        r = self.tool("draw", things=[{"name": "Fence", "does": "line", "points": at([8, 8], [12, 8])}])
+        self.assertEqual((r["problems"], r["problems_elsewhere"]), ([], 1))  # the door joins no named space: told once, when it was drawn
+
     def test_several_things_of_one_name_are_told_apart(self):
         square = lambda x: {"form": "points", "points": [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]}
         self.call("PUT", "/api/site", {**test_editor.SITE, "elements": [{"id": f"closed-{n}", "name": "Hedge", "does": "closed", "look": "leaves", "shape": square(3 * n)} for n in (1, 2)], "openings": [], "spaces": [], "cameras": []})
         self.assertEqual(self.tool("status")["same_name"], ["Hedge"])
         new = {"does": "closed", "points": [{"plan": p} for p in square(9)["points"]]}
-        self.assertIn("closed-2 at [6.5, 1.5]", self.tool("draw", name="hedge", **new)[1])
+        self.assertIn("closed-2 at [6.5, 1.5]", self.tool("draw", things=[dict(name="hedge", **new)])[1])
         self.assertIn("closed-1", self.tool("erase", name="Hedge")[1])
-        self.tool("draw", name="closed-2", **new)
+        self.tool("draw", things=[dict(name="closed-2", **new)])
         self.assertEqual([(e["name"], e["shape"]["points"][0][0]) for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]], [("Hedge", 3), ("Hedge", 9)])
         self.tool("erase", name="closed-1")
         self.tool("known", marks=[{"mark": "hedge", "plan": [1, 1]}])
