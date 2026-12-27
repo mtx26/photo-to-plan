@@ -613,7 +613,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, r) if r else self.reply(202, b"")
         try:
             if self.path == "/api/check":
-                self.reply(200, checked(b))
+                P = b.pop("photos", None) if isinstance(b, dict) else None  # with them, what comes first is told before anything is saved
+                told = checked(b)
+                self.reply(200, {**told, **({} if P is None or told["errors"] or photos.errors(P) else {"step": photos.step(P, b, PILLOW)})})
             elif self.path == "/api/fit":
                 seen = []
                 if self.frigate:  # the people Frigate saw help: near or far, they must come out as tall

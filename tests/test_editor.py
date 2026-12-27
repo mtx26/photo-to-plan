@@ -103,8 +103,55 @@ class EditorTest(unittest.TestCase):
             b.run(f"{tell}('')")
             until("todo?.do === 'lens' && $('lenskind').value === ''")
             self.assertEqual(kept(), [(None, False)] * 2)
-            b.run("sel = null; panel(); (f => { window.fetch = async (u, o) => { const r = await f(u, o); if (!String(u).startsWith('/api/live')) return r; const { step, ...old } = await r.json(); return new Response(JSON.stringify(old)) } })(window.fetch)")
-            until("todo === null && !$('side').querySelector('p.bad')")  # a film answers without the step
+            b.run("window.old = 0; (f => { window.fetch = async (u, o) => { const r = await f(u, o); if (!String(u).startsWith('/api/live')) return r; const { step, ...rest } = await r.json(); old++; return new Response(JSON.stringify(rest)) } })(window.fetch)")
+            until("old > 2")  # a film answers without the step: the page goes on asking
+            self.assertTrue(b.run("$('live').hidden"))  # what this page asked for is not shown as the work of others
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_the_step_follows_what_is_not_saved_yet(self):
+        with self.page() as (b, until):
+            b.run("site.photos.push({ id: 'p1', name: 'P', image: [800, 600], points: [], settled: true }); changed(); setMode('photos')")
+            until("dirty && todo?.do === 'place' && $('side').textContent.includes(t('step_place'))")
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_what_is_typed_stays_when_the_panel_is_drawn_again(self):
+        with self.page() as (b, until):
+            b.run("site.photos.push({ id: 'p1', name: 'P', image: [800, 600], points: [], settled: true }); setMode('photos'); sel = { part: 'photos', i: 0 }; panel()")
+            until("seenBy.p1 && !looking && $('markname')")
+            b.run("$('markname').focus()")
+            b.ask("Input.insertText", text="post")
+            b.run("panel()")
+            self.assertEqual(b.run("[$('markname').value, document.activeElement.id, document.activeElement.selectionStart]"), ["post", "markname", 4])
+            b.run("$('side').querySelector('[data-k=name]').focus()")
+            b.ask("Input.insertText", text="Pond")
+            b.run("panel(); document.activeElement.blur()")
+            self.assertIn("Pond", b.run("site.photos[0].name"))
+            # the editor stops for a while: it is said, nothing is lost, and all goes on when it is back
+            b.run("window.real = window.fetch; window.fetch = () => Promise.reject(new TypeError('cut'))")
+            until("away && $('status').textContent === t('away')")
+            b.run("save()")
+            until("!saving")
+            self.assertEqual(b.run("[dirty, site.photos.length]"), [True, 1])
+            b.run("window.fetch = window.real")
+            until("!away && $('status').textContent !== t('away')")
+            b.run("sel = null; panel(); sel = { part: 'photos', i: 0 }; panel()")
+            self.assertEqual(b.run("$('markname').value"), "")  # another thing was looked at
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_it_begins_with_the_photos_and_a_mark_is_named_once(self):
+        with self.page() as (b, until):
+            self.assertEqual(b.run("[mode, pillow]"), ["photos", editor.PILLOW])  # nothing drawn yet; what the program can do is known at once
+            b.run("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 9, 9); const B = await new Promise(ok => c.toBlob(ok, 'image/png'));
+                const d = new DataTransfer(); for (const n of ['one.png', 'two.png']) d.items.add(new File([B], n, { type: 'image/png' })); d.items.add(new File(['?'], 'notes.txt', { type: 'text/plain' }));
+                dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) })()""")
+            until("site.photos.length === 2 && $('status').textContent.startsWith('notes.txt') && !sel")  # the list, and the file that is no photo is told
+            until("!ours && (!pillow || site.photos.every(o => o.settled != null))")
+            b.run("sel = { part: 'photos', i: 0 }; big = true; panel(); $('markname').value = 'post'; $('markname').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+            self.assertEqual(b.run("marking.name"), "post")
+            b.run("site.marks.push({ id: 'mark-1', name: 'post' }); site.photos[0].marks = [{ mark: 'mark-1', image: [10, 10] }]; marking = null; panel()")
+            self.assertFalse(b.run("!!$('side').querySelector('[data-markas]')"))  # clicked here already
+            b.run("sel = { part: 'photos', i: 1 }; panel(); $('side').querySelector('[data-markas]').click()")
+            self.assertEqual(b.run("[marking.name, marking.at]"), ["post", "foot"])
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_two_fingers_zoom_and_one_aims(self):
@@ -163,6 +210,9 @@ class EditorTest(unittest.TestCase):
         one, two = (self.call("POST", "/api/check", SITE)[1] for _ in range(2))
         self.assertEqual(one, two)
         self.assertEqual(editor._checked.cache_info().misses, 1)
+        for P, step in (([{"id": "p1", "name": "P", "image": [800, 600], "points": []}], "lens" if editor.PILLOW else "place"), ([{"id": "../x"}], None), ("x", None)):
+            r = json.loads(self.call("POST", "/api/check", {**SITE, "photos": P})[1])  # photos that cannot be read never stop the check of the plan
+            self.assertEqual(((r.get("step") or {}).get("do"), r["errors"]), (step, []))
         self.call("POST", "/api/check", {**SITE, "name": "another"} if "name" in SITE else {**SITE, "openings": []})
         self.assertEqual(editor._checked.cache_info().misses, 2)
 
