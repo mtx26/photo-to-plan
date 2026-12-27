@@ -69,6 +69,7 @@ class Ground:
                     if abs(across) <= st:
                         self.door[k] = j
         # What can carry a camera: the lines and the edges of the areas that hide the view, with half their thickness.
+        self.beside = {}  # the wall nearest to a place
         self.walls = [(b["points"], b["thickness_m"] / 2) for b in m["barriers"] if not b["see_through"]]
         self.walls += [(o["points"] + o["points"][:1], 0) for o in m["objects"] if not o["see_through"]]
         self._cache = {}
@@ -198,7 +199,9 @@ class Ground:
         """Where a camera looks from. Drawn on the wall that carries it, it would look from inside the wall:
         a real one stands out of it, on the side it looks at, and sees along the wall too."""
         out = self.set[clearance]
-        d, x, y, angle, t = min(((*nearest(P, c["x"], c["y"]), t) for P, t in self.walls), default=(1e9, 0, 0, 0, 0))
+        if (at := (c["x"], c["y"])) not in self.beside:  # asked again for each thing looked at from one place
+            self.beside[at] = min(((*nearest(P, *at), t) for P, t in self.walls), default=(1e9, 0, 0, 0, 0))
+        d, x, y, angle, t = self.beside[at]
         if d > self.set[reach]:
             return c["x"], c["y"]
         a, yaw = math.radians(angle), math.radians(c["yaw_deg"])

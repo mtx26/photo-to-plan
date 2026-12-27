@@ -28,8 +28,8 @@ class Camera:
 
     def project(self, x, y, z=0):
         """Pixel of a point of the site at height z, or None behind the camera."""
-        d = (x - self.x, y - self.y, z - self.height)
-        f, r, w = (sum(i * j for i, j in zip(d, v)) for v in (self.fwd, self.right, self.down))
+        dx, dy, dz = x - self.x, y - self.y, z - self.height
+        f, r, w = (sum((dx * a, dy * b, dz * c)) for a, b, c in (self.fwd, self.right, self.down))
         if f < .05:
             return None
         u, v = self.focal * r / f, self.focal * w / f
