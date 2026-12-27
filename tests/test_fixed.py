@@ -63,6 +63,34 @@ class PlaceTest(unittest.TestCase):
         self.assertTrue(all(0 <= v <= size for p in r["camera"]["points"] for v, size in zip(p["image"], (1280, 720))))
         self.assertIn("p2", {g["mark"] for g in r["find"]})
 
+    def test_the_other_photos_that_show_the_camera_hold_its_place(self):
+        P, kept = watched(off=2, unclicked=("s1", "s5", *POSTS))  # little in its own image
+        off = lambda r: math.dist((r["camera"]["x"], r["camera"]["y"]), (EYE["x"], EYE["y"]))
+        alone = fixed.place(P, kept, SITE, None, "cam")
+        west = next(c for c in P if c["id"] == "west")
+        self.assertEqual([g["photo"] for g in alone["shown_in"]], ["west", "north"])  # the closest first
+        self.assertLess(math.dist(alone["shown_in"][0]["image"], Camera(west).project(EYE["x"], EYE["y"], EYE["height_m"])), 2 * alone["shown_in"][0]["around_px"])
+        behind = fixed.place(P, kept, SITE, None, "cam", hidden=lambda c, *_: c["id"] == "west")["shown_in"]
+        self.assertEqual([(g["photo"], g.get("maybe_hidden", False)) for g in behind], [("north", False), ("west", True)])
+        kept["marks"].append({"id": "lens", "name": "its lens"})
+        west["marks"].append({"mark": "lens", "at": "top", "image": [round(v + 1.5, 1) for v in Camera(west).project(EYE["x"], EYE["y"], EYE["height_m"])]})
+        ties = [*kept["ties"], {"kind": "camera", "marks": ["lens"], "photo": "cam"}]
+        self.assertEqual(net.errors({"marks": kept["marks"], "ties": ties}), [])
+        r = net.adjust(P, kept["marks"], ties, control=False)
+        self.assertEqual((r["left"], r["aside"]), ([], []))
+        got = fixed.place(r["photos"], {"marks": r["marks"], "ties": ties}, SITE, None, "cam")
+        self.assertLess(off(got), .5 * off(alone))
+        self.assertTrue(all(got["margin"][k] < alone["margin"][k] for k in ("x", "y", "height_m")))
+        self.assertEqual(([g["photo"] for g in got["shown_in"]], "outside" in got), (["north"], False))  # one photo gives a direction, not a place
+        next(c for c in r["photos"] if c["id"] == "north")["marks"].append({"mark": "lens", "at": "top", "image": [round(v, 1) for v in Camera(next(c for c in P if c["id"] == "north")).project(EYE["x"], EYE["y"], EYE["height_m"])]})
+        r = net.adjust(r["photos"], r["marks"], ties, control=False)
+        got = fixed.place(r["photos"], {"marks": r["marks"], "ties": ties}, SITE, None, "cam")
+        self.assertEqual(got["outside"]["photos"], ["north", "west"])
+        self.assertLess(got["outside"]["apart_m"], .5)
+        self.assertLess(off(got), .15)
+        for wrong in ({"kind": "camera", "marks": ["lens"]}, {"kind": "camera", "marks": ["lens", "p1"], "photo": "cam"}, {"kind": "tall", "marks": ["p1"], "metres": 1, "photo": "cam"}):
+            self.assertTrue(net.errors({"marks": kept["marks"], "ties": [wrong]}), wrong)
+
     def test_the_margin_and_the_marks_left_out_are_those_of_an_adjustment_made_again(self):
         P, kept = watched(off=2)
         n, at, _, marks, s = net.held(P, kept["marks"], kept["ties"])
@@ -165,6 +193,13 @@ class ToolTest(unittest.TestCase):
 
     def site(self):
         return json.loads(self.call("GET", "/api/site")[1])["site"]
+
+    def test_a_camera_clicked_in_other_photos_is_told_and_goes_with_its_image(self):
+        self.scene()
+        r = self.tool("known", sizes=[{"kind": "camera", "marks": ["gate lens"], "photo": "gate image"}])
+        self.assertIn({"kind": "camera", "marks": ["gate lens"], "photo": "gate image"}, r["sizes"])
+        self.tool("erase", name="gate image")
+        self.assertNotIn("camera", [t["kind"] for t in self.tool("known")["sizes"]])
 
     def test_a_camera_is_placed_put_back_and_placed_again(self):
         self.scene()

@@ -94,6 +94,15 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
             alone[what[1]] = math.hypot(*gaps) * min(v for (m, _), v in worth.items() if m == what[1])
     if any(abs(math.remainder(own[k] - c[k], 360)) > max(.05, 2 * v) for k, v in zip(net.POSE, far)):  # metres or degrees, beyond its margin
         raise ValueError(f"the clicks changed since the last adjustment, and {c['name']} would move: adjust first")
+    # Clicked in two other photos or more, the camera has a place of its own: without the tie, does its image agree?
+    outside = None
+    for k, t in enumerate(n.ties):
+        if t["kind"] == "camera" and t["photo"] == photo and ("tie", k) in groups:
+            j, by_photos = n.where["mark", t["marks"][0]], sorted({p["id"] for p in n.pics for q in p["marks"] if q["mark"] == t["marks"][0]})
+            if len(by_photos) > 1:
+                moved, _ = _without(groups["tie", k], C, [i, i + 1, i + 2, j, j + 1, j + 3])
+                apart = [n.x[i + a] + moved[a] - n.x[j + b] - moved[3 + a] for a, b in ((0, 0), (1, 1), (2, 3))]
+                outside = {"photos": by_photos, "apart_m": round(math.hypot(*apart[:2]), 2), "height_apart_m": round(abs(apart[2]), 2)}
     camera, way = converted(own, image or own["image"], part)
     points, clicks = [], []
     seen = {(g["mark"], g.get("at")): g for g in net.gaps(own, at, s, judged)}
@@ -109,6 +118,14 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
     here.pics = [p for p in n.pics if p["id"] == photo]
     shown = lens.right(*lens._was(c))[1] if "was" in c else lambda p: p
     find = [{**{k: g[k] for k in ("mark", "at") if k in g}, "image": shown(g["image"]), "around_px": g["around_px"]} for g in net.suggest((here, at, C, marks, s), hidden)]
+    seen = {q["id"] for t in n.ties if t["kind"] == "camera" and t["photo"] == photo for q in n.pics for p in q["marks"] if p["mark"] == t["marks"][0]}
+    place, shows = (own["x"], own["y"], own["height_m"]), []
+    for o in P:  # where the camera itself should be seen
+        if o["id"] in seen or o is c or net._over(o) or not photos.laid(o) or (c.get("device") and o.get("device") == c["device"]):
+            continue
+        uv, away = photos.eye(o).project(*place), max(.5, math.dist(place[:2], (o["x"], o["y"])))
+        if uv and all(0 <= v <= size for v, size in zip(uv, o["image"])):
+            shows.append({"photo": o["id"], "image": [round(v, 1) for v in uv], "around_px": round(max(far[:3]) * o["focal_px"] / away, 1), "px_per_m": round(o["focal_px"] / away), **({"maybe_hidden": True} if hidden(o, *place) else {})})
     rms = lambda L: round(math.sqrt(sum(v * v for v in L) / len(L)), 1) if L else None
     sure = [g["left_out_px"] for g in clicks if "left_out_px" in g]
     W, H = own["image"]
@@ -119,6 +136,7 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
             "margin": margin, "hangs_on": says(held_by[max((0, 1), key=lambda j: far[j])]),
             "gap_px": rms([g["px"] for g in clicks if "px" in g]), "left_out_px": rms(sure), "left_out": len(sure), "click_px": round(net._worth(own, s), 1),
             "clicks": sorted(clicks, key=lambda g: (not g["doubt"], -g.get("left_out_px", 0))),
+            "shown_in": sorted(shows, key=lambda q: ("maybe_hidden" in q, -q["px_per_m"]))[:8], **({"outside": outside} if outside else {}),
             "find": find[:12], "bare": [" ".join((THIRDS[1][b], THIRDS[0][a])) for b in range(3) for a in range(3) if (a, b) not in cells]}
 
 

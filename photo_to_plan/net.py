@@ -18,7 +18,7 @@ from . import site as sitefile
 from .camera import Camera
 
 POSE = ("x", "y", "height_m", "yaw_deg", "pitch_deg", "roll_deg")
-KINDS = ("apart", "tall", "line", "square")
+KINDS = ("apart", "tall", "line", "square", "camera")
 AT = ("top", "side")  # a click on the top of a mark, or one that only tells left from right: its foot is hidden
 MANY = 10  # photos: fewer are adjusted before other processes have started
 FAR = 60  # metres: a mark first seen farther than this is not placed from one photo
@@ -141,7 +141,7 @@ class Net:
 
     def _tied(self):
         """Which unknowns hang on one another: a photo with its lens and the marks clicked in it, a mark with its outline, the marks of a tie."""
-        groups = [[("mark", k) for k in t["marks"]] for t in self.ties]
+        groups = [[*(("mark", k) for k in t["marks"]), ("photo", t.get("photo"))] for t in self.ties]
         groups += [[("mark", k), ("outline", m.get("outline"))] for k, m in self.marks.items()]
         for c in self.pics:
             own = [("photo", c["id"]), self.lens(c), ("centre", c["id"])]
@@ -276,6 +276,9 @@ class Net:
 
     def tie(self, t, x):
         row = [self.where.get(("mark", k)) for k in t["marks"]]
+        if t["kind"] == "camera":  # clicked in other photos, it stands where this one was taken from
+            j, i, w = row[0], self.where.get(("photo", t["photo"])), t.get("sure_m", self.s["tie_error_m"])
+            return [] if None in (i, j) else [((x[j + a] - x[i + b]) / w, {j + a: 1 / w, i + b: -1 / w}) for a, b in ((0, 0), (1, 1), (3, 2))]
         J = [j for j in row if j is not None]  # those without a place yet do not undo what is known of the others
         if len(J) < (2 if t["kind"] == "apart" else 3 if t["kind"] in ("line", "square") else 1):
             return []
@@ -462,6 +465,9 @@ def start(pics, marks, ties, s):
             for how in (None, "top"):  # a corner of a roof, or a post whose foot is hidden: two photos are needed
                 if m["id"] not in at and (q := _crossed([(Camera(c), p["image"]) for c in done if not _over(c) for p in c.get("marks", []) if p["mark"] == m["id"] and p.get("at") == how])):
                     put({**m, "top": q[2]} if how else {**m, "z": q[2]}, *q[:2])
+        for t in ties:  # a fixed camera laid from its image shows where to look for it in the others
+            if t["kind"] == "camera" and t["marks"][0] not in at and (c := next((c for c in done if c["id"] == t["photo"]), None)):
+                put({**by[t["marks"][0]], "top": c["height_m"]}, c["x"], c["y"])
         use = lambda c: [p for p in c.get("marks", []) if p["mark"] in at and p.get("at") not in (("side", "top") if _over(c) else ("side",))]
         left.sort(key=lambda c: -len(use(c)) - _over(c))  # two are enough from above
         if not left or len(use(left[0])) + _over(left[0]) < 3:
@@ -1064,11 +1070,13 @@ def errors(kept, P=()):
             out.append(f"{w}: outline is a name, raised can only be true")
     for n, t in enumerate(kept.get("ties", [])):
         w = f"tie {n + 1}"
-        if not isinstance(t, dict) or t.get("kind") not in KINDS or set(t) - {"kind", "marks", "metres", "sure_m", "even"} or not isinstance(t.get("marks"), list) or not all(isinstance(k, str) and k in seen for k in t["marks"]) or len(set(t["marks"])) < len(t["marks"]):
+        if not isinstance(t, dict) or t.get("kind") not in KINDS or set(t) - {"kind", "marks", "metres", "sure_m", "even", "photo"} or not isinstance(t.get("marks"), list) or not all(isinstance(k, str) and k in seen for k in t["marks"]) or len(set(t["marks"])) < len(t["marks"]):
             out.append(f"{w}: kind is {', '.join(KINDS)}, and marks are identifiers of different marks")
         elif not all(num(t[k]) and t[k] > 0 for k in ("metres", "sure_m") if k in t) or t.get("even", True) is not True:
             out.append(f"{w}: metres and sure_m are above 0, even can only be true")
-        elif t["kind"] == "apart" and (len(t["marks"]) != 2 or "metres" not in t) or t["kind"] == "line" and len(t["marks"]) < 3 or t["kind"] == "square" and len(t["marks"]) != 3 or len(t["marks"]) < (1 if "metres" in t else 2):
+        elif (t["kind"] == "camera") != isinstance(t.get("photo"), str) or t["kind"] == "camera" and len(t["marks"]) != 1:
+            out.append(f"{w}: a camera is one mark, and the photo it took")
+        elif t["kind"] != "camera" and (t["kind"] == "apart" and (len(t["marks"]) != 2 or "metres" not in t) or t["kind"] == "line" and len(t["marks"]) < 3 or t["kind"] == "square" and len(t["marks"]) != 3 or len(t["marks"]) < (1 if "metres" in t else 2)):
             out.append(f"{w}: two marks and metres apart, three marks in line or at a right angle, or two as tall as each other")
     out += [f"{c['name']}: the mark {p['mark']} does not exist" for c in P for p in c.get("marks", []) if p["mark"] not in seen]
     return list(dict.fromkeys(out))
