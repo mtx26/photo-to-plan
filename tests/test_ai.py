@@ -85,6 +85,17 @@ class AiTest(unittest.TestCase):
         self.assertEqual(len(json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]), 1)
 
     @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_what_many_unsure_marks_hang_on_is_told_first(self):
+        kept = {"marks": [{"id": k, "name": k.upper()} for k in ("a", "b", "c", "d", "e")], "ties": [{"kind": "apart", "marks": ["a", "b"], "metres": 2}]}
+        net.save(self.file, kept)
+        weak = [{"name": n, "margin_m": m, "by": by} for n, m, by in (("B", .5, ["mark", "a"]), ("C", .4, ["mark", "a"]), ("D", .3, ["tie", 0]), ("E", .1, ["mark", "a"]))]
+        h = type("H", (), {"path_of_site": self.file})
+        r = ai._hang(h, weak)
+        self.assertEqual(r, {"hang_on": [{"mark": "A", "holds": 2, "marks": ["B", "C"]}], "only_lack_a_photo": ["E"]})
+        r = ai._hang(h, [{**m, "by": ["tie", 0]} for m in weak[:2]])
+        self.assertEqual(r["hang_on"][0]["size"], {"kind": "apart", "marks": ["A", "B"], "metres": 2})
+        self.assertEqual(ai._hang(h, []), {})
+
     def test_a_picture_shows_the_exact_pixel(self):
         im = Image.new("RGB", (3000, 2000))
         im.paste((255, 255, 255), (1501, 901, 1503, 903))  # its middle is 1502, 902
