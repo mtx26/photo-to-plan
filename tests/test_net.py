@@ -263,6 +263,17 @@ class AdjustTest(unittest.TestCase):
         spoilt = [{**m, "x": 20 - m["x"] / 2, "y": m["y"] + 6} for m in good["marks"]]
         self.assertLess(max(off(net.adjust(laid, spoilt, ties, control=False)).values()), .15)
 
+    def test_a_click_in_doubt_does_not_place_again_the_photos_that_agree(self):
+        P, marks, ties = ground()
+        next(p for p in P[0]["marks"] if p["mark"] == "s1")["image"][0] += 150
+        kept = net.adjust(P, marks, ties, control=False)
+        with unittest.mock.patch.object(photos, "place", wraps=photos.place) as place:
+            again = net.adjust(kept["photos"], kept["marks"], ties, control=False)
+        self.assertEqual([c.args[0]["id"] for c in place.call_args_list], ["south"])
+        self.assertLess(max(off(again).values()), .15)
+        turned = [{**c, "x": c["x"] + 9, "yaw_deg": c["yaw_deg"] + 120} if c["id"] == "west" else c for c in kept["photos"]]
+        self.assertLess(max(off(net.adjust(turned, kept["marks"], ties, control=False)).values()), .15)
+
     def test_marks_on_one_line_do_not_hold_a_photo(self):
         self.assertTrue(net._in_line([[7, 16], [9.5, 16.05], [12, 16], [14.5, 15.98]]))
         self.assertFalse(net._in_line([[7, 16], [9.5, 16.05], [12, 16], [10, 13]]))

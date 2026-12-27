@@ -637,8 +637,9 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     right one has the smaller. With `control`, each photo and each support is left out in turn: how
     far that moves a mark is its margin, which tells more than what the clicks alone promise. A mark known on the plan to
     `check` holds nothing: how far from there the photos put it, `off_m`, judges the work from outside.
-    The last result is where it starts from; when what comes out does not hold together, that may be why: it starts once
-    more from nothing, and the better of the two is kept.
+    The last result is where it starts from; when what comes out does not hold together, that may be why: the photos in
+    doubt start once more from nothing, all of them when they are half or when a known place has moved, and the better of
+    the two is kept.
     `heights` is a survey of the ground (`survey`): marks on the ground that say no height take theirs from it.
     `workers` processes share the leaving out; the result is the same. A script that asks for several needs `if __name__ == "__main__":`."""
     s = {**sitefile.SETTINGS, **(settings or {}), "heights": heights}
@@ -649,10 +650,17 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
         n, left, aside = _settled(pics, every, ties, s)
     except ValueError as e:
         fault = e
-    if any(photos.laid(c) and not _over(c) for c in pics) and (not n or aside or n.strayed() or any(g["doubt"] for c in n.pictures() for g in gaps(c, n.places(), s))):
-        bare = [c if _over(c) else {k: v for k, v in c.items() if k not in photos.FOUND} for c in pics]
+    odd = {c["id"] for c in pics} if not n or n.strayed() else {*aside, *(c["id"] for c in n.pictures() if any(g["doubt"] for g in gaps(c, n.places(), s)))}
+    if odd and any(photos.laid(c) and not _over(c) for c in pics):
+        if 2 * len(odd) >= len(pics):
+            odd = {c["id"] for c in pics}
+        # what holds together stays where it is: only the photos in doubt, and the marks no other shows, are placed again from nothing
+        by, at = ({c["id"]: c for c in n.pictures()}, n.places()) if n else ({}, {})
+        bare = [c if _over(c) else {k: v for k, v in c.items() if k not in photos.FOUND} if c["id"] in odd else by.get(c["id"], c) for c in pics]
+        firm = {p["mark"] for c in pics if c["id"] not in odd and c["id"] in by for p in c["marks"]}
+        again = [{**{k: v for k, v in m.items() if k not in ("x", "y", "z", "top")}, **(dict(zip(("x", "y", "z", "top"), at[m["id"]])) if m["id"] in firm and m["id"] in at else {})} for m in every]
         try:
-            again = _settled(bare, [{k: v for k, v in m.items() if k not in ("x", "y", "z", "top")} for m in every], ties, s)
+            again = _settled(bare, again, ties, s)
             if not n or (len(again[1]) + len(again[2]), again[0].gaps_with(n)) < (len(left) + len(aside), n.gaps_with(again[0])):
                 n, left, aside = again
         except ValueError:  # what was laid by hand, or before, is all there is to start from
