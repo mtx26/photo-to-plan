@@ -449,7 +449,9 @@ def apply(folder, c, lens):
 def settle(folder, P, c, asked=None):
     """Sets a photo right, with those of the same device, from the straight things they show: the edges found in them, and the
     lines given. `asked`: `straight`, `upright` (lines of two ends or more, followed along their edge), `sure`, `wrong` (numbers of
-    lines found: straight in reality, or not), `kind` of lens, `confirm` (set right even if the lines do not settle it), `undo`."""
+    lines found: straight in reality, or not), `kind` of lens, `confirm` (set right even if the lines do not settle it), `undo`.
+    A `kind` that is told stands, whatever the lines say: when they do not tell how strong it is, the image stays as it is and the
+    adjustment finds it from the marks. `settled` of a photo notes whether its lens is known."""
     b = asked or {}
     if c.get("view") == "above" or c.get("cropped"):
         raise ValueError("a view from above has no lens to set right" if c.get("view") else "the middle of its lens is unknown, it was cropped: adjust finds its lens with the marks")
@@ -459,7 +461,7 @@ def settle(folder, P, c, asked=None):
         for L in given or []:
             c.setdefault(name, []).append(trace(here, L))
     if b.get("undo"):  # and what was shown to set it right
-        for name in ("lines", "uprights"):
+        for name in ("lines", "uprights", "lens", "settled"):
             c.pop(name, None)
     same = [c] + [o for o in P if o is not c and c.get("device") and o.get("device") == c["device"] and o.get("view") != "above" and not o.get("cropped")]
     alike = [o for o in same if _was(o)[0] == image]
@@ -476,20 +478,32 @@ def settle(folder, P, c, asked=None):
     out = {*b.get("sure", []), *b.get("wrong", [])}
     found = [L for n, L in enumerate(mine) if n + 1 not in out] + [L for o in alike[1:8] for L in seen(o)]
     hand = [[q for p in L if (q := (right(image, _was(o)[1])[2](p) if any(_was(o)[1]) else p))] for o in alike for L in o.get("lines", []) + o.get("uprights", [])]
+    kind = b.get("kind") or c.get("lens")
     if "lens" in c and "focal_px" in c.get("known", {}):  # an image of a camera already fitted
         r = {"lens": c["lens"], "focal_px": c["known"]["focal_px"][0], "known": True}
     else:
-        r = find(found, image, hand, kinds=(b["kind"],) if b.get("kind") else ("flat", "cylinder", "fisheye"))
+        r = find(found, image, hand, kinds=(kind,) if kind else ("flat", "cylinder", "fisheye"))
     lens = r.get("distortion", 0), curve(r.get("lens"), r.get("focal_px", 0))
     went = b.get("confirm") or r["known"]
     use = (0, 0) if b.get("undo") else lens if went else now
+    told = bool(kind) and not b.get("undo") and not any(use)
     for o in same:
         size = _was(o)[0]
         if size == image:
             apply(folder, o, use)
         elif max(size) == max(image) and use[1] <= 0:  # the same, held upright: the bend is told in half widths
             apply(folder, o, (round(use[0] * (size[0] / image[0]) ** 2, 4), use[1]))
+        else:
+            continue
+        if told and "was" not in o:
+            o.pop("lens", None)
+            if kind != "flat":
+                o["lens"] = kind
+                if "distortion" in o:
+                    o["distortion"] = 0
+        if not b.get("undo"):
+            o["settled"] = bool(went or told or "was" in o)
     show, fine = right(image, use)[1] if any(use) else lambda p: p, 1.5 * STILL * max(1, max(image) / SIDE)
     middle = (image[0] / 2, image[1] / 2)
-    return {"photo": c["id"], "settled": bool(went or b.get("undo")), "corrected": any(use), "with": [o["id"] for o in same[1:]], **{k: r[k] for k in ("lens", "distortion", "doubt", "lines", "of", "bent_px", "left_px") if k in r},
+    return {"photo": c["id"], "settled": bool(went or told or b.get("undo")), **({"told": kind} if told and not r["known"] else {}), "corrected": any(use), "with": [o["id"] for o in same[1:]], **{k: r[k] for k in ("lens", "distortion", "doubt", "lines", "of", "bent_px", "left_px") if k in r},
             "found": [{"n": n + 1, "agrees": _off(L, lens[0], image, lens[1], middle) < fine, "points": [show(p) for p in L]} for n, L in enumerate(mine)]}

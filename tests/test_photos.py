@@ -102,6 +102,21 @@ class FileTest(unittest.TestCase):
                     photos.save(site, wrong)
             json.dumps(photos.load(site))
 
+    def test_the_lens_comes_before_the_place_and_the_place_before_the_drawing(self):
+        site, laid = {"elements": []}, {**dict.fromkeys(photos.FOUND, 1)}
+        a, b, sky = {"id": "a"}, {"id": "b", "settled": True}, {"id": "sky", "view": "above"}
+        step = lambda *P, site=site: (lambda s: s and (s["do"], s["photos"]))(photos.step(list(P), site))
+        self.assertIsNone(step())
+        self.assertIsNone(step(sky))  # seen from above: no lens to look at
+        self.assertEqual(step(a, b, sky), ("lens", ["a"]))
+        self.assertEqual(photos.step([a], site, pillow=False)["do"], "place")
+        for known in ({"settled": True}, {"was": {}}, {"lens": "cylinder"}, {"cropped": True}):
+            self.assertEqual(step({**a, **known}, b), ("place", ["a", "b"]))
+        self.assertEqual(step({**a, "settled": False, **laid}), ("lens", ["a"]))  # used, and its lens still not known
+        self.assertEqual(step({**a, **laid}, b), ("draw", []))  # laid by an older version; b is not clicked in
+        self.assertEqual(step({**a, **laid}, {**b, "marks": [{"mark": "m", "image": [1, 1]}]}), ("place", ["b"]))
+        self.assertIsNone(step({**a, **laid}, site={"elements": [{}]}))
+
 
 if __name__ == "__main__":
     unittest.main()

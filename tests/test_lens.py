@@ -124,6 +124,18 @@ class LensTest(unittest.TestCase):
         self.assertNotIn("was", c)
         self.assertEqual(os.listdir(self.folder).count("a.asis"), 0)
 
+    def test_a_kind_of_lens_that_is_told_stands_when_nothing_shows_how_strong_it_is(self):
+        im = Image.new("RGB", (W, H), (90, 120, 80))
+        c, o = self.photo("a", im, device="cam"), self.photo("b", im, device="cam")
+        self.assertFalse(lens.settle(self.folder, [c, o], c)["settled"])
+        self.assertIs(c["settled"], False)
+        r = lens.settle(self.folder, [c, o], c, {"kind": "cylinder"})
+        self.assertEqual((r["settled"], r["corrected"], r["told"]), (True, False, "cylinder"))
+        self.assertEqual([(q["lens"], q["settled"], "was" in q) for q in (c, o)], [("cylinder", True, False)] * 2)
+        self.assertEqual(photos.errors([c, o]), [])
+        lens.settle(self.folder, [c, o], c, {"undo": True})
+        self.assertFalse({"lens", "settled"} & set(c))
+
     def test_a_stored_photo_that_says_how_it_was_held_is_set_right_like_an_upright_one(self):
         e = Image.Exif()
         e[0x112] = 6

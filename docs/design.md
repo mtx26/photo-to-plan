@@ -111,7 +111,7 @@ flowchart LR
   F --> C
 ```
 
-- **Three kinds of lens**: ordinary (one bend, `distortion`), an image drawn on a `cylinder` (panoramas, many wide cameras) and `fisheye`. The one that leaves the most edges straight is taken.
+- **Three kinds of lens**: ordinary (one bend, `distortion`), an image drawn on a `cylinder` (panoramas, many wide cameras) and `fisheye`. The one that leaves the most edges straight is taken. A `kind` that is told stands: when the edges do not tell how strong it is, the image stays as it is and the adjustment finds it from the marks.
 - **Only when it is settled**: every other lens the edges do not rule out must set the photo right in nearly the same way, and at least three different things must agree; the two sides of one post are one thing. Most photos say too little on their own and are left as they are; those of one device help each other. An extreme fisheye (138° across) is only set right in part.
 - **To settle it**: show one to three long straight things by their two ends; the edge between is followed by itself, to about 0.1 pixel. Edges that curve in reality are said to be `wrong`.
 - **Nothing is lost**: the photo as taken stays beside it (`ID.asis`), `was` says how it was set right, and what was clicked follows when it changes. A cropped photo is left to the adjustment, which finds the middle of its lens.
@@ -229,6 +229,7 @@ flowchart LR
 ```
 
 - `look` enlarges any part of a photo under a ruler in pixels of the full photo; `click` answers with each click enlarged and a cross on its exact pixel, so that the AI sees its own mistakes; `compare` puts one mark side by side in several photos; `known`, `adjust`, `next`, `measure`, `draw`, `erase`, `status`, `add_photos` do the rest. `camera_image` finds [the best image of a linked camera](#the-best-image-of-a-fixed-camera), `camera` places a [fixed camera](#a-fixed-camera-placed-from-its-image) and `export` gives the plan to [another program](#the-plan-for-another-program). `base` takes the official files, `lens` sets a photo right from the edges numbered on it, and `above` shows one place of the ground in several placed photos, seen from right above at one scale: the same slab looks alike in all of them. `add_photos` reads any JPEG or PNG file the user running the editor can read, and nothing else; like the whole editor, the tools answer this machine only, to any program running on it, unless they are opened to another as below.
+- **What is missing first is told first** (`photos.step`), in `status`, `next`, `click`, `adjust` and on the page: the lens of each photo, then its place, then the drawing. A photo clicked or adjusted while its lens is not known is named in a warning; nothing is refused.
 - **The person sees the work, without the AI doing anything for it**: the page shows the part of the photo the AI looks at, its clicks as they come, the marks going to their new place on the plan with their margin that shrinks, and what was just drawn. The eye button stops following.
 - **An AI on another machine** (`--mcp=HOST:PORT --token=FILE --files=FOLDER`): a second address gives the tools and nothing else, to callers that hold a token. It reads only the files of that folder, which `status` lists, and sees no image of the linked cameras unless `--mcp-cameras` is said; the page stays on this machine. It speaks plain HTTP: behind a proxy or a gateway that encrypts. A calculation longer than `--within` seconds goes on, and the same call made again gives its answer. The AI's own service receives the pictures it looks at.
 - **Nobody's work is overwritten**: `GET /api/live` gives the `version` of the files; a `PUT` with `If-Match: VERSION` is refused (412) when someone else wrote meanwhile. The page then asks which one to keep.
@@ -249,7 +250,7 @@ A script can use the same requests as the page, on this machine only:
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
 | `POST /api/export` | The site sent, as another program reads it |
 | `POST /api/next` | What to do next: `doubtful` clicks, `clicks` to look for (the `most` useful), `shots` to take |
-| `GET /api/live?after=N` | The `version` of the files, whether a long calculation runs, and where an AI looked since `N` |
+| `GET /api/live?after=N` | The `version` of the files, the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N` |
 | `GET /api/pair.svg?photo=ID&mark=ID[&at=top]` | Where a mark should be in a photo, beside the same mark where it was clicked in others |
 | `POST /api/spots` | Clicks on the ground of a laid `photo` (`pixels`, `marks`) to places of the plan: `[x, y, margin]`, or null above the horizon |
 | `POST /api/heights` | Keeps a survey of the ground: `grid` (the text of the file), `origin` as for the outlines, `zero` (the height counted as 0; that of `origin.plan` by default). Without `grid`, takes it off |

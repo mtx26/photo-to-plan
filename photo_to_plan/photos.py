@@ -319,6 +319,16 @@ def folder(site_path):
     return os.path.splitext(str(site_path))[0] + ".photos"
 
 
+def step(P, site, pillow=True):
+    """The first thing that is missing: {"do": "lens", "place" or "draw", "photos": those it is about}, or None. A lens is
+    settled before anything is clicked, a photo placed before anything is drawn on it. It is told, never imposed. Without `pillow` no lens can be settled: none is asked for."""
+    foot = [c for c in P if c.get("view") != "above"]
+    # a photo laid by an older version does not say whether its lens was looked at
+    bent = [c["id"] for c in foot if not (c.get("settled", laid(c)) or "was" in c or "lens" in c or c.get("cropped"))] if pillow else []
+    loose = [c["id"] for c in foot if not laid(c) and (c.get("marks") or not any(map(laid, foot)))]
+    return next(({"do": k, "photos": L} for k, L in (("lens", bent), ("place", loose)) if L), {"do": "draw", "photos": []} if foot and not site["elements"] else None)
+
+
 def errors(P):
     """What stops the editor from reading these photos. It writes them into its page: nothing unknown gets in."""
     if not isinstance(P, list):
@@ -332,10 +342,10 @@ def errors(P):
         if c["id"] in seen:
             out.append(f"{w}: this id is used twice")
         seen.add(c["id"])
-        if unknown := set(c) - {"id", "name", "image", "view", "points", "lines", "uprights", "hidden", "opacity", "marks", "unseen", "cropped", "device", "known", "lens", "centre", "was", "moments", "joins", *FOUND, *ABOVE}:
+        if unknown := set(c) - {"id", "name", "image", "view", "points", "lines", "uprights", "hidden", "opacity", "marks", "unseen", "cropped", "device", "known", "lens", "centre", "was", "moments", "joins", "settled", *FOUND, *ABOVE}:
             out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
-        if c.get("view", "above") != "above" or c.get("hidden", True) is not True or c.get("cropped", True) is not True:
-            out.append(f"{w}: view can only be above, hidden and cropped true")
+        if c.get("view", "above") != "above" or c.get("hidden", True) is not True or c.get("cropped", True) is not True or not isinstance(c.get("settled", True), bool):
+            out.append(f"{w}: view can only be above, hidden and cropped true, settled true or false")
         out += [f"{w}: {k} is not a number, or out of reach" for k in (*FOUND, *ABOVE, "opacity") if k in c and not (num(c[k]) and (k not in ("height_m", "focal_px", "metres_px") or c[k] > 0) and (k != "opacity" or 0 <= c[k] <= 1))]
         point = sitefile._point
         M, K = c.get("marks", []), c.get("known", {})
