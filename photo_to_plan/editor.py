@@ -32,6 +32,7 @@ from .walk import outline
 PAGE = Path(__file__).with_name("editor.html")
 PILLOW = importlib.util.find_spec("PIL") is not None  # without it, images are kept as they come and nothing sets them right
 MONTH = 30 * 86400  # seconds: how far back Frigate is asked
+TRIED = 5  # ways to put an image together tried closely before a real one is kept as it is
 LOOKS = 50  # where an AI looked is kept in memory only, the latest
 LOCAL = ("127.0.0.1", "localhost")
 PICTURES = {"image/jpeg": b"\xff\xd8", "image/png": b"\x89PNG"}  # how each begins
@@ -381,28 +382,40 @@ class Handler(BaseHTTPRequestHandler):
                 found.append({"moments": [t], "joins": [], "usable": round(share, 2), "image": shot(t)[0]})
             except OSError:
                 pass
-        start, pieces = best.cuts(L, [w for _, w in J], s["camera_pieces"], s["camera_join_light"])
-        doubtful = False
-        if pieces:
-            have, moments, joins = list(J[start][1]), [T[start]], []
-            im = first = shot(T[start])[1]
-            for i, parts in pieces:
-                other = shot(T[i])[1]
-                off = best.moved(first, other)
-                im = None if off is None or off > s["camera_still_px"] else best.paste(im, other, parts, s["camera_join_light"])
-                if doubtful := im is None:  # one real image is better than a join nobody can trust
-                    break
-                moments.append(T[i])
-                joins += best.joins(parts, im.size)
-                have = best.lent(have, J[i][1], parts)
-            else:
+        ways, made = best.cuts(L, [w for _, w in J], s["camera_pieces"], s["camera_join_light"]), None
+        for start, pieces in ways[:TRIED]:
+            try:
+                made = self.joined(shot, [T[i] for i in (start, *(i for i, _ in pieces))], [parts for _, parts in pieces], s)
+            except OSError:
+                continue
+            if made:
+                im, cut = made
+                have = J[start][1]
+                for (i, _), parts in zip(pieces, cut):
+                    have = best.lent(have, J[i][1], parts)
                 f = io.BytesIO()
                 im.save(f, "PNG", compress_level=1)
-                found.insert(0, {"moments": moments, "joins": joins, "usable": round(sum(have) / len(have), 2), "image": f.getvalue()})
+                found.insert(0, {"moments": [T[i] for i in (start, *(i for i, _ in pieces))], "joins": [line for parts in cut for line in best.joins(parts, im.size)], "usable": round(sum(have) / len(have), 2), "image": f.getvalue()})
+                break
         if not found:
             raise ValueError(f"the images of {name} are no longer kept: try again")
         self.proposed[name] = found
-        return {"camera": name, "looked_at": len(T), "join_refused": doubtful, "images": [{"choice": n, "when": [_when(t) for t in o["moments"]], **{k: o[k] for k in ("moments", "usable")}} for n, o in enumerate(found, 1)]}
+        return {"camera": name, "looked_at": len(T), "join_refused": bool(ways and not made), "images": [{"choice": n, "when": [_when(t) for t in o["moments"]], **{k: o[k] for k in ("moments", "usable")}} for n, o in enumerate(found, 1)]}
+
+    @staticmethod
+    def joined(shot, moments, pieces, s):
+        """One image out of several moments, and the parts each piece took; None when the camera moved between them or when a join is
+        doubtful: one real image is better than one nobody can trust."""
+        im = first = shot(moments[0])[1]
+        cut = []
+        for t, parts in zip(moments[1:], pieces):
+            other = shot(t)[1]
+            off = best.moved(first, other)
+            if off is None or off > s["camera_still_px"] or not (r := best.paste(im, other, parts, s["camera_join_light"])):
+                return None
+            im = r[0]
+            cut.append(r[1])
+        return im, cut
 
     def proposal(self, camera, choice):
         L = self.proposed.get(camera) or []

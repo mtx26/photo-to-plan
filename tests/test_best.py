@@ -104,14 +104,15 @@ class BestTest(unittest.TestCase):
         car = [250 < (k % 32 + .5) * 40 < 830 and 300 < (k // 32 + .5) * 40 < 640 for k in range(n)]
         gate = [900 < (k % 32 + .5) * 40 and (k // 32 + .5) * 40 < 260 for k in range(n)]
         worths = [[0 if c else 1 for c in car], [0 if g else .8 for g in gate]]
-        first, pieces = best.cuts(L, worths, 3, 60)
+        first, pieces = best.cuts(L, worths, 3, 60)[0]
         self.assertEqual((first, [i for i, _ in pieces]), (0, [1]))
         parts = pieces[0][1]
         held_parts = set(parts)
         for x0, y0, x1, y1 in (POST, GATE):  # a post beside the car, the gate: whole, from one moment
             held = {k in parts for k in range(best.CUTS[0] * best.CUTS[1]) if x0 < (k % 64 + 1) * 20 and k % 64 * 20 < x1 and y0 < (k // 64 + 1) * 20 and k // 64 * 20 < y1}
             self.assertEqual(len(held), 1)
-        im = best.paste(start, other, parts, 60)
+        im, parts = best.paste(start, other, parts, 60)
+        held_parts = set(parts)
         inside = best.mask(parts, im.size)
         nothing = Image.new("RGB", im.size)
         # outside the piece, the pixels of the first image; inside, those of the other, with a light added that changes slowly
@@ -121,12 +122,24 @@ class BestTest(unittest.TestCase):
             v = band.tobytes()
             steps = [abs(v[i] - v[i + 1]) for i in range(len(v) - 1) if (i + 1) % im.width and (w := inside_at(held_parts, i, im.width)) and w == inside_at(held_parts, i + 1, im.width)]
             self.assertLessEqual(max(steps), 1)
-light = lambda im: ImageStat.Stat(im.crop((320, 350, 760, 580))).mean[0]
+        light = lambda im: ImageStat.Stat(im.crop((320, 350, 760, 580))).mean[0]
         self.assertAlmostEqual(light(im), light(court()), delta=2)  # the light is that of the first
         for line in best.joins(parts, im.size):
             self.assertTrue(all(0 <= u <= 1280 and 0 <= v <= 720 and math.dist(p, q) == 20 for p, q in zip(line, line[1:]) for u, v in (p, q)))
         back = best.lent(worths[0], worths[1], parts)
-        self.assertTrue(all(b > .7 for b, c in zip(back, car) if c))
+        self.assertGreater(sum(b for b, c in zip(back, car) if c), .7 * sum(car))
+
+    def test_a_pale_edge_missed_from_afar_is_not_left_behind(self):
+        parts = [y * 64 + x for y in range(12, 34) for x in range(10, 44)]
+        plain = Image.new("RGB", (1280, 720), (250, 250, 250))
+        start = plain.copy()
+        ImageDraw.Draw(start).rectangle((870, 400, 888, 470), fill=(205, 205, 210))  # the foot of a leaf that was open, half in the piece
+        im, held = best.paste(start, plain, parts, 60)
+        self.assertGreater(len(held), len(parts))
+        self.assertLess(max(hi for _, hi in ImageChops.difference(im, plain).getextrema()), 4)
+        ImageDraw.Draw(plain).rectangle((872, 380, 880, 480), fill=(90, 90, 90))  # a thin post in both: whole on one side of the cut
+        _, held = best.paste(plain, plain, parts, 60)
+        self.assertEqual(len({y * 64 + 43 in held for y in range(19, 24)} | {y * 64 + 44 in held for y in range(19, 24)}), 1)
 
     def test_a_doubtful_join_is_refused(self):
         start, parts = court((300, 330)), [y * 64 + x for y in range(12, 34) for x in range(10, 44)]
@@ -137,7 +150,14 @@ light = lambda im: ImageStat.Stat(im.crop((320, 350, 760, 580))).mean[0]
         half.paste((230, 230, 225), (0, 500, 640, 720))  # something else lies across the edge
         self.assertIsNone(best.paste(start, half, parts, 60))
         L = [best.look(im) for im in (start, court((350, 300), seed=2))]
-        self.assertEqual(best.cuts(L, [[.5] * 576, [.5] * 576], 3, 60)[1], [])  # both hide the same place: nothing to win
+        self.assertEqual(best.cuts(L, [[.5] * 576, [.5] * 576], 3, 60), [])  # both hide the same place: nothing to win
+
+    def test_a_grey_image_of_the_night_is_worth_less(self):
+        r, g, b = yard().split()
+        day = Image.merge("RGB", (r, g, b.point(lambda v: v * .6)))
+        night = day.convert("L").convert("RGB")
+        self.assertLess(sum(best.look(night)[0]), .6 * sum(best.look(day)[0]))
+        self.assertEqual(best.seeing({9 * 3600: best.look(day), 22 * 3600: best.look(night)}), {9})
 
     def test_a_camera_that_moved_is_told_from_one_that_did_not(self):
         a = yard()

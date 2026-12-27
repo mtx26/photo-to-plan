@@ -16,6 +16,8 @@ STEP = 240  # seconds: a long recording is looked at this often
 DAY = 86400
 AGAINST = 60  # images each one is compared with, to know the scenery
 CUTS = (64, 36)  # parts a cut goes round: finer than those judged
+ROUNDS = 12  # times a piece may grow where its join is not clean
+FAINT = 25  # levels: what shows by more than this, and not a third as much in the other image or around it, is a thing
 BARE = 20  # of 255: a cut only passes where neither image shows more shapes than this
 
 
@@ -61,7 +63,9 @@ def look(im):
     sharp = part(g.filter(ImageFilter.FIND_EDGES).crop((1, 1, g.width - 1, g.height - 1)).point(lambda v: 255 * (v > 24)))
     s = g.resize((SIDE // 2, g.height // 2), Image.BOX).filter(ImageFilter.GaussianBlur(2))  # gravel and leaves become plain
     shapes = ImageChops.subtract(s, s.filter(ImageFilter.BoxBlur(10)), 1, 128).point(lambda v: 0 if v < 128 - SHAPE else 255 if v > 128 + SHAPE else 128)
-    return [(255 - a) / 255 * min(1, b / 40) for a, b in zip(lost, sharp)], shapes, part(shapes.point(lambda v: 255 * (v != 128))), lost, g.resize(CUTS, Image.BOX).tobytes()
+    # a camera that sees at night by its own light gives a grey image: sharp, but less can be told apart in it
+    grey = .5 if all(126 <= v <= 130 for low_high in im.convert("YCbCr").resize(TILES, Image.BOX).getextrema()[1:] for v in low_high) else 1
+    return [grey * (255 - a) / 255 * min(1, b / 40) for a, b in zip(lost, sharp)], shapes, part(shapes.point(lambda v: 255 * (v != 128))), lost, g.resize(CUTS, Image.BOX).tobytes()
 
 
 def judged(looks, boxes=()):
@@ -148,20 +152,20 @@ def _islands(uncut):
     return out
 
 
-def _edge(parts):
-    """The parts of a piece that touch the rest of the image."""
-    return [k for k in parts if any(n not in parts for n in _near(k))]
+def _beside(parts):
+    """The parts that touch a piece, outside it."""
+    return {n for k in parts for n in _near(k)} - set(parts)
 
 
-def cuts(looks, worths, most, light_most, least=.03):
-    """How to make the best image with as few pieces as can be: the image to start from, then the pieces to take from others,
-    [(image, parts of CUTS)]. A piece is a thing with what touches it, whole: its edge passes on bare ground only, where both
+def cuts(looks, worths, most, light_most, least=.02):
+    """The ways to make a better image than any with as few pieces as can be, the best first: for each, the image to start from,
+    then the pieces to take from others, [(image, parts of CUTS)]. A piece is a thing with what touches it, whole: its edge passes on bare ground only, where both
     images show the same, never through a thing. Taken when it adds `least` of the image or more; of those that add about as
     much, the one lit the same way: a piece whose light is `light_most` levels away on its edge is never taken. Worth: that of `judged`."""
     (W, H), (w, _), n = CUTS, TILES, TILES[0] * TILES[1]
     under = [k // W * TILES[1] // H * w + k % W * w // W for k in range(W * H)]  # the part judged that holds each of these
     each, order = n / (W * H), sorted(range(len(worths)), key=lambda i: -sum(worths[i]))
-    best = 0, order[0], []
+    ways, alone = [], sum(worths[order[0]])
     for start in order[:STARTS]:
         have, pieces, shapes, light = [worths[start][u] for u in under], [], looks[start][1].copy(), list(looks[start][4])
         cost = 0
@@ -175,21 +179,21 @@ def cuts(looks, worths, most, light_most, least=.03):
                 for one in _islands(_uncut(shapes, looks[i][1])):
                     g = each * sum(gains[i][k] for k in one)
                     if g > enough and len(one) < .9 * W * H:
-                        off = sorted(abs(light[k] - looks[i][4][k]) for k in _edge(one))[int(.95 * (len(_edge(one)) - 1))]
+                        off = sorted(abs(light[k] - looks[i][4][k]) for k in _beside(one))[int(.95 * (len(_beside(one)) - 1))]
                         if off <= light_most:
                             found.append((g, off, i, one))
                             enough = max(enough, .8 * g)
             if not found:
                 break
             _, off, i, one = min((f for f in found if f[0] >= enough), key=lambda f: f[1])
-            cost += least * n * (1 + 3 * off / light_most)  # the same light is worth a little more thing in front
+            cost += least * n * off / light_most  # of two that hide as little, the one whose join shows less
             pieces.append((i, sorted(one)))
             shapes.paste(looks[i][1], (0, 0), mask(one, shapes.size))
             for k in one:
                 have[k], light[k] = worths[i][under[k]], looks[i][4][k]
-        if (worth := each * sum(have) - cost) > best[0]:
-            best = worth, start, pieces
-    return best[1:]
+        if pieces and (worth := each * sum(have) - cost) > alone:
+            ways.append((worth, start, pieces))
+    return [w[1:] for w in sorted(ways, key=lambda w: -w[0])]
 
 
 def lent(have, worth, parts):
@@ -210,37 +214,60 @@ def mask(parts, size):
 
 
 def paste(im, other, parts, most):
-    """The image with one piece of another in it. Nothing is made up and nothing is mixed: every pixel is one of theirs, at its
-    own place. The light of the piece is set to that around it by adding to it a value that changes slowly from one part to the
-    next, so no detail goes. None when the join is doubtful: the light is too far apart there (`most` levels, of 255), or the two
-    images, once set, do not show the same on both sides of the cut."""
-    from PIL import Image, ImageChops, ImageStat
+    """The image with one piece of another in it, and the parts this piece takes. Nothing is made up and nothing is mixed: every
+    pixel is one of theirs, at its own place. The light of the piece is set to that around it by adding to it a value that changes
+    slowly from one part to the next, and that burns or blackens nothing, so no detail goes. The two sides are then compared
+    closely all along the cut: where they do not show the same, a pale edge missed from afar, the piece grows round it. None when
+    the join stays doubtful, or when the light is too far apart there (`most` levels, of 255)."""
+    from PIL import Image, ImageChops
     if other.size != im.size:
         return None
-    (W, H), parts = CUTS, set(parts)
-    edge, a, b = _edge(parts), im.resize(CUTS, Image.BOX), other.resize(CUTS, Image.BOX)
-    fields = []
-    for A, B in zip(a.split(), b.split()):
-        A, B = A.tobytes(), B.tobytes()
-        by = {k: A[k] - B[k] for k in edge}
+    parts, fine = set(parts), (4 * CUTS[0], 4 * CUTS[1])
+    near = im.resize(fine, Image.BOX)
+
+    def most_in(m):  # in each part, out of four by four places
+        m = m.tobytes()
+        return [max(m[(4 * (k // CUTS[0]) + j) * fine[0] + 4 * (k % CUTS[0]) + i] for j in range(4) for i in range(4)) for k in range(CUTS[0] * CUTS[1])]
+
+    def shows(x):  # how much stands out in each part, in the colour where most does
+        return [max(v) for v in zip(*([h + l - 255 for h, l in zip(most_in(c), most_in(ImageChops.invert(c)))] for c in x.split()))]
+    usual = lambda V, k: sorted(V[n] for n in _near(k))[len(_near(k)) // 4]
+    first = shows(near)
+    for _ in range(ROUNDS):
+        beside = _beside(parts)
+        if not beside or len(parts) > .9 * CUTS[0] * CUTS[1] or not (lit := _lit(im, other, parts, beside, most)):
+            return None
+        lit_near = lit.resize(fine, Image.BOX)
+        off, second = most_in(functools.reduce(ImageChops.lighter, ImageChops.difference(near, lit_near).split())), shows(lit_near)
+        # a thing: far from the same, or there in one image only, or standing out of what is around it
+        odd = [k for k in beside if off[k] > most or max(first[k], second[k]) > max(FAINT, 3 * min(first[k], second[k]))
+               or any(V[k] > max(FAINT, 3 * usual(V, k)) for V in (first, second))]
+        if not odd:
+            return Image.composite(lit, im, mask(parts, im.size)), sorted(parts)
+        parts.update(odd)
+    return None
+
+
+def _lit(im, other, parts, beside, most):
+    """The other image in the light of the first, as both show it just outside a piece. None when it is too far."""
+    from PIL import Image, ImageChops, ImageFilter
+    (W, H), fields = CUTS, []
+    fine = other.resize((4 * W, 4 * H), Image.BOX)
+    high, low = (fine.filter(f(5)).resize(CUTS, Image.NEAREST).split() for f in (ImageFilter.MaxFilter, ImageFilter.MinFilter))
+    for A, B, high, low in zip(im.resize(CUTS, Image.BOX).split(), other.resize(CUTS, Image.BOX).split(), high, low):
+        A, B, high, low = (c.tobytes() for c in (A, B, high, low))
+        by = {k: A[k] - B[k] for k in beside}
         if sorted(map(abs, by.values()))[int(.95 * (len(by) - 1))] > most:
             return None
-        by = {k: sum(near) / len(near) for k in edge if (near := [by[n] for n in _near(k) if n in by])}
-        now, inside = dict.fromkeys(range(W * H), sum(by.values()) / len(by)) | by, [k for k in parts if k not in by]
+        by = {k: sum(near) / len(near) for k in beside if (near := [by[n] for n in _near(k) if n in by])}
+        now, inside = dict.fromkeys(range(W * H), sum(by.values()) / len(by)) | by, sorted(parts)
         for _ in range(60):  # from the edge inwards, evenly
             for k in inside:
                 near = _near(k)
                 now[k] = sum(now[n] for n in near) / len(near)
-        for k in (n for e in edge for n in _near(e)):  # just outside, as just inside
-            if k not in parts:
-                near = [by[n] for n in _near(k) if n in by]
-                now[k] = sum(near) / len(near)
-        fields.append(Image.frombytes("L", CUTS, bytes(max(0, min(255, round(128 + now[k]))) for k in range(W * H))).resize(im.size, Image.BILINEAR))
-    lit = ImageChops.add(other, Image.merge("RGB", fields), 1, -128)
-    band = mask([n for e in edge for n in _near(e)], CUTS)
-    if sum(ImageStat.Stat(ImageChops.difference(a, lit.resize(CUTS, Image.BOX)), band).mean) / 3 > most / 4:
-        return None
-    return Image.composite(lit, im, mask(parts, im.size))
+        now = [max(min(0, 5 - low[k]), min(max(0, 250 - high[k]), now[k])) for k in range(W * H)]
+        fields.append(Image.frombytes("L", CUTS, bytes(max(0, min(255, round(128 + v))) for v in now)).resize(im.size, Image.BILINEAR))
+    return ImageChops.add(other, Image.merge("RGB", fields), 1, -128)
 
 
 def joins(parts, size):
