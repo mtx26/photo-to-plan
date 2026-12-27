@@ -53,6 +53,21 @@ class AiTest(unittest.TestCase):
         self.assertIn("error", json.loads(ask("tools/call", name="answer")[1]))
         self.assertEqual(self.call("POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0], 202)
 
+    def test_who_does_not_know_the_tools_is_told_what_to_give(self):
+        self.scene()
+        said = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize"})[1])["result"]["instructions"]
+        for name in ("status", "base", "add_photos", "look", "click", "adjust", "next", "draw", "erase"):
+            self.assertIn(name, said)
+        for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, image"),
+                                 ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("draw", {"name": "a", "does": "wall", "points": []}, "does: one of enclosed, line"),
+                                 ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "photo and image together"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
+                                 ("known", {"marks": "p1"}, "marks: array expected"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
+            self.assertIn(told, self.tool(name, **args)[1])
+        self.assertIn("placed", self.tool("look", photo="south", centre=None) if Image else "placed")  # null is not given
+        rest = "".join(Path(ai.__file__).with_name(f"{n}.py").read_text(encoding="utf-8") for n in ("net", "photos", "lens", "editor"))
+        for words in ai.ADVICE:
+            self.assertIn(words, rest)
+
     def test_a_mark_is_clicked_by_name_and_a_mistake_is_told(self):
         self.scene()
         self.assertTrue(self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [900, 900]}])["clicks"][0]["new"])

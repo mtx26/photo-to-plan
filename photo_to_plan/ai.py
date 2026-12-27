@@ -4,6 +4,7 @@ geometry and says how sure each place is. What it looks at, clicks and draws sho
 Pictures need Pillow; the rest of the program does not.
 """
 import base64
+import difflib
 import functools
 import io
 import json
@@ -35,60 +36,106 @@ READS = ("status", "look", "above", "compare", "measure", "next", "export")  # t
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
-text = {"type": "string"}
-number = {"type": "number"}
-pixel = {"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "[x, y] in pixels of the full photo, from its top left corner, decimals allowed"}
-at = {"type": "string", "enum": ["foot", "top", "side"], "description": "What is clicked: the foot or the point itself (default); the top of a post; side: only left and right can be told, its foot is hidden: on the middle of the trunk or of the post, at any height"}
-place = {"description": "A place: {\"mark\": name}, {\"plan\": [x, y]} in metres (y goes down the plan), or {\"photo\": name, \"image\": [x, y]} for a point ON THE GROUND seen in a placed photo", "type": "object",
-         "properties": {"mark": text, "plan": {"type": "array", "items": number}, "photo": text, "image": pixel}}
+text, number, yes = {"type": "string"}, {"type": "number"}, {"type": "boolean"}
+texts, two = {"type": "array", "items": text}, {"type": "array", "items": number, "minItems": 2, "maxItems": 2}
+four = {**two, "minItems": 4, "maxItems": 4}
+edges = {"type": "array", "items": {"type": "array", "items": two, "minItems": 2}}
+at = {"type": "string", "enum": ["foot", "top", "side"], "description": "foot: the point itself (default); top: the top of a post; side: its foot is hidden, click the middle of the trunk or of the post at any height: it only tells left from right"}
+place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo', "type": "object",
+         "properties": {"mark": text, "plan": two, "photo": text, "image": two}}
+START = """Photos in, an exact plan out. You recognise things; the program does the geometry and says how sure each place is.
+A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
+1. status. 2. base, if there are official files (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at the whole photo, then closer, and click. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust, set right what it tells, then next, until the marks are sure. 6. draw on marks.
+When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
+Pixels are those of the full photo, as the ruler of look shows them. Places are [x, y] in metres, y down the plan. Names, not identifiers. Do not guess: a wrong click harms more than a missing one."""
 
 
 def _tool(use, need=(), /, **has):
     return {"description": use, "inputSchema": {"type": "object", "properties": has, "required": list(need)}}
 
 
+def _with(kind, told):
+    return {**kind, "description": told}
+
+
+def _list(told, need, /, **has):
+    return {"type": "array", "items": {"type": "object", "required": list(need), "properties": has}, **({"description": told} if told else {})}
+
+
 TOOLS = {
-    "status": _tool("The plan as a picture, and the state of the work: how many photos and marks have a place and how sure, the worst of them, what is drawn. Start here.", (), list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files"]}, "description": "Gives all of these one by one: each mark with its place and margin, each thing drawn with its points"}),
-    "add_photos": _tool("Adds photo files of this computer, or a whole folder. Each image is set right first: upright, its focal length read from the file, the bend of its lens measured on the straight things it shows and taken out. Answers with what is known of each, and all of them on one picture. Photos of one device share one lens; the device is read from the file.", ["files"], files={"type": "array", "items": text, "description": "Paths of JPEG or PNG files, or of folders"}, device={**text, "description": "What took them, when the file does not say it"}, from_above={"type": "boolean", "description": "An aerial view, not a photo taken on foot"}),
-    "camera_image": _tool("When fixed cameras are linked (`linked_cameras` in status): do this first, for each. Looks through the days recorded for the images in which most can be read: nobody on them, the least things in front, neither burnt nor black, sharp. Shows them, the best first, and takes nothing; up to two minutes. Image 1 may be put together from several moments (`when` tells them): the camera does not move, so what a parked car hides in one is seen in another; its pieces go round things, never through them. Look at it, then call again with `choice`: it becomes a photo like the others, set right, to click in. The others are images as they came, each showing something else. With `photo` too, the image of that photo is changed and its clicks stay, once checked that the camera did not move.", ["camera"], camera={**text, "description": "Its name in Frigate"}, choice={"type": "integer", "minimum": 1, "description": "The number of the image to take, among those just shown"}, photo={**text, "description": "A photo already taken by this camera, whose image is to be changed"}),
-    "base": _tool("Lays the sure ground everything else grows from, out of official files of this computer: outlines of a land registry or a survey (each corner becomes a known mark), an aerial image that comes with its place, the heights of the ground. Do it first when there is any: with an aerial image and heights, sloping ground comes out several times more accurate. `place` and `plan` say once where the plan is; they are kept. In the aerial image, click only what lies on the ground: roofs lean.", (),
-                  place={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "A place in the coordinates of the files: [longitude, latitude], or [east, north] in metres"}, plan={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "The point [x, y] of the plan it falls on"}, turn_deg={**number, "description": "How much the plan is turned clockwise from north up"},
-                  extent={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "Width and height of the plan, in metres"},
-                  outlines={**text, "description": "Path of a GeoJSON file"}, heights={**text, "description": "Path of an ESRI ASCII grid (.asc), in metres"}, level={"type": "boolean", "description": "Without a heights file: false when the ground slopes or has steps, so that the photos find how high each mark is"}, aerial={**text, "description": "Path of a JPEG or PNG; the world file beside it (.jgw, .pgw, .wld) says where it lies"}, edges={"type": "array", "items": number, "minItems": 4, "maxItems": 4, "description": "[west, south, east, north] of the aerial image, without a world file"},
-                  sure_m={**number, "description": "How far off what is given may be: 0.3 m unless told"}),
-    "above": _tool("Placed photos seen from right above, side by side, at one scale and one orientation: the perspective is taken out of the ground, so the same slab or post foot looks alike in all of them. To recognise the same point from one photo to another, or to check that photos agree. Only the ground is true: what stands on it leans outwards.", ["at", "wide_m"], at=place, wide_m={**number, "description": "Metres shown across: 3 to 10"}, photos={"type": "array", "items": text, "description": "Which ones; without it, those that see the place best"}),
-    "known": _tool("Says what is known for certain. The first photo is placed from three marks or more whose place is known (an official outline, measured points); real sizes give the scale. A place to `check` holds nothing: adjust then says how far off the photos put it. Without anything, lists all that is known. `new_marks` in the answer: names no mark had, so perhaps a slip.", (),
-                   marks={"type": "array", "items": {"type": "object", "required": ["mark"], "properties": {"mark": text, "plan": {"type": "array", "items": number, "description": "[x, y] in metres, y down"}, "sure_m": {**number, "description": "How far off it may be"}, "outline": {**text, "description": "Same name for the corners of one shape"}, "height_m": {**number, "description": "Height of the ground there, when it is not level"}, "check": {"type": "boolean"}, "remove": {"type": "boolean", "description": "Its place is no longer known (the mark and its clicks stay)"}}}},
-                   sizes={"type": "array", "items": {"type": "object", "required": ["kind", "marks"], "properties": {"kind": {"type": "string", "enum": ["apart", "rectangle", "square", "tall", "line", "even", "camera"], "description": "camera: one mark, the lens of the fixed camera that took `photo`, clicked with `at` top in the other photos that show it: they then hold its place, not its image alone; square: a right angle at the second of three marks (the corner of a wall, of a shed); apart: a distance between two; rectangle: the four corners in turn of a flat thing on the ground, with `size` when it is known: a thing of a standard size will do (a EUR pallet 1.2 x 0.8, an A4 sheet 0.297 x 0.21, paving slabs); tall: height of posts, or equally tall without metres; line: in line; even: in line and evenly spaced"}, "marks": {"type": "array", "items": text}, "metres": number, "size": {"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "Of a rectangle: from the first corner to the second, then from the second to the third, in metres"}, "sure_m": number, "photo": {**text, "description": "Of a camera: its own image"}, "remove": {"type": "boolean"}}}}),
-    "look": _tool("Looks at a photo, or closely at a part of it: a picture with a ruler in pixels of the full photo. Once the photo is placed, pink rings show where each mark not clicked in it should be: check them before naming anything. Green: marks clicked, with their gap; blue: the plan as this photo should see it. See the whole photo, then go closer (wide 100 to 300) before reading a pixel. Or looks at files before adding them, with `files`: several, on one sheet; one alone, closely.", (), photo=text, files={"type": "array", "items": text, "description": "Instead of photo: paths of files or folders, as for add_photos; nothing is added"}, centre={**pixel, "description": "Middle of the part, in pixels of the full photo"}, wide={**number, "description": "Pixels of the photo shown across"}, bare={"type": "boolean", "description": "Nothing drawn over but the ruler"}),
-    "click": _tool("Puts marks in a photo. A mark is one exact thing seen in several photos, with a name nothing else has (\"fence post 3 from the gate\"). Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a corner or an edge found close to the click, to a fraction of a pixel; nothing is moved: when it is on the very thing you mean, click again with its `image`. Only what you recognise for certain: a wrong click harms more than a missing one. The mark of a round thing is the middle of its foot: give `sides`. Of a slab: give its four `corners`.", ["photo", "clicks"], photo=text,
-                   clicks={"type": "array", "items": {"type": "object", "required": ["mark"], "properties": {"mark": text, "image": pixel, "sides": {"type": "array", "items": pixel, "minItems": 2, "maxItems": 2, "description": "Instead of image, for a trunk, a post, a pot: where its left and its right side meet the ground"}, "corners": {"type": "array", "items": pixel, "minItems": 4, "maxItems": 4, "description": "Instead of image, for the middle of a slab: its four corners in turn"}, "at": at, "px": {**number, "description": "How many pixels it may be off, when it is not sharp"}, "remove": {"type": "boolean"}, "unseen": {"type": "boolean", "description": "It cannot be seen in this photo: never proposed again"}}}}),
-    "compare": _tool("One mark: left, where it should be in a photo (circle); right, where it was already clicked in others, at the same scale. To find the same thing, or to judge a doubtful click. Without `photo`: the mark in all the photos where it is clicked, with the place on the ground each of them gives it alone, how far that is from the others (`off_m`), and why it has no place if it has none.", ["mark"], photo=text, mark=text, at=at),
-    "lens": _tool("Sets a photo right: what is straight in reality must be straight in it. Done by itself when photos are added, from the edges found in them; use it for a photo whose lens is not known yet, or that still looks bent. Answers with the photo as it is now and the edges found, numbered: green, they agree on one lens; orange, they do not. Show long straight things by their two ends: the edge between is followed by itself, to a tenth of a pixel. All photos of the device are set right together, and the clicks already made follow.", ["photo"], photo=text,
-                  straight={"type": "array", "items": {"type": "array", "items": pixel, "minItems": 2}, "description": "Each: the two ends of one long edge that is straight in reality (roof, wall, kerb, rail), or a few points along it, to about ten pixels"},
-                  upright={"type": "array", "items": {"type": "array", "items": pixel, "minItems": 2}, "description": "The same for edges upright in reality: they also tell the tilt"},
-                  sure={"type": "array", "items": {"type": "integer"}, "description": "Numbers of edges found that are straight in reality"}, wrong={"type": "array", "items": {"type": "integer"}, "description": "Numbers of those that are curved in reality (a path, a branch)"},
-                  kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"], "description": "When it is known: it stands, whatever the edges say. cylinder: a camera or a panorama where upright things are straight and level ones bow"},
-                  confirm={"type": "boolean", "description": "Set it right with the best lens found, though the lines do not settle it"}, undo={"type": "boolean", "description": "Back to the image as it was taken, without the lines shown"},
-                  device={**text, "description": "The camera or phone it was taken with, when the file did not say: photos of one device share one lens, which makes all of them surer"}, photos={"type": "array", "items": text, "description": "With device: others taken with the same one, at the same zoom"},
-                  cropped={"type": "boolean", "description": "The image was cut out of a larger one: the middle of its lens is worked out by adjust, from six marks or more"}),
-    "adjust": _tool("Places all photos and marks together from the clicks and what is known. Says what is not sure yet, the clicks that do not agree with all the others, and the photo that spoils the rest with the names it seems to mix up: then nothing is kept until it is set right. A photo that flatly contradicts the others is put aside (`put_aside`) and the rest goes on without it: correct its names, and adjust again. Nothing is kept either when the clicks move what is known for certain well beyond its margin (`known_moved`, with the photo that does it). `gaps`: all of them together, 1 is what good clicks give, above 3 something is wrong. `hang_on`: the photo, the known mark, the outline or the size that many unsure marks hang on, with how many it `holds`: look at its clicks or its value first, then tie those marks to something else (another photo, a size). `only_lack_a_photo`: precise enough, one more photo of them makes them sure. `photos_held_in_line`: click one more mark in them, away from that line. About a minute for thirty photos. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway={"type": "boolean", "description": "Keep the result even so"},
-                    tries={"type": "array", "description": "Each: what is changed, all else as it is; `as_is` is told beside them. To find what is wrong when something is: the better one has smaller `gaps`, and above all smaller `checks_off_m`", "items": {"type": "object", "properties": {
-                        "without": {"type": "array", "items": text, "description": "Photos or marks left out"},
-                        "clicks": {"type": "array", "items": {"type": "object", "required": ["photo", "mark"], "properties": {"photo": text, "mark": text, "at": at, "is": {**text, "description": "The mark it would be instead; without it, the click is left out"}}}},
-                        "lens": {"type": "array", "items": {"type": "object", "required": ["photo"], "properties": {"photo": text, "kind": {"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, "alone": {"type": "boolean", "description": "A lens of its own, no longer that of its device"}}}}}}}),
-    "next": _tool("What is most useful to do now: `first`, the step that is missing (the lens of each photo, then its place, then the drawing); clicks to look at again, marks to find in photos that should show them (then compare, click), and photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
+    "status": _tool("The plan as a picture, and the state of the work: how many photos and marks have a place, how sure, the worst of them, what is drawn, and `first`, the step that is missing. Start here.", (),
+                    list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files"]}, "description": "Instead: all of these one by one, each mark with its place and margin, each thing drawn with its points"}),
+    "add_photos": _tool("Adds photos. Each is set right: upright, the bend of its lens measured on the straight things it shows and taken out. Answers with what is known of each, and all of them on one picture.", ["files"],
+                        files=_with(texts, "Paths of JPEG or PNG files, or of folders"), device=_with(text, "What took them, when the file does not say it: photos of one device share one lens"), from_above=_with(yes, "An aerial view, not taken on foot")),
+    "camera_image": _tool("First thing to do for each of the `linked_cameras` of status. Looks through the days recorded for the images in which most can be read: nobody on them, little in front, well lit, sharp. Shows them, the best first; up to two minutes. Image 1 may be put together from several moments (`when`). Look at them, then call again with `choice`: it becomes a photo to click in. With `photo` too, it replaces the image of that photo, whose clicks stay, once checked that the camera did not move.", ["camera"],
+                          camera=_with(text, "Its name in Frigate"), choice={"type": "integer", "minimum": 1, "description": "The number of the image to take, among those just shown"}, photo=_with(text, "A photo already taken by this camera, whose image is to be changed")),
+    "base": _tool("Lays the sure ground everything grows from, out of official files: outlines of a land registry or a survey (each corner becomes a known mark), an aerial image that comes with its place, the heights of the ground. First, when there is any: sloping ground comes out several times more accurate with an aerial image and heights. `place` and `plan` say once where the plan is; they are kept. In the aerial image, click only what lies on the ground: roofs lean.", (),
+                  place=_with(two, "A place in the coordinates of the files: [longitude, latitude], or [east, north] in metres"), plan=_with(two, "The point [x, y] of the plan it falls on"), turn_deg=_with(number, "How much the plan is turned clockwise from north up"),
+                  extent=_with(two, "Width and height of the plan, in metres"), outlines=_with(text, "Path of a GeoJSON file"), heights=_with(text, "Path of an ESRI ASCII grid (.asc), in metres"), level=_with(yes, "Without a heights file: false when the ground slopes or has steps, so that the photos find how high each mark is"),
+                  aerial=_with(text, "Path of a JPEG or PNG; the world file beside it (.jgw, .pgw, .wld) says where it lies"), edges=_with(four, "[west, south, east, north] of the aerial image, without a world file"), sure_m=_with(number, "How far off these files may be (0.3)")),
+    "above": _tool("Placed photos seen from right above, side by side at one scale: the same slab or post foot looks alike in all of them. To recognise a point from one photo to another, or to check that photos agree. Only the ground is true: what stands on it leans outwards.", ["at", "wide_m"],
+                   at=place, wide_m=_with(number, "Metres shown across: 3 to 10"), photos=_with(texts, "Without it, those that see the place best")),
+    "known": _tool("Says what is known for certain: the place of marks, real sizes (they give the scale). Without anything, lists it. `new_marks` in the answer: names no mark had, a slip perhaps.", (),
+                   marks=_list("", ["mark"], mark=text, plan=_with(two, "[x, y] in metres, y down"), sure_m=_with(number, "How far off it may be"), outline=_with(text, "Same name for the corners of one shape"), height_m=_with(number, "Height of the ground there, when it is not level"),
+                               check=_with(yes, "Holds nothing: adjust tells how far off the photos put it (`checks_off_m`), the honest test of the plan"), remove=_with(yes, "Its place is no longer known; the mark and its clicks stay")),
+                   sizes=_list("", ["kind", "marks"], kind={"type": "string", "enum": ["apart", "rectangle", "square", "tall", "line", "even", "camera"], "description": "apart: `metres` between two marks. rectangle: four corners in turn of a flat thing on the ground, with its `size` if known (a EUR pallet is 1.2 x 0.8, an A4 sheet 0.297 x 0.21). square: a right angle at the second of three marks. tall: posts `metres` high, or equally tall without it. line: in line. even: in line and evenly spaced. camera: one mark, the lens of the fixed camera that took `photo`, clicked with `at` top in other photos"},
+                               marks=texts, metres=number, size=_with(two, "Of a rectangle, in metres: first corner to second, second to third"), sure_m=number, photo=_with(text, "Of a camera: its own image"), remove=yes)),
+    "look": _tool("A photo, or a part of it enlarged, with a ruler in pixels of the full photo. See it whole, then closer (wide 100 to 300) before reading a pixel. Green: marks clicked, with their gap. Once it is placed, pink rings: where marks not clicked in it should be, to check before naming anything; blue: the plan as it should show. With `files`, looks at files before adding them: several on one sheet, or one closely.", (),
+                  photo=text, files=_with(texts, "Instead of photo: paths of files or folders; nothing is added"), centre=_with(two, "Middle of the part, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), bare=_with(yes, "Only the ruler drawn over it")),
+    "click": _tool("Puts marks in a photo. One name for one exact thing (\"fence post 3 from the gate\"), the same in all photos. Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a sharp corner or edge close by, not taken by itself; if it is on the very thing you mean, click again with its `image`. Only what you recognise for certain. For a round thing (trunk, post, pot) give its `sides`, for a slab its `corners`: its middle is worked out.", ["photo", "clicks"], photo=text,
+                   clicks=_list("", ["mark"], mark=text, image=_with(two, "[x, y] in pixels of the full photo, decimals allowed"), sides={"type": "array", "items": two, "minItems": 2, "maxItems": 2, "description": "Instead of image: where its left and its right side meet the ground"},
+                                corners={"type": "array", "items": two, "minItems": 4, "maxItems": 4, "description": "Instead of image: the four corners in turn"}, at=at, px=_with(number, "How many pixels it may be off, when it is not sharp"), remove=yes, unseen=_with(yes, "It cannot be seen in this photo: never proposed again"))),
+    "compare": _tool("A mark in all the photos where it is clicked: the place on the ground each of them alone gives it, how far that is from the others (`off_m`), and why it has no place if it has none. To find the wrong click. With `photo`: where it should be in that photo (circle), beside where it was clicked in others, at one scale. To find the same thing.", ["mark"], mark=text, photo=text, at=at),
+    "lens": _tool("Sets a photo right: what is straight in reality must be straight in it. For a photo whose lens is not known yet, or that still looks bent. Answers with the photo and the edges found in it, numbered: green, they agree on one lens; orange, they do not. Show one to three long straight things by their two ends: the edge between is followed by itself. All photos of the device are set right together, and their clicks follow.", ["photo"], photo=text,
+                  straight=_with(edges, "Each: the two ends [x, y] of one long edge straight in reality (roof, wall, kerb), or a few points along it, to about ten pixels"), upright=_with(edges, "The same for edges upright in reality"),
+                  sure={"type": "array", "items": {"type": "integer"}, "description": "Numbers of edges found that are straight in reality"}, wrong={"type": "array", "items": {"type": "integer"}, "description": "Numbers of those curved in reality (a path, a branch)"},
+                  kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"], "description": "When it is known: it stands. cylinder: a panorama or a camera where upright things are straight and level ones bow"},
+                  confirm=_with(yes, "Its straight things look straight: take the best lens found, though the lines do not settle it"), undo=_with(yes, "Back to the image as it was taken"), device=_with(text, "What took it, when the file did not say: photos of one device share one lens"), photos=_with(texts, "With device: others taken with it, at the same zoom"),
+                  cropped=_with(yes, "Cut out of a larger image: adjust works out the middle of its lens, from six marks or more")),
+    "adjust": _tool("Places all photos and marks together, from the clicks and what is known; about a minute for thirty photos. `kept` false: a photo spoils the rest (`looks_like`: names it seems to mix up), or the clicks move what is known for certain (`known_moved`); set that right and adjust again. `put_aside`: photos that contradict the others, left out; correct their names. `gaps`: 1 is what good clicks give, above 3 something is wrong. `doubtful`: clicks to look at again. `hang_on`: what many unsure marks hang on; check it first, then tie them to something else (a photo, a size). `only_lack_a_photo`: one more photo makes them sure. `photos_held_in_line`: click a mark away from that line. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway=_with(yes, "Keep the result even so"),
+                    tries=_list("Each is one change, all else as it is; told beside `as_is`. The better one has smaller checks_off_m and gaps", (), without=_with(texts, "Photos or marks left out"), clicks=_list("", ["photo", "mark"], photo=text, mark=text, at=at, **{"is": _with(text, "The mark it would be instead; without it, the click is left out")}),
+                                lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
+    "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin.", ["a", "b"], a=place, b=place),
-    "draw": _tool("Draws a thing on the plan, or draws it again when the name exists: one name for each thing. A point on a mark follows it at the next adjustment. Answers with the problems of the plan and the margin of each point.", ["name", "does", "points"], name=text,
+    "draw": _tool("Draws a thing on the plan, or again when the name exists: one name for each thing. A point on a mark follows it when it moves. Answers with the margin of each point and the problems of the plan.", ["name", "does", "points"], name=text,
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: roof on posts; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate, one point on a line or an enclosed outline"},
-                  points={"type": "array", "items": place}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it, from several photos if need be: the shape through them is drawn"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m={**number, "description": "Of an opening"}),
-    "camera": _tool("Places a fixed camera of the plan, or places it again, from its image added as a photo, clicked and adjusted. Answers with its place and direction, how far off each may be (`margin`), the gap of the clicks (`gap_px`), and `left_out_px`: how far the image shows a mark from where all the rest puts it without that mark, the honest measure, in pixels of the photo. It is to the pixel only when this one is about 1. `look_again`: clicks to check; `find`: marks to click in this image to hold it better; `bare`: parts of the image that nothing holds. `shown_in`: photos already placed where the camera itself should be seen: look there, click its lens (`at` top) as a mark, say with `known` that this mark is the camera of its image, and adjust; two such photos tell its place without its own image, and `outside` then says how far apart the two are. Not kept while a click is doubtful, unless `anyway`. `undo` puts it back where it was before.", ["camera"], camera={**text, "description": "Its name or identifier on the plan; for a new one, the name the program that reads the images gives it"}, photo={**text, "description": "Its image, an adjusted photo"},
-                    image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked: without it, that of the camera already on the plan, else that of the photo"},
-                    part={"type": "array", "items": number, "minItems": 4, "maxItems": 4, "description": "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"},
-                    range_m={**number, "description": "How far it sees people, in metres"}, anyway={"type": "boolean", "description": "Keep it even so"}, undo={"type": "boolean"}),
-    "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras: checked, and without what only serves here. Answers with the file, and the cameras that are not fitted."),
-    "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts the plan, the photos and the marks as they were then; that can be taken back too.", (), name=text, steps={"type": "boolean", "description": "Lists the changes that can be taken back, with the state just before each"}, back_to={"type": "integer", "description": "The number of a step, as each answer (`undo`) or `steps` gives it"}),
+                  points={"type": "array", "items": place}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it: five for an ellipse, three for a circle"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m=_with(number, "Of an opening (0.9)")),
+    "camera": _tool("Places a fixed camera of the plan from its image, a photo clicked and adjusted. Answers with its place, how far off each figure may be (`margin`), and `left_out_px`: how far the image shows a mark from where all the rest puts it, the honest measure; good when about 1. `look_again`: clicks to check; `find`: marks to click in this image to hold it better; `bare`: parts of it nothing holds. `shown_in`: photos where the camera itself should be seen: click its lens there (`at` top) as a mark, say so with known (kind camera), adjust; `outside` then says how far apart the two are. Not kept while a click is doubtful, unless `anyway`.", ["camera"],
+                    camera=_with(text, "Its name on the plan; for a new one, the name the program that reads the images gives it"), photo=_with(text, "Its image, an adjusted photo"), image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked"},
+                    part=_with(four, "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"), range_m=_with(number, "How far it sees people, in metres"), anyway=_with(yes, "Keep it even so"), undo=_with(yes, "Back where it was before")),
+    "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras. Names the cameras that are not fitted."),
+    "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts plan, photos and marks as they were then; that can be taken back too.", (),
+                   name=text, back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
 }
+# What to do about an error told by the rest of the program, by the words it holds.
+ADVICE = {"do not hold the photo": "click more: each photo needs three marks or more, not in line, that have a place or that other photos show too",
+          "no photo can be placed": "give the place of three marks of one photo with known, or lay outlines with base, and click them",
+          "accept the result first": "call adjust; when it answers kept false, set right what it tells",
+          "is outside this photo": "compare without photo shows where it was clicked",
+          "is not in the image": "pixels are those of the full photo, as the ruler of look shows them",
+          "on the edge of one round thing": "give more points, all round it, or draw its corners without round",
+          "not a photo that can be read": "a JPEG or a PNG is needed",
+          "no mark ": "status with list marks gives their names"}
+
+
+def _wrong(v, s, name):
+    """What is wrong in an argument, from what its tool says of it: a word misspelt must not be passed in silence."""
+    kind = {"object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}.get(s.get("type"))
+    if kind and (not isinstance(v, kind) or isinstance(v, bool) != (kind is bool)):
+        return f"{name}: {s['type']} expected"
+    if "enum" in s and v not in s["enum"]:
+        return f"{name}: one of {', '.join(s['enum'])}"
+    if kind is dict:
+        has = s.get("properties", {})
+        if more := [k for k in v if k not in has]:
+            return f"{name}: no {', '.join(more)} here; there is {', '.join(has) or 'nothing to give'}"
+        if lack := [k for k in s.get("required", ()) if k not in v]:
+            return f"{name}: {', '.join(lack)} missing"
+        return next((e for k in v if (e := _wrong(v[k], has[k], k if name in TOOLS else f"{name}.{k}"))), None)
+    if kind is list:
+        if not s.get("minItems", 0) <= len(v) <= s.get("maxItems", math.inf):
+            return f"{name}: {s['minItems']}{'' if s.get('maxItems') == s['minItems'] else ' or more'} expected, not {len(v)}"
+        return next((e for n, o in enumerate(v) if (e := _wrong(o, s["items"], f"{name}[{n}]"))), None)
 
 
 def answer(h, b):
@@ -97,17 +144,23 @@ def answer(h, b):
         return None
     ask, p = b.get("method"), b.get("params") or {}
     if ask == "initialize":
-        r = {"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in VERSIONS else VERSIONS[1], "capabilities": {"tools": {}}, "serverInfo": {"name": "photo-to-plan", "version": "1"}}
+        r = {"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in VERSIONS else VERSIONS[1], "capabilities": {"tools": {}}, "serverInfo": {"name": "photo-to-plan", "version": "1"}, "instructions": START}
     elif ask == "ping":
         r = {}
     elif ask == "tools/list":
         r = {"tools": [{"name": k, **v} for k, v in TOOLS.items() if k != "camera_image" or h.frigate]}
     elif ask == "tools/call" and p.get("name") in TOOLS:
+        asked = p.get("arguments") or {}
         try:
-            out = h.timely(p["name"], p.get("arguments"), lambda: _done(h, p["name"], p.get("arguments") or {}))
+            if isinstance(asked, dict):  # null: not given
+                asked = {k: v for k, v in asked.items() if v is not None}
+            if e := _wrong(asked, TOOLS[p["name"]]["inputSchema"], p["name"]):
+                raise ValueError(e)
+            out = h.timely(p["name"], asked, lambda: _done(h, p["name"], asked))
             r = {"content": [{"type": "text", "text": json.dumps(o, ensure_ascii=False)} if o.get("type") != "image" else o for o in out]}
-        except (ArithmeticError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError) as e:  # told to the AI, which can set it right
-            r = {"content": [{"type": "text", "text": f"missing: {e}" if isinstance(e, KeyError) else str(e) or type(e).__name__}], "isError": True}
+        except (ArithmeticError, AttributeError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError) as e:  # told to the AI, which can set it right
+            said = f"missing: {e}" if isinstance(e, KeyError) else str(e) or type(e).__name__
+            r = {"content": [{"type": "text", "text": "; ".join([said, *(do for words, do in ADVICE.items() if words in said)])}], "isError": True}
     else:
         return {"jsonrpc": "2.0", "id": b["id"], "error": {"code": -32601, "message": f"no {ask} {p.get('name', '')}"}}
     return {"jsonrpc": "2.0", "id": b["id"], "result": r}
@@ -209,7 +262,7 @@ def _find(L, name, what):
     name = str(name).strip()
     found = next((o for o in L if o["id"] == name), None) or next((o for o in L if o["name"].strip().lower() == name.lower()), None)
     if not found:
-        raise ValueError(f"no {what} {name}; there are: {', '.join(o['name'] for o in L) or 'none'}")
+        raise ValueError(f"no {what} {name}; " + (f"the closest: {', '.join(near)}" if (near := difflib.get_close_matches(name, [o["name"] for o in L], 5, .5)) else f"there are: {', '.join(_some([o['name'] for o in L], 20)) or 'none'}"))
     return found
 
 
@@ -220,7 +273,7 @@ def _file(h, path):
     root = os.path.realpath(h.files)
     p = os.path.realpath(os.path.join(root, path))
     if os.path.commonpath((root, p)) != root:
-        raise ValueError("only the files that status lists can be read")
+        raise ValueError("only the files that status lists can be read: status with list files")
     return p
 
 
@@ -300,12 +353,14 @@ def _spot(h, p):
         if "x" not in m:
             raise ValueError(f"{m['name']} has no place yet: click it in photos, then adjust")
         return m["x"], m["y"], m.get("margin_m", 0)
+    if not {"photo", "image"} <= set(p):
+        raise ValueError("a place is told by mark, by plan, or by photo and image together")
     c = _find(photos.load(h.path_of_site), p["photo"], "photo")
     if not photos.laid(c):
-        raise ValueError(f"{c['name']} is not placed yet")
+        raise ValueError(f"{c['name']} is not placed yet: click in it three marks or more that have a place, then adjust")
     q = photos.spots(c, [p["image"]], kept, _site(h).get("settings"))[0]
     if q is None:
-        raise ValueError(f"{p['image']} in {c['name']} is not on the ground")
+        raise ValueError(f"{p['image']} in {c['name']} is not on the ground: it is above the horizon of this photo")
     held = sorted(m["margin_m"] for m in kept if "margin_m" in m and m["id"] in {k["mark"] for k in c.get("marks", [])})
     return q[0], q[1], math.hypot(q[2], held[len(held) // 2] if held else 0)  # the click, and what holds the photo itself
 
@@ -400,11 +455,11 @@ def _add_photos(h, b):
         raise ValueError(PILLOW)
     new = [(os.path.splitext(os.path.basename(path))[0], *lens.read(path)) for path in _pictures(h, b["files"])]
     if len({n.lower() for n, *_ in new}) < len(new):
-        raise ValueError("two of these files have the same name")
+        raise ValueError("two of these files have the same name, and a photo is named after its file: add one of them after renaming it")
     with h.lock:
         P, folder, added = photos.load(h.path_of_site), photos.folder(h.path_of_site), []
         if used := {c["name"].lower() for c in P} & {n.lower() for n, *_ in new}:
-            raise ValueError(f"a photo is already named {', '.join(sorted(used))}")
+            raise ValueError(f"already added: {', '.join(sorted(used))}. Leave them out, or rename the file if it is another photo; none was added")
         os.makedirs(folder, exist_ok=True)
         for name, im, told in new:
             c = {"id": next(f"photo-{n}" for n in range(len(P) + 1, 9999) if all(c["id"] != f"photo-{n}" for c in P)), "name": name, "image": list(im.size), "points": []}
@@ -538,7 +593,7 @@ def _base(h, b):
             lies = net.aerial([round(v / k) for v in im.size], b["edges"] if "edges" in b else read(worlds[0]), origin, sure, extent, k)
             old = next((c for c in P if c["name"].lower() == name.lower()), None)
             if old and old["image"] != list(im.size):
-                raise ValueError(f"another photo is named {name}")
+                raise ValueError(f"another photo is named {name}: rename the file of the aerial image and its world file")
             c = {"points": [], **(old or {"id": next(f"aerial-{n}" for n in range(1, 999) if all(c["id"] != f"aerial-{n}" for c in P))}), "name": name, "image": list(im.size), **lies}
             os.makedirs(folder, exist_ok=True)
             _store(im, folder, c)
@@ -561,7 +616,7 @@ def _above(h, b):
         if uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (b.get("photos") or not far or far < 40 and not g.hides(c, x, y, .05)):
             seen.append((far / c["focal_px"] * max(c["image"]) if far else 0, c["id"], c, uv))
     if not seen:
-        raise ValueError("no placed photo sees this place")
+        raise ValueError("no placed photo sees this place: adjust first, or name the photos to look in")
     seen = sorted(seen, key=lambda q: q[:2])[:6]
     n, cols = 13, min(3, len(seen))
     sheet = Image.new("RGB", (cols * (size + 6), math.ceil(len(seen) / cols) * (size + 6)))
@@ -646,7 +701,7 @@ def _middle(q):
             raise ValueError("the four corners must be given in turn, going round")
         q = {**q, "image": [round(ax + t * (cx - ax), 2), round(ay + t * (cy - ay), 2)]}
     if "image" not in q and not q.get("remove") and not q.get("unseen"):
-        raise ValueError(f"{q['mark']}: where? image, sides or corners")
+        raise ValueError(f"{q['mark']}: where? give image, sides or corners; none of these clicks was kept")
     return {k: v for k, v in q.items() if k not in ("sides", "corners")}
 
 
@@ -945,6 +1000,8 @@ def _draw(h, b):
 
 
 def _camera(h, b):
+    if not b.get("photo") and not b.get("undo"):
+        raise ValueError("from which photo? give photo, its image once it is adjusted, or undo")
     if b.get("undo"):
         c = h.placed({"camera": b["camera"], "undo": True})["camera"]
         return [{"camera": c["name"], "back_to": {k: c[k] for k in ("x", "y", *CAMERA) if k in c}}]
@@ -982,6 +1039,8 @@ def _export(h, _b):
 
 
 def _erase(h, b):
+    if not {"name", "back_to", "steps"} & set(b):
+        raise ValueError("erase what? name, back_to or steps")
     if b.get("steps"):
         return [{"steps": _steps(h), "then": "back_to a step puts all as it was just before that change; from step to and_to, changes of the same kind"}]
     if "back_to" in b:
