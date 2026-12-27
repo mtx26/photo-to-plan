@@ -438,7 +438,7 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("photo"):
                 c = next(c for c in P if c["id"] == b["photo"])
                 if c.get("device") != b["camera"]:
-                    raise ValueError(f"{c['name']} was not taken by {b['camera']}")
+                    raise ValueError(f"{c['name']} was not taken by {b['camera']}, its device is {c.get('device') or 'not told'}: if it is the same camera, give it this device name first")
                 s = {**sitefile.SETTINGS, **(sitefile.load(self.path_of_site)["settings"] if os.path.exists(self.path_of_site) else {})}
                 off = best.moved(lens.original(folder, c), im)
                 if off is None or off > s["camera_still_px"]:
