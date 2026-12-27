@@ -446,7 +446,7 @@ def start(pics, marks, ties, s):
         if m.get("ground") or "x" in m:
             put(m, *((m["x"], m["y"]) if "x" in m else m["ground"]))
     # from above: a first place by hand is no measure, and could mislead all the others
-    again, aside, late, low = [], [], False, 0
+    again, aside, late, low = [], [], False, None
     ready = lambda c: photos.laid(c) and (not _over(c) or c.get("known"))
     done, left = [c for c in pics if ready(c)], [c for c in pics if not ready(c)]
     while True:
@@ -470,6 +470,8 @@ def start(pics, marks, ties, s):
             late, left, aside = True, left + aside, []
             continue
         c = left.pop(0)
+        if low is None:  # the gaps of the photos already laid are theirs, not those of the first one added
+            low = (n := Net(done, marks, ties, at, s).run(6, 15)).cost(n.x, 2) if done else 0
         before = [*done], {**at}
         P = [{"image": p["image"], "ground": [*at[p["mark"]][:2], at[p["mark"]][3 if p.get("at") == "top" else 2]]} for p in use(c)]
         done.append({**c, **photos._above({**c, "points": P})} if _over(c) else photos.place(c, P, s))
