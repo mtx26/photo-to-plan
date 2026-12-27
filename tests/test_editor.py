@@ -103,8 +103,15 @@ class EditorTest(unittest.TestCase):
             b.run(f"{tell}('')")
             until("todo?.do === 'lens' && $('lenskind').value === ''")
             self.assertEqual(kept(), [(None, False)] * 2)
-            b.run("sel = null; panel(); (f => { window.fetch = async (u, o) => { const r = await f(u, o); if (!String(u).startsWith('/api/live')) return r; const { step, ...old } = await r.json(); return new Response(JSON.stringify(old)) } })(window.fetch)")
-            until("todo === null && !$('side').querySelector('p.bad')")  # a film answers without the step
+            b.run("window.old = 0; (f => { window.fetch = async (u, o) => { const r = await f(u, o); if (!String(u).startsWith('/api/live')) return r; const { step, ...rest } = await r.json(); old++; return new Response(JSON.stringify(rest)) } })(window.fetch)")
+            until("old > 2")  # a film answers without the step: the page goes on asking
+            self.assertTrue(b.run("$('live').hidden"))  # what this page asked for is not shown as the work of others
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_the_step_follows_what_is_not_saved_yet(self):
+        with self.page() as (b, until):
+            b.run("site.photos.push({ id: 'p1', name: 'P', image: [800, 600], points: [], settled: true }); changed(); setMode('photos')")
+            until("dirty && todo?.do === 'place' && $('side').textContent.includes(t('step_place'))")
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_two_fingers_zoom_and_one_aims(self):

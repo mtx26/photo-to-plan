@@ -159,7 +159,8 @@ let todo = null; // the step that is missing first, as the program tells it: the
 let nextUp = null, asking = null, version = null, saving = false, clash = false; // what to do next, and which mark is being looked for; the files as last read
 let follow = true, lastLook = 0, scenes = [], scene = null, busy = false, moving = null, active = 0; // what an AI or another page does, shown as it happens: the images it looks at, one after the other, and what moves on the plan
 
-const api = (method, path, body, more) => fetch(path, { method, headers: { "X-From": "page", ...(body ? { "Content-Type": "application/json" } : {}), ...more }, body: body && JSON.stringify(body) }).then(async r => ({ ok: r.ok, ...(await r.json()) }));
+let ours = 0; // requests of this page under way: what the program does meanwhile is not the work of others
+const api = (method, path, body, more) => { const mine = !path.startsWith("/api/live"); ours += mine; return fetch(path, { method, headers: { "X-From": "page", ...(body ? { "Content-Type": "application/json" } : {}), ...more }, body: body && JSON.stringify(body) }).then(async r => ({ ok: r.ok, ...(await r.json()) })).finally(() => ours -= mine) };
 const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : "" };
 const snap = v => Math.round(v * 20) / 20, esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const bare = () => { const { photos, marks, ties, ...plan } = site; return plan }; // the site file, without the photos and their marks: the engine never sees them
@@ -695,7 +696,7 @@ function changed() {
 }
 function refresh() {
   fresh = false; $("undo").disabled = !past.length; $("redo").disabled = !future.length; draw(); clearTimeout(timer); status(t("computing"));
-  timer = setTimeout(async () => { const n = ++seq, r = await api("POST", "/api/check", bare()); if (n !== seq) return; chk = r; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); grid = r.grid ? paint(r.grid) : null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
+  timer = setTimeout(async () => { const n = ++seq, r = await api("POST", "/api/check", { ...bare(), photos: site.photos }); if (n !== seq) return; chk = r; if ("step" in r) todo = r.step; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); grid = r.grid ? paint(r.grid) : null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
 }
 function back(from, to) { if (!from.length) return; to.push(last); last = from.pop(); site = JSON.parse(last); sel = offered = marking = asking = null; draft = []; pending = null; dirty = true; refresh(); panel() }
 function paint(g) { // cells: 0 free, 1 stepped over, 2 closed; +4 seen by a camera
@@ -804,7 +805,7 @@ addEventListener("keydown", ev => {
   if (ev.key === "Escape") { sel = marking = null; picking = false; setTool("select") }
   if ((ev.key === "Delete" || ev.key === "Backspace") && sel) $("del")?.click();
 });
-addEventListener("resize", draw);
+addEventListener("resize", () => site && draw());
 addEventListener("beforeunload", ev => { if (dirty) ev.preventDefault() });
 
 $("side").addEventListener("change", ev => {
@@ -952,12 +953,12 @@ async function read() {
 // What an AI, or another page, does while this one is open is shown, not told: the part of the photo it looks at, its clicks,
 // then on the plan the marks that go to their new place, their margin that shrinks, and what was just drawn.
 async function live() {
-  const was = version, r = await api("GET", `/api/live?after=${lastLook || 9000000000}`).catch(() => null);
-  if (r?.ok && !saving && was === version) {
-    pillow = r.pillow; if (JSON.stringify(todo) !== JSON.stringify(r.step ?? null)) { todo = r.step ?? null; if (mode === "photos" && idle()) panel() } if (busy !== r.busy) { busy = r.busy; livePanel() }
+  const was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}`).catch(() => null);
+  if (r?.ok && !saving && !mine && !ours && was === version) {
+    pillow = r.pillow; if ("step" in r && !dirty && JSON.stringify(todo) !== JSON.stringify(r.step)) { todo = r.step; if (mode === "photos" && idle()) panel() } if (busy !== r.busy) { busy = r.busy; livePanel() }
     if (busy) active = Date.now();
     lastLook ||= 1; for (const l of r.looks) { lastLook = l.n; watchIt(l) }
-    if (r.version !== version) { if (!dirty) await reread(); else if (!clash) { clash = true; livePanel() } }
+    if (r.version !== version) { active = Date.now(); if (!dirty) await reread(); else if (!clash) { clash = true; livePanel() } }
   }
   setTimeout(live, 1000);
 }
@@ -984,7 +985,7 @@ async function reread() {
     const clicked = site.photos.map(c => [c, (c.marks || []).filter(p => !was.get(c.id)?.has(key(p)))]).filter(([, P]) => P.length), drawn = site.elements.filter(e => had.get(e.id) !== JSON.stringify(e.shape)).map(e => e.id);
     for (const [c, P] of clicked) { const [W, H] = c.image, X = P.map(p => p.image[0]), Y = P.map(p => p.image[1]), mid = V => (Math.min(...V) + Math.max(...V)) / 2, w = Math.min(W, Math.max(W / 5, (Math.max(...X) - Math.min(...X)) * 1.4, (Math.max(...Y) - Math.min(...Y)) * 1.4 * W / H)); watchIt({ id: c.id, href: `/api/photo/${c.id}`, clicks: P, box: [mid(X) - w / 2, mid(Y) - w * H / W / 2, w] }) }
     const from = new Map(old.marks.filter(m => m.x != null).map(m => [m.id, m])), went = site.marks.some(m => m.x != null && (from.get(m.id)?.x !== m.x || from.get(m.id)?.margin_m !== m.margin_m));
-    active = Date.now(); if (drawn.length && !clicked.length) { scenes = []; $("watch").hidden = true; document.body.classList.add("live"); if (mode !== "plan") setMode("plan"); whole() }
+    if (drawn.length && !clicked.length) { scenes = []; $("watch").hidden = true; document.body.classList.add("live"); if (mode !== "plan") setMode("plan"); whole() }
     if (drawn.length || went) { const t0 = performance.now(), step = t => { moving = { from, drawn: new Set(drawn), k: Math.min(1, (t - t0) / 1500), t: (t - t0) / 1000 }; if (t - t0 > 3000) moving = null; draw(); if (moving) requestAnimationFrame(step) }; requestAnimationFrame(step) }
   }
   livePanel(); refresh(); panel();
