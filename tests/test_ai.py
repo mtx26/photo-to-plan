@@ -47,7 +47,7 @@ class AiTest(unittest.TestCase):
     def test_the_tools_describe_themselves(self):
         ask = lambda method, **p: self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": method, "params": p})
         self.assertEqual(json.loads(ask("initialize", protocolVersion="2025-06-18")[1])["result"]["protocolVersion"], "2025-06-18")
-        self.assertEqual({t["name"] for t in json.loads(ask("tools/list")[1])["result"]["tools"]}, set(ai.TOOLS))
+        self.assertEqual({t["name"] for t in json.loads(ask("tools/list")[1])["result"]["tools"]}, set(ai.TOOLS) - {"camera_image"})  # no camera is linked here
         self.assertTrue(all(callable(getattr(ai, "_" + k)) for k in ai.TOOLS))
         self.assertIn("error", json.loads(ask("tools/call", name="answer")[1]))
         self.assertEqual(self.call("POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0], 202)
