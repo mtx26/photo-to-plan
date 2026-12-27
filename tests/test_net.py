@@ -339,6 +339,14 @@ class NextTest(unittest.TestCase):
         self.assertEqual((odd["photo"], {q["mark"]: q["is"] for q in odd["names"]}), ("north", {v: k for k, v in wrong.items()}))
         self.assertLess(max(off(r).values()), .2)  # and the others are not spoilt by it
 
+    def test_a_photo_added_is_not_blamed_for_the_gaps_of_the_others(self):
+        P, marks, ties = ground(off=14)  # clicked in haste
+        P[3]["marks"] = ground(off=0)[0][3]["marks"][:5]
+        r = net.adjust(P[:3], marks, ties, control=False)
+        self.assertGreater(r["misfit"] / 4 / 5, 10)  # more than would put aside a photo of five clicks
+        done, _, left, aside = net.start([*r["photos"], P[3]], r["marks"], ties, {**net.sitefile.SETTINGS, "heights": None})
+        self.assertEqual((len(done), left, aside), (4, [], []))
+
     def test_the_middle_of_a_cropped_photo_is_found(self):
         cut, rnd = (500, 300), random.Random(1)
         P, marks, ties = ground(off=0)
