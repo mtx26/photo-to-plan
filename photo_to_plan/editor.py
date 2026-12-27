@@ -6,6 +6,7 @@ It listens on this machine only; `Remote` gives the tools of an AI, and nothing 
 """
 import base64
 import concurrent.futures
+import functools
 import hashlib
 import hmac
 import importlib.util
@@ -66,6 +67,16 @@ def check(site):
     cells = bytes(c | (4 if k in g.seen else 0) for k, c in enumerate(g.c))
     return {"errors": [], "problems": g.problems + twins(site), "made": g.made, "settings": g.set, "grid": {"w": g.w, "h": g.h, "step_m": g.step, "cells": base64.b64encode(cells).decode()},
             "passages": [{k: p[k] for k in ("id", "x", "y", "angle_deg", "joins", "seen_by")} for p in g.passages], "sees": g.sees}
+
+
+@functools.lru_cache(maxsize=2)
+def _checked(site):
+    return check(json.loads(site))
+
+
+def checked(site):
+    """`check`, worked out again only when the plan changes: the page asks for it after each click. Only to be read."""
+    return _checked(json.dumps(site))
 
 
 # The plan drawn over an image, by what each thing does: the colours of the page.
@@ -341,12 +352,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def reply(self, code, body, kind="application/json"):
+    def reply(self, code, body, kind="application/json", tag=None):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
-        self.send_header("Content-Type", kind + "; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        if code != 304:  # what is said here would replace what the browser kept with the image
+            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, no-cache" if tag else "no-store")  # kept, but asked again each time: did it change?
+        if tag:
+            self.send_header("ETag", tag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
@@ -427,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, r) if r else self.reply(202, b"")
         try:
             if self.path == "/api/check":
-                self.reply(200, check(b))
+                self.reply(200, checked(b))
             elif self.path == "/api/fit":
                 seen = []
                 if self.frigate:  # the people Frigate saw help: near or far, they must come out as tall
@@ -518,10 +532,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"errors": [], **told})
         try:
             with open(path, "rb") as f:
+                st = os.fstat(f.fileno())
+                tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+                if self.headers.get("If-None-Match") == tag:
+                    return self.reply(304, b"", tag=tag)
                 data = f.read()
         except OSError:
             return self.reply(404, {"errors": ["not a photo"]})
-        self.reply(200, data, kind(data) or "application/octet-stream")
+        self.reply(200, data, kind(data) or "application/octet-stream", tag)
 
     def do_PUT(self):
         if not self.local():

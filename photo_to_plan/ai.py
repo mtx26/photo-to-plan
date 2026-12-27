@@ -612,7 +612,7 @@ def _measure(h, b):
 
 
 def _draw(h, b):
-    from .editor import check
+    from .editor import checked
     P = [_spot(h, p) for p in b["points"]]
     shape = {"form": "points", "points": [[round(v, 3) for v in p[:2]] for p in P]}
     if b.get("round"):
@@ -630,7 +630,7 @@ def _draw(h, b):
                    "shape": shape}
         s[part] = [new if o is old else o for o in s[part]] if old else [*s[part], new]
         sitefile.save(h.path_of_site, s)
-    r = check(s)
+    r = checked(s)
     return [{"drawn": b["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if b.get("round") else {}), "problems": [p["en"] for p in r.get("problems", [])]}]
 
 
