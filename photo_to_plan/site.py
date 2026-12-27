@@ -1,0 +1,219 @@
+"""The site file: the plan of one site, drawn with the editor, and the only file to change. The walking model is computed from it (walk.py)."""
+import json
+import math
+
+VERSION = 1
+# What an element does to someone walking. Its look is only how it is drawn.
+DOES = ("enclosed", "line", "closed", "go_around", "covered", "ground", "movable")
+LOOKS = ("building", "wood", "mesh", "leaves", "grass", "gravel", "gravel_dark", "paving", "water", "earth",
+         "asphalt", "concrete", "setts", "stone", "steps", "logs", "crops", "metal", "glass", "tarp", "invisible")
+# What an area of its own is, when its material and its form do not tell it: a program that draws the plan can then draw that thing.
+THINGS = ("table", "chair", "armchair", "bench", "swing_seat", "barbecue", "hot_tub", "chest", "compost", "cabinet", "mailbox", "shed", "tunnel", "statue", "conifer", "fruit_tree")
+WALKS = ("closed", "step_over", "free")  # what a correction can say
+SETTINGS = {
+    "step_m": 0.1,              # size of a cell of the ground grid
+    "person_radius_m": 0.2,     # half width of a person: closed things are widened by this much
+    "stride_m": 0.8,            # an area to go around that is narrower than this is stepped over
+    "step_over_cost": 6,        # a metre over something stepped over counts as this many: the path is preferred
+    "seen_cost": 3,             # for a way estimated, a metre in view of a camera counts as this many: unseen, the person was hardly there
+    "line_thickness_m": 0.1,    # thickness of a line, or of the outline of an enclosed space, that gives none
+    "post_width_m": 0.12,       # side of the posts at the corners of a covered area
+    "opening_reach_m": 0.5,     # an opening is set on the closest line, no farther than this
+    "passage_depth_m": 0.55,    # how far on each side of an opening its line is opened
+    "passage_side_m": 0.67,     # how far on each side of an opening the space it leads to is looked for
+    "person_height_m": 1.65,    # how tall people are taken to be, to fit a camera on those it saw
+    "camera_move_m": 0.5,       # how far the fit may move a camera from where it was put on the plan (a soft hold)
+    "walk_speed_m_s": 1.3,      # ordinary walk
+    "max_speed_m_s": 5.0,       # above this, nobody went from one place to another
+    "vehicle_reach_m": 1.5,     # the ground this close to a movable area (parked cars) is told as beside it
+    "height_closed_m": 1.0,     # how tall a thing one sees past is taken to be, unless it says its own height_m:
+    "height_go_around_m": 0.3,  # it hides the feet of who stands behind, not the person
+    "camera_reach_m": 0.5,      # a camera is set on the closest wall, no farther than this
+    "camera_clearance_m": 0.1,  # and looks from this far in front of that wall
+    "photo_click_share": 0.001, # editor, photos laid on the plan: a click is worth this share of the longest side of the photo (2 px of 2000),
+    "plan_error_m": 0.1,        # and a point of the plan this much
+    "photo_height_m": 1.6,      # a photo is first supposed taken from this high,
+    "photo_focal_share": 0.75,  # with a focal length of this share of its longest side: an ordinary phone (27 mm)
+    "photo_doubt_m": 0.3,       # a point farther than this from where the others put it,
+    "photo_doubt_times": 2.5,   # and than this many times its margin, is named as doubtful
+    "crop_share": 0.25,         # how far the middle of the lens may be from that of a cropped image, in shares of its longer side
+    "aside_margins": 10,        # a photo whose clicks are off by this many times their margin more than those of the others, is put aside
+    "base_moved_times": 3,      # a result that moves what is known on the plan by more than this many times its margin is not kept unless it is confirmed
+    "odd_photo_share": 0.5,     # a photo without which all gaps together fall under this share is the one to look at
+    "odd_photo_near": 0.012,    # and a click in it this close, in widths of the photo, to where another mark shows is that one
+    "advice_step_m": 2.5,       # the places tried when looking for the next photo to take are this far apart
+    "photo_height_margin_m": 0.15,  # photos adjusted together: a hand-held one is this close to `photo_height_m`; from a window, this no longer holds it
+    "photo_high_m": 1.5,        # one found higher or lower than that by more than this was taken from a window or a wall: held to this only
+    "mark_lost_m": 3,           # a mark that may be off by more than this is given no place
+    "outline_shape_m": 0.05,    # an official outline is right in shape to this, whatever its shift as a whole
+    "tie_error_m": 0.05,        # a known distance or height, or things in line, are right to this, unless they say their own
+    "mark_height_margin_m": 0.05,  # and a known height, or a survey of the ground, to this
+    "ground_level_m": 0.05,     # without a survey, the ground is level to this; 0.5 where it slopes: the photos then find its height, a little less surely
+    "mark_sure_m": 0.15,        # a mark is sure when no photo and no support, left out, moves it farther than this,
+    "mark_sure_views": 3,       # and when it is held by this many: photos, or its place on the plan
+    "click_checked_share": 0.1, # photos adjusted together: a click of which the others check less than this share is said to be checked by nothing
+    "above_click_m": 0.15,      # a mark clicked in a view from above is good to this
+    "twin_m": 0.3,              # two things whose outlines are nowhere farther apart than this are one thing drawn twice
+    "photo_vague_m": 0.2,       # a photo laid fades out where one click is worth this much along the sight
+    "photo_step_m": 0.25,       # the net that lays it on the plan has a node this often
+}
+EMPTY = {"version": VERSION, "extent": {"width_m": 40, "height_m": 30}, "settings": {}, "elements": [], "openings": [], "spaces": [], "cameras": []}
+
+ROOFS = ("flat", "lean", "gable", "hip")
+COVERS = ("slate", "shingle", "glass", "sheet", "tarp")
+_FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y"), "cameras": ("x", "y", "range_m")}
+_OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
+# Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
+_TOP = ("version", "extent", "settings", "background", *_FIELDS)
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along")}
+_SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
+_POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _point(v):
+    return isinstance(v, list) and len(v) == 2 and all(map(_num, v))
+
+
+def _numbers(o, fields, optional=()):
+    return [f"{f} is missing, not a number or not above 0" for f in (*fields, *optional)
+            if (f in o or f in fields) and not (_num(o.get(f)) and (f not in _POSITIVE or o[f] > 0))]
+
+
+def _roof(r):
+    if not isinstance(r, dict) or set(r) - {"form", "cover", "angle_deg", "over", "panels"} or r.get("form") not in ROOFS or r.get("cover", COVERS[0]) not in COVERS or not _num(r.get("angle_deg", 0)):
+        return [f"roof needs a form ({', '.join(ROOFS)}) and can hold cover ({', '.join(COVERS)}), angle_deg, over and panels"]
+    P = r.get("panels", [])
+    if not isinstance(P, list) or any(not isinstance(p, dict) or set(p) != {"form", *_SHAPE["rectangle"]} or p["form"] != "rectangle" or _numbers(p, _SHAPE["rectangle"]) for p in [*P, *([r["over"]] if "over" in r else [])]):
+        return ["the over and the panels of a roof are rectangles"]
+    return []
+
+
+def _shape(s, line=False):
+    if not isinstance(s, dict) or s.get("form") not in ("points", "rectangle", "ellipse"):
+        return ["shape needs a form: points, rectangle or ellipse"]
+    if set(s) - {"form", *_SHAPE[s["form"]]}:
+        return ["shape holds something unknown"]
+    if s["form"] == "points":
+        P = s.get("points")
+        return [] if isinstance(P, list) and len(P) >= (2 if line else 3) and all(map(_point, P)) else ["not enough points, or a point that is not [x, y]"]
+    return ["a line is made of points"] if line else _numbers(s, ("x", "y", "length_m", "width_m", "angle_deg"))
+
+
+def _element(e):
+    out = [f"{k} must be one of {', '.join(known)}" for k, known in (("does", DOES), ("look", LOOKS)) if e.get(k) not in known]
+    out += _shape(e.get("shape"), e.get("does") == "line")
+    if "home" in e and (e["home"] is not True or e.get("does") != "enclosed"):
+        out.append("home can only be true, on an enclosed space")
+    if "height_m" in e and not (_num(e["height_m"]) and 0 <= e["height_m"] <= 50):
+        out.append("height_m is how tall the thing is, in metres, 0 for flat")
+    if "roof" in e:
+        out += _roof(e["roof"]) if e.get("does") == "enclosed" else ["roof goes on an enclosed space"]
+    if "thing" in e and (e["thing"] not in THINGS or e.get("does") not in ("closed", "go_around")):
+        out.append(f"thing can only be one of {', '.join(THINGS)}, on an area nobody crosses or to go around")
+    if "crown" in e:
+        out += [f"crown: {m}" for m in _shape(e["crown"])]
+        if e.get("look") != "leaves" or e.get("does") not in ("closed", "go_around"):
+            out.append("crown goes on leaves nobody crosses or to go around")
+    fix = e.get("fix", {})
+    if not isinstance(fix, dict) or set(fix) - {"walk", "see_through"} or fix.get("walk", "free") not in WALKS or not isinstance(fix.get("see_through", True), bool):
+        out.append(f"fix can hold walk ({', '.join(WALKS)}) and see_through (true or false)")
+    return out
+
+
+def _camera(c):
+    out = []
+    if not (isinstance(c.get("frigate", "x"), str) and c.get("frigate", "x")):
+        out.append("frigate must be the name of this camera in Frigate, or left out when it is the id")
+    if not (_point(c.get("image")) and min(c["image"]) > 0):
+        out.append("image must be [width, height] in pixels")
+    P = c.get("points", [])
+    if not isinstance(P, list) or not all(isinstance(p, dict) and _point(p.get("image")) and _point(p.get("ground")) for p in P):
+        out.append("a clicked point needs image [u, v] and ground [x, y]")
+    A = c.get("along", [])
+    if not isinstance(A, list) or not all(isinstance(p, dict) and _point(p.get("image")) and isinstance(p.get("line"), list) and len(p["line"]) >= 2 and all(map(_point, p["line"])) for p in A):
+        out.append("a point along a line needs image [u, v] and line: two points [x, y] of the plan or more")
+    if c.get("lens", "cylinder") not in ("cylinder", "fisheye"):
+        out.append("lens is cylinder or fisheye, for a camera that draws its image that way, or left out")
+    L = c.get("lines", [])
+    if not isinstance(L, list) or not all(isinstance(l, list) and len(l) >= 3 and all(map(_point, l)) for l in L):
+        out.append("a line is three points [u, v] or more, clicked along something straight")
+    return out
+
+
+def errors(site):
+    """What stops the engine from reading this site, in words a person can act on. Empty when it is readable.
+
+    The editor writes these values into its page: anything that is not what it should be stops here.
+    """
+    if not isinstance(site, dict):
+        return ["the site is not an object"]
+    out = [f"{k}: unknown" for k in site if k not in _TOP]
+    if site.get("version") != VERSION:
+        out.append(f"version must be {VERSION}")
+    e = site.get("extent")
+    if not (isinstance(e, dict) and all(_num(e.get(k)) and 1 <= e[k] <= 500 for k in ("width_m", "height_m"))):
+        out.append("extent needs width_m and height_m, between 1 and 500 metres")
+    g = site.get("background")
+    if g is not None and not (isinstance(g, dict) and not set(g) - {"x", "y", "width_m", "height_m", "name"} and not _numbers(g, ("x", "y", "width_m", "height_m")) and isinstance(g.get("name", ""), str)):
+        out.append("background needs numbers for x, y, width_m and height_m")
+    settings = site.get("settings", {})
+    if not isinstance(settings, dict):
+        out.append("settings must be an object")
+    else:
+        # One this program does not know may be of another that reads the same file: `unknown` tells it.
+        out += [f"setting {k}: not a positive number" for k, v in settings.items() if not _num(v) or v <= 0]
+    seen = set()
+    for part, fields in _FIELDS.items():
+        if not isinstance(site.get(part), list):
+            out.append(f"{part} must be a list")
+            continue
+        for n, o in enumerate(site[part]):
+            w = f"{part} {o.get('id', n + 1) if isinstance(o, dict) else n + 1}"
+            if not isinstance(o, dict) or not isinstance(o.get("id"), str) or not o["id"] or not isinstance(o.get("name"), str):
+                out.append(f"{w}: needs an id and a name")
+                continue
+            if o["id"] in seen:
+                out.append(f"{w}: this id is used twice")
+            seen.add(o["id"])
+            if part == "spaces" and o.get("away", True) is not True:
+                out.append(f"{part} {o.get('id')}: away can only be true, for a space beyond the grounds: who goes there is no longer followed")
+            if unknown := set(o) - {"id", "name", *fields, *_OPTIONAL[part], *_EXTRA[part]}:
+                out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
+            own = _numbers(o, fields, _OPTIONAL[part]) + (_element(o) if part == "elements" else _camera(o) if part == "cameras" else [])
+            out += [f"{w}: {m}" for m in own]
+    return out
+
+
+def unknown(site):
+    """The settings this program does not use: of another program, or a name typed wrong."""
+    return sorted(set(site.get("settings", {})) - set(SETTINGS))
+
+
+def fitted(camera):
+    """A camera can place people once its direction, tilt, focal length, height and roll are known."""
+    return all(_num(camera.get(k)) for k in ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg"))
+
+
+def text(site):
+    """The file as it is written: one element per line, easy to read and to compare."""
+    one = lambda v: json.dumps(v, ensure_ascii=False)
+    return "{\n" + ",\n".join(f' "{k}": ' + ("[\n  " + ",\n  ".join(map(one, v)) + "\n ]" if isinstance(v, list) and v else one(v)) for k, v in site.items()) + "\n}\n"
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        site = json.load(f)
+    if e := errors(site):
+        raise ValueError(f"{path}: " + "; ".join(e))
+    return site
+
+
+def save(path, site):
+    if e := errors(site):
+        raise ValueError("; ".join(e))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text(site))

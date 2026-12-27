@@ -1,0 +1,70 @@
+# photo-to-plan
+
+Draws an exact plan of a place outdoors from ordinary photos: a garden, a yard, a car park, the ground around a building. You click the same things in several photos; it works out where each photo was taken and where each thing stands, and says how far off each one may be.
+
+An AI can do the work with the same tools, while you watch it live on the page.
+
+![The editor on the invented example](docs/editor.png)
+
+- **Each photo is set right first**: the bend of its lens is measured and taken off. Phones, wide cameras, panoramas and fisheyes can be mixed.
+- **It grows from what is certain**: official outlines (GeoJSON), an aerial image with its world file, a survey of the heights (ESRI ASCII), known sizes. Sloping ground is taken into account.
+- **It names its mistakes**: a click, a photo or a support that disagrees with the others is told, and a place that cannot be known is left empty.
+- **It says what to do next**: the clicks to look at again, and the photos to take.
+- **Everything stays on your machine.** No account, no outside service. If an AI does the work, its provider receives the pictures it looks at.
+
+**Status: early.** The logic is tested on invented grounds; a plan of a real place still has to be checked against a few things measured on site.
+
+## Install
+
+Python 3.11 or later:
+
+```sh
+pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.1.0"
+photo-to-plan edit my-place.json       # then open http://127.0.0.1:8377
+```
+
+Or with Docker, on Linux. The page answers its own machine only, hence the host network; the folder must be writable by the user given:
+
+```sh
+docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/plan:/data" \
+  ghcr.io/mtx26/photo-to-plan:0.1.0 edit /data/my-place.json
+```
+
+To look around first, open a copy of the invented example, [`examples/site.json`](examples/site.json).
+
+## Draw a plan
+
+1. **Photos.** Add photos that overlap, taken from different places. Lay an aerial image or an official outline first if you have one: it gives the scale and the direction.
+2. **Marks.** Name things that several photos show (a post, the corner of a slab) and click each in every photo that shows it. Give the sizes you know. Then adjust all the photos together and accept the result.
+3. **Plan.** Draw over the photos; what stands on a mark takes its place. Export the plan as SVG, or read the site file: it is plain JSON.
+4. **Walking** and **Cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`).
+
+`photo-to-plan check my-place.json` says what is wrong with a plan. The rules and the file are described in the [design](docs/design.md).
+
+## Let an AI do it
+
+The editor speaks the [Model Context Protocol](https://modelcontextprotocol.io) at `http://127.0.0.1:8377/mcp`. With Claude Code, for example:
+
+```sh
+claude mcp add --transport http photo-to-plan http://127.0.0.1:8377/mcp
+```
+
+Give it your photos and what you know for certain, and keep the page open: it shows the photo being looked at, each click, and the plan moving into place.
+
+For an AI on another machine, open a second address that gives the tools only, to a caller that holds a token, on the files of one folder:
+
+```sh
+python -c "import secrets; print(secrets.token_urlsafe(32))" > token
+photo-to-plan edit my-place.json --mcp=0.0.0.0:8378 --token=token --files=./photos
+```
+
+It speaks plain HTTP: put it behind something that encrypts. See [tools for an AI](docs/design.md#tools-for-an-ai-shown-live).
+
+## Tests
+
+```sh
+pip install "pillow>=10.1"
+python -m unittest
+```
+
+[MIT](LICENSE)

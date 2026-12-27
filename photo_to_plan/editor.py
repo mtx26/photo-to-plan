@@ -1,0 +1,608 @@
+"""The site editor: a local web page that draws the plan of a site, over photos if any, shows the walking model it becomes
+and fits its cameras, served by this program.
+
+Walkable ground, camera fit, ways and checks are computed here by the same code as any program that reads the plan.
+It listens on this machine only; `Remote` gives the tools of an AI, and nothing else, to who holds a token.
+"""
+import base64
+import concurrent.futures
+import hashlib
+import hmac
+import importlib.util
+import io
+import json
+import math
+import os
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import ai, lens, net, photos
+from . import site as sitefile
+from .camera import Camera, bent, curve, unbent
+from .fit import fit
+from .ground import Ground
+from .walk import outline
+
+PAGE = Path(__file__).with_name("editor.html")
+PILLOW = importlib.util.find_spec("PIL") is not None  # without it, images are kept as they come and nothing sets them right
+LOOKS = 50  # where an AI looked is kept in memory only, the latest
+LOCAL = ("127.0.0.1", "localhost")
+PICTURES = {"image/jpeg": b"\xff\xd8", "image/png": b"\x89PNG"}  # how each begins
+PICTURE_BYTES = 50_000_000
+
+
+def twins(site):
+    """What is drawn twice: an outline from a survey and the same thing measured again, for instance. The ground is left
+    out: what stands on it follows its edge."""
+    far = lambda p, R: min(math.dist(p, (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))) for a, b in zip(R, R[1:]) for t in
+                           [max(0, min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (math.dist(a, b) ** 2 or 1)))])
+    near, L, out = {**sitefile.SETTINGS, **site.get("settings", {})}["twin_m"], [], []
+    for e in site["elements"]:
+        if e["does"] != "ground":
+            P = [list(p) for p in outline(e["shape"])]
+            P += [] if e["does"] == "line" else P[:1]
+            box = [f(p[k] for p in P) for f in (min, max) for k in (0, 1)]
+            L.append((e, P, box, min(near, math.dist(box[:2], box[2:]) / 4)))  # small things stand close without being one
+    for i, (a, P, p, small) in enumerate(L):
+        for b, Q, q, less in L[i + 1:]:
+            off = min(small, less)
+            if all(abs(u - v) <= off for u, v in zip(p, q)) and all(far(x, Q) <= off for x in P) and all(far(x, P) <= off for x in Q):
+                out.append({"id": b["id"], "en": f"{b['name']} and {a['name']} are drawn at the same place: one thing drawn twice?",
+                            "fr": f"{b['name']} et {a['name']} sont dessinés au même endroit : une seule chose dessinée deux fois ?"})
+    return out
+
+
+def check(site):
+    """Everything the page draws after a change: what is wrong, where one can walk, what each camera sees."""
+    errors = sitefile.errors(site)
+    if errors:
+        return {"errors": errors}
+    g = Ground(site)
+    cells = bytes(c | (4 if k in g.seen else 0) for k, c in enumerate(g.c))
+    return {"errors": [], "problems": g.problems + twins(site), "made": g.made, "settings": g.set, "grid": {"w": g.w, "h": g.h, "step_m": g.step, "cells": base64.b64encode(cells).decode()},
+            "passages": [{k: p[k] for k in ("id", "x", "y", "angle_deg", "joins", "seen_by")} for p in g.passages], "sees": g.sees}
+
+
+# The plan drawn over an image, by what each thing does: the colours of the page.
+SEEN = {"enclosed": "#ff453a", "line": "#ff9f0a", "closed": "#ffd60a", "go_around": "#30d158", "covered": "#bf5af2", "ground": "#64d2ff", "movable": "#aeaeb2"}
+
+
+def view(site, c, height=lambda x, y: 0):
+    """The plan as a camera, or a photo, should see it, to lay over its image: if it is fitted right, the lines of the
+    plan lie on the things of the image. Also where its clicked points fall, and its straight things made straight."""
+    W, H = c["image"]
+    out = {"plan": [], "points": [], "lines": []}
+    if photos.laid(c):
+        eye, far = photos.eye(c), c.get("range_m", 20) * 1.5 if c.get("view") != "above" else math.inf
+        for e in site["elements"]:
+            P = outline(e["shape"])
+            P, piece = (P if e["does"] == "line" else P + P[:1]), []
+            for a, b in zip(P, P[1:]):
+                n = max(1, int(math.dist(a, b) / .25))
+                for i in range(n + 1):
+                    x, y = a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n
+                    uv = eye.project(x, y, height(x, y)) if math.dist((x, y), (c["x"], c["y"])) < far else None
+                    if uv and -W / 4 < uv[0] < W * 1.25 and -H / 4 < uv[1] < H * 1.25:
+                        piece.append([round(v, 1) for v in uv])
+                    elif piece:
+                        out["plan"].append({"id": e["id"], "does": e["does"], "points": piece})
+                        piece = []
+            if piece:
+                out["plan"].append({"id": e["id"], "does": e["does"], "points": piece})
+        out["points"] = [(lambda uv: uv and [round(v, 1) for v in uv])(eye.project(*p["ground"], height(*p["ground"]))) for p in c.get("points", [])]
+    cu, cv = c.get("centre") or (W / 2, H / 2)
+    bend, tube = c.get("distortion", 0), curve(c.get("lens"), c.get("focal_px", 0))
+    for L in c.get("lines", []) + c.get("uprights", []):  # the straight line through its ends, as this lens draws it
+        (ax, ay), (bx, by) = (unbent(u - cu, v - cv, bend, W, tube) for u, v in (L[0], L[-1]))
+        bow = [bent(ax + (bx - ax) * i / 24, ay + (by - ay) * i / 24, bend, W, tube) for i in range(25)]
+        out["lines"].append([[round(cu + p[0], 1), round(cv + p[1], 1)] for p in bow if p])
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    path_of_site = None
+    lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
+    files = None  # the only folder an AI that calls from elsewhere can read
+    frigate = None  # its address, to take the cameras and their images from it; it is only read
+
+    def version(self):
+        """Changes when one of the files does, whoever wrote it: a page that has another one no longer shows what is kept."""
+        folder, seen = photos.folder(self.path_of_site), []
+        for path in (self.path_of_site, os.path.join(folder, "photos.json"), os.path.join(folder, "marks.json")):
+            try:
+                st = os.stat(path)
+                seen.append((st.st_mtime_ns, st.st_size))
+            except FileNotFoundError:
+                seen.append(None)
+        return hashlib.sha1(repr(seen).encode()).hexdigest()[:12]
+
+    def looked(self, c, href, box, **more):
+        """A script or an AI looks at a part of an image, [left, top, width]: who follows on the page sees the same, and the
+        AI has nothing to do for it. What the page itself asks is not told."""
+        if self.headers.get("X-From") != "page":
+            self.looks.append({"n": self.looks[-1]["n"] + 1 if self.looks else int(time.time()), "id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more})
+            del self.looks[:-LOOKS]
+
+    def clicks(self, b):
+        """Marks clicked in one photo, or taken off it, or said not to be seen in it, without sending all the rest. A mark
+        is told by its id or its name; a name nobody has makes a new mark."""
+        with self.lock:
+            P, kept = photos.load(self.path_of_site), net.load(self.path_of_site)
+            c, out = next((c for c in P if c["id"] == b["photo"]), None), []
+            if c is None:
+                raise ValueError(f"no photo {b['photo']}")
+            for q in b["clicks"]:
+                name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot") else {}
+                m = next((m for m in kept["marks"] if m["id"] == name), None) or next((m for m in kept["marks"] if m["name"].strip().lower() == name.lower()), None)
+                if new := m is None:
+                    if q.get("remove") or q.get("unseen") or not name:
+                        raise ValueError(f"no mark {name}")
+                    used = {o["id"] for o in kept["marks"]}
+                    m = {"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name}
+                    kept["marks"].append(m)
+                # told by its side, its foot is hidden: the two clicks of one mark cannot both hold
+                foot = (None, "side") if at.get("at") in (None, "side") and not q.get("remove") and not q.get("unseen") else (at.get("at"),)
+                for k in ("marks", "unseen"):
+                    c[k] = [p for p in c.get(k, []) if p["mark"] != m["id"] or p.get("at") not in foot]
+                if q.get("unseen"):
+                    c["unseen"].append({"mark": m["id"], **at})
+                elif not q.get("remove"):
+                    c["marks"].append({"mark": m["id"], "image": q["image"], **at, **({"px": q["px"]} if "px" in q else {})})
+                    if not all(0 <= v <= size for v, size in zip(q["image"], c["image"])):
+                        raise ValueError(f"{name}: {q['image']} is not in the image, {c['image'][0]} x {c['image'][1]}")
+                out.append({"mark": m["id"], "name": m["name"], **at, **({"new": True} if new else {})})
+            for k in ("marks", "unseen"):
+                if not c[k]:
+                    del c[k]
+            site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else {}
+            if e := photos.errors(P) or net.errors(kept, P):
+                raise ValueError("; ".join(e))
+            net.save(self.path_of_site, kept)
+            photos.save(self.path_of_site, P)
+        for g in net.seen(c, kept["marks"], site.get("settings")):  # where the last adjustment expected it
+            for o in out:
+                if (o["mark"], o.get("at")) == (g["mark"], g.get("at")):
+                    sure = next(m for m in kept["marks"] if m["id"] == g["mark"]).get("sure")  # one that is not sure yet is no judge
+                    o.update({k: g[k] for k in ("px", "cm", "doubt") if k in g and (k != "doubt" or sure)})
+        return {"clicks": out, "version": self.version()}
+
+    def settle(self, b):
+        """An image set right from the straight things it shows, with those of the same device: see `lens.settle`."""
+        with self.lock:
+            P = photos.load(self.path_of_site)
+            c = next((c for c in P if c["id"] == b["photo"]), None)
+            if c is None:
+                raise ValueError(f"no photo {b['photo']}")
+            r = lens.settle(photos.folder(self.path_of_site), P, c, b)
+            photos.save(self.path_of_site, P)
+        self.looked(c, "/api/photo/" + c["id"], (0, 0, c["image"][0]), lines=[{"points": L["points"], "agrees": L["agrees"]} for L in r["found"]])
+        return {**r, "version": self.version()}
+
+    def timely(self, _name, _asked, work):
+        return work()
+
+    def long(self, work, b):
+        self.busy.append(work)
+        try:
+            r = work(b)
+        finally:
+            self.busy.pop()
+        return r
+
+    def adjust(self, b):
+        """Everything adjusted together. With `keep`, the result is written and told in short; without, nothing is written."""
+        before = self.version()
+        P, kept, site = self.sent(b)
+        if b.get("keep") and {"photos", "marks", "site"} & set(b):
+            raise ValueError("keep works on what is saved: save first, and send neither photos, marks nor site")
+        r = net.adjust(P, kept["marks"], kept["ties"], site.get("settings"), b.get("control", True), net.heights(self.path_of_site))
+        r["elements"] = net.follow(site["elements"], kept["marks"], r["marks"])
+        M = [m for m in r["marks"] if "x" in m]
+        weak = sorted((m for m in M if not m.get("sure")), key=lambda m: -m["margin_m"])
+        if not b.get("keep") or (r["odd"] or r["strayed"]) and b.get("keep") != "anyway":  # a result that one photo spoils would mislead what comes next
+            return r
+        with self.lock:
+            if self.version() != before:
+                raise ValueError("the files changed during the adjustment: nothing was written, ask again")
+            net.save(self.path_of_site, {"marks": r["marks"], "ties": kept["ties"]})
+            photos.save(self.path_of_site, r["photos"])
+            if r["elements"] != site["elements"]:
+                sitefile.save(self.path_of_site, {**site, "elements": r["elements"]})
+        return {"sure": len(M) - len(weak), "to_confirm": [{k: m[k] for k in ("id", "name", "margin_m", "views", "by") if k in m} for m in weak], "not_placed": [m["id"] for m in r["marks"] if "x" not in m],
+                "photos_not_placed": r["left"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
+                "doubtful": [{"photo": k, **g} for k, G in r["clicks"].items() for g in G if g["doubt"]], "version": self.version()}
+
+    def following(self, b):
+        """What to do next, the most useful first: clicks to look at again, marks to look for in photos that should show
+        them, photos to take."""
+        P, kept, site = self.sent(b)
+        g, most = Ground(site), b.get("most", 20)
+        step, e, h = g.set["advice_step_m"], site["extent"], net.held(P, kept["marks"], kept["ties"], site.get("settings"))
+        places = [(i * step, j * step) for i in range(int(e["width_m"] / step) + 1) for j in range(int(e["height_m"] / step) + 1)]
+        found = net.suggest(h, g.hides)
+        # what a photo would bring is worked out as if every click were right: good to choose the place, not to be promised
+        shots = [{**a, "gains": [{"mark": q["mark"], "margin_m": q["from_m"]} for q in a["gains"]]} for a in net.advise(h, [p for p in places if g.standable(g.at(*p))], g.hides)]
+        return {"photos_not_placed": [c["id"] for c in P if not photos.laid(c)], "doubtful": net.doubts(h), "clicks": found[:most], "more_clicks": max(0, len(found) - most), "shots": shots}
+
+    def beside(self, q):
+        """The place where a mark should be in a photo, then the same mark where it was clicked in others, all at one scale:
+        [(photo, pixel, pixels shown, radius to look in)]."""
+        P, m = photos.load(self.path_of_site), next(m for m in net.load(self.path_of_site)["marks"] if m["id"] == q["mark"])
+        c, at = next(c for c in P if c["id"] == q["photo"]), q.get("at")
+        if "x" not in m or not photos.laid(c):
+            raise ValueError("this mark or this photo has no place yet: adjust first")
+        spot, eye = (m["x"], m["y"], m["top"] if at == "top" else m["z"]), photos.eye(c)
+        far = lambda e: math.dist(spot, (e.x, e.y, e.height)) / e.focal  # metres in a pixel, there
+        way = lambda e: math.atan2(spot[1] - e.y, spot[0] - e.x)
+        others = [(photos.eye(o), o, p) for o in P if o is not c and photos.laid(o) and o.get("view") != "above" for p in o.get("marks", []) if p["mark"] == m["id"] and p.get("at") == at]
+        others.sort(key=lambda o: abs(math.remainder(way(o[0]) - way(eye), 2 * math.pi)))
+        uv, around = eye.project(*spot), float(q.get("around", 20))
+        if not uv or not (0 <= uv[0] <= c["image"][0] and 0 <= uv[1] <= c["image"][1]):
+            raise ValueError(f"{m['name']} is outside this photo")
+        wide = max(2.5, 4 * around * far(eye))  # metres shown: enough to know the place again
+        size = wide / far(eye)
+        self.looked(c, "/api/photo/" + c["id"], (uv[0] - size / 2, uv[1] - size * c["image"][1] / c["image"][0] / 2, size), mark=m["id"])
+        return [(c, uv, size, around)] + [(o, p["image"], wide / far(e), 0) for e, o, p in others[:2]]
+
+    def pair(self):
+        """What `beside` gives, drawn for the page. ?photo=ID&mark=ID[&at=top][&around=pixels]"""
+        out = []
+        for n, (o, (u, v), w, r) in enumerate(self.beside({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()})):
+            colour = "#30d158" if n else "#e6007a"
+            W, H = o["image"]
+            ring = f'<circle cx="{u}" cy="{v}" r="{r or w / 40}" fill="none" stroke="{colour}" stroke-width="{w / 200}"{" stroke-dasharray=" + chr(34) + str(w / 60) + chr(34) if r else ""}/>'
+            out.append(f'<svg x="{730 if n else 0}" y="{365 * max(0, n - 1)}" width="{355 if n else 720}" height="{355 if n else 720}" viewBox="{u - w / 2} {v - w / 2} {w} {w}" data-look="{o["id"]}"><image href="/api/photo/{o["id"]}" width="{W}" height="{H}"/>{ring}</svg>')
+        self.reply(200, f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1085 720" width="1085" height="720" font-family="sans-serif">{"".join(out)}</svg>'.encode(), "image/svg+xml")
+
+    def cameras(self):
+        """The cameras Frigate knows, with the size of the image it detects on."""
+        with urllib.request.urlopen(self.frigate.rstrip("/") + "/api/config", timeout=15) as f:
+            found = [(n, [c["detect"]["width"], c["detect"]["height"]]) for n, c in json.load(f)["cameras"].items()]
+        # The page writes these into itself: only a plain name and a real size get in.
+        return [{"name": n, "image": size} for n, size in found if re.fullmatch(r"[\w.-]+", n) and all(isinstance(v, int) and not isinstance(v, bool) and 0 < v < 20000 for v in size)]
+
+    def people(self, name):
+        """The boxes Frigate drew round the people a camera saw, whole ones: [left, top, width, height], 0 to 1."""
+        q = urllib.parse.urlencode({"camera": name, "label": "person", "limit": 300, "include_thumbnails": 0})
+        with urllib.request.urlopen(f"{self.frigate.rstrip('/')}/api/events?{q}", timeout=30) as f:
+            boxes = [(e.get("data") or {}).get("box") for e in json.load(f) if not e.get("false_positive")]
+        ok = lambda b: isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b) and b[0] > .03 and b[1] > .02 and b[0] + b[2] < .97 and b[1] + b[3] < .97
+        return [b for b in boxes if ok(b)]
+
+    def shot(self):
+        """For a script or an AI: the image of a camera, the part asked for, with a grid numbered in pixels of the
+        image and the plan drawn over it as the camera should see it. ?camera=ID [&at=moment] [&x=&y=&w= the part]
+        ?photo=ID does the same for a photo, with the marks clicked in it and where the adjustment puts them."""
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        site = sitefile.load(self.path_of_site)
+        c = next((c for c in site["cameras"] if c["id"] == q.get("camera", [""])[0]), None)
+        if "photo" in q:
+            c = next((c for c in photos.load(self.path_of_site) if c["id"] == q["photo"][0]), None)
+        at = q.get("at", [""])[0]
+        if c is None or not re.fullmatch(r"(\d+(\.\d+)?)?", at):
+            return self.reply(404, {"errors": ["not a camera of this site, or not a moment"]})
+        W, H = c["image"]
+        x, y, w = (float(q.get(k, [d])[0]) for k, d in (("x", 0), ("y", 0), ("w", W)))
+        if not (0 < w <= W * 2 and -W <= x <= 2 * W and -H <= y <= 2 * H):
+            raise ValueError("the part asked for is not in the image")
+        h, step = w * H / W, next(s for s in (5, 10, 20, 50, 100, 200, 500) if s >= w / 16 or s == 500)
+        kept = net.load(self.path_of_site)["marks"]
+        name, seen, u = urllib.parse.quote(c.get("frigate", c["id"])), view(site, c, photos.relief(kept)), w / 640
+        href = "/api/photo/" + c["id"] if "photo" in q else "/api/frigate/" + name + ".jpg" + ("?at=" + at if at else "")
+        self.looked(c, href, (x, y, w))
+        line = lambda P, colour, more="": f'<polyline points="{" ".join(f"{a},{b}" for a, b in P)}" fill="none" stroke="{colour}" stroke-width="{1.5 * u}"{more}/>'
+        out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="1280" height="{round(1280 * H / W)}" font-family="sans-serif" font-size="{9 * u}">',
+               f'<image href="{href}" width="{W}" height="{H}"/>']
+        out += [line(p["points"], SEEN[p["does"]], ' stroke-opacity=".85"') for p in seen["plan"]]
+        out += [line(L, "#00e5ff") for L in seen["lines"]] + [f'<circle cx="{a}" cy="{b}" r="{2.5 * u}" fill="#00e5ff"/>' for L in c.get("lines", []) for a, b in L]
+        for n, p in enumerate(c.get("points", [])):  # yellow: where it was clicked; pink: where the fit puts it
+            a, b = p["image"]
+            if n < len(seen["points"]) and seen["points"][n]:
+                out.append(line([p["image"], seen["points"][n]], "#e6007a"))
+            out.append(f'<circle cx="{a}" cy="{b}" r="{4 * u}" fill="#ffd400" stroke="#000" stroke-width="{.5 * u}"/><text x="{a + 5 * u}" y="{b - 5 * u}" fill="#ffd400" stroke="#000" stroke-width="{.4 * u}" paint-order="stroke">{n + 1}</text>')
+        if c.get("marks"):  # green: where it was clicked; pink: where the adjustment puts it
+            for p in net.seen(c, kept, site.get("settings")):
+                (a, b), said = p["image"], " ".join([p["mark"], p.get("at", ""), f"{p['cm']} cm" if "cm" in p else ""])
+                out += [line([p["image"], p["seen"]], "#e6007a")] if p["seen"] else []
+                out.append(f'<circle cx="{a}" cy="{b}" r="{3 * u}" fill="#30d158" stroke="#000" stroke-width="{.5 * u}"/><text x="{a + 5 * u}" y="{b - 5 * u}" fill="#30d158" stroke="#000" stroke-width="{.4 * u}" paint-order="stroke">{said}</text>')
+        for g in range(int(x // step) * step, int(x + w) + 1, step):
+            out.append(f'<line x1="{g}" y1="{y}" x2="{g}" y2="{y + h}" stroke="#fff" stroke-opacity=".3" stroke-width="{.5 * u}"/><text x="{g + u}" y="{y + 10 * u}" fill="#fff" stroke="#000" stroke-width="{.4 * u}" paint-order="stroke">{g}</text>')
+        for g in range(int(y // step) * step, int(y + h) + 1, step):
+            out.append(f'<line x1="{x}" y1="{g}" x2="{x + w}" y2="{g}" stroke="#fff" stroke-opacity=".3" stroke-width="{.5 * u}"/><text x="{x + u}" y="{g - u}" fill="#fff" stroke="#000" stroke-width="{.4 * u}" paint-order="stroke">{g}</text>')
+        self.reply(200, "".join(out).encode() + b"</svg>", "image/svg+xml")
+
+    def image(self):
+        """An image of one camera of Frigate: the latest, or the one recorded at a moment (?at=seconds since 1970).
+        /recorded gives the moments Frigate recorded, for a timeline: it only records when something moves."""
+        m = re.fullmatch(r"/api/frigate/([^/?]+)(\.jpg|/recorded)(\?at=\d+(\.\d+)?)?", urllib.parse.unquote(self.path))
+        if not m or m[1] not in [c["name"] for c in self.cameras()] or (m[2] == "/recorded" and m[3]):
+            return self.reply(404, {"errors": ["not a camera of Frigate, or not a moment"]})
+        name, at = m[1], m[3] or ""
+        if m[2] == "/recorded":
+            now = time.time()
+            with urllib.request.urlopen(f"{self.frigate.rstrip('/')}/api/{name}/recordings?after={now - 30 * 86400}&before={now}", timeout=60) as f:
+                spans = []
+                for seg in sorted(json.load(f), key=lambda seg: seg["start_time"]):
+                    if spans and seg["start_time"] - spans[-1][1] < 90:  # pieces a few seconds apart are one moment
+                        spans[-1][1] = max(spans[-1][1], seg["end_time"])
+                    else:
+                        spans.append([seg["start_time"], seg["end_time"]])
+            return self.reply(200, {"spans": spans})
+        path = f"/api/{name}/recordings/{at[4:]}/snapshot.jpg" if at else f"/api/{name}/latest.jpg"
+        with urllib.request.urlopen(self.frigate.rstrip("/") + path, timeout=30) as f:
+            self.reply(200, f.read(), "image/jpeg")
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code, body, kind="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def local(self):
+        # A page of another site must not reach this one through a name that resolves here.
+        if self.headers.get("Host", "").rsplit(":", 1)[0] in LOCAL:
+            return True
+        self.reply(403, {"errors": ["open the editor at http://127.0.0.1"]})
+
+    def body(self):
+        # Asking for JSON makes a browser refuse a request sent by another site's page.
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self.reply(415, {"errors": ["JSON expected"]})
+        try:
+            return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        except ValueError:
+            return self.reply(400, {"errors": ["not JSON"]})
+
+    def sent(self, b):
+        """The photos, the marks and the site of a request; what is not sent is read from the files."""
+        P = b.get("photos") if "photos" in b else photos.load(self.path_of_site)
+        kept = {k: b[k] for k in ("marks", "ties")} if "marks" in b else net.load(self.path_of_site)
+        site = b.get("site") or (sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else sitefile.EMPTY)
+        if e := sitefile.errors(site) or photos.errors(P) or net.errors(kept, P):
+            raise ValueError("; ".join(e))
+        return P, kept, site
+
+    def do_GET(self):
+        if not self.local():
+            return
+        if self.path == "/":
+            self.reply(200, PAGE.read_bytes(), "text/html")
+        elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
+            try:
+                after = int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("after", ["0"])[0])
+                self.reply(200, {"version": self.version(), "busy": len(self.busy) > 0, "pillow": PILLOW, "looks": [n for n in self.looks if n["n"] > after]})
+            except ValueError as e:
+                self.reply(400, {"errors": [str(e)]})
+        elif self.path.startswith(("/api/shot.svg", "/api/pair.svg")):
+            try:
+                self.shot() if self.path.startswith("/api/shot") else self.pair()
+            except (OSError, KeyError, ValueError, StopIteration) as e:
+                self.reply(400, {"errors": [str(e) or type(e).__name__]})
+        elif self.path.startswith("/api/frigate"):
+            try:
+                if self.path == "/api/frigate":
+                    self.reply(200, {"cameras": self.cameras() if self.frigate else []})
+                elif self.frigate:
+                    self.image()
+                else:
+                    self.reply(404, {"errors": ["the editor was started without Frigate"]})
+            except (OSError, KeyError, ValueError) as e:
+                self.reply(502, {"errors": [f"Frigate does not answer: {e}"]})
+        elif self.path == "/api/photos":
+            try:
+                self.reply(200, {"photos": photos.load(self.path_of_site)})
+            except (OSError, ValueError) as e:
+                self.reply(400, {"errors": [str(e)]})
+        elif self.path == "/api/marks":
+            try:
+                self.reply(200, net.load(self.path_of_site))
+            except (OSError, ValueError) as e:
+                self.reply(400, {"errors": [str(e)]})
+        elif self.path.startswith("/api/photo/"):
+            self.photo()
+        elif self.path == "/api/site":
+            p = self.path_of_site
+            self.reply(200, {"file": os.path.basename(p), "site": sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY})
+        else:
+            self.reply(404, {"errors": ["not found"]})
+
+    def do_POST(self):
+        if not self.local() or (b := self.body()) is None:
+            return
+        if self.path == "/mcp":
+            r = ai.answer(self, b)
+            return self.reply(200, r) if r else self.reply(202, b"")
+        try:
+            if self.path == "/api/check":
+                self.reply(200, check(b))
+            elif self.path == "/api/fit":
+                seen = []
+                if self.frigate:  # the people Frigate saw help: near or far, they must come out as tall
+                    try:
+                        seen = self.people(b["camera"].get("frigate", b["camera"]["id"]))
+                    except OSError:
+                        pass  # Frigate away: the points alone
+                s = {**sitefile.SETTINGS, **b.get("settings", {})}
+                camera, errors = fit(b["camera"], b["points"], people=seen, person_height_m=s["person_height_m"], reach_m=s["camera_move_m"])
+                self.reply(200, {"camera": camera, "errors_m": errors, "people": len(seen)})
+            elif self.path == "/api/view":
+                if e := sitefile.errors(b["site"]) or (photos.errors([b["photo"]]) if "photo" in b else []):
+                    return self.reply(400, {"errors": e})
+                if e := net.errors({"marks": b.get("marks", [])}):
+                    return self.reply(400, {"errors": e})
+                height = photos.relief(b.get("marks", []))
+                r = view(b["site"], b["photo"] if "photo" in b else next(c for c in b["site"]["cameras"] if c["id"] == b["camera"]), height)
+                if "photo" in b:
+                    r["marks"] = net.seen(b["photo"], b.get("marks", []), b["site"].get("settings"))
+                self.reply(200, r)
+            elif self.path == "/api/locate":
+                if e := photos.errors([b["photo"]]):
+                    return self.reply(400, {"errors": e})
+                self.reply(200, photos.locate(b["photo"], b.get("settings")))
+            elif self.path == "/api/adjust":  # what is not sent is read from the files
+                self.reply(200, self.long(self.adjust, b))
+            elif self.path == "/api/next":
+                self.reply(200, self.long(self.following, b))
+            elif self.path == "/api/outlines":
+                self.reply(200, net.outlines(b["geojson"], b["origin"], b["name"], b["sure_m"]))
+            elif self.path == "/api/aerial":
+                site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else sitefile.EMPTY
+                self.reply(200, net.aerial(b["image"], b["where"], b["origin"], b["sure_m"], b.get("extent") or site["extent"], b.get("shrunk", 1)))
+            elif self.path == "/api/heights":  # a survey of the ground, kept for the adjustment; without `grid`, taken off
+                site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else sitefile.EMPTY
+                g = net.survey(b["grid"], b["origin"], site["extent"], b.get("zero")) if b.get("grid") else None
+                net.keep_heights(self.path_of_site, g)
+                Z = [v - g["zero"] for r in g["rows"] for v in r if v is not None] if g else []
+                self.reply(200, {"heights": g and {"lowest_m": round(min(Z), 2), "highest_m": round(max(Z), 2), "step_m": g["step_m"], "zero": g["zero"]}})
+            elif self.path == "/api/spots":
+                if e := photos.errors([b["photo"]]) or net.errors({"marks": b.get("marks", [])}):
+                    return self.reply(400, {"errors": e})
+                if not photos.laid(b["photo"]):
+                    return self.reply(400, {"errors": ["not fitted yet"]})
+                self.reply(200, {"points": photos.spots(b["photo"], b["pixels"], b.get("marks", []), b.get("settings"))})
+            elif self.path == "/api/lay":  # a photo, or a camera of the site
+                if e := sitefile.errors(b["site"]) or (photos.errors([b["photo"]]) if "photo" in b else []) or net.errors({"marks": b.get("marks", [])}):
+                    return self.reply(400, {"errors": e})
+                c = b["photo"] if "photo" in b else next(c for c in b["site"]["cameras"] if c["id"] == b["camera"])
+                if not photos.laid(c):
+                    return self.reply(400, {"errors": ["not fitted yet"]})
+                self.reply(200, photos.lay(c, b["site"]["extent"], b["site"].get("settings"), photos.relief(b.get("marks", []))))
+            elif self.path == "/api/lens":
+                self.reply(200, self.long(self.settle, b))
+            elif self.path == "/api/straighten":
+                self.reply(200, lens.straighten(b["lines"], b["image"], b.get("lens"), b.get("focal_px", 0), b.get("centre")))
+            elif self.path == "/api/ways":
+                if e := sitefile.errors(b["site"]):
+                    return self.reply(400, {"errors": e})
+                self.reply(200, {"ways": Ground(b["site"]).between(b["a"], b["b"])})
+            else:
+                self.reply(404, {"errors": ["not found"]})
+        except (KeyError, TypeError, ValueError, StopIteration) as e:
+            self.reply(400, {"errors": [str(e) or type(e).__name__]})
+
+    def photo(self, data=None):
+        """An image laid on the plan: read, or written when data is given. Its name is its identifier, nothing else."""
+        m = re.fullmatch(r"/api/photo/([\w-]{1,60})", self.path)
+        if not m:
+            return self.reply(404, {"errors": ["not a photo"]})
+        path = os.path.join(photos.folder(self.path_of_site), m[1])
+        kind = lambda d: next((k for k, start in PICTURES.items() if d.startswith(start)), None)
+        if data is not None:
+            if not kind(data):
+                return self.reply(415, {"errors": ["a photo is a JPEG or a PNG"]})
+            told = {}
+            if PILLOW:
+                try:
+                    im, told = lens.read(io.BytesIO(data))
+                except ValueError:
+                    return self.reply(415, {"errors": ["this photo cannot be read"]})
+                f = io.BytesIO()
+                im.save(f, "JPEG", quality=95)
+                data, told["image"] = f.getvalue(), list(im.size)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            return self.reply(200, {"errors": [], **told})
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            return self.reply(404, {"errors": ["not a photo"]})
+        self.reply(200, data, kind(data) or "application/octet-stream")
+
+    def do_PUT(self):
+        if not self.local():
+            return
+        if self.path.startswith("/api/photo/"):  # an image type makes a browser refuse a request sent by another site's page
+            size = int(self.headers.get("Content-Length", 0))
+            if self.headers.get("Content-Type") not in PICTURES or size > PICTURE_BYTES:
+                return self.reply(415, {"errors": ["a photo is a JPEG or a PNG, of 50 MB at most"]})
+            return self.photo(self.rfile.read(size))
+        if (b := self.body()) is None:
+            return
+        save = {"/api/photos": photos.save, "/api/marks": net.save, "/api/site": sitefile.save}.get(self.path)
+        if not save:
+            return self.reply(404, {"errors": ["not found"]})
+        with self.lock:
+            if self.headers.get("If-Match", self.version()) != self.version():
+                return self.reply(412, {"errors": ["the files were changed meanwhile by someone else: read them again"]})
+            try:
+                save(self.path_of_site, b)
+            except (TypeError, ValueError) as e:
+                return self.reply(400, {"errors": str(e).split("; ")})
+            self.reply(200, {"errors": [], "version": self.version()})
+
+
+class Remote(Handler):
+    """The tools of an AI for a caller on another machine: a token, one folder of files, and no page."""
+    tokens, within, timeout = (), 60, 60  # an answer is given within this many seconds: what stands between often cuts a longer one
+    jobs, pool, at_once = None, None, 4  # calculations a caller can have running
+
+    def local(self):
+        return bool(self.reply(404, {"errors": ["not found"]}))
+
+    def do_GET(self):
+        self.reply(200, {"status": "ok"}) if self.path == "/health" else self.reply(405 if self.path == "/mcp" else 404, {"errors": ["not here"]})
+
+    def do_POST(self):
+        said = self.headers.get("Authorization", "").encode()
+        self.caller = max((n for n, t in enumerate(self.tokens) if hmac.compare_digest(said, b"Bearer " + t.encode())), default=None)
+        if self.caller is None:
+            return self.reply(401, {"errors": ["a token is needed"]})
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            size = -1
+        if self.path != "/mcp" or not 0 <= size <= 2_000_000:
+            return self.reply(404 if self.path != "/mcp" else 413, {"errors": ["not here, or too large"]})
+        if (b := self.body()) is not None:
+            r = ai.answer(self, b)
+            self.reply(200, r) if r else self.reply(202, b"")
+
+    def timely(self, name, asked, work):
+        """A long calculation goes on when its answer would come too late: the same call, made again
+        by the same caller, gives it."""
+        key = self.caller, name, json.dumps(asked, sort_keys=True)
+        with self.lock:
+            if not (job := self.jobs.get(key)):
+                mine = [k for k in self.jobs if k[0] == self.caller]
+                if sum(not self.jobs[k].done() for k in mine) >= self.at_once:
+                    raise ValueError(f"{self.at_once} calculations are still running: call one of them again for its answer first")
+                for k in [k for k in mine if self.jobs[k].done()][:-self.at_once]:  # answers nobody came back for
+                    del self.jobs[k]
+                job = self.jobs[key] = self.pool.submit(work)
+        try:
+            return job.result(self.within)
+        except concurrent.futures.TimeoutError:
+            if job.done():  # just finished, or the tool's own error
+                return job.result()
+            return [{"running": True, "then": f"still calculating: call {name} again, the same way, for its answer"}]
+        finally:
+            with self.lock:
+                if job.done() and self.jobs.get(key) is job:
+                    del self.jobs[key]
+
+
+def server(path, port=8377, frigate=None):
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "lock": threading.Lock(), "looks": [], "busy": []}))
+
+
+def remote(local, host, port, tokens, files, within=60):
+    """Beside the editor `local`, the same work given to an AI elsewhere."""
+    if not tokens or not all(len(t) >= 20 for t in tokens):
+        raise ValueError("a token of 20 characters or more is needed for each caller")
+    if not files or not os.path.isdir(files):
+        raise ValueError("the folder of the files the AI can read is needed (--files)")
+    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "within": within, "jobs": {}, "pool": concurrent.futures.ThreadPoolExecutor(Remote.at_once)}))

@@ -1,0 +1,127 @@
+"""Pinhole model of a camera over flat ground: from a point of the image to the ground, and back.
+A wide lens bends the image towards its edges: `distortion` moves each point along its line to the centre of the image,
+dividing its distance to the centre by 1 - distortion × that distance squared (in half image widths): the division
+model, which holds to the edges of a wide lens where a plain square term folds the image. 0 for a perfect lens,
+negative for the usual barrel.
+Many wide cameras straighten their own lens another way and give an image drawn on a cylinder: upright things stay
+straight, level ones bow. `lens: "cylinder"` says so; the radius of the cylinder is the focal length.
+`lens: "fisheye"` is for a lens that draws angles, not places: as far from the centre as the thing is off the axis.
+It is measured on the image alone, before anything else: straight things must be straight (`straighten`).
+
+Frame of a site: metres, x to the right, y down the plan; yaw 0 points up the plan, clockwise.
+"""
+import math
+
+
+class Camera:
+    def __init__(self, c):
+        self.x, self.y, (self.W, self.H) = c["x"], c["y"], c["image"]
+        self.focal, self.height, self.bend = c["focal_px"], c["height_m"], c.get("distortion", 0)
+        self.cu, self.cv = c.get("centre") or (self.W / 2, self.H / 2)  # elsewhere than in the middle once an image is cropped
+        self.tube = curve(c.get("lens"), self.focal)
+        self.known = c.get("points") or ()
+        self._errors = None
+        a, b, self.roll = (math.radians(c[k]) for k in ("yaw_deg", "pitch_deg", "roll_deg"))
+        self.fwd = (math.sin(a) * math.cos(b), -math.cos(a) * math.cos(b), -math.sin(b))
+        self.right = (math.cos(a), math.sin(a), 0)
+        self.down = (-math.sin(a) * math.sin(b), math.cos(a) * math.sin(b), -math.cos(b))  # down the image
+
+    def project(self, x, y, z=0):
+        """Pixel of a point of the site at height z, or None behind the camera."""
+        d = (x - self.x, y - self.y, z - self.height)
+        f, r, w = (sum(i * j for i, j in zip(d, v)) for v in (self.fwd, self.right, self.down))
+        if f < .05:
+            return None
+        u, v = self.focal * r / f, self.focal * w / f
+        c, s = math.cos(self.roll), math.sin(self.roll)
+        if (uv := bent(u * c - v * s, u * s + v * c, self.bend, self.W, self.tube)) is None:  # the lens is the sensor's: after the roll
+            return None
+        return self.cu + uv[0], self.cv + uv[1]
+
+    def ground(self, u, v, z=0):
+        """Point of the site seen at a pixel, at height z: (x, y, distance in metres), or None at or above the horizon."""
+        d = self._sight(u, v)
+        if d[2] >= 0:
+            return None
+        t = (z - self.height) / d[2]
+        return self.x + t * d[0], self.y + t * d[1], t * math.hypot(d[0], d[1])
+
+    def place(self, u, v, most, spread=0):
+        """The place seen at a pixel, the error of the camera near there taken off: (x, y, distance) or None.
+
+        At each of its known points the camera errs by a known amount: where it puts the point, less where the point
+        is. A person seen near them carries nearly the same error: the mean of those errors, each weighing as the
+        inverse square of its distance in the image, capped at `most` metres (0: none taken off). A known point is itself
+        clicked and drawn to within a few decimetres: `spread`, a share of the width of the image, blends the points
+        closer than that, so that the error of one click is not carried whole onto the people next to it. The plan stays as
+        it is: only the reading of the camera is set right, place by place."""
+        p = self.ground(u, v)
+        if p is None or not most or not self.known:
+            return p
+        if self._errors is None:  # once for the camera: where it puts each known point, less where the point is
+            at = [(q, self.ground(*q["image"])) for q in self.known]
+            self._errors = [(*q["image"], a[0] - q["ground"][0], a[1] - q["ground"][1]) for q, a in at if a]
+        ex = ey = w = 0
+        for qu, qv, dx, dy in self._errors:
+            k = 1 / ((qu - u) ** 2 + (qv - v) ** 2 + (spread * self.W) ** 2 + 1)
+            ex, ey, w = ex + k * dx, ey + k * dy, w + k
+        if not w:
+            return p
+        ex, ey = ex / w, ey / w
+        big = math.hypot(ex, ey) / most
+        if big > 1:
+            ex, ey = ex / big, ey / big
+        x, y = p[0] - ex, p[1] - ey
+        return x, y, math.hypot(x - self.x, y - self.y)
+
+    def _sight(self, u, v):
+        """The direction, in the site, of what is seen at a pixel."""
+        u, v = unbent(u - self.cu, v - self.cv, self.bend, self.W, self.tube)
+        c, s = math.cos(self.roll), math.sin(self.roll)
+        u, v = u * c + v * s, -u * s + v * c
+        return [self.focal * self.fwd[i] + u * self.right[i] + v * self.down[i] for i in range(3)]
+
+    @property
+    def field_deg(self):
+        """How wide the camera sees, on the plan: between the two sides of its image, whatever its lens and its tilt."""
+        wide = 0
+        for v in (0, self.H / 2, self.H):
+            (lx, ly, _), (rx, ry, _) = self._sight(0, v), self._sight(self.W, v)
+            wide = max(wide, abs(math.degrees(math.atan2(lx * ry - ly * rx, lx * rx + ly * ry))))
+        return wide
+
+
+def curve(lens, focal):
+    """What `bent` needs to know of a lens: the radius of its cylinder, less the focal length of a fisheye, 0 when flat."""
+    return {"cylinder": focal, "fisheye": -focal}.get(lens, 0)
+
+
+def bent(u, v, bend, W, tube=0):
+    """Where this lens draws what a perfect one would draw at (u, v) from the centre of the image, or None so far off
+    the axis that this model of the lens folds back on itself: not in the image. tube: see `curve`."""
+    k = 1 - bend * (u * u + v * v) / (W / 2) ** 2
+    if not .2 < k < 2:
+        return None
+    u, v = u / k, v / k
+    if tube > 0:
+        a = math.atan(u / tube)
+        u, v = tube * a, v * math.cos(a)
+    elif tube and (r := math.hypot(u, v)):
+        k = -tube * math.atan(r / -tube) / r
+        u, v = u * k, v * k
+    return u, v
+
+
+def unbent(u, v, bend, W, tube=0):
+    """The place, from the centre of the image, where a perfect lens would draw what this lens draws at (u, v)."""
+    if tube > 0:
+        a = max(-1.5, min(1.5, u / tube))  # past a quarter turn the cylinder shows nothing
+        u, v = tube * math.tan(a), v / math.cos(a)
+    elif tube and (r := math.hypot(u, v)):
+        k = -tube * math.tan(min(1.5, r / -tube)) / r
+        u, v = u * k, v * k
+    q = bend * (u * u + v * v) / (W / 2) ** 2
+    if not q:
+        return u, v
+    k = (math.sqrt(max(0, 1 + 4 * q)) - 1) / (2 * q)  # the way back of r / (1 - bend r²), a quadratic
+    return u * k, v * k

@@ -1,0 +1,450 @@
+"""Where a person can walk on a site, what each camera sees of it, and the likely ways between two points.
+
+The site as a grid. Cell values: 0 free, 1 can be stepped over, 2 blocked.
+"""
+import heapq
+from array import array
+import math
+
+from .camera import Camera
+from .site import SETTINGS, fitted
+from .walk import model, nearest, outline
+
+
+class Ground:
+    def __init__(self, site):
+        self.site, m = site, model(site)
+        self.made, self.places, self.problems = m["made"], m["places"], m["problems"]
+        self.set = s = {**SETTINGS, **site.get("settings", {})}
+        self.step = st = s["step_m"]
+        r = s["person_radius_m"]
+        self.w, self.h = math.ceil(site["extent"]["width_m"] / st), math.ceil(site["extent"]["height_m"] / st)
+        self.c = bytearray(self.w * self.h)
+        self.opaque = bytearray(self.w * self.h)
+        # How tall what stands on each cell is: it hides the feet of who is behind, and the whole person when taller.
+        self.tall = array("f", bytes(4 * self.w * self.h))
+        does = {e["id"]: e for e in site["elements"]}
+        # What hides the view is as tall as needed to hide it all, unless it says its height; what is seen past is low.
+        high = lambda o: does.get(o["id"], {}).get("height_m", s.get(f'height_{does[o["id"]]["does"]}_m', 0) if o["see_through"] and o["id"] in does else 0 if o["see_through"] else math.inf)
+        for o in m["objects"]:
+            P = o["points"]
+            v, grow = (1, 0) if o["kind"] == "step_over" else (2, r)
+            up = high(o)
+            for k in self.filled(P):
+                if self.c[k] < v:
+                    self.c[k] = v
+                if not o["see_through"]:
+                    self.opaque[k] = 1
+                if self.tall[k] < up:
+                    self.tall[k] = up
+            if grow:
+                for part in zip(P, P[1:] + P[:1]):
+                    for k, d in self.along(part, grow):
+                        if d < grow and self.c[k] < v:
+                            self.c[k] = v
+        solid = bytes(self.c)
+        for b in m["barriers"]:
+            t = b["thickness_m"] / 2
+            v, grow = (1, max(t, st * .75)) if b["kind"] == "step_over" else (2, t + r)
+            for part in zip(b["points"], b["points"][1:]):
+                for k, d in self.along(part, max(grow, st)):
+                    if d < grow and self.c[k] < v:
+                        self.c[k] = v
+                    if not b["see_through"] and d < max(t, st * .75):  # a mesh hides nothing, however tall
+                        self.opaque[k] = 1
+                        self.tall[k] = max(self.tall[k], high(b))
+        # A passage opens the barriers it crosses, never the objects.
+        self.passages = m["passages"]
+        self.door = {}
+        for j, p in enumerate(self.passages):
+            a = math.radians(p["angle_deg"])
+            l = max(st, p["width_m"] / 2 - r)
+            e = s["passage_depth_m"]
+            for k in self.box([(p["x"] - l - e, p["y"] - l - e), (p["x"] + l + e, p["y"] + l + e)], 0):
+                x, y = self.xy(k)
+                along = (x - p["x"]) * math.cos(a) + (y - p["y"]) * math.sin(a)
+                across = -(x - p["x"]) * math.sin(a) + (y - p["y"]) * math.cos(a)
+                if abs(along) <= l and abs(across) <= e:
+                    self.c[k] = solid[k]
+                    if abs(across) <= st:
+                        self.door[k] = j
+        # What can carry a camera: the lines and the edges of the areas that hide the view, with half their thickness.
+        self.walls = [(b["points"], b["thickness_m"] / 2) for b in m["barriers"] if not b["see_through"]]
+        self.walls += [(o["points"] + o["points"][:1], 0) for o in m["objects"] if not o["see_through"]]
+        self._cache = {}
+        self.indoors = {p["id"] for p in self.places if p["indoors"]}
+        # Who goes in a home, or away through a gate to a space beyond the grounds, is no longer followed.
+        self.homes = {p["id"] for p in self.places if p.get("home") or p.get("away")}
+        self.away = {p["id"] for p in self.places if p.get("away")}  # beyond the grounds: seen there, a person left
+        self.tells = {}  # for each camera, the spaces beyond the grounds it can tell of: those it sees a gate to
+        # Where what stands comes and goes (parked cars), and a little around: people come and leave with it.
+        self.parked = {}
+        for e in site["elements"]:
+            if e["does"] == "movable":
+                P = outline(e["shape"])
+                self.parked.update({k: e["id"] for k in self.filled(P)})
+                for part in zip(P, P[1:] + P[:1]):
+                    self.parked.update({k: e["id"] for k, d in self.along(part, s["vehicle_reach_m"]) if d <= s["vehicle_reach_m"]})
+        self._zones()
+        self._views()
+
+    def xy(self, k):
+        return (k % self.w + .5) * self.step, (k // self.w + .5) * self.step
+
+    def at(self, x, y):
+        """Cell of a point, or -1 outside the site."""
+        i, j = int(x // self.step), int(y // self.step)
+        return j * self.w + i if 0 <= i < self.w and 0 <= j < self.h else -1
+
+    def box(self, P, m):
+        X, Y = [p[0] for p in P], [p[1] for p in P]
+        f = lambda v, n: max(0, min(n - 1, int(v / self.step)))
+        for j in range(f(min(Y) - m, self.h), f(max(Y) + m, self.h) + 1):
+            for i in range(f(min(X) - m, self.w), f(max(X) + m, self.w) + 1):
+                yield j * self.w + i
+
+    def filled(self, P):
+        """The cells whose centre is inside a shape, row by row: much faster than asking each cell."""
+        st = self.step
+        Y = [p[1] for p in P]
+        for j in range(max(0, int(min(Y) / st - .5)), min(self.h - 1, int(max(Y) / st)) + 1):
+            y = (j + .5) * st
+            X = sorted((x2 - x1) * (y - y1) / (y2 - y1) + x1 for (x1, y1), (x2, y2) in zip(P, P[1:] + P[:1]) if (y1 > y) != (y2 > y))
+            for x1, x2 in zip(X[::2], X[1::2]):
+                yield from range(j * self.w + max(0, math.ceil(x1 / st - .5)), j * self.w + min(self.w - 1, math.ceil(x2 / st - .5) - 1) + 1)
+
+    def along(self, part, m):
+        """The cells within a margin of one piece of a line, and how far each is from it.
+        Piece by piece: the box of a long line would cover the whole grid."""
+        (x1, y1), (x2, y2) = part
+        dx, dy = x2 - x1, y2 - y1
+        l = dx * dx + dy * dy or 1
+        for k in self.box(part, m):
+            x, y = self.xy(k)
+            q = max(0, min(1, ((x - x1) * dx + (y - y1) * dy) / l))
+            yield k, math.hypot(x - x1 - q * dx, y - y1 - q * dy)
+
+    def standable(self, k):
+        return 0 <= k < len(self.c) and self.c[k] < 2 and k not in self.door
+
+    def free(self, x, y, reach=2.0, seen_by=None):
+        """Closest cell a person can stand on, or None: a measured position is often a little inside a wall.
+
+        seen_by: a camera id. Near a door or a wall, the closest free place can be on the wrong side:
+        the closest one this camera really sees is the right one. And closest is counted as that camera errs: little
+        across its line of sight, more along it.
+        """
+        good = lambda k: self.standable(k) and (seen_by is None or seen_by in self.seen.get(k, ()))
+        a = self.at(x, y)
+        if good(a):
+            return a
+        # A camera is surer of the direction of a person than of their distance: one pixel is worth that much more
+        # along its line of sight as the person is far, in heights of the camera. A place moved along that line
+        # counts for that much less than one moved across it.
+        ux = uy = 0
+        far = 1
+        c = next((c for c in self.site["cameras"] if c["id"] == seen_by), None) if seen_by else None
+        if c and fitted(c):
+            ex, ey = self._eye(c)
+            d = math.hypot(x - ex, y - ey)
+            if d > 0:
+                ux, uy, far = (x - ex) / d, (y - ey) / d, max(1, d / c["height_m"])
+        best = None
+        for k in self.box([(x, y)], reach):
+            if good(k):
+                px, py = self.xy(k)
+                dx, dy = px - x, py - y
+                if math.hypot(dx, dy) <= reach:
+                    cost = math.hypot((dx * ux + dy * uy) / far, dx * uy - dy * ux) if far > 1 else math.hypot(dx, dy)
+                    if best is None or cost < best[0]:
+                        best = cost, k
+        return best and best[1]
+
+    def _zones(self):
+        """Places separated by passages: doors shut, then flood fill from the point of each place."""
+        self.zone = {}
+        known = {p["id"] for p in self.problems}
+        names = {p["id"]: p["name"] for p in self.places}
+        side = self.set["passage_side_m"]
+        for p in self.places:
+            k = self.free(p["x"], p["y"])
+            if k is None:
+                self.problems.append({"id": p["id"], "en": f"{p['name']}: nowhere to stand in this space", "fr": f"{p['name']} : nulle part où se tenir dans cet espace"})
+                continue
+            if k in self.zone:
+                o = names[self.zone[k]]
+                self.problems.append({"id": p["id"], "en": f"{p['name']} is open to {o}: a line has a gap", "fr": f"{p['name']} communique avec {o} : une ligne a un trou"})
+                continue
+            todo = [k]
+            self.zone[k] = p["id"]
+            while todo:
+                k = todo.pop()
+                for q in (k - 1, k + 1, k - self.w, k + self.w):
+                    if abs(q % self.w - k % self.w) <= 1 and self.standable(q) and q not in self.zone:
+                        self.zone[q] = p["id"]
+                        todo.append(q)
+        for p in self.passages:
+            a = math.radians(p["angle_deg"])
+            p["joins"], p["sides"] = [], []
+            for s in (-1, 1):
+                k = self.free(p["x"] - s * side * math.sin(a), p["y"] + s * side * math.cos(a), .5)
+                p["joins"].append(self.zone.get(k))
+                p["sides"].append(None if k is None else [round(v, 2) for v in self.xy(k)])
+            if p["id"] not in known and (None in p["joins"] or p["joins"][0] == p["joins"][1]):
+                a, b = (names.get(z, "?") for z in p["joins"])
+                self.problems.append({"id": p["id"], "en": f"{p['name']} does not join two named spaces: {a} and {b}", "fr": f"{p['name']} ne relie pas deux espaces nommés : {a} et {b}"})
+
+    def _eye(self, c, reach="camera_reach_m", clearance="camera_clearance_m"):
+        """Where a camera looks from. Drawn on the wall that carries it, it would look from inside the wall:
+        a real one stands out of it, on the side it looks at, and sees along the wall too."""
+        out = self.set[clearance]
+        d, x, y, angle, t = min(((*nearest(P, c["x"], c["y"]), t) for P, t in self.walls), default=(1e9, 0, 0, 0, 0))
+        if d > self.set[reach]:
+            return c["x"], c["y"]
+        a, yaw = math.radians(angle), math.radians(c["yaw_deg"])
+        side = 1 if -math.sin(a) * math.sin(yaw) - math.cos(a) * math.cos(yaw) >= 0 else -1
+        return x - side * math.sin(a) * (t + out), y + side * math.cos(a) * (t + out)
+
+    def hides(self, c, x, y, z=0):
+        """Whether something of the plan stands between a camera and a point at height z: taller, where the line of
+        sight passes, than that line. The feet of a person (z = 0) behind a crate are hidden while the person is seen."""
+        cx, cy = c["x"], c["y"]
+        # The image is fitted from where the camera is drawn: the line of sight starts there, and is moved out only as
+        # far as it takes to clear the wall that carries the camera. A place behind that wall is looked at from in front.
+        ox, oy = (e - v for e, v in zip(self._eye(c), (cx, cy)))
+        clears = max(1, ((x - cx) * ox + (y - cy) * oy) / (ox * ox + oy * oy or 1))
+        d, up = math.hypot(x - cx, y - cy), c["height_m"]
+        q = self.step
+        while q < d - 2 * self.set["person_radius_m"]:  # what the person stands against does not hide them
+            out = max(0, 1 - q / d * clears)
+            k = self.at(cx + (x - cx) * q / d + ox * out, cy + (y - cy) * q / d + oy * out)
+            if k >= 0 and self.tall[k] > up + (z - up) * q / d:
+                return True
+            q += self.step * .7
+        return False
+
+    def _views(self):
+        """The ground on which each fitted camera sees a person: its field, less what something taller than the line
+        of sight to their head hides. Behind a low thing the person is seen; behind a wall, not."""
+        self.seen = {}
+        self.clear = set()  # the ground a camera sees otherwise than through a building (a glazed corner): there, people are not missed
+        self.sees = {}
+        built = {k for e in self.site["elements"] if e["does"] == "enclosed" for k in self.filled(outline(e["shape"]))}  # walls and all
+        for c in self.site["cameras"]:
+            if not fitted(c):
+                continue
+            cam = Camera(c)
+            half, tall = cam.field_deg / 2, self.set["person_height_m"]
+            # In the image: the feet or the head of a person standing there. Under a camera and beside its image, neither.
+            shown = lambda p: p is not None and 0 <= p[0] <= cam.W and 0 <= p[1] <= cam.H
+            x, y = self._eye(c)
+            over = c["height_m"] - self.set["person_height_m"]  # how far the camera is above a head
+            P = [[round(x, 2), round(y, 2)]]
+            for d in range(int(-half * 4), int(half * 4) + 1):
+                a = math.radians(c["yaw_deg"] + d / 4)
+                s, t, q = math.sin(a), -math.cos(a), self.step * .7
+                through = False
+                edge, low = None, math.inf  # where the view first stops, for the drawing; the lowest line of sight left open
+                while q < c["range_m"]:
+                    k = self.at(x + s * q, y + t * q)
+                    if k < 0:
+                        break
+                    through = through or k in built
+                    if self.opaque[k]:
+                        edge = edge or q
+                    elif over / q <= low and (shown(cam.project(*self.xy(k))) or shown(cam.project(*self.xy(k), tall))):
+                        self.seen.setdefault(k, set()).add(c["id"])
+                        if not through:
+                            self.clear.add(k)
+                    if self.tall[k]:
+                        low = min(low, (c["height_m"] - self.tall[k]) / q)
+                        if low <= 0:  # as tall as the camera: nothing is seen behind
+                            break
+                    q += self.step * .7
+                if d % 2 == 0:
+                    q = edge or q
+                    P.append([round(x + s * q, 2), round(y + t * q, 2)])
+            self.sees[c["id"]] = P
+            if not any(c["id"] in v for v in self.seen.values()):
+                self.problems.append({"id": c["id"], "en": f"{c['name']} sees nothing: it is inside something that hides the view", "fr": f"{c['name']} ne voit rien : elle est dans quelque chose qui cache la vue"})
+        for p in self.passages:
+            p["seen_by"] = sorted(set().union(*(self.seen.get(self.at(*q), set()) for q in p["sides"] if q)))
+            for cam in p["seen_by"]:
+                self.tells.setdefault(cam, set()).update(self.away & set(p["joins"]))
+
+    def spread(self, a, shut=(), only=None, limit=1e9, goal=None, known=(), watched=1, closed=()):
+        """Distance in metres from a cell to every other one (Dijkstra), and the way back.
+
+        goal: stop once this cell is reached, and look towards it first (A*, bounded by the straight distance):
+        the distance and the way to the goal are exact, the other cells are those met on the way.
+        known: distances from other cells to every cell (those kept for the doors). The way from n to the goal
+        is at least the difference of their distances to any third cell: a much closer bound round a building.
+        watched: what a metre in view of a camera counts as, for the way of someone no camera saw meanwhile.
+        closed: cells nobody crosses for now (a parked car).
+        """
+        known = [(K, K[goal]) for K in known if goal in K]
+        ahead = (lambda n, g=self.xy(goal): max(0, math.dist(self.xy(n), g), *(abs(K.get(n, kg) - kg) for K, kg in known))) if goal is not None else (lambda n: 0)
+        D, P, H, done = {a: 0}, {a: None}, [(ahead(a), 0, a)], set()
+        w, o, c = self.w, self.step, self.c
+        steps = [(q, o * l) for q, l in ((1, 1), (-1, 1), (w, 1), (-w, 1), (w + 1, 1.4142), (w - 1, 1.4142), (1 - w, 1.4142), (-w - 1, 1.4142))]
+        while H:
+            f, d, k = heapq.heappop(H)
+            if k in done:
+                continue
+            done.add(k)
+            if f > limit or k == goal:
+                break
+            for q, l in steps:
+                n = k + q
+                if not 0 <= n < len(c) or abs(n % w - k % w) > 1 or c[n] == 2 or n in done or n in closed:
+                    continue
+                if l > o and (c[k + (1 if q in (w + 1, 1 - w) else -1)] == 2 or c[k + (w if q > 1 else -w)] == 2):
+                    continue  # no cutting corners
+                if n in self.door:
+                    if self.door[n] in shut:
+                        continue
+                elif only and self.zone.get(n) not in only:
+                    continue
+                e = d + l * (self.set["step_over_cost"] if c[n] else 1) * (watched if watched != 1 and n in self.seen else 1)
+                if e < D.get(n, 1e9):
+                    D[n] = e
+                    P[n] = k
+                    heapq.heappush(H, (e + ahead(n), e, n))
+        if goal not in done:
+            D.pop(goal, None)  # met but not reached within the limit
+        return D, P
+
+    def _between_cells(self, a, b):
+        (x, y), (u, v) = self.xy(a), self.xy(b)
+        n = max(1, int(math.hypot(u - x, v - y) / self.step * 4))
+        return [self.at(x + (u - x) * i / n, y + (v - y) * i / n) for i in range(n)]
+
+    def _sight(self, a, b, closed=()):
+        m = max(self.c[a], self.c[b])
+        return all(self.c[k] <= m and k not in self.door and k not in closed for k in self._between_cells(a, b))
+
+    def _line(self, P, b, closed=()):
+        """Way back to the start, its useless corners removed."""
+        L = [b]
+        while P[L[-1]] is not None:
+            L.append(P[L[-1]])
+        L.reverse()
+        out, i = [L[0]], 0
+        while i < len(L) - 1:
+            j = min(len(L) - 1, i + 400)
+            while j > i + 1 and not self._sight(L[i], L[j], closed):
+                j = i + max(1, (j - i) * 3 // 4)
+            i = j
+            out.append(L[i])
+        return out
+
+    def _way(self, cells, seconds):
+        pts = [self.xy(k) for k in cells]
+        full = [k for a, b in zip(cells, cells[1:]) for k in self._between_cells(a, b)]
+        length = sum(math.dist(p, q) for p, q in zip(pts, pts[1:]))
+        doors = []
+        for k in full:
+            if k in self.door and doors[-1:] != [self.passages[self.door[k]]["id"]]:
+                doors.append(self.passages[self.door[k]]["id"])
+        out = {"length_m": round(length, 1), "duration_s": round(length / self.set["walk_speed_m_s"]), "passages": doors,
+               "unseen_m": round(length * sum(k not in self.seen for k in full) / max(1, len(full)), 1),
+               "steps_over": any(self.c[k] == 1 for k in full), "points": [[round(v, 2) for v in p] for p in pts]}
+        if seconds is not None:
+            v = length / max(seconds, .1)
+            out["speed_m_s"] = round(v, 1)
+            out["possible"] = v <= self.set["max_speed_m_s"]
+        return out
+
+    def _kept(self, key, make):
+        """What depends on the site only is computed once: the distances from each door, the way across it."""
+        if key not in self._cache:
+            self._cache[key] = make()
+        return self._cache[key]
+
+    def between(self, a, b, seconds=None, in_view=False):
+        """The shortest way outdoors, and the ways through a building by each pair of doors. The five shortest.
+        Outdoors, the way of someone no camera saw meanwhile keeps out of what cameras see (`seen_cost`) when there
+        is time for it; in_view: not so, for the way between two places where a camera did see them.
+
+        Indoors the way is a straight guess from door to door: rooms and inner walls are unknown.
+        """
+        a, b = self.free(*a), self.free(*b)
+        if a is None or b is None:
+            return []
+        IN, H = self.indoors, self.passages
+        ok = [j for j, p in enumerate(H) if None not in p["joins"]]
+        entry = [j for j in ok if sum(z in IN for z in H[j]["joins"]) == 1]
+        side = lambda j, outdoors: self.at(*H[j]["sides"][[z in IN for z in H[j]["joins"]].index(not outdoors)])
+        back = lambda L: L[::-1]
+
+        def through(j):  # across one door, from its outdoor side to its indoor side
+            D, P = self.spread(side(j, True), [k for k in entry if k != j], limit=3)
+            q = side(j, False)
+            return self._line(P, q) if q in D else None
+
+        if self.zone.get(a) in IN or self.zone.get(b) in IN:
+            Da, Pa = self.spread(a, entry)
+            Db, Pb = self.spread(b, entry)
+            out = [self._line(Pa, b)] if b in Da else []
+            if b not in Da:
+                for j in entry:
+                    o, i, L = side(j, True), side(j, False), through(j)
+                    if L and o in Da and i in Db:
+                        out.append(self._line(Pa, o) + L[1:] + back(self._line(Pb, i))[1:])
+                    elif L and i in Da and o in Db:
+                        out.append(self._line(Pa, i) + back(L)[1:] + back(self._line(Pb, o))[1:])
+            return sorted((self._way(L, seconds) for L in out), key=lambda w: w["length_m"])[:5]
+        # Through a building: by the distances kept for each door, the lines being drawn for the shortest only.
+        outside = lambda j: self._kept(("out", j), lambda: self.spread(side(j, True), entry))
+        inside_ = lambda j: self._kept(("in", j), lambda: self.spread(side(j, False), entry, IN))
+        across = lambda j: self._kept(("across", j), lambda: through(j))
+        D, P = self.spread(a, entry, goal=b, known=[outside(j)[0] for j in entry])
+        out = [self._line(P, b)] if b in D else []
+        if out and not in_view and self.set["seen_cost"] != 1:
+            # No camera saw them meanwhile: the way that keeps out of view is the likely one, when there is time for it.
+            _, Q = self.spread(a, entry, goal=b, known=[outside(j)[0] for j in entry], watched=self.set["seen_cost"])
+            hidden = self._way(self._line(Q, b), seconds)
+            if hidden.get("possible", True):
+                out = [self._line(Q, b)]
+        pairs = []
+        for j in entry:
+            if a not in outside(j)[0] or not across(j):
+                continue
+            for k in entry:
+                if k != j and side(k, False) in inside_(j)[0] and b in outside(k)[0] and across(k):
+                    pairs.append((outside(j)[0][a] + inside_(j)[0][side(k, False)] + outside(k)[0][b], j, k))
+        for _, j, k in sorted(pairs)[:4]:
+            out.append(back(self._line(outside(j)[1], a)) + across(j)[1:] + self._line(inside_(j)[1], side(k, False))[1:] + back(across(k))[1:] + self._line(outside(k)[1], b)[1:])
+        return sorted((self._way(L, seconds) for L in out), key=lambda w: w["length_m"])[:5]
+
+    def around(self, a, b, closed, longer):
+        """The points of the way from a to b that keeps off some cells, outdoors, or None when it is `longer` than straight by more than that."""
+        p, q = self.free(*a), self.free(*b)
+        if p is None or q is None:
+            return None
+        closed = closed - {p, q}
+        indoors = [j for j, h in enumerate(self.passages) if self.indoors & set(h["joins"])]
+        D, P = self.spread(p, indoors, limit=math.dist(a, b) + longer, goal=q, closed=closed)
+        return [self.xy(k) for k in self._line(P, q, closed)] if q in D else None
+
+    def lost(self, a, seconds):
+        """Doors and gates within reach of someone no longer seen, closest first. distance_m: along the ground, to
+        the ground in front of the door (`passage_side_m` from it); door_m: straight to the door itself. clear_m: how
+        much of that way is on ground a camera sees well; hidden: none sees well the ground in front of the door."""
+        x, y = a
+        a = self.free(*a)
+        if a is None:
+            return []
+        D, back = self.spread(a, range(len(self.passages)), limit=seconds * self.set["max_speed_m_s"])
+        out = []
+        for p in self.passages:
+            d = [D[self.at(*q)] for q in p["sides"] if q and self.at(*q) in D]
+            if d:
+                k = front = min((self.at(*q) for q in p["sides"] if q and self.at(*q) in D), key=D.get)
+                clear = 0
+                while back[k] is not None:
+                    clear += (D[k] - D[back[k]]) * (k in self.clear)
+                    k = back[k]
+                out.append({"id": p["id"], "name": p["name"], "to": next((z for z in p["joins"] if z != self.zone.get(a)), None),
+                            "distance_m": round(min(d), 1), "door_m": round(math.hypot(x - p["x"], y - p["y"]), 1), "clear_m": round(clear, 1), "hidden": front not in self.clear, "duration_s": round(min(d) / self.set["walk_speed_m_s"]), "seen_by": p["seen_by"]})
+        return sorted(out, key=lambda p: p["distance_m"])

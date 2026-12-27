@@ -1,0 +1,370 @@
+import base64
+import io
+import json
+import math
+import os
+import threading
+import unittest
+import unittest.mock
+
+from photo_to_plan import ai, editor, net, photos
+from photo_to_plan.camera import Camera, bent
+from tests import test_editor, test_lens
+from tests.test_net import FROM, POSTS, TRUE, ground
+
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    Image = None
+
+
+class AiTest(unittest.TestCase):
+    """What an AI does with the tools, on the invented ground of the other tests."""
+    setUp, call = test_editor.EditorTest.setUp, test_editor.EditorTest.call
+
+    def tool(self, name, /, **args):
+        r = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": args}})[1])
+        self.assertEqual(r["id"], 7)
+        r = r["result"]
+        words = [c["text"] for c in r["content"] if c["type"] == "text"]
+        self.pictures = [Image.open(io.BytesIO(base64.b64decode(c["data"]))) for c in r["content"] if c["type"] == "image"]
+        return (False, words[0]) if r.get("isError") else json.loads(words[0])
+
+    def scene(self, but=()):
+        P, marks, ties = ground()
+        for c in P:
+            c["marks"] = [p for p in c["marks"] if (c["id"], p["mark"]) not in but]
+        self.call("PUT", "/api/site", {**test_editor.SITE, "extent": {"width_m": 26, "height_m": 26}, "elements": [], "openings": [], "spaces": [], "cameras": []})
+        self.call("PUT", "/api/marks", {"marks": marks, "ties": ties})
+        self.call("PUT", "/api/photos", P)
+        if Image:
+            f = io.BytesIO()
+            Image.new("RGB", (2000, 1500), (90, 120, 70)).save(f, "JPEG")
+            for c in P:
+                with open(f"{photos.folder(self.file)}/{c['id']}", "wb") as out:
+                    out.write(f.getvalue())
+
+    def test_the_tools_describe_themselves(self):
+        ask = lambda method, **p: self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": method, "params": p})
+        self.assertEqual(json.loads(ask("initialize", protocolVersion="2025-06-18")[1])["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual({t["name"] for t in json.loads(ask("tools/list")[1])["result"]["tools"]}, set(ai.TOOLS))
+        self.assertTrue(all(callable(getattr(ai, "_" + k)) for k in ai.TOOLS))
+        self.assertIn("error", json.loads(ask("tools/call", name="answer")[1]))
+        self.assertEqual(self.call("POST", "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"})[0], 202)
+
+    def test_a_mark_is_clicked_by_name_and_a_mistake_is_told(self):
+        self.scene()
+        self.assertTrue(self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [900, 900]}])["clicks"][0]["new"])
+        again = self.tool("click", photo="South", clicks=[{"mark": "lamp ", "image": [905, 901]}, {"mark": "p1", "at": "top", "unseen": True}])["clicks"]
+        self.assertNotIn("new", again[0])
+        c = photos.load(self.file)[0]
+        self.assertEqual([p["image"] for p in c["marks"] if p["mark"] == again[0]["mark"]], [[905, 901]])
+        self.assertEqual(c["unseen"], [{"mark": "p1", "at": "top"}])
+        self.assertNotIn(("p1", "top"), [(p["mark"], p.get("at")) for p in c["marks"]])
+        before = self.call("GET", "/api/photos")[1]
+        for wrong in ({"photo": "south", "clicks": [{"mark": "Lamp", "image": [9000, 900]}]}, {"photo": "nowhere", "clicks": []}, {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, {"photo": "south"}):
+            self.assertIs(self.tool("click", **wrong)[0], False)
+        self.assertEqual(self.call("GET", "/api/photos")[1], before)
+        self.tool("erase", name="Lamp")
+        self.assertNotIn(again[0]["mark"], [p["mark"] for p in photos.load(self.file)[0]["marks"]])
+
+    def test_adjusted_then_told_what_to_do_next(self):
+        self.scene(but={("south", "s6"), ("north", "s1"), ("east", "s1")})
+        at = {(c["id"], p["mark"]): p["image"] for c in ground(off=0)[0] for p in c["marks"] if not p.get("at")}
+        self.assertEqual(self.tool("adjust")["photos_not_placed"], [])
+        r = self.tool("next")
+        found = {(c["photo"], c["mark"]): c for c in r["clicks"]}
+        self.assertIn(("north", "s1"), found)
+        for k, c in found.items():
+            if k in at and not c.get("at"):
+                self.assertLess(math.dist(c["image"], at[k]), 2 * c["around_px"], k)
+        self.assertLess(abs(self.tool("measure", a={"mark": "p1"}, b={"mark": "p4"})["metres"] - 7.5), .1)
+        d = self.tool("draw", name="Fence", does="line", points=[{"mark": "p1"}, {"mark": "p4"}])
+        self.assertLess(math.dist(d["points"][0]["plan"], POSTS["p1"]), .15)
+        self.tool("draw", name="fence", does="line", points=[{"mark": "p1"}, {"mark": "p3"}])
+        self.assertEqual(len(json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]), 1)
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_a_picture_shows_the_exact_pixel(self):
+        im = Image.new("RGB", (3000, 2000))
+        im.paste((255, 255, 255), (1501, 901, 1503, 903))  # its middle is 1502, 902
+        for wide, size in ((20, 600), (57.5, 300), (2900, 1000)):
+            part, _k = ai._part(im, (1502 - wide / 2, 902 - wide / 2, wide, wide), size)
+            L = part.convert("L")
+            lit = [(x, y, L.getpixel((x, y))) for x in range(L.width) for y in range(L.height) if L.getpixel((x, y)) > 20]
+            w = sum(v for *_, v in lit)
+            self.assertLess(abs(sum((x + .5) * v for x, _, v in lit) / w - size / 2), max(1, .1 * size / wide), wide)
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_what_the_ai_looks_at_shows_on_the_page_and_what_the_page_asks_does_not(self):
+        self.scene()
+        live = lambda: json.loads(self.call("GET", "/api/live?after=0")[1])
+        before = live()
+        self.tool("look", photo="south", centre=[1000, 700], wide=200)
+        self.assertEqual(self.pictures[0].width, ai.WIDE)
+        self.assertEqual([(k["id"], k["box"]) for k in live()["looks"]], [("south", [900, 625, 200])])
+        self.assertEqual(live()["version"], before["version"])
+        self.call("GET", "/api/shot.svg?photo=south", headers={"X-From": "page"})
+        self.assertEqual(len(live()["looks"]), 1)
+        self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [900, 900]}])
+        self.assertNotEqual(live()["version"], before["version"])
+        self.tool("status")
+        self.assertEqual(len(self.pictures), 1)
+
+    def test_a_side_replaces_the_foot_and_not_the_top(self):
+        self.scene()
+        how = lambda: sorted(p.get("at", "foot") for p in photos.load(self.file)[0]["marks"] if p["mark"] == "p1")
+        self.assertEqual(how(), ["foot", "top"])
+        self.tool("click", photo="south", clicks=[{"mark": "p1", "image": [500, 900], "at": "side"}])
+        self.assertEqual(how(), ["side", "top"])
+        self.tool("click", photo="south", clicks=[{"mark": "p1", "image": [500, 900]}])
+        self.assertEqual(how(), ["foot", "top"])
+
+    def test_what_is_known_is_listed_and_taken_back(self):
+        self.scene()
+        r = self.tool("known")
+        self.assertEqual((len(r["marks"]), [t["marks"] for t in r["sizes"]]), (4, [list(POSTS)]))
+        slab = {"kind": "rectangle", "marks": ["s1", "s2", "s3", "s4"]}
+        self.assertEqual(sum(t["kind"] == "square" for t in self.tool("known", sizes=[slab])["sizes"]), 3)
+        self.assertEqual(len(self.tool("known", sizes=[{**slab, "size": [3, 2]}])["sizes"]), 10)
+        r = self.tool("known", sizes=[{**slab, "remove": True}, {"kind": "tall", "marks": list(POSTS), "remove": True}], marks=[{"mark": "c1", "remove": True}])
+        self.assertEqual((len(r["marks"]), r["sizes"]), (3, []))
+
+    def test_the_base_shows_before_anything_is_adjusted_and_the_ground_may_slope(self):
+        self.scene()
+        self.tool("base", level=False)
+        self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .5)
+        self.tool("base", level=True)
+        self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .05)
+        if Image:
+            self.assertLess(math.dist((120, 60, 200), self.pictures[0].getpixel((round(12 * 1000 / 26), round(10 * 1000 / 26)))), 40)
+
+    def test_a_photo_is_taken_away_and_one_without_a_place_says_why(self):
+        self.scene()
+        P = photos.load(self.file)
+        P[0]["marks"] = P[0]["marks"][:2]
+        photos.save(self.file, P)
+        left, = self.tool("adjust")["photos_not_placed"]
+        self.assertEqual((left["photo"], len(left["marks_with_a_place"]), left["needs"]), ("south", 2, 3))
+        self.assertEqual(self.tool("erase", name="South")["from"], "the photos")
+        self.assertNotIn("south", [c["id"] for c in photos.load(self.file)])
+        self.assertFalse(os.path.exists(f"{photos.folder(self.file)}/south"))
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_the_device_of_photos_is_told_afterwards(self):
+        self.scene()
+        P = [{k: v for k, v in c.items() if k != "device"} for c in photos.load(self.file)]
+        photos.save(self.file, P)
+        self.assertEqual(sorted(self.tool("lens", photo="south", device="Old phone", photos=["west"])["same_device"]), ["west"])
+        self.assertEqual([c.get("device") for c in photos.load(self.file)], ["Old phone", "Old phone", None, None])
+
+    def test_the_middle_of_a_round_thing_and_of_a_slab(self):
+        eye, slab = Camera({"x": 0, "y": 8, "height_m": 1.6, "yaw_deg": 10, "pitch_deg": 12, "roll_deg": 1, "focal_px": 1450, "image": [2000, 1500]}), [(1, 2), (3, 2), (3, 0), (1, 0)]
+        got = ai._middle({"mark": "s", "corners": [eye.project(*p) for p in slab]})["image"]
+        self.assertLess(math.dist(got, eye.project(2, 1)), .1)
+        self.assertEqual(ai._middle({"mark": "s", "sides": [[10, 20], [14, 21]]})["image"], [12, 20.5])
+        for wrong in ({"mark": "s"}, {"mark": "s", "corners": [[0, 0], [1, 1], [1, 0], [0, 1]]}):
+            with self.assertRaises(ValueError):
+                ai._middle(wrong)
+
+    def test_a_result_that_one_photo_spoils_is_not_kept(self):
+        self.scene()
+        P = photos.load(self.file)
+        wrong = {"p1": "p2", "p2": "p3", "p3": "p4"}
+        P[2]["marks"] = [{**p, "mark": wrong.get(p["mark"], p["mark"])} for p in P[2]["marks"] if p["mark"] != "p4"]
+        photos.save(self.file, P)
+        site = json.loads(self.call("GET", "/api/site")[1])["site"]
+        self.call("PUT", "/api/site", {**site, "settings": {"aside_margins": 1000}})  # one that would be put aside, let in
+        r = self.tool("adjust")
+        self.assertEqual((r["kept"], r["photo"], {q["clicked_as"]: q["is"] for q in r["looks_like"]}), (False, "north", {v: k for k, v in wrong.items()}))
+        self.assertEqual(photos.load(self.file), P)
+        self.assertIn("odd", self.tool("adjust", anyway=True))
+        self.assertTrue(photos.laid(photos.load(self.file)[2]))
+        self.call("PUT", "/api/site", site)
+        photos.save(self.file, P)
+        r = self.tool("adjust")
+        aside, = r["put_aside"]
+        self.assertTrue(aside["farthest_clicks"])
+        self.assertLess(r["gaps"], 3)
+        self.assertEqual((aside["photo"], {q["clicked_as"]: q["is"] for q in aside["looks_like"]}), ("north", {v: k for k, v in wrong.items()}))
+        self.assertFalse(photos.laid(photos.load(self.file)[2]))
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_a_photo_shows_the_marks_it_should_contain(self):
+        self.scene(but={("north", "s1")})
+        self.tool("adjust")
+        true = next(p["image"] for c in ground(off=0)[0] if c["id"] == "north" for p in c["marks"] if p["mark"] == "s1")
+        near = {(q["mark"], q.get("at")): q["image"] for q in self.tool("look", photo="north")["expected_not_clicked"]}
+        self.assertLess(math.dist(near["s1", None], true), 15)
+        self.assertNotIn(("p1", None), near)
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_a_bent_photo_is_set_right_when_it_is_added(self):
+        by = {n: test_lens.through(test_lens.scene(), v) for n, v in test_lens.LENSES.items() if n != "fisheye"}
+        os.mkdir(f"{self.dir.name}/new")
+        for n, im in by.items():
+            im.save(f"{self.dir.name}/new/{n}.jpg", quality=95)
+        r = self.tool("add_photos", files=[f"{self.dir.name}/new"])["added"]
+        self.assertEqual([(q["name"], q["lens"]) for q in r], [("bent", "set right"), ("cylinder", "set right")])
+        self.assertEqual(len(self.pictures), 1)
+        self.assertIn("was", photos.load(self.file)[0])
+        self.assertTrue(json.loads(self.call("GET", "/api/live?after=0")[1])["looks"][0]["lines"])  # who follows sees the lines found
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_a_straight_thing_shown_by_its_ends_sets_the_photo_right(self):
+        self.scene()
+        W, H, bend = 2000, 1500, -.25
+        see = lambda x, y: [round(v + m, 1) for v, m in zip(bent(x - W / 2, y - H / 2, bend, W), (W / 2, H / 2))]
+        im = Image.new("RGB", (W, H), (120, 120, 120))
+        lines = [[see(150 + 170 * n, y) for n in range(11)] for y in (90, 1410)] + [[see(130, 100 + 130 * n) for n in range(11)]]
+        for L in lines:
+            ImageDraw.Draw(im).line([tuple(p) for p in L], fill=(240, 240, 240), width=9)
+        im.save(f"{photos.folder(self.file)}/south", "PNG")
+        r = self.tool("lens", photo="south", straight=[[L[0], L[-1]] for L in lines[:2]], upright=[[lines[2][0], lines[2][-1]]], kind="ordinary", confirm=True)
+        self.assertTrue(r["set_right"], r)
+        self.assertAlmostEqual(r["distortion"], bend, delta=.015)
+        L = Image.open(f"{photos.folder(self.file)}/south").convert("L")
+        at = [max(range(0, L.height // 3), key=lambda y: L.getpixel((x * L.width // 10, y))) for x in range(3, 8)]
+        self.assertLess(max(at) - min(at), 18, (at, r))  # level all along, to the width of the line
+        self.assertEqual(len(photos.load(self.file)[0]["lines"]), 2)
+        self.assertFalse(self.tool("lens", photo="south", undo=True)["set_right"])
+        self.tool("lens", photo="south", cropped=True)
+        self.assertTrue(photos.load(self.file)[0]["cropped"])
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_the_work_starts_from_a_sure_base(self):
+        d = self.dir.name
+        with open(f"{d}/registry.geojson", "w") as f:
+            json.dump({"type": "Polygon", "coordinates": [[[1010, 990], [1014, 990], [1014, 987], [1010, 987], [1010, 990]]]}, f)
+        with open(f"{d}/relief.asc", "w") as f:
+            f.write("ncols 40\nnrows 40\nxllcorner 995\nyllcorner 965\ncellsize 1\n" + "\n".join(" ".join(str(100 + i / 10) for i in range(40)) for _ in range(40)))
+        Image.new("RGB", (300, 300), (90, 120, 70)).save(f"{d}/sky.jpg")
+        with open(f"{d}/sky.jgw", "w") as f:
+            f.write("0.1 0 0 -0.1 1000.05 999.95")
+        self.assertIn("give place", self.tool("base", extent=[26, 26], outlines=f"{d}/registry.geojson")[1])
+        r = self.tool("base", place=[1000, 1000], plan=[0, 0], extent=[26, 26], outlines=f"{d}/registry.geojson", heights=f"{d}/relief.asc")
+        self.assertEqual(r["outlines"][0]["points"][:2], [[10, 10], [14, 10]])
+        self.assertAlmostEqual(r["heights"]["highest_m"], 2.8, delta=.3)
+        self.assertEqual(self.tool("base", aerial=f"{d}/sky.jpg")["aerial"], {"photo": "sky", "wide_m": 30, "cm_a_pixel": 10})  # where the plan is was kept
+        self.tool("base", aerial=f"{d}/sky.jpg")  # once more: the same one
+        c, = photos.load(self.file)
+        self.assertLess(math.dist(photos.eye(c).ground(100, 100)[:2], (10, 10)), .001)
+        self.assertEqual(self.tool("above", at={"plan": [12, 11]}, wide_m=6)["photos"], ["sky"])
+        self.assertIn("beside the plan", self.tool("base", place=[10, 45], outlines=f"{d}/registry.geojson")[1])
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_placed_photos_are_seen_from_above_at_one_scale(self):
+        self.scene()
+        for c in photos.load(self.file):  # a black slab of a metre lies at s1, in all the photos
+            true = Camera({"x": FROM[c["id"]][0], "y": FROM[c["id"]][1], "height_m": 1.6, "yaw_deg": FROM[c["id"]][2], "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]})
+            q = [true.project(TRUE["s1"][0] + a, TRUE["s1"][1] + b) for a, b in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5))]
+            if all(q):
+                im = Image.new("RGB", (2000, 1500), (200, 200, 200))
+                ImageDraw.Draw(im).polygon([tuple(p) for p in q], fill=(0, 0, 0))
+                im.save(f"{photos.folder(self.file)}/{c['id']}", "JPEG")
+        self.tool("adjust")
+        r = self.tool("above", at={"mark": "s1"}, wide_m=4)
+        self.assertGreater(len(r["photos"]), 1)
+        for n in range(len(r["photos"])):
+            tile = self.pictures[0].convert("L").crop((n % 3 * 396, n // 3 * 396, n % 3 * 396 + 390, n // 3 * 396 + 390))
+            for x, y, black in ((160, 195, True), (230, 195, True), (195, 160, True), (110, 195, False), (280, 195, False), (195, 280, False)):
+                self.assertEqual(tile.getpixel((x, y)) < 100, black, (r["photos"][n], x, y))
+
+    def test_a_thing_of_a_standard_size_gives_the_scale(self):
+        self.scene()
+        self.tool("known", sizes=[{"kind": "rectangle", "marks": ["A", "B", "C", "D"], "size": [1.2, .8]}])
+        T = net.load(self.file)["ties"][-6:]
+        self.assertEqual([t["metres"] for t in T], [1.2, 1.2, .8, .8, 1.4422, 1.4422])
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_only_photos_are_added(self):
+        files = [f"{self.dir.name}/{n}" for n in ("a.png", "b.png", "c.png")]
+        Image.new("RGB", (40, 30)).save(files[0])
+        Image.new("RGB", (40, 30)).save(files[1], "GIF")  # not what its name says
+        with open(files[2], "w") as f:
+            f.write("a secret")
+        self.assertEqual(self.tool("add_photos", files=files[:1])["added"], [{"name": "a", "size": [40, 30], "device": None, "focal_px": None, "lens": "not known: too few straight things found, see lens"}])
+        for f in files[1:]:
+            self.assertIs(self.tool("add_photos", files=[f])[0], False)
+        self.assertEqual(len(photos.load(self.file)), 1)
+
+    def test_nobody_s_work_is_overwritten(self):
+        self.scene()
+        version = json.loads(self.call("GET", "/api/live")[1])["version"]
+        mine = json.loads(self.call("GET", "/api/marks")[1])
+        self.tool("known", marks=[{"mark": "s1", "plan": TRUE["s1"], "sure_m": .05}], sizes=[{"kind": "even", "marks": list(POSTS)}])
+        self.assertEqual(self.call("PUT", "/api/marks", mine, {"If-Match": version})[0], 412)
+        self.assertIn("ground", next(m for m in net.load(self.file)["marks"] if m["id"] == "s1"))
+        version = json.loads(self.call("GET", "/api/live")[1])["version"]
+        self.assertEqual(self.call("PUT", "/api/marks", mine, {"If-Match": version})[0], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RemoteTest(unittest.TestCase):
+    """The tools given to an AI on another machine."""
+    setUp, call = test_editor.EditorTest.setUp, test_editor.EditorTest.call
+    TOKEN = "a-token-of-the-tests-only"
+
+    def serve(self, within=60):
+        self.files = os.path.join(self.dir.name, "files")
+        os.makedirs(self.files, exist_ok=True)
+        r = editor.remote(self.srv, "127.0.0.1", 0, [self.TOKEN], self.files, within)
+        threading.Thread(target=r.serve_forever, daemon=True).start()
+        self.addCleanup(r.server_close)
+        self.addCleanup(r.shutdown)
+        self.srv = r
+
+    def tool(self, name, **args):
+        r = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}, {"Authorization": f"Bearer {self.TOKEN}"})[1])["result"]
+        return r.get("isError", False), r["content"][0]["text"]
+
+    def test_only_the_tools_and_only_with_the_token(self):
+        self.serve()
+        ask = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        for h in ({}, {"Authorization": "Bearer "}, {"Authorization": "Bearer wrong"}, {"Authorization": "Bearer \u00e9"}):
+            self.assertEqual(self.call("POST", "/mcp", ask, h)[0], 401)
+        ok = {"Authorization": f"Bearer {self.TOKEN}"}
+        self.assertEqual(self.call("POST", "/mcp", ask, ok)[0], 200)
+        self.assertEqual(self.call("GET", "/health")[0], 200)
+        for method, path in (("GET", "/"), ("GET", "/api/site"), ("GET", "/api/photo/p1"), ("PUT", "/api/site"), ("POST", "/api/adjust"), ("POST", "/api/check")):
+            self.assertEqual(self.call(method, path, {} if method != "GET" else None, ok)[0], 404, path)
+        for tokens, files in (([], self.files), ([""], self.files), ([self.TOKEN], None), ([self.TOKEN], "/nowhere")):
+            with self.assertRaises(ValueError):
+                editor.remote(self.srv, "127.0.0.1", 0, tokens, files)
+
+    def test_nothing_is_read_outside_its_folder(self):
+        self.serve()
+        out = os.path.join(self.dir.name, "secret.json")
+        with open(out, "w") as f:
+            f.write('{"type": "Point", "coordinates": [0, 0]}')
+        os.symlink(out, os.path.join(self.files, "link.json"))
+        for path in (out, "../secret.json", "link.json", "~/secret.json/../../../../etc/passwd"):
+            wrong, said = self.tool("base", place=[0, 0], plan=[0, 0], outlines=path)
+            self.assertTrue(wrong)
+            self.assertIn("only the files", said, path)
+        if Image:
+            for path in (out, "..", "/etc"):
+                self.assertIn("only the files", self.tool("add_photos", files=[path])[1])
+            Image.new("RGB", (300, 200)).save(os.path.join(self.files, "yard.jpg"))
+            os.symlink(os.path.join(self.files, "yard.jpg"), os.path.join(self.files, "again.jpg"))
+            self.assertIn("yard.jpg", json.loads(self.tool("status")[1])["files"])
+            self.assertFalse(self.tool("add_photos", files=["yard.jpg"])[0])
+
+    def test_an_answer_that_would_come_too_late_is_given_next_time(self):
+        self.serve(.2)
+        free = threading.Event()
+        with unittest.mock.patch.object(ai, "_measure", lambda h, b: free.wait(20) and [{"metres": 3}]):
+            self.assertTrue(json.loads(self.tool("measure", a={}, b={})[1])["running"])
+            self.assertTrue(json.loads(self.tool("measure", a={}, b={})[1])["running"])
+            self.assertTrue(json.loads(self.tool("measure", a={}, b={"mark": "p1"})[1])["running"])  # another question is another answer
+            self.assertEqual(len(self.srv.RequestHandlerClass.jobs), 2)
+            for n in range(3):
+                wrong, said = self.tool("measure", a={}, b={"mark": f"q{n}"})
+            self.assertTrue(wrong)  # the work itself is limited, not only the answers kept
+            self.assertIn("still running", said)
+            self.assertEqual(len(self.srv.RequestHandlerClass.jobs), 4)
+            free.set()
+            self.assertEqual(json.loads(self.tool("measure", a={}, b={})[1]), {"metres": 3})

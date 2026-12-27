@@ -1,0 +1,31 @@
+{
+ "version": 1,
+ "extent": {"width_m": 30, "height_m": 20},
+ "settings": {},
+ "elements": [
+  {"id": "road", "name": "Road", "does": "ground", "look": "asphalt", "shape": {"form": "rectangle", "x": 15, "y": 2, "length_m": 30, "width_m": 4, "angle_deg": 0}},
+  {"id": "lawn", "name": "Lawn", "does": "ground", "look": "grass", "shape": {"form": "rectangle", "x": 15, "y": 12, "length_m": 30, "width_m": 16, "angle_deg": 0}},
+  {"id": "path", "name": "Path", "does": "ground", "look": "setts", "shape": {"form": "points", "points": [[13.5, 4], [16.5, 4], [16, 8], [14, 8]]}},
+  {"id": "parking", "name": "Parking space", "does": "movable", "look": "gravel", "shape": {"form": "rectangle", "x": 5, "y": 7, "length_m": 4.5, "width_m": 2.2, "angle_deg": 0}},
+  {"id": "street-fence", "name": "Street fence", "does": "line", "look": "mesh", "shape": {"form": "points", "points": [[0, 4], [30, 4]]}, "fix": {"see_through": true}},
+  {"id": "side-fence", "name": "Side fence", "does": "line", "look": "wood", "shape": {"form": "points", "points": [[0, 11], [10, 11]]}},
+  {"id": "house", "name": "House", "does": "enclosed", "look": "building", "thickness_m": 0.3, "shape": {"form": "rectangle", "x": 15, "y": 11, "length_m": 10, "width_m": 6, "angle_deg": 0}},
+  {"id": "shed", "name": "Shed", "does": "closed", "look": "wood", "thing": "shed", "shape": {"form": "rectangle", "x": 25.5, "y": 16.5, "length_m": 3, "width_m": 3, "angle_deg": 0}},
+  {"id": "bed", "name": "Flower bed", "does": "go_around", "look": "earth", "shape": {"form": "rectangle", "x": 25.3, "y": 9.3, "length_m": 9.4, "width_m": 0.6, "angle_deg": 0}},
+  {"id": "pond", "name": "Pond", "does": "go_around", "look": "water", "shape": {"form": "ellipse", "x": 8, "y": 18, "length_m": 3, "width_m": 2, "angle_deg": 20}},
+  {"id": "pergola", "name": "Pergola", "does": "covered", "look": "wood", "shape": {"form": "rectangle", "x": 4, "y": 14, "length_m": 3, "width_m": 3, "angle_deg": 0}}
+ ],
+ "openings": [
+  {"id": "gate", "name": "Gate", "x": 15, "y": 4, "width_m": 3},
+  {"id": "front-door", "name": "Front door", "x": 15, "y": 8, "width_m": 1},
+  {"id": "back-door", "name": "Back door", "x": 13, "y": 14, "width_m": 1}
+ ],
+ "spaces": [
+  {"id": "street", "name": "Street", "x": 15, "y": 2},
+  {"id": "garden", "name": "Garden", "x": 15, "y": 6}
+ ],
+ "cameras": [
+  {"id": "front", "name": "Front camera", "x": 12, "y": 7.8, "image": [1280, 720], "range_m": 15, "yaw_deg": 20, "pitch_deg": 25, "focal_px": 800, "height_m": 2.5, "roll_deg": 0, "points": []},
+  {"id": "back", "name": "Back camera", "x": 17, "y": 14.2, "image": [1280, 720], "range_m": 15, "yaw_deg": 180, "pitch_deg": 25, "focal_px": 800, "height_m": 2.5, "roll_deg": 0, "points": []}
+ ]
+}

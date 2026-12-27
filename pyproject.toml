@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "photo-to-plan"
+version = "0.1.0"
+description = "An exact plan of a place, drawn from ordinary photos, by a person or by an AI"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+
+[project.optional-dependencies]
+photos = ["pillow>=10.1"]  # photos set right, and the pictures given to an AI
+
+[project.scripts]
+photo-to-plan = "photo_to_plan.__main__:cli"
+
+[project.urls]
+Source = "https://github.com/mtx26/photo-to-plan"
+
+[tool.setuptools]
+packages = ["photo_to_plan"]
+
+[tool.setuptools.package-data]
+photo_to_plan = ["editor.html"]
+
+[tool.ruff]
+line-length = 140

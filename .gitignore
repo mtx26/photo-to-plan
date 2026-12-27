@@ -1,0 +1,12 @@
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+HANDOFF.md
+CLAUDE.local.md
+# photos laid on a plan, beside its site file
+*.photos/
+*.egg-info/
+build/
+dist/

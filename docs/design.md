@@ -1,0 +1,208 @@
+# Design
+
+From photos to an exact plan of a place outdoors: what is drawn, how the photos hold it, and the tools an AI uses for it. Start with the [README](../README.md).
+
+- [Site file](#site-file): what a plan is
+- [Walking model](#from-the-plan-to-the-walking-model): where a person can walk on it
+- [Editor](#site-editor): the page
+- [Photos](#photos-laid-on-the-plan), [set right](#each-photo-set-right-first), then [adjusted together](#all-photos-adjusted-together)
+- [Tools for an AI](#tools-for-an-ai-shown-live)
+- [How it is checked](#how-it-is-checked)
+
+### Site file
+
+One file describes a site, and it is the only one a person changes: the plan, drawn as the site is. Nothing about a site is in the code. The walking model is never saved: the program and the editor compute it from the plan with the same function (`walk.model`), so a correction stays on the element it corrects.
+
+| Part | Content |
+|---|---|
+| `extent`, `background` | Size of the site in metres; `background` is where an image used to sit, read in older files and no longer used (see [photos](#photos-laid-on-the-plan)) |
+| `settings` | Any setting that differs from its default (`site.SETTINGS`) |
+| `elements` | What is drawn: what it does to someone walking (`does`), how it looks (`look`), what it is (`thing`), its shape, its corrections (`fix`), and for an enclosed space `home` (a building people live in, for a program that follows people), and `roof`: how it is drawn |
+| `openings` | Doors and gates: a point and a width; each sets itself on the closest line |
+| `spaces` | A named point in each outdoor space (street, garden): the ground is split from them |
+| `cameras` | Position, direction, tilt, focal length, height, image size, range, the points clicked to fit them, `lens` (`cylinder` for a camera that draws its image on a cylinder), `along` (pixels clicked on something that lies along a line of the plan, with that line), `distortion` and the `lines` clicked along straight things to measure it (how much a wide lens bends the image towards its edges: 0 for none, negative for the usual barrel), and `frigate`: the name of the camera in Frigate when it is not the identifier |
+
+A shape is a list of points, or a rectangle or an ellipse given by its centre, length, width and angle. Identifiers are unique in the whole file. Unknown keys are refused.
+
+### From the plan to the walking model
+
+An element is chosen by what it does; its look never changes the walk (`site.LOOKS`: building, wood, wire mesh, leaves, grass, gravel, gravel_dark, paving, water, earth, asphalt, concrete, setts, stone, steps (round stepping stones, left then right, on whatever is under them), logs, crops, metal, glass, tarp, invisible). Not sure of a material: take the general one, `paving` for a hard ground, `wood` or `building` for what stands. An area nobody crosses, or to go around, can also say what it is (`thing`), for the drawing alone.
+
+| `does` | Becomes | Hides the view of a camera |
+|---|---|---|
+| `enclosed`: enclosed space | A closed outline, and a place noted as indoors: only the way in and out is recorded | Yes |
+| `line`: line nobody crosses | The same line | Yes |
+| `closed`: area nobody crosses | Closed, widened by half the width of a person | Yes |
+| `go_around`: area to go around | Stepped over when narrower than a stride (`stride_m`, 0.8 m), closed otherwise | No |
+| `covered`: covered area | Walkable; only the posts at its corners stop | No |
+| `ground` | Nothing: it is drawn only | No |
+| `movable`: movable area | Nothing: what stands there comes and goes | No |
+
+- **Narrow** is the width of the largest circle that fits in the shape, so a long curved band is measured across, not along.
+- **Where areas overlap, the most closed wins**: a ground drawn over a wide bed does not open it.
+- **An opening** opens the closest line or outline within `opening_reach_m` and takes its angle. It never opens an area.
+- **What a camera sees is a person, not the ground.** A cell counts as seen when a head there shows over what stands in between: behind a crate the person is seen, feet hidden; behind a wall, not at all.
+- **A camera is fitted on two things.** The points clicked on its image and on the plan hold its direction. The people it saw hold its tilt, height and focal length, which a few points on the ground cannot tell apart: near or far, a person must come out about `person_height_m` tall. A wide lens also bends the image towards its edges: straight things clicked in the image give that bend (`distortion`). With six points or more, the fit finds the bend with the rest, on the points and on those straight things together; the straight things weigh the most, because they show the lens alone, where the points also carry what is wrong in the plan. The bend divides the distance to the centre of the image (the division model), which holds to the edges of a wide lens. With six points or more, the points command over the first guess: the plan must lie on the image where someone clicked. The people keep their say: a fit that makes them three metres tall has followed a wrong point of the plan. With eight or more, the fit also moves the camera on the plan, held softly within `camera_move_m` (0.5 m) of where it was put: a camera drawn half a metre off sends the far end of its image to one side, which no direction, tilt or lens makes up for. The plan itself is never bent. A camera may also be held by lines of the plan (`along`): a pixel clicked at the foot of a wall or of a fence must fall on the line of that wall or fence, though nobody knows where along it. Walls and fences are long and sure, where known points are few. Many wide cameras straighten their own lens and give an image drawn on a cylinder: upright things stay straight, level ones bow, which no bend round the centre describes. `lens: "cylinder"` on a camera says so; the radius of the cylinder is its focal length, which the straight things then hold.
+- **A camera drawn on the wall that carries it** (no farther than `camera_reach_m`) is set on it and looks from `camera_clearance_m` in front of it, on the side it looks at: a real camera stands out of its wall and sees along it. Whether feet are hidden is judged on the line of sight from where it is drawn, the place its image was fitted from: that line is moved out only where it is still in the wall. Close to a fence, those few decimetres would hide feet the image shows.
+- **Corrections**, kept in `fix` on the element: `walk` (`closed`, `step_over` or `free`) and `see_through` (true or false). An opening can be given its `angle_deg`. Without them everything is automatic.
+- **Something that is not on the drawing** (a step, a ditch) is an element whose look is `invisible`.
+- **Reported**, in English and French: an opening with no line close to it or that does not join two named spaces, spaces open to each other through a gap, a space with nowhere to stand, a camera that sees nothing.
+
+```mermaid
+flowchart LR
+    F[(site.json<br>the drawn plan)] --> W[walk.model<br>what each element becomes, and why]
+    W --> G[Ground<br>grid, places, views, ways]
+    G --> E[Any program<br>that reads the plan]
+    G --> S[Editor, screen 2:<br>the result, to check and correct]
+    S -- corrections on the elements --> F
+```
+
+## Site editor
+
+A local tool to draw a site and calibrate its cameras, whose product is the site file. Four screens, in the order of the work:
+
+| Screen | What the person does | What the editor does |
+|---|---|---|
+| 1 Photos | Adds aerial photos, a drawn plan, photos taken on foot; clicks in each what holds it (below) | Lays them flat under the drawing, with the gap of each clicked point and the one that does not agree; lays the image of a fitted camera too; shows, hides or fades each |
+| 2 Plan | Draws the site as it is, over the photos: enclosed spaces, lines, areas, grounds; puts the openings and names the outdoor spaces | Draws a readable plan; snaps points to existing ones; exports the plan as SVG |
+| 3 Walking | Looks at what the plan became; clicks an element to see why; corrects it if needed; tries a way between two points | Shows where a person can walk, what is stepped over, the openings and what each camera sees, as the program computes them; lists the corrections and what is wrong |
+| 4 Cameras | Places each camera Frigate knows, takes one of its images from Frigate (the latest, or one of a moment when nothing is in the way), clicks straight things in the image, then the same ground points on the image and on the plan | Measures the bend of the lens from the straight things, fits the camera, shows the error of each point in metres and the ground it sees, and draws the plan over the image as the camera should see it: fitted right, the lines of the plan lie on the things of the image |
+
+The magnifier over an image shows what was clicked and drawn there too, see-through. Holding Shift over an image or the plan slows the mouse down five times: a cross takes the place of the pointer, and clicks, drags and the wheel act where the cross is.
+
+Every change can be undone. Save writes the site file, one element per line, and refuses one the program could not read.
+
+### Photos laid on the plan
+
+A plan is built from photo to photo: a photo is laid on what is already drawn, what it adds is drawn over it, and that holds the next one.
+
+```mermaid
+flowchart LR
+  A[Photo] --> B[Straight and upright things:<br>bend of the lens, tilt]
+  B --> C[Same points in the photo<br>and on the plan]
+  C --> D[Photo laid flat,<br>gap of each point]
+  D --> E[Draw over it]
+  E -->|new points| C
+```
+
+- **A photo taken on foot is one more camera**, whose place is not known either (`photos.locate`). It is found by least squares from many first guesses around the points, so none has to be given. Four kinds of clicks hold it: points on the ground known on the plan (three at least, better four or more, near and far); straight things, three points or more each, one at each end and the others between, for the bend of the lens; upright things, clicked the same way, for the bend and the tilt. What is not clicked is held by an ordinary phone at eye height (`photo_height_m`, `photo_focal_share`).
+- **A gap is weighed for what it is worth**: a click is known to a share of the photo (`photo_click_share`), the plan to `plan_error_m`; near the camera a decimetre of the plan is many pixels.
+- **A point clicked wrong** counts less than the others, and is named: each point is judged by a photo laid without it, against the margin expected there (`photo_doubt_m`, `photo_doubt_times`). On 48 invented photos of 6 and 8 points, none was named wrongly, and 27 of 32 points set 1.2 m off were.
+- **A view from above** is only turned, scaled and moved, by two points or more, or by a known distance on an empty plan.
+- **It holds for the ground.** A wall, a roof or a tree is spread away from the camera: only its foot is in its place. A photo is laid on the slope of the ground once marks tell its height ([below](#all-photos-adjusted-together)), on level ground until then. A photo fades out where a click is worth `photo_vague_m` along the sight.
+- **Laying a photo never changes the plan.** The photos and what was clicked in them are kept in `SITE.photos/` beside the site file, on this computer only; the program never reads them. A photo is drawn again before it is kept, without the place and date a phone writes in it. One taken off the list leaves its image in that folder, so that undo can bring it back. The `background` older site files name is still read, and no longer shown: add the image again as a view from above.
+
+### Each photo set right first
+
+A lens bends what is straight. Before anything is clicked in it, a photo is redrawn as an ideal lens would have shown it (`photo_to_plan/lens.py`, needs Pillow), so that straight things are straight in it. The perspective stays: it is what tells distances.
+
+```mermaid
+flowchart LR
+  A[Photo] --> B[Upright, focal length and device<br>read from the file]
+  B --> C[Long edges found]
+  C --> D{Do they settle<br>one lens?}
+  D -->|yes| E[Redrawn, with those<br>of the same device]
+  D -->|no| F[Left as it is, until<br>straight things are shown]
+  F --> C
+```
+
+- **Three kinds of lens**: ordinary (one bend, `distortion`), an image drawn on a `cylinder` (panoramas, many wide cameras) and `fisheye`. The one that leaves the most edges straight is taken.
+- **Only when it is settled**: every other lens the edges do not rule out must set the photo right in nearly the same way, and at least three different things must agree; the two sides of one post are one thing. Most photos say too little on their own and are left as they are; those of one device help each other. An extreme fisheye (138° across) is only set right in part.
+- **To settle it**: show one to three long straight things by their two ends; the edge between is followed by itself, to about 0.1 pixel. Edges that curve in reality are said to be `wrong`.
+- **Nothing is lost**: the photo as taken stays beside it (`ID.asis`), `was` says how it was set right, and what was clicked follows when it changes. A cropped photo is left to the adjustment, which finds the middle of its lens.
+
+### All photos adjusted together
+
+Laid one at a time, photos pass their errors on, and an old plan holds the new one. Here one named **mark** (a post, the corner of a slab or of a roof) is clicked in several photos, and every photo and mark is placed at once (`photo_to_plan/net.py`). Nothing drawn is a support unless it is said to be one.
+
+```mermaid
+flowchart LR
+  A[Marks clicked<br>in the photos] --> D[One adjustment]
+  B[Known places:<br>official outlines, points of the plan] --> D
+  C[Known sizes:<br>distances, heights, lines] --> D
+  D --> E[Each photo and each support<br>left out in turn]
+  E --> F[Margin of each mark:<br>sure, or to confirm]
+  F --> G[Shown, then applied<br>when accepted]
+```
+
+- **To start**, one photo needs three marks known on the plan; the others follow, each through three marks already placed. No first guess is asked for. A photo that cannot be placed is named.
+- **A click** is on the foot, on the top (the foot may be hidden), or tells only left from right (`at`: none, `top`, `side`). A corner of a roof needs two photos, or its height; known on the plan without a height, it cannot start the first photo.
+- **Known places** are held to their margin (`sure_m`), not frozen. The corners of one **official outline** keep its shape (`outline_shape_m`) and shift together. Outlines come from a GeoJSON file, in degrees or in metres. An aerial photo shows its own date: a thing replaced since is not a support.
+- **A view from above** (`"view": "above"`) with marks clicked in it is one more photo of the adjustment: two marks already placed are enough to lay it, and it then holds the others. A view whose place is published (an orthophoto) says it in `known`, with its margins, and can start everything without any outline. A click is good to `above_click_m`. Only what is on the ground: a roof leans, and not the same way from one year to the next.
+- **A sure base to grow from**: an official outline (GeoJSON), an aerial image that says where it lies (the world file beside it, or its edges) and a survey of the heights (ESRI ASCII), all in the same coordinates; one place told on the plan ties them to it. On invented lots of 12 photos with mixed lenses on a slope, the outline alone gave 23 to 41 cm (median), with the aerial image and the heights 10 to 18 cm.
+- **What is certain is not moved in silence** (`strayed`): a result that moves a known place by more than `base_moved_times` its margin is not kept unless it is confirmed, and the photo that causes it is named.
+- **A photo that contradicts the others is put aside** (`aside`, `aside_margins`), tried again once all are placed, and named with the marks it seems to mix up. The rest goes on without it. It is not in `misfit`. A right photo may be put aside with the wrong ones: it then has to be looked at.
+- **To check, not to hold** (`check`): a mark whose place is known but left out of the adjustment. `off_m` says how far from there the photos put it: the only judge that comes from outside.
+- **Known sizes** (ties): a distance, a height, posts equally tall, in line, evenly spaced, a right angle. A flat thing of a standard size (a pallet, a sheet of paper, a slab) gives the scale by its four corners. A mark that has no place yet is left out of the tie, not the tie. Each has its margin (`tie_error_m` when it gives none).
+- **One device, one lens**: photos with the same device name share focal length and bend. A cropped image needs its true centre (`centre`). The image of a fixed camera, at a chosen moment, can be used as a photo; its fit is then a starting value with a margin (`known`).
+- **Ground that is not level**: a mark may give the height of the ground at its foot (`height_m`), or a survey of the ground gives it to all of them (`POST /api/heights`, an ESRI ASCII grid in metres, the format height surveys are converted to; its holes take the height of the ground beside). Photos are then laid on that slope, read between the marks. Without a survey, `ground_level_m` says how level the ground is: 0.5 where it slopes lets the photos find the height of each mark. On six invented lots falling by up to 3 m, the median error went from 9-24 cm to 6-11 cm, but one mark in ten is then too unsure to be given a place, so it is not the default. The walking model itself is on level ground.
+- **What a mark is worth** is how far it moves when one photo or one support is left out. It is *sure* when that stays under `mark_sure_m` and at least `mark_sure_views` things hold it: photos, or its known place.
+- **Each click is judged by the others** (`Net.judged`): where they put it without it (`alone_cm`), against what is expected there. The gap shown on the photo is not enough: a click that few others hold pulls the adjustment to itself, and falls where it was clicked. On an invented ground with three photos, one click put 20 or 40 pixels off was named 41 times in 56, instead of 35 by its own gap; nothing was named on eight grounds without a mistake. Another click of the same mark may be named with it: nothing always tells which of two is wrong.
+- **A click nothing checks** (`unchecked`: the others check less than `click_checked_share` of it) could be wrong without showing. One more photo of that mark, or a known size, checks it.
+- **All gaps together** (`misfit`) compares two ways to name things: a row of posts named one too far looks nearly right everywhere, and only this total tells.
+- **No place rather than a false one**: a mark that may be off by more than `mark_lost_m` is given none (`lost`), and a photo held only by marks on one line is named (`in_line`).
+- **From a window**: a photo found more than `photo_high_m` above or below eye height is no longer held to it. With a survey, eye height is counted from the ground.
+- **The last result is a start, not a support**: when what comes out does not hold together, all is worked out again from nothing and the better one is kept.
+- **Accepting** moves what was drawn on a mark with it: the points of a free shape, the middle of a rectangle or an ellipse. A shape let go near a mark stands on it; its panel says which marks it stands on, and what they are worth.
+- **On the ground of a photo**: once a photo is laid, the edge of a road or of a pond is drawn by clicking along it in the photo.
+- **Drawn twice**: two outlines nowhere farther apart than `twin_m` are told, such as an official outline and the same thing measured again. Marks and ties are kept in `SITE.photos/marks.json`.
+
+**What to do next** (`POST /api/next`, a button on the page, a tool of the AI) is worked out from the last result accepted, without leaving anything out again:
+
+- *Clicks to look at again*: each click against where all the others put it. A photo bends to a wrong click, whose own gap then looks small.
+- *The odd photo*: when leaving one photo out makes all gaps together fall under `odd_photo_share`, the mistake is in it. The others are adjusted without it, it is laid again on a few of its clicks at a time, and each click that falls on another mark says which: a row of posts named one too far, two slabs taken for one another. On the invented ground: 12 cases in 12 named in full, no false alarm.
+- *Marks to find in other photos*: where a mark should be in a photo in which it was not clicked, and how far around to look. It is shown beside the same mark where it was already clicked, at the same scale. The eye that confirms it, a person's or an AI's, does the recognising: matches found by an image program made the plan worse. A mark said not to be seen in a photo (`unseen`) is not proposed there again.
+- *Photos to take*: where to stand, what to aim at, what to keep in the picture, and what each unsure mark would gain. Places one can stand on are tried every `advice_step_m`, in eight directions. On the invented ground of the tests with two photos out of four left out, marks unsure to 0.25 to 0.5 m were promised 0.1 to 0.23 m and got 0.11 to 0.19 m.
+
+### Tools for an AI, shown live
+
+An AI is good at recognising things and poor at geometry and at reading a pixel. The editor gives it tools over the [Model Context Protocol](https://modelcontextprotocol.io) at `http://127.0.0.1:PORT/mcp`; each describes itself. Pictures need Pillow (`pip install pillow`), which nothing else needs.
+
+```mermaid
+flowchart LR
+  AI[AI] -- look, click, compare, draw --> E[Editor]
+  E -- enlarged picture with a ruler,<br>the exact pixel of each click,<br>margins, what to do next --> AI
+  E --> F[(Site, photos, marks)]
+  E -- every second: files changed?<br>which part is looked at? --> P[Page of the person]
+  P -- own changes --> F
+```
+
+- `look` enlarges any part of a photo under a ruler in pixels of the full photo; `click` answers with each click enlarged and a cross on its exact pixel, so that the AI sees its own mistakes; `compare` puts one mark side by side in several photos; `known`, `adjust`, `next`, `measure`, `draw`, `erase`, `status`, `add_photos` do the rest. `base` takes the official files, `lens` sets a photo right from the edges numbered on it, and `above` shows one place of the ground in several placed photos, seen from right above at one scale: the same slab looks alike in all of them. `add_photos` reads any JPEG or PNG file the user running the editor can read, and nothing else; like the whole editor, the tools answer this machine only, to any program running on it, unless they are opened to another as below.
+- **The person sees the work, without the AI doing anything for it**: the page shows the part of the photo the AI looks at, its clicks as they come, the marks going to their new place on the plan with their margin that shrinks, and what was just drawn. The eye button stops following.
+- **An AI on another machine** (`--mcp=HOST:PORT --token=FILE --files=FOLDER`): a second address gives the tools and nothing else, to callers that hold a token. It reads only the files of that folder, which `status` lists; the page stays on this machine. It speaks plain HTTP: behind a proxy or a gateway that encrypts. A calculation longer than `--within` seconds goes on, and the same call made again gives its answer. The AI's own service receives the pictures it looks at.
+- **Nobody's work is overwritten**: `GET /api/live` gives the `version` of the files; a `PUT` with `If-Match: VERSION` is refused (412) when someone else wrote meanwhile. The page then asks which one to keep.
+
+A script can use the same requests as the page, on this machine only:
+
+| Request | What it does |
+|---|---|
+| `PUT /api/photo/ID` | Keeps an image (JPEG or PNG), upright and without what the phone wrote in it. Answers with its size, `device` and `known` focal length |
+| `POST /api/lens` | Sets a kept `photo` right, with those of its device: `straight`, `upright` (lines of two ends or more), `sure`, `wrong` (numbers of edges found), `kind`, `confirm`, `undo` |
+| `GET`, `PUT /api/photos` | The photos: `id`, `name`, `image` (size), `points`, `marks` (`mark`, `image`, `at`, `px`: how many pixels the click is good to), `unseen`, `device`, `known`, `centre`, `lens`, `was` (how it was set right) |
+| `GET`, `PUT /api/marks` | `marks` (`id`, `name`, `ground`, `sure_m`, `outline`, `check`, `raised`, `height_m`) and `ties` (`kind`: `apart`, `tall`, `line` or `square`; `marks`, `metres`, `sure_m`, `even`) |
+| `POST /api/adjust` | Adjusts what is kept, or what is sent; `"control": false` skips the leaving out. About half a minute for twenty photos, three for forty. Writes nothing: put back the `photos`, `marks` and `elements` it returns to accept them |
+| `POST /api/next` | What to do next: `doubtful` clicks, `clicks` to look for (the `most` useful), `shots` to take |
+| `GET /api/live?after=N` | The `version` of the files, whether a long calculation runs, and where an AI looked since `N` |
+| `GET /api/pair.svg?photo=ID&mark=ID[&at=top]` | Where a mark should be in a photo, beside the same mark where it was clicked in others |
+| `POST /api/spots` | Clicks on the ground of a laid `photo` (`pixels`, `marks`) to places of the plan: `[x, y, margin]`, or null above the horizon |
+| `POST /api/heights` | Keeps a survey of the ground: `grid` (the text of the file), `origin` as for the outlines, `zero` (the height counted as 0; that of `origin.plan` by default). Without `grid`, takes it off |
+| `POST /api/aerial` | Where an image from above lies: `image` (its size), `where` (the text of its world file, or its edges), `origin`, `sure_m` |
+| `POST /api/outlines` | GeoJSON to marks: `geojson`, `name`, `sure_m`, `origin` (`place`, `plan`, `turn_deg`) |
+| `GET /api/shot.svg?photo=ID` | The photo with a grid in pixels, the clicks (green) and where the adjustment puts them (pink), in centimetres; `x`, `y`, `w` for a part |
+
+Choices:
+
+- **One implementation.** The editor is a local web page served by the program itself (`photo-to-plan edit site.json`). The walking model, the camera fit, the ways and the checks are computed by the program itself, not written a second time in the page: what the editor shows is what the program will do.
+- **Compatible by construction.** One function says whether a site file is readable (`site.errors`): the editor saves through it, the walking model loads through it. The invented site of `examples/` is a file the editor writes, opened by the tests.
+- **Local.** No account, no outside service: the page talks to the program on the same machine only. Photos are kept beside the site file, camera images stay in Frigate; the site file holds positions, not pictures.
+- **Named by what things do.** The editor offers an enclosed space, a line nobody crosses, an area to go around, not a wall, a hedge or a flower bed: what a thing is called on one site does not matter, what it does to someone walking does. Its help gives examples.
+- **Draw first, then check.** The plan is drawn as the site is, and the walking model is derived from it: nobody has to think like the program while drawing, and the plan stays readable.
+
+## How it is checked
+
+| Level | Proves | Does not prove |
+|---|---|---|
+| Unit tests on the invented site of `examples/`, invented grounds and photos | The logic, and the figures given here | Anything about real photos |
+| A mark known on site and left out of the adjustment (`check`) | How far the photos are from the truth, there | The rest of the plan |
+
+Every threshold is a setting with a default, listed in [`site.py`](../photo_to_plan/site.py); a site file changes the ones it needs. A setting this program does not know is kept, because another program may read the same file; `photo-to-plan check` names it.
