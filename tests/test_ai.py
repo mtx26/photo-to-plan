@@ -265,6 +265,29 @@ class AiTest(unittest.TestCase):
         self.assertEqual((aside["photo"], {q["clicked_as"]: q["is"] for q in aside["looks_like"]}), ("north", {v: k for k, v in wrong.items()}))
         self.assertFalse(photos.laid(photos.load(self.file)[2]))
 
+    def test_a_mark_is_compared_in_all_its_photos_with_the_place_each_gives(self):
+        self.scene(but={(c, "s6") for c in FROM})
+        self.tool("known", marks=[{"mark": "s6", "plan": [0, 0]}, {"mark": "s6", "remove": True}])
+        self.tool("adjust")
+        self.assertEqual(self.tool("compare", mark="s6")["no_place_because"], "it is clicked in no photo")
+        r = self.tool("compare", mark="p2")
+        self.assertNotIn("no_place_because", r)
+        feet, tops = ([o for o in r["photos"] if ("at" in o) == t] for t in (False, True))
+        self.assertTrue(feet and tops)
+        for o in feet:
+            self.assertLess(math.dist(o["plan"], POSTS["p2"]), .5)
+            self.assertAlmostEqual(o["off_m"], math.dist(o["plan"], POSTS["p2"]), delta=.1)
+        self.assertLess(max(o["sight_passes_m"] for o in tops), .2)
+        self.assertLess(math.dist(r["sights_cross_at"], POSTS["p2"]), .2)
+        if Image:
+            self.assertEqual(self.pictures[0].width, min(3, len(r["photos"])) * 396)
+        P = photos.load(self.file)
+        for c, m in ((P[0], "p2"), (P[2], "s2")):  # two things under one name, clicked since
+            self.tool("click", photo=c["name"], clicks=[{"mark": "New", "image": next(p["image"] for p in c["marks"] if p["mark"] == m and not p.get("at"))}])
+        r = self.tool("compare", photo="south", mark="new")
+        self.assertIn("not the same thing", r["no_place_because"])
+        self.assertGreater(r["photos"][0]["off_m"], 3)
+
     def test_other_choices_are_compared_and_nothing_is_kept(self):
         self.scene()
         P, kept = photos.load(self.file), net.load(self.file)

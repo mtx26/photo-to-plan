@@ -60,7 +60,7 @@ TOOLS = {
     "look": _tool("Looks at a photo, or closely at a part of it: a picture with a ruler in pixels of the full photo. Once the photo is placed, pink rings show where each mark not clicked in it should be: check them before naming anything. Green: marks clicked, with their gap; blue: the plan as this photo should see it. See the whole photo, then go closer (wide 100 to 300) before reading a pixel.", ["photo"], photo=text, centre={**pixel, "description": "Middle of the part, in pixels of the full photo"}, wide={**number, "description": "Pixels of the photo shown across"}, bare={"type": "boolean", "description": "Nothing drawn over but the ruler"}),
     "click": _tool("Puts marks in a photo. A mark is one exact thing seen in several photos, with a name nothing else has (\"fence post 3 from the gate\"). Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a corner or an edge found close to the click, to a fraction of a pixel; nothing is moved: when it is on the very thing you mean, click again with its `image`. Only what you recognise for certain: a wrong click harms more than a missing one. The mark of a round thing is the middle of its foot: give `sides`. Of a slab: give its four `corners`.", ["photo", "clicks"], photo=text,
                    clicks={"type": "array", "items": {"type": "object", "required": ["mark"], "properties": {"mark": text, "image": pixel, "sides": {"type": "array", "items": pixel, "minItems": 2, "maxItems": 2, "description": "Instead of image, for a trunk, a post, a pot: where its left and its right side meet the ground"}, "corners": {"type": "array", "items": pixel, "minItems": 4, "maxItems": 4, "description": "Instead of image, for the middle of a slab: its four corners in turn"}, "at": at, "px": {**number, "description": "How many pixels it may be off, when it is not sharp"}, "remove": {"type": "boolean"}, "unseen": {"type": "boolean", "description": "It cannot be seen in this photo: never proposed again"}}}}),
-    "compare": _tool("One mark: left, where it should be in a photo (circle); right, where it was already clicked in others, at the same scale. To find the same thing, or to judge a doubtful click.", ["photo", "mark"], photo=text, mark=text, at=at),
+    "compare": _tool("One mark: left, where it should be in a photo (circle); right, where it was already clicked in others, at the same scale. To find the same thing, or to judge a doubtful click. Without `photo`: the mark in all the photos where it is clicked, with the place on the ground each of them gives it alone, how far that is from the others (`off_m`), and why it has no place if it has none.", ["mark"], photo=text, mark=text, at=at),
     "lens": _tool("Sets a photo right: what is straight in reality must be straight in it. Done by itself when photos are added, from the edges found in them; use it for a photo whose lens is not known yet, or that still looks bent. Answers with the photo as it is now and the edges found, numbered: green, they agree on one lens; orange, they do not. Show long straight things by their two ends: the edge between is followed by itself, to a tenth of a pixel. All photos of the device are set right together, and the clicks already made follow.", ["photo"], photo=text,
                   straight={"type": "array", "items": {"type": "array", "items": pixel, "minItems": 2}, "description": "Each: the two ends of one long edge that is straight in reality (roof, wall, kerb, rail), or a few points along it, to about ten pixels"},
                   upright={"type": "array", "items": {"type": "array", "items": pixel, "minItems": 2}, "description": "The same for edges upright in reality: they also tell the tilt"},
@@ -694,9 +694,60 @@ def _lens(h, b):
     return [out, _picture(im)]
 
 
+def _everywhere(h, P, marks, m):
+    """One mark in all the photos where it is clicked, and where each of them alone puts it: a place on the ground for its foot, for the
+    rest the line of sight."""
+    s, rows, feet, lines = {**sitefile.SETTINGS, **_site(h).get("settings", {})}, [], [], {}
+    for c in P:
+        for p in c.get("marks", []):
+            if p["mark"] == m["id"]:
+                rows.append((c, p, o := {"photo": c["name"], **({"at": p["at"]} if "at" in p else {})}))
+                if not photos.laid(c):
+                    o["photo_without_place"] = True
+                elif c.get("view") == "above" or not p.get("at") and not m.get("raised"):
+                    if q := photos.spots(c, [p["image"]], marks, s)[0]:
+                        o.update(plan=q[:2], margin_m=q[2])
+                        feet.append(q[:2])
+                else:
+                    lines.setdefault(p.get("at"), []).append((photos.eye(c), p["image"]))
+    crossed = next((q[:2] for how, L in lines.items() if len(L) > 1 and (q := net._crossed(L, how == "side"))), None)
+    at = (m["x"], m["y"]) if "x" in m else [statistics.median(q[k] for q in feet) for k in (0, 1)] if feet else crossed
+    for c, p, o in rows if at else ():
+        if "plan" in o:
+            o["off_m"] = round(math.dist(o["plan"], at), 2)
+        elif photos.laid(c) and c.get("view") != "above":
+            (dx, dy, _), x, y = photos.eye(c)._sight(*p["image"]), at[0] - c["x"], at[1] - c["y"]
+            o["sight_passes_m"] = round(abs(dx * y - dy * x) / (math.hypot(dx, dy) or 1), 2)
+    out = {"mark": m["name"], "place": _said(m), "photos": [o for *_, o in rows], **({"sights_cross_at": [round(v, 2) for v in crossed]} if crossed else {})}
+    if "x" not in m:
+        far = max((math.dist(a, b) for a in feet for b in feet), default=0)
+        out["no_place_because"] = ("it is clicked in no photo" if not rows else "none of these photos has a place yet: a photo needs three marks that have one, then adjust" if not feet and not lines else
+                                   f"these photos put it up to {far:.1f} m apart: not the same thing in all of them. Click it again where off_m is large" if far > s["mark_lost_m"] else
+                                   "it is seen from one side only and its foot is not clicked: click it in a photo taken from elsewhere" if not feet and not crossed else
+                                   f"adjust was not run since it was clicked; or else its place would be good to more than {s['mark_lost_m']} m only: click it in one more photo, closer, from another side")
+    if Image is None or not rows:
+        return [out]
+    size, shown = 390, rows[:12]
+    sheet = Image.new("RGB", (min(3, len(shown)) * (size + 6), math.ceil(len(shown) / 3) * (size + 6)))
+    for i, (c, p, o) in enumerate(shown):
+        (u, v), wide = p["image"], c["image"][0] / 8
+        if at and photos.laid(c):  # the same metres across in all of them
+            wide = 2.5 / (c["metres_px"] if c.get("view") == "above" else max(1, math.dist(at, (c["x"], c["y"]))) / c["focal_px"])
+        part, _k = _part(_open(h, c), (u - wide / 2, v - wide / 2, wide, wide), size)
+        d = ImageDraw.Draw(part)
+        _cross(d, size / 2, size / 2, GREEN, 14)
+        off = o.get("off_m", o.get("sight_passes_m"))
+        _write(d, (6, size - 24), c["name"] + (f" ({o['at']})" if "at" in o else "") + (f" · {off} m" if off is not None else ""), (255, 255, 255))
+        sheet.paste(part, (i % 3 * (size + 6), i // 3 * (size + 6)))
+        h.looked(c, "/api/photo/" + c["id"], (u - wide / 2, v - wide * c["image"][1] / c["image"][0] / 2, wide), mark=m["id"])
+    return [{**out, **({"pictures": "the first 12"} if len(rows) > 12 else {})}, _picture(sheet)]
+
+
 def _compare(h, b):
-    P, how = photos.load(h.path_of_site), b.get("at") if b.get("at") != "foot" else None
-    c, m = _find(P, b["photo"], "photo"), _find(net.load(h.path_of_site)["marks"], b["mark"], "mark")
+    P, how, marks = photos.load(h.path_of_site), b.get("at") if b.get("at") != "foot" else None, net.load(h.path_of_site)["marks"]
+    m, c = _find(marks, b["mark"], "mark"), _find(P, b["photo"], "photo") if b.get("photo") else None
+    if not c or "x" not in m or not photos.laid(c):  # nothing says where it should be: what is known of it is told instead
+        return _everywhere(h, P, marks, m)
     shown = h.beside({"photo": c["id"], "mark": m["id"], "at": how})
     sheet = Image.new("RGB", (606 * len(shown), 600)) if Image else None
     for n, (o, (u, v), w, r) in enumerate(shown):
