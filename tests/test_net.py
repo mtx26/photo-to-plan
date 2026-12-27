@@ -119,9 +119,39 @@ class AdjustTest(unittest.TestCase):
         P, marks, ties = ground(hidden={(k, "p2", None) for k in FROM})
         for p in P[1]["marks"]:
             if p["mark"] == "p2":
-                p["at"], p["image"][1] = "side", 40  # any height: only left from right counts
+                p["at"] = "side"
         r = net.adjust(P, marks, ties, control=False)
         self.assertLess(off(r)["p2"], .15)
+
+    def test_a_side_is_read_on_the_row_where_it_was_clicked(self):
+        for lens in (None, "cylinder", "fisheye"):
+            eye = Camera({"x": 0, "y": 0, "height_m": 2.3, "yaw_deg": 0, "pitch_deg": 24, "roll_deg": 2, "focal_px": 1370, "image": [1920, 1080], **({"lens": lens} if lens else {})})
+            for z in (.2, 1.1):  # an upright thing leans in a photo that looks down
+                u, v = eye.project(-5, -12, z)
+                for got, want in zip(eye.upright(u, v, -5, -12), (u, v)):
+                    self.assertAlmostEqual(got, want, places=6)
+        self.assertGreater(abs(eye.project(-5, -12, .2)[0] - eye.project(-5, -12, 2.3)[0]), 5)
+
+    def test_a_post_of_which_only_the_side_shows_is_placed_from_a_photo_that_looks_down(self):
+        P, marks, ties = ground()
+        marks.append({"id": "trunk", "name": "trunk"})
+        for c, z in zip(P, (.4, .9, .6, 1.2)):  # halfway up, its foot hidden, never at the same height
+            (x, y, yaw) = FROM[c["id"]]
+            eye = Camera({"x": x, "y": y, "height_m": 1.6, "yaw_deg": yaw, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]})
+            if (uv := eye.project(15.5, 16.5, z)) and 0 < uv[0] < 2000 and 0 < uv[1] < 1500:
+                c["marks"].append({"mark": "trunk", "image": list(uv), "at": "side"})
+        self.assertGreater(sum(p["mark"] == "trunk" for c in P for p in c["marks"]), 1)
+        r = net.adjust(P, marks, ties, control=False)
+        trunk = r["marks"][-1]
+        self.assertLess(math.dist((trunk["x"], trunk["y"]), (15.5, 16.5)), .15)
+        self.assertLess(max(g["px"] for G in r["clicks"].values() for g in G if g["mark"] == "trunk"), 4)
+
+    def test_a_result_that_places_fewer_marks_is_not_better_for_its_smaller_gaps(self):
+        P, marks, ties = ground()
+        full, some = (net._settled(P, M, T, {**net.sitefile.SETTINGS, "heights": None})[0] for M, T in ((marks, ties), (marks, [])))
+        del some.marks["s1"]
+        self.assertLess(full.gaps_with(some), full.gaps_with(full))
+        self.assertAlmostEqual(full.gaps_with(full), full.low)
 
     def test_an_outline_a_little_shifted_keeps_its_shape(self):
         P, marks, ties = ground()
