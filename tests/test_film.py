@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -11,7 +12,7 @@ import urllib.request
 from photo_to_plan import net, photos
 from photo_to_plan import site as sitefile
 from photo_to_plan.editor import server
-from photo_to_plan.film import BROWSERS, CLOSE, LOOK, MOVE, OPEN, Recorder, Recording, few, film, player
+from photo_to_plan.film import BROWSERS, Browser, CLOSE, LOOK, MOVE, OPEN, Recorder, Recording, few, film, player
 
 SITE = sitefile.load("examples/site.json")
 PHOTO = {"id": "p1", "name": "invented", "image": [1, 1], "points": []}
@@ -125,6 +126,29 @@ class FilmTest(unittest.TestCase):
             self.recorder.note(**e)
             with self.assertRaisesRegex(ValueError, "^not "):
                 Recording(self.out)
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_the_marks_placed_are_counted_and_the_very_sure_ones_told_apart(self):
+        net.save(self.site, {"marks": [{"id": "a", "name": "a", "x": 3, "y": 4, "margin_m": .02, "sure": True}, {"id": "b", "name": "b", "x": 5, "y": 4, "margin_m": .3}, {"id": "c", "name": "c"}], "ties": []})
+        self.recorder.step()
+        self.look()
+        self.recorder.step()
+        base = self.serve(player(Recording(self.out), 0))
+        for language, said in (("en", ("2/3 marks placed", "1 very sure")), ("fr", ("2/3 repères placés", "1 très sûrs"))):
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+                browser = Browser(next(filter(None, map(shutil.which, BROWSERS))), profile, (360, 640), 1)
+                try:
+                    browser.ask("Emulation.setUserAgentOverride", userAgent="test", acceptLanguage=language)
+                    browser.ask("Page.navigate", url=base + "/?step")
+                    while not browser.run("document.readyState === 'complete' && typeof filmTick === 'function'"):
+                        time.sleep(.05)
+                    for _ in range(3):
+                        browser.run(f"filmTick({OPEN * 500})")
+                    shown = browser.run("document.querySelector('#live').innerText.replace(/\\s+/g, ' ')")
+                finally:
+                    browser.close()
+            for words in said:
+                self.assertIn(words, shown)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome, and ffmpeg")
     def test_a_film_is_written(self):
