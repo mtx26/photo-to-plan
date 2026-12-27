@@ -7,6 +7,7 @@ From photos to an exact plan of a place outdoors: what is drawn, how the photos 
 - [Editor](#site-editor): the page
 - [Photos](#photos-laid-on-the-plan), [set right](#each-photo-set-right-first), then [adjusted together](#all-photos-adjusted-together)
 - [Tools for an AI](#tools-for-an-ai-shown-live)
+- [Recording and film](#recording-and-film)
 - [How it is checked](#how-it-is-checked)
 
 ### Site file
@@ -197,6 +198,26 @@ Choices:
 - **Local.** No account, no outside service: the page talks to the program on the same machine only. Photos are kept beside the site file, camera images stay in Frigate; the site file holds positions, not pictures.
 - **Named by what things do.** The editor offers an enclosed space, a line nobody crosses, an area to go around, not a wall, a hedge or a flower bed: what a thing is called on one site does not matter, what it does to someone walking does. Its help gives examples.
 - **Draw first, then check.** The plan is drawn as the site is, and the walking model is derived from it: nobody has to think like the program while drawing, and the plan stays readable.
+
+## Recording and film
+
+The making of a plan can be recorded, shown again and written to a video (`photo_to_plan/film.py`). It is drawn again from what was done, never captured from a screen, and by the same page that shows the work live.
+
+```mermaid
+flowchart LR
+  E[Editor at work] -- "record: every second,<br>only reads" --> R[(Recording:<br>actions, states, images)]
+  R --> T[What is shown, and when:<br>no idle time, length asked]
+  T -- answers as the editor did then --> P[The editor's page,<br>on the clock of the film]
+  P -- replay --> B[Browser]
+  P -- "film: image after image" --> V[MP4]
+```
+
+- **A recording** is a folder: `actions.jsonl` (one action a line with its time `t`: a `look`, an `image`, a `state`), `states/` (the site, the photos and the marks after each change) and `images/` (each image once, and again when it was set right). `record` started again on the same folder goes on with it. What was done before it was started is not in it, except the last places an AI looked at. A recording holds the photos and the plan of the place.
+- **Changes less than a second apart** are one state.
+- **The length**: each action takes the time the page needs to show it, `--speed` times faster (1.5). When that is longer than `--seconds` (90), changes are shown several at a time and some looks are left out, evenly; the finished plan always comes last. A short work gives a shorter film. The caption tells how long after the start each thing was really done, and the median margin of the marks placed so far, as the adjustment gives it: it is not a measure taken on site.
+- **On the plan**, only the views from above are laid under the drawing: dozens of photos taken on foot would hide it.
+- **`film`** drives a Chromium or Chrome found on the machine (`--chromium=PATH`) and gives the images to ffmpeg (`--ffmpeg=PATH`), at `--size=1080x1920` and `--fps=25`. `--size=1920x1080` puts the photo beside the plan. The clock of the page waits for each image to be drawn, so a slow machine makes the same film, later: a few minutes for 90 seconds. Linux and macOS only, with `bash`; the Docker image has no browser, so it can `record` and `replay` only.
+- **`replay`** answers this machine only, and refuses any change.
 
 ## How it is checked
 

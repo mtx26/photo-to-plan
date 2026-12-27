@@ -8,6 +8,13 @@
                                                   caller); it reads only the files of FOLDER; a calculation longer than
                                                   SECONDS (60) goes on, and its answer is given at the next call
   python -m photo_to_plan check SITE.json         says what is wrong with a plan
+  python -m photo_to_plan record FOLDER [--from=URL]
+                                                  keeps in FOLDER what is done in an open editor (default
+                                                  http://127.0.0.1:8377), until Ctrl+C; it only reads
+  python -m photo_to_plan replay FOLDER [PORT] [--seconds=90] [--speed=1.5]
+                                                  shows a recording again on this machine, without the idle time
+  python -m photo_to_plan film FOLDER VIDEO.mp4 [--seconds=90] [--speed=1.5] [--size=1080x1920] [--fps=25] [--chromium=PATH] [--ffmpeg=PATH]
+                                                  writes it to a video, with Chromium or Chrome, and ffmpeg
 """
 import sys
 import threading
@@ -15,6 +22,7 @@ from pathlib import Path
 
 from . import site as sitefile
 from .editor import remote, server
+from .film import Recorder, Recording, film, player
 from .ground import Ground
 
 
@@ -41,6 +49,26 @@ def main(argv):
             print(f"setting {name}: not used here")
         print("\n".join(p["en"] for p in problems) or "nothing wrong")
         return bool(problems)
+    told = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)
+    argv = [a for a in argv if not a.startswith("--")]
+    try:
+        if len(argv) == 2 and argv[0] == "record":
+            print("Recording, Ctrl+C to stop", flush=True)
+            Recorder(argv[1], told.get("from", "http://127.0.0.1:8377")).run()
+        if len(argv) in (2, 3) and argv[0] == "replay" or len(argv) == 3 and argv[0] == "film":
+            r = Recording(argv[1], float(told.get("seconds", 90)), float(told.get("speed", 1.5)))
+            if argv[0] == "film":
+                size = tuple(map(int, told.get("size", "1080x1920").split("x", 1)))
+                print(f"{argv[2]}: {film(r, argv[2], size, int(told.get('fps', 25)), told.get('chromium'), told.get('ffmpeg', 'ffmpeg')):.0f} s")
+                return 0
+            s = player(r, int(argv[2]) if len(argv) > 2 else 8377)
+            print(f"Replay: http://127.0.0.1:{s.server_port}  (reload to see it again, Ctrl+C to stop)")
+            s.serve_forever()
+    except KeyboardInterrupt:
+        return 0
+    except (OSError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return 1
     print(__doc__)
     return 2
 

@@ -9,7 +9,7 @@ header b{margin-right:8px}#status{margin-left:auto;font-size:14px}#status.bad{co
 button,select,input{font:inherit;color:inherit}button{min-height:36px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}button:disabled{opacity:.4;cursor:default}
 button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:light-dark(#fff,#0c140f)}button.main{font-weight:700;border-color:var(--accent)}button.link{min-height:0;padding:0;border:0;background:none;text-align:left;text-decoration:underline;color:inherit}
 :focus-visible{outline:3px solid #e6a700;outline-offset:1px}header select{width:auto;min-height:36px}
-main{flex:1;display:flex;min-height:0}#stage{flex:1;min-width:0;position:relative}#plan{width:100%;height:100%;display:block;background:light-dark(#dfe3dc,#0f1210);touch-action:none}
+main{flex:1;display:flex;min-height:0}#stage{flex:1;min-width:0;min-height:0;position:relative}#plan{width:100%;height:100%;display:block;background:light-dark(#dfe3dc,#0f1210);touch-action:none}
 aside{width:340px;overflow:auto;padding:10px;background:var(--panel);border-left:1px solid var(--line)}
 h2{font-size:16px;margin:14px 0 6px}h2:first-child{margin-top:0}label{display:grid;grid-template-columns:1fr 150px;gap:8px;align-items:center;margin:4px 0}
 input[type=text],input[type=number],select{width:100%;min-height:32px;padding:2px 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
@@ -858,7 +858,7 @@ async function live() {
 }
 function whole() { const e = site.extent, r = plan.clientWidth / plan.clientHeight || 1, w = Math.max(e.width_m, e.height_m * r) * 1.08; view = { x: (e.width_m - w) / 2, y: (e.height_m - w / r) / 2, w }; draw() } // all of it in sight
 const idle = () => !dirty && !(pending || lining || marking || asking || offered || picking || draft.length || drag);
-function watchIt(l) { active = Date.now(); if (!follow || !idle()) return livePanel(); scenes = [...scenes, l].slice(-8); if (!document.body.classList.contains("live")) { document.body.classList.add("live"); sel = null; big = false; setMode("photos") } $("watch").hidden = false; whole(); livePanel(); if (!scene?.on) play() }
+function watchIt(l) { active = Date.now(); if (!follow || !idle()) return livePanel(); scenes = [...scenes, l].slice(-8); if (!document.body.classList.contains("live") || mode !== "photos") { document.body.classList.add("live"); sel = null; big = false; setMode("photos") } $("watch").hidden = false; whole(); livePanel(); if (!scene?.on) play() }
 function play() { // each image long enough to be seen: from the whole photo, or from the part shown before, to the part looked at
   const l = scenes.shift(), o = l && [...site.photos, ...site.cameras].find(o => o.id === l.id); if (!l) { if (scene) scene.on = false; return } if (!o) return play();
   const [W, H] = o.image, same = scene?.id === l.id, from = same ? scene.now : [0, 0, W], to = l.box, t0 = performance.now(); scene = { ...l, on: true, now: from }; if (!same) $("watch").innerHTML = `<svg><image href="${esc(l.href)}" width="${W}" height="${H}"/><g></g></svg>`;

@@ -60,6 +60,18 @@ photo-to-plan edit my-place.json --mcp=0.0.0.0:8378 --token=token --files=./phot
 
 It speaks plain HTTP: put it behind something that encrypts. See [tools for an AI](docs/design.md#tools-for-an-ai-shown-live).
 
+## Make a video of the work
+
+Record while you or an AI work in an open editor; it only reads, and can be started at any time:
+
+```sh
+photo-to-plan record my-place-film                  # Ctrl+C to stop
+photo-to-plan replay my-place-film                  # shown again at http://127.0.0.1:8377
+photo-to-plan film my-place-film my-place.mp4       # 90 seconds at most, upright for a phone
+```
+
+The film is drawn again from what was done, without the idle time: the photos looked at, the clicks, the marks and their margin, the plan. `film` needs Chromium or Chrome, and ffmpeg. A recording holds your photos and your plan: keep it as private as they are. See [recording and film](docs/design.md#recording-and-film).
+
 ## Tests
 
 ```sh
