@@ -69,7 +69,11 @@ TOOLS = {
                   confirm={"type": "boolean", "description": "Set it right with the best lens found, though the lines do not settle it"}, undo={"type": "boolean", "description": "Back to the image as it was taken, without the lines shown"},
                   device={**text, "description": "The camera or phone it was taken with, when the file did not say: photos of one device share one lens, which makes all of them surer"}, photos={"type": "array", "items": text, "description": "With device: others taken with the same one, at the same zoom"},
                   cropped={"type": "boolean", "description": "The image was cut out of a larger one: the middle of its lens is worked out by adjust, from six marks or more"}),
-    "adjust": _tool("Places all photos and marks together from the clicks and what is known. Says what is not sure yet, the clicks that do not agree with all the others, and the photo that spoils the rest with the names it seems to mix up: then nothing is kept until it is set right. A photo that flatly contradicts the others is put aside (`put_aside`) and the rest goes on without it: correct its names, and adjust again. Nothing is kept either when the clicks move what is known for certain well beyond its margin (`known_moved`, with the photo that does it). `gaps`: all of them together, 1 is what good clicks give, above 3 something is wrong. `hang_on`: the photo, the known mark, the outline or the size that many unsure marks hang on, with how many it `holds`: look at its clicks or its value first, then tie those marks to something else (another photo, a size). `only_lack_a_photo`: precise enough, one more photo of them makes them sure. `photos_held_in_line`: click one more mark in them, away from that line. About a minute for thirty photos.", (), anyway={"type": "boolean", "description": "Keep the result even so"}),
+    "adjust": _tool("Places all photos and marks together from the clicks and what is known. Says what is not sure yet, the clicks that do not agree with all the others, and the photo that spoils the rest with the names it seems to mix up: then nothing is kept until it is set right. A photo that flatly contradicts the others is put aside (`put_aside`) and the rest goes on without it: correct its names, and adjust again. Nothing is kept either when the clicks move what is known for certain well beyond its margin (`known_moved`, with the photo that does it). `gaps`: all of them together, 1 is what good clicks give, above 3 something is wrong. `hang_on`: the photo, the known mark, the outline or the size that many unsure marks hang on, with how many it `holds`: look at its clicks or its value first, then tie those marks to something else (another photo, a size). `only_lack_a_photo`: precise enough, one more photo of them makes them sure. `photos_held_in_line`: click one more mark in them, away from that line. About a minute for thirty photos. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway={"type": "boolean", "description": "Keep the result even so"},
+                    tries={"type": "array", "description": "Each: what is changed, all else as it is; `as_is` is told beside them. To find what is wrong when something is: the better one has smaller `gaps`, and above all smaller `checks_off_m`", "items": {"type": "object", "properties": {
+                        "without": {"type": "array", "items": text, "description": "Photos or marks left out"},
+                        "clicks": {"type": "array", "items": {"type": "object", "required": ["photo", "mark"], "properties": {"photo": text, "mark": text, "at": at, "is": {**text, "description": "The mark it would be instead; without it, the click is left out"}}}},
+                        "lens": {"type": "array", "items": {"type": "object", "required": ["photo"], "properties": {"photo": text, "kind": {"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, "alone": {"type": "boolean", "description": "A lens of its own, no longer that of its device"}}}}}}}),
     "next": _tool("What is most useful to do now: `first`, the step that is missing (the lens of each photo, then its place, then the drawing); clicks to look at again, marks to find in photos that should show them (then compare, click), and photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin.", ["a", "b"], a=place, b=place),
     "draw": _tool("Draws a thing on the plan, or draws it again when the name exists. A point on a mark follows it at the next adjustment. Answers with the problems of the plan and the margin of each point.", ["name", "does", "points"], name=text,
@@ -746,7 +750,62 @@ def _hang(h, weak):
     return {**({"hang_on": [{**told(*k), "holds": len(M), "marks": M[:5]} for k, M in most[:5] if len(M) > 1]} if most and len(most[0][1]) > 1 else {}), **({"only_lack_a_photo": _some(short)} if short else {})}
 
 
+def _taken_off(P, kept, gone):
+    """The photos, and the marks with what ties them, without those of these identifiers."""
+    clean = lambda c: {**c, **{k: [p for p in c[k] if p["mark"] not in gone] for k in ("marks", "unseen") if k in c}}
+    return [clean(c) for c in P if c["id"] not in gone], {"marks": [m for m in kept["marks"] if m["id"] not in gone], "ties": [t for t in kept["ties"] if t.get("photo") not in gone and not gone & set(t["marks"])]}
+
+
+def _changed(P, kept, t):
+    """The work with one of the `tries` done to it."""
+    mark = lambda n: _find(kept["marks"], n, "mark")["id"]
+    P, all_photos = json.loads(json.dumps(P)), P
+    for q in t.get("lens", []):
+        c = _find(P, q["photo"], "photo")
+        if "was" in c and "kind" in q:
+            raise ValueError(f"{c['name']} was set right from its own lines: use lens with this kind, adjust, and go back (`undo`) if it is worse")
+        if q.get("alone"):
+            c.pop("device", None)
+        for o in P if "kind" in q else ():
+            if o is c or c.get("device") and o.get("device") == c["device"] and "was" not in o:
+                o.pop("lens", None)
+                if q["kind"] != "ordinary":
+                    o.update({"lens": q["kind"]}, **({"distortion": 0} if "distortion" in o else {}))
+    swaps = {}
+    for q in t.get("clicks", []):
+        swaps[_find(P, q["photo"], "photo")["id"], mark(q["mark"]), None if q.get("at") == "foot" else q.get("at")] = mark(q["is"]) if "is" in q else None
+    for k, i, how in swaps:
+        c = next(c for c in P if c["id"] == k)
+        if all((p["mark"], p.get("at")) != (i, how) for p in c.get("marks", [])):
+            raise ValueError(f"{_find(kept['marks'], i, 'mark')['name']} is not clicked{f' (at {how})' if how else ''} in {c['name']}")
+    for c in P:
+        c["marks"] = [{**p, "mark": to} for p in c.get("marks", []) if (to := swaps.get((c["id"], p["mark"], p.get("at")), p["mark"]))]
+    return _taken_off(P, kept, {_find(all_photos + kept["marks"], n, "photo or mark")["id"] for n in t.get("without", [])})
+
+
+def _tried(h, tries):
+    P, kept, out, there = photos.load(h.path_of_site), net.load(h.path_of_site), [], {}
+    name = {o["id"]: o["name"] for o in P + kept["marks"]}
+    for t in [{}, *tries]:
+        try:
+            Q, K = _changed(P, kept, t)
+            r = h.adjust({"photos": Q, **K, "control": False})
+        except ValueError as e:
+            out.append({"tried": t or "as_is", "failed": str(e)})
+            continue
+        at = {m["id"]: (m["x"], m["y"]) for m in r["marks"] if "x" in m}
+        moved = sorted(((math.dist(at[k], p), k) for k, p in there.items() if k in at), reverse=True)
+        there = there or at
+        clicks = [g for G in r["clicks"].values() for g in G]
+        told = {"gaps": round(r["misfit"] / 2 / max(1, len(clicks)), 2), "clicks": len(clicks), "doubtful": sum(g["doubt"] for g in clicks), "marks_placed": len(at), "checks_off_m": {name[m["id"]]: m["off_m"] for m in r["marks"] if "off_m" in m},
+                "put_aside": [name[a["photo"]] for a in r["aside"]], "photos_not_placed": [name[i] for i in r["left"]], "known_moved": {name.get(o["name"], o["name"]): o["off_m"] for o in r["strayed"]}, "moves_most": [f"{name[k]} {d:.2f} m" for d, k in moved[:5] if d >= .02]}
+        out.append({"tried": t or "as_is", **{k: v for k, v in told.items() if v not in ({}, [])}})
+    return [{"kept": False, "tries": out}]
+
+
 def _adjust(h, b):
+    if b.get("tries"):
+        return h.long(lambda tries: _tried(h, tries), b["tries"])
     bent = _first(h, "lens")
     r = h.long(h.adjust, {"keep": "anyway" if b.get("anyway") else True})
     name = {o["id"]: o["name"] for o in photos.load(h.path_of_site) + net.load(h.path_of_site)["marks"]}
@@ -844,17 +903,12 @@ def _erase(h, b):
             if any(o["name"].lower() == b["name"].lower() for o in s[part]):
                 sitefile.save(h.path_of_site, {**s, part: [o for o in s[part] if o["name"].lower() != b["name"].lower()]})
                 return [{"erased": b["name"], "from": "the plan"}]
-        if c := next((c for c in P if c["name"].lower() == b["name"].lower()), None):
-            photos.save(h.path_of_site, [o for o in P if o is not c])
-            net.save(h.path_of_site, {**kept, "ties": [t for t in kept["ties"] if t.get("photo") != c["id"]]})
-            for end in ("", ".asis"):
-                Path(photos.folder(h.path_of_site), c["id"] + end).unlink(missing_ok=True)
-            return [{"erased": c["name"], "from": "the photos"}]
-        m = _find(kept["marks"], b["name"], "mark, photo or thing drawn named")
-        for c in P:
-            for k in ("marks", "unseen"):
-                if k in c:
-                    c[k] = [p for p in c[k] if p["mark"] != m["id"]]
+        o = next((c for c in P if c["name"].lower() == b["name"].lower()), None) or _find(kept["marks"], b["name"], "mark, photo or thing drawn named")
+        P, kept = _taken_off(P, kept, {o["id"]})
         photos.save(h.path_of_site, P)
-        net.save(h.path_of_site, {"marks": [o for o in kept["marks"] if o is not m], "ties": [t for t in kept["ties"] if m["id"] not in t["marks"]]})
-    return [{"erased": m["name"], "from": "all photos"}]
+        net.save(h.path_of_site, kept)
+        if "image" not in o:
+            return [{"erased": o["name"], "from": "all photos"}]
+        for end in ("", ".asis"):
+            Path(photos.folder(h.path_of_site), o["id"] + end).unlink(missing_ok=True)
+        return [{"erased": o["name"], "from": "the photos"}]

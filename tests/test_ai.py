@@ -265,6 +265,24 @@ class AiTest(unittest.TestCase):
         self.assertEqual((aside["photo"], {q["clicked_as"]: q["is"] for q in aside["looks_like"]}), ("north", {v: k for k, v in wrong.items()}))
         self.assertFalse(photos.laid(photos.load(self.file)[2]))
 
+    def test_other_choices_are_compared_and_nothing_is_kept(self):
+        self.scene()
+        P, kept = photos.load(self.file), net.load(self.file)
+        a, b = (next(p for p in P[2]["marks"] if p["mark"] == k and not p.get("at")) for k in ("s1", "s2"))
+        a["mark"], b["mark"] = "s2", "s1"  # two slabs taken for one another in one photo
+        photos.save(self.file, P)
+        next(m for m in kept["marks"] if m["id"] == "s1").update(ground=[*TRUE["s1"]], check=True)
+        net.save(self.file, kept)
+        swap = [{"photo": "north", "mark": "s1", "is": "s2"}, {"photo": "north", "mark": "s2", "is": "s1"}]
+        now, good, less, kind, wrong = self.tool("adjust", tries=[{"clicks": swap}, {"without": ["north", "s5"]}, {"lens": [{"photo": "west", "kind": "cylinder"}]}, {"clicks": [{"photo": "north", "mark": "s1", "at": "top"}]}])["tries"]
+        self.assertEqual(now["tried"], "as_is")
+        self.assertLess(good["gaps"], .5 * now["gaps"])
+        self.assertLess(good["checks_off_m"]["s1"], .15)
+        self.assertEqual((less["marks_placed"], less["clicks"] < now["clicks"]), (13, True))
+        self.assertGreater(kind["gaps"], now["gaps"])
+        self.assertIn("not clicked (at top) in north", wrong["failed"])
+        self.assertEqual((photos.load(self.file), net.load(self.file)), (P, kept))
+
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_photo_shows_the_marks_it_should_contain(self):
         self.scene(but={("north", "s1")})
