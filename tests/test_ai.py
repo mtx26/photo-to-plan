@@ -6,6 +6,7 @@ import os
 import threading
 import unittest
 import unittest.mock
+from pathlib import Path
 
 from photo_to_plan import ai, editor, net, photos
 from photo_to_plan.camera import Camera, bent
@@ -161,6 +162,32 @@ class AiTest(unittest.TestCase):
         self.assertEqual(how(), ["side", "top"])
         self.tool("click", photo="south", clicks=[{"mark": "p1", "image": [500, 900]}])
         self.assertEqual(how(), ["foot", "top"])
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_any_change_can_be_taken_back_with_its_images(self):
+        self.scene()
+        folder = photos.folder(self.file)
+        files = lambda: {n: Path(folder, n).read_bytes() for n in os.listdir(folder) if n != "steps"}
+        start = files()
+        self.assertNotIn("undo", self.tool("known"))  # nothing changed, nothing kept
+        self.assertFalse(os.listdir(f"{folder}/steps"))
+        self.assertIn("back_to 1", self.tool("erase", name="south")["undo"])
+        Image.new("RGB", (400, 300)).save(f"{self.dir.name}/other.png")
+        self.tool("add_photos", files=[f"{self.dir.name}/other.png"])
+        self.tool("click", photo="other", clicks=[{"mark": "p1", "image": [5, 5]}])
+        self.tool("click", photo="other", clicks=[{"mark": "p2", "image": [9, 5]}])
+        last = files()
+        r = self.tool("erase", steps=True)["steps"]
+        self.assertEqual([(o["step"], o.get("and_to"), o["before"]) for o in r], [(3, 4, "click other"), (2, None, "add_photos"), (1, None, "erase south")])
+        self.assertEqual((r[0]["was"]["photos"], r[2]["was"]["photos"]), ("0 of 4 placed", "0 of 4 placed"))
+        self.tool("erase", back_to=1)
+        self.assertEqual(files(), start)
+        self.tool("erase", back_to=5)
+        self.assertEqual(files(), last)
+        self.assertIn("steps", self.tool("erase", back_to=77)[1])
+        with unittest.mock.patch.object(ai, "STEPS", 3):
+            self.tool("erase", name="p4")
+        self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
 
     def test_what_is_known_is_listed_and_taken_back(self):
         self.scene()

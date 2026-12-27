@@ -9,6 +9,9 @@ import io
 import json
 import math
 import os
+import shutil
+import statistics
+import time
 from pathlib import Path
 
 from . import lens, net, photos
@@ -24,6 +27,8 @@ WIDE = 1200  # pixels of a picture given to the AI
 KINDS = ("JPEG", "PNG")  # nothing else is opened, whatever its name
 PROOF = 50  # pixels of the photo shown around a click just made, to judge it
 PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255, 159, 10)
+STEPS = 100  # changes that can be taken back, the latest
+READS = ("status", "look", "above", "compare", "measure", "next", "export")  # these change nothing
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -75,7 +80,7 @@ TOOLS = {
                     part={"type": "array", "items": number, "minItems": 4, "maxItems": 4, "description": "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"},
                     range_m={**number, "description": "How far it sees people, in metres"}, anyway={"type": "boolean", "description": "Keep it even so"}, undo={"type": "boolean"}),
     "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras: checked, and without what only serves here. Answers with the file, and the cameras that are not fitted."),
-    "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks.", ["name"], name=text),
+    "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts the plan, the photos and the marks as they were then; that can be taken back too.", (), name=text, steps={"type": "boolean", "description": "Lists the changes that can be taken back, with the state just before each"}, back_to={"type": "integer", "description": "The number of a step, as each answer (`undo`) or `steps` gives it"}),
 }
 
 
@@ -92,13 +97,98 @@ def answer(h, b):
         r = {"tools": [{"name": k, **v} for k, v in TOOLS.items() if k != "camera_image" or h.frigate]}
     elif ask == "tools/call" and p.get("name") in TOOLS:
         try:
-            out = h.timely(p["name"], p.get("arguments"), lambda: globals()["_" + p["name"]](h, p.get("arguments") or {}))
+            out = h.timely(p["name"], p.get("arguments"), lambda: _done(h, p["name"], p.get("arguments") or {}))
             r = {"content": [{"type": "text", "text": json.dumps(o, ensure_ascii=False)} if o.get("type") != "image" else o for o in out]}
         except (ArithmeticError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError) as e:  # told to the AI, which can set it right
             r = {"content": [{"type": "text", "text": f"missing: {e}" if isinstance(e, KeyError) else str(e) or type(e).__name__}], "isError": True}
     else:
         return {"jsonrpc": "2.0", "id": b["id"], "error": {"code": -32601, "message": f"no {ask} {p.get('name', '')}"}}
     return {"jsonrpc": "2.0", "id": b["id"], "result": r}
+
+
+# --- what is kept before each change, to go back to it
+
+def _files(h):
+    """The files that hold the work, each under the name it has in a step."""
+    folder = Path(photos.folder(h.path_of_site))
+    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new"}
+
+
+def _same(a, b):
+    """One file in the place of another. An image is never written over, only replaced: a second name for it is enough, and takes no room."""
+    if b.exists() and os.path.samefile(a, b):
+        return
+    new = b.with_name(b.name + ".new")
+    new.unlink(missing_ok=True)
+    try:
+        if a.suffix == ".json" or b.suffix == ".json":
+            raise OSError
+        os.link(a, new)
+    except OSError:  # or no second name on this disk
+        shutil.copy2(a, new)
+    os.replace(new, b)
+
+
+def _done(h, name, b):
+    """A tool at work. When it changes something, what was there before is kept, and its answer says how to go back."""
+    if name in READS or b.get("steps"):
+        return globals()["_" + name](h, b)
+    steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: p.read_bytes() if n.endswith(".json") else p.stat().st_mtime_ns for n, p in _files(h).items()}
+    with h.lock:
+        old = sorted(steps.glob("[0-9]*"))
+        n = int(old[-1].name) + 1 if old else 1
+        to = steps / f"{n:06}"
+        (to / "site.photos").mkdir(parents=True)
+        for k, p in _files(h).items():
+            _same(p, to / k)
+        (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k))]), "when": time.time()}), encoding="utf-8")
+        before = stamp()
+    try:
+        out = globals()["_" + name](h, b)
+    finally:
+        with h.lock:
+            if same := stamp() == before:
+                shutil.rmtree(to)
+            for p in [] if same else old[:1 - STEPS]:
+                shutil.rmtree(p, ignore_errors=True)
+    return out if same else [{**out[0], "undo": f"erase, back_to {n}"}, *out[1:]]
+
+
+def _state(path):
+    """The work in a few figures, now or as a step kept it."""
+    P, M, s = photos.load(path), net.load(path)["marks"], sitefile.load(path) if os.path.exists(path) else sitefile.EMPTY
+    at = [m for m in M if "x" in m]
+    return {"photos": f"{sum(map(photos.laid, P))} of {len(P)} placed", "marks": f"{len(at)} of {len(M)} placed, {sum(m.get('sure', False) for m in at)} sure", "clicks": sum(len(c.get("marks", [])) for c in P),
+            **({"median_margin_m": round(statistics.median(m["margin_m"] for m in at if "margin_m" in m), 2)} if any("margin_m" in m for m in at) else {}),
+            **({"checks_off_m": off} if (off := {m["name"]: m["off_m"] for m in M if "off_m" in m}) else {}), "drawn": len(s["elements"]) + len(s["openings"])}
+
+
+def _steps(h, most=12):
+    """The latest changes, those of one kind in a row told as one."""
+    out = []
+    for d in sorted(Path(photos.folder(h.path_of_site), "steps").glob("[0-9]*"), reverse=True):
+        about, n = json.loads((d / "about.json").read_text(encoding="utf-8")), int(d.name)
+        if out and out[-1]["before"].split()[0] == about["before"].split()[0]:
+            out[-1].update(step=n, and_to=out[-1].get("and_to", out[-1]["step"]))
+        elif len(out) == most:
+            break
+        else:
+            out.append({"step": n})
+        out[-1].update(before=about["before"], when=time.strftime("%m-%d %H:%M", time.localtime(about["when"])), was=d)
+    return [{**o, "was": _state(str(o["was"] / "site.json"))} for o in out]
+
+
+def _back(h, n):
+    d = Path(photos.folder(h.path_of_site), "steps", f"{n:06}")
+    with h.lock:
+        if not (d / "about.json").exists():
+            raise ValueError(f"no step {n} is kept: call erase with steps true, it lists them")
+        kept, live = [k for k in ("site.json", *(f"site.photos/{p.name}" for p in (d / "site.photos").iterdir())) if (d / k).exists()], _files(h)
+        for k in kept:
+            _same(d / k, Path(h.path_of_site) if k == "site.json" else Path(photos.folder(h.path_of_site), k.split("/", 1)[1]))
+        for k in live.keys() - set(kept):
+            live[k].unlink()
+    return [{"back_to": n, "now": _state(h.path_of_site)}]
 
 
 # --- what the tools share
@@ -141,6 +231,12 @@ def _first(h, *only):
 
 def _site(h):
     return sitefile.load(h.path_of_site) if os.path.exists(h.path_of_site) else sitefile.EMPTY
+
+
+def _store(im, folder, c):  # beside, then in its place: a step may hold the one that was there
+    path = os.path.join(folder, c["id"])
+    im.save(path + ".new", "JPEG", quality=95)
+    os.replace(path + ".new", path)
 
 
 def _picture(im):
@@ -281,7 +377,7 @@ def _add_photos(h, b):
                 c.update(view="above", x=wide / 2, y=wide / 2 * im.height / im.width, metres_px=wide / im.width, turn_deg=0)
             else:
                 c.update({k: v for k, v in told.items() if k != "shrunk"}, **({"device": b["device"]} if b.get("device") else {}))
-            im.save(os.path.join(folder, c["id"]), "JPEG", quality=95)
+            _store(im, folder, c)
             P.append(c)
             added.append(c)
         photos.save(h.path_of_site, P)
@@ -393,7 +489,7 @@ def _base(h, b):
                 raise ValueError(f"another photo is named {name}")
             c = {"points": [], **(old or {"id": next(f"aerial-{n}" for n in range(1, 999) if all(c["id"] != f"aerial-{n}" for c in P))}), "name": name, "image": list(im.size), **lies}
             os.makedirs(folder, exist_ok=True)
-            im.save(os.path.join(folder, c["id"]), "JPEG", quality=95)
+            _store(im, folder, c)
             photos.save(h.path_of_site, [c if o is old else o for o in P] if old else [*P, c])
             out["aerial"] = {"photo": name, "wide_m": round(im.width * lies["metres_px"], 1), "cm_a_pixel": round(100 * lies["metres_px"], 1)}
         os.makedirs(folder, exist_ok=True)
@@ -707,6 +803,10 @@ def _export(h, _b):
 
 
 def _erase(h, b):
+    if b.get("steps"):
+        return [{"steps": _steps(h), "then": "back_to a step puts all as it was just before that change; from step to and_to, changes of the same kind"}]
+    if "back_to" in b:
+        return _back(h, int(b["back_to"]))
     with h.lock:
         s, kept, P = _site(h), net.load(h.path_of_site), photos.load(h.path_of_site)
         for part in ("elements", "openings"):
