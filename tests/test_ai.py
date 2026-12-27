@@ -419,6 +419,40 @@ class AiTest(unittest.TestCase):
             self.assertIs(self.tool("add_photos", files=[f])[0], False)
         self.assertEqual(len(photos.load(self.file)), 1)
 
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_files_are_looked_at_before_any_is_added(self):
+        folder = f"{self.dir.name}/new"
+        os.mkdir(folder)
+        self.assertIn("another folder", self.tool("look", files=[folder])[1])
+        for n in range(3):
+            e = Image.Exif()
+            e[0x112] = 6 if n == 2 else 1
+            im = Image.new("RGB", (900, 600), (200, 60, 60))
+            im.paste((60, 60, 200), (0, 0, 450, 600))
+            im.save(f"{folder}/{n}.jpg", exif=e)
+        self.assertEqual(self.tool("look", files=[folder])["files"], ["0.jpg", "1.jpg", "2.jpg"])
+        self.assertEqual([self.pictures[0].getpixel(p)[0] > 130 for p in ((100, 100), (500, 100), (100, 700), (100, 1100))], [False, True, False, True])  # the last one was held upright
+        with unittest.mock.patch.object(ai, "SHEET", 2):
+            self.assertEqual(self.tool("look", files=[folder])["not_shown"], ["2.jpg"])
+        self.assertEqual(self.tool("look", files=[f"{folder}/2.jpg"], centre=[300, 450], wide=100)["size"], [600, 900])
+        self.assertEqual([self.pictures[0].getpixel(p)[0] > 130 for p in ((600, 700), (600, 1100))], [False, True])
+        self.assertEqual(photos.load(self.file), [])
+        self.assertIn("files", self.tool("look")[1])
+
+    def test_several_things_of_one_name_are_told_apart(self):
+        square = lambda x: {"form": "points", "points": [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]}
+        self.call("PUT", "/api/site", {**test_editor.SITE, "elements": [{"id": f"closed-{n}", "name": "Hedge", "does": "closed", "look": "leaves", "shape": square(3 * n)} for n in (1, 2)], "openings": [], "spaces": [], "cameras": []})
+        self.assertEqual(self.tool("status")["same_name"], ["Hedge"])
+        new = {"does": "closed", "points": [{"plan": p} for p in square(9)["points"]]}
+        self.assertIn("closed-2 at [6.5, 1.5]", self.tool("draw", name="hedge", **new)[1])
+        self.assertIn("closed-1", self.tool("erase", name="Hedge")[1])
+        self.tool("draw", name="closed-2", **new)
+        self.assertEqual([(e["name"], e["shape"]["points"][0][0]) for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]], [("Hedge", 3), ("Hedge", 9)])
+        self.tool("erase", name="closed-1")
+        self.tool("known", marks=[{"mark": "hedge", "plan": [1, 1]}])
+        self.assertIn("a mark", self.tool("erase", name="Hedge")["still_there"])
+        self.assertEqual(self.tool("erase", name="Hedge")["from"], "all photos")
+
     def test_nobody_s_work_is_overwritten(self):
         self.scene()
         version = json.loads(self.call("GET", "/api/live")[1])["version"]

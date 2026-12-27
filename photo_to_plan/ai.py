@@ -17,9 +17,10 @@ from pathlib import Path
 from . import lens, net, photos
 from . import site as sitefile
 from .ground import Ground
+from .walk import outline
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
 except ImportError:
     Image = None
 
@@ -27,6 +28,8 @@ WIDE = 1200  # pixels of a picture given to the AI
 KINDS = ("JPEG", "PNG")  # nothing else is opened, whatever its name
 PROOF = 50  # pixels of the photo shown around a click just made, to judge it
 PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255, 159, 10)
+PILLOW = "pictures need Pillow: ask the person to run pip install pillow, then to start the editor again"
+SHEET = 36  # images shown at once
 STEPS = 100  # changes that can be taken back, the latest
 READS = ("status", "look", "above", "compare", "measure", "next", "export")  # these change nothing
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
@@ -57,7 +60,7 @@ TOOLS = {
     "known": _tool("Says what is known for certain. The first photo is placed from three marks or more whose place is known (an official outline, measured points); real sizes give the scale. A place to `check` holds nothing: adjust then says how far off the photos put it. Without anything, lists all that is known. `new_marks` in the answer: names no mark had, so perhaps a slip.", (),
                    marks={"type": "array", "items": {"type": "object", "required": ["mark"], "properties": {"mark": text, "plan": {"type": "array", "items": number, "description": "[x, y] in metres, y down"}, "sure_m": {**number, "description": "How far off it may be"}, "outline": {**text, "description": "Same name for the corners of one shape"}, "height_m": {**number, "description": "Height of the ground there, when it is not level"}, "check": {"type": "boolean"}, "remove": {"type": "boolean", "description": "Its place is no longer known (the mark and its clicks stay)"}}}},
                    sizes={"type": "array", "items": {"type": "object", "required": ["kind", "marks"], "properties": {"kind": {"type": "string", "enum": ["apart", "rectangle", "square", "tall", "line", "even", "camera"], "description": "camera: one mark, the lens of the fixed camera that took `photo`, clicked with `at` top in the other photos that show it: they then hold its place, not its image alone; square: a right angle at the second of three marks (the corner of a wall, of a shed); apart: a distance between two; rectangle: the four corners in turn of a flat thing on the ground, with `size` when it is known: a thing of a standard size will do (a EUR pallet 1.2 x 0.8, an A4 sheet 0.297 x 0.21, paving slabs); tall: height of posts, or equally tall without metres; line: in line; even: in line and evenly spaced"}, "marks": {"type": "array", "items": text}, "metres": number, "size": {"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "Of a rectangle: from the first corner to the second, then from the second to the third, in metres"}, "sure_m": number, "photo": {**text, "description": "Of a camera: its own image"}, "remove": {"type": "boolean"}}}}),
-    "look": _tool("Looks at a photo, or closely at a part of it: a picture with a ruler in pixels of the full photo. Once the photo is placed, pink rings show where each mark not clicked in it should be: check them before naming anything. Green: marks clicked, with their gap; blue: the plan as this photo should see it. See the whole photo, then go closer (wide 100 to 300) before reading a pixel.", ["photo"], photo=text, centre={**pixel, "description": "Middle of the part, in pixels of the full photo"}, wide={**number, "description": "Pixels of the photo shown across"}, bare={"type": "boolean", "description": "Nothing drawn over but the ruler"}),
+    "look": _tool("Looks at a photo, or closely at a part of it: a picture with a ruler in pixels of the full photo. Once the photo is placed, pink rings show where each mark not clicked in it should be: check them before naming anything. Green: marks clicked, with their gap; blue: the plan as this photo should see it. See the whole photo, then go closer (wide 100 to 300) before reading a pixel. Or looks at files before adding them, with `files`: several, on one sheet; one alone, closely.", (), photo=text, files={"type": "array", "items": text, "description": "Instead of photo: paths of files or folders, as for add_photos; nothing is added"}, centre={**pixel, "description": "Middle of the part, in pixels of the full photo"}, wide={**number, "description": "Pixels of the photo shown across"}, bare={"type": "boolean", "description": "Nothing drawn over but the ruler"}),
     "click": _tool("Puts marks in a photo. A mark is one exact thing seen in several photos, with a name nothing else has (\"fence post 3 from the gate\"). Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a corner or an edge found close to the click, to a fraction of a pixel; nothing is moved: when it is on the very thing you mean, click again with its `image`. Only what you recognise for certain: a wrong click harms more than a missing one. The mark of a round thing is the middle of its foot: give `sides`. Of a slab: give its four `corners`.", ["photo", "clicks"], photo=text,
                    clicks={"type": "array", "items": {"type": "object", "required": ["mark"], "properties": {"mark": text, "image": pixel, "sides": {"type": "array", "items": pixel, "minItems": 2, "maxItems": 2, "description": "Instead of image, for a trunk, a post, a pot: where its left and its right side meet the ground"}, "corners": {"type": "array", "items": pixel, "minItems": 4, "maxItems": 4, "description": "Instead of image, for the middle of a slab: its four corners in turn"}, "at": at, "px": {**number, "description": "How many pixels it may be off, when it is not sharp"}, "remove": {"type": "boolean"}, "unseen": {"type": "boolean", "description": "It cannot be seen in this photo: never proposed again"}}}}),
     "compare": _tool("One mark: left, where it should be in a photo (circle); right, where it was already clicked in others, at the same scale. To find the same thing, or to judge a doubtful click. Without `photo`: the mark in all the photos where it is clicked, with the place on the ground each of them gives it alone, how far that is from the others (`off_m`), and why it has no place if it has none.", ["mark"], photo=text, mark=text, at=at),
@@ -76,7 +79,7 @@ TOOLS = {
                         "lens": {"type": "array", "items": {"type": "object", "required": ["photo"], "properties": {"photo": text, "kind": {"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, "alone": {"type": "boolean", "description": "A lens of its own, no longer that of its device"}}}}}}}),
     "next": _tool("What is most useful to do now: `first`, the step that is missing (the lens of each photo, then its place, then the drawing); clicks to look at again, marks to find in photos that should show them (then compare, click), and photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin.", ["a", "b"], a=place, b=place),
-    "draw": _tool("Draws a thing on the plan, or draws it again when the name exists. A point on a mark follows it at the next adjustment. Answers with the problems of the plan and the margin of each point.", ["name", "does", "points"], name=text,
+    "draw": _tool("Draws a thing on the plan, or draws it again when the name exists: one name for each thing. A point on a mark follows it at the next adjustment. Answers with the problems of the plan and the margin of each point.", ["name", "does", "points"], name=text,
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: roof on posts; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate, one point on a line or an enclosed outline"},
                   points={"type": "array", "items": place}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it, from several photos if need be: the shape through them is drawn"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m={**number, "description": "Of an opening"}),
     "camera": _tool("Places a fixed camera of the plan, or places it again, from its image added as a photo, clicked and adjusted. Answers with its place and direction, how far off each may be (`margin`), the gap of the clicks (`gap_px`), and `left_out_px`: how far the image shows a mark from where all the rest puts it without that mark, the honest measure, in pixels of the photo. It is to the pixel only when this one is about 1. `look_again`: clicks to check; `find`: marks to click in this image to hold it better; `bare`: parts of the image that nothing holds. `shown_in`: photos already placed where the camera itself should be seen: look there, click its lens (`at` top) as a mark, say with `known` that this mark is the camera of its image, and adjust; two such photos tell its place without its own image, and `outside` then says how far apart the two are. Not kept while a click is doubtful, unless `anyway`. `undo` puts it back where it was before.", ["camera"], camera={**text, "description": "Its name or identifier on the plan; for a new one, the name the program that reads the images gives it"}, photo={**text, "description": "Its image, an adjusted photo"},
@@ -251,7 +254,7 @@ def _picture(im):
 
 def _open(h, c):
     if Image is None:
-        raise ValueError("pictures need Pillow: pip install pillow, then start the editor again")
+        raise ValueError(PILLOW)
     return lens.stored(os.path.join(photos.folder(h.path_of_site), c["id"]))
 
 
@@ -348,7 +351,6 @@ def _status(h, b):
             out["linked_cameras"] = f"Frigate does not answer: {e}"
     if Image is None or asked:
         return [out]
-    from .walk import outline
     k = min(1000 / s["extent"]["width_m"], 1000 / s["extent"]["height_m"])
     im = Image.new("RGB", (round(s["extent"]["width_m"] * k), round(s["extent"]["height_m"] * k)), (245, 246, 243))
     d, on = ImageDraw.Draw(im), lambda p: (p[0] * k, p[1] * k)
@@ -385,11 +387,18 @@ def _status(h, b):
     return [out, _picture(im)]
 
 
+def _pictures(h, files):
+    """The images named, those of the folders among them included."""
+    L = [_file(h, p) for path in (_file(h, p) for p in files) for p in (sorted(os.path.join(path, n) for n in os.listdir(path) if n.lower().endswith((".jpg", ".jpeg", ".png"))) if os.path.isdir(path) else [path])]
+    if not L:
+        raise ValueError("no JPEG or PNG in this folder: give the paths of the files, or another folder")
+    return L
+
+
 def _add_photos(h, b):
     if Image is None:
-        raise ValueError("adding photos needs Pillow: pip install pillow, then start the editor again")
-    files = [p for path in (_file(h, p) for p in b["files"]) for p in (sorted(os.path.join(path, n) for n in os.listdir(path) if n.lower().endswith((".jpg", ".jpeg", ".png"))) if os.path.isdir(path) else [path])]
-    new = [(os.path.splitext(os.path.basename(path))[0], *lens.read(_file(h, path))) for path in files]
+        raise ValueError(PILLOW)
+    new = [(os.path.splitext(os.path.basename(path))[0], *lens.read(path)) for path in _pictures(h, b["files"])]
     if len({n.lower() for n, *_ in new}) < len(new):
         raise ValueError("two of these files have the same name")
     with h.lock:
@@ -418,22 +427,35 @@ def _add_photos(h, b):
     P = {c["id"]: c for c in photos.load(h.path_of_site)}
     how = lambda r: ("set right" if r["corrected"] else "straight already") if r["settled"] else "not known: too few straight things found, see lens"
     alone = [c["name"] for c in added if "device" not in c]
-    return [{**({"device_not_told": alone, "then": "which of them come from the same camera? say it with lens (device, photos)"} if len(alone) > 1 else {}), "added": [{"name": c["name"], "size": P[c["id"]]["image"], "device": c.get("device"), "focal_px": P[c["id"]].get("known", {}).get("focal_px", [None])[0], "lens": how(done[c["id"]])} for c in added]}, *_sheet(h, [P[c["id"]] for c in added])]
+    return [{**({"device_not_told": alone, "then": "which of them come from the same camera? say it with lens (device, photos)"} if len(alone) > 1 else {}), "added": [{"name": c["name"], "size": P[c["id"]]["image"], "device": c.get("device"), "focal_px": P[c["id"]].get("known", {}).get("focal_px", [None])[0], "lens": how(done[c["id"]])} for c in added]}, _sheet([(c["name"], os.path.join(photos.folder(h.path_of_site), c["id"])) for c in added])]
 
 
-def _sheet(h, L):
-    """All these photos on one picture, each under its name: what a large batch shows, at one glance."""
+def _sheet(L):
+    """All these images, (name, path), on one picture, each under its name: what a large batch shows, at one glance."""
     n = max(2, min(6, math.ceil(math.sqrt(len(L)))))
     w = WIDE // n
-    sheet = Image.new("RGB", (WIDE, math.ceil(len(L) / n) * w))
+    sheet = Image.new("RGB", (WIDE, math.ceil(min(SHEET, len(L)) / n) * w))
     d = ImageDraw.Draw(sheet)
-    for i, c in enumerate(L[:36]):
-        im = Image.open(os.path.join(photos.folder(h.path_of_site), c["id"]), formats=KINDS)
+    for i, (name, path) in enumerate(L[:SHEET]):
+        im = Image.open(path, formats=KINDS)
         im.draft("RGB", (w, w))
         im.thumbnail((w - 6, w - 6))
-        sheet.paste(im, (i % n * w, i // n * w))
-        _write(d, (i % n * w + 5, i // n * w + 4), c["name"], (255, 255, 255), 14)
-    return [_picture(sheet)]
+        sheet.paste(ImageOps.exif_transpose(im), (i % n * w, i // n * w))
+        _write(d, (i % n * w + 5, i // n * w + 4), name, (255, 255, 255), 14)
+    return _picture(sheet)
+
+
+def _unadded(h, b):
+    """Files looked at before any is added: all on one sheet, or one of them closely, in the pixels it will have once added."""
+    files = _pictures(h, b["files"])
+    if len(files) > 1:
+        return [{"files": [os.path.basename(p) for p in files[:SHEET]], **({"not_shown": [os.path.basename(p) for p in files[SHEET:]]} if len(files) > SHEET else {}), "then": "look with one file to see it closely; add_photos adds those chosen"}, _sheet([(os.path.basename(p), p) for p in files])]
+    im, told = lens.read(files[0])
+    (W, H), w = im.size, max(8, min(im.width, float(b.get("wide") or im.width)))
+    u, v = b.get("centre") or (W / 2, H / 2)
+    part, k = _part(im, (u - w / 2, v - w * H / W / 2, w, w * H / W), WIDE)
+    _ruler(part, u - w / 2, v - w * H / W / 2, k)
+    return [{"file": os.path.basename(files[0]), "size": [W, H], "device": told.get("device"), "added": False}, _picture(part)]
 
 
 def _known(h, b):
@@ -567,6 +589,12 @@ def _above(h, b):
 
 def _look(h, b):
     from .editor import view
+    if Image is None:
+        raise ValueError(PILLOW)
+    if b.get("files"):
+        return _unadded(h, b)
+    if not b.get("photo"):
+        raise ValueError("look at what? photo, one already added, or files")
     c, kept, s = _find(photos.load(h.path_of_site), b["photo"], "photo"), net.load(h.path_of_site)["marks"], _site(h)
     W, H = c["image"]
     w = max(8, min(W, float(b.get("wide") or W)))
@@ -883,6 +911,16 @@ def _measure(h, b):
     return [{"metres": round(math.dist(p[:2], q[:2]), 3), "margin_m": None if None in (p[2], q[2]) else round(math.hypot(p[2], q[2]), 2), "a": [round(v, 2) for v in p[:2]], "b": [round(v, 2) for v in q[:2]]}]
 
 
+def _drawn(s, name, parts=("elements", "openings")):
+    """The thing drawn that has this name, or this identifier; when several have it, which one is asked."""
+    L = [o for part in parts for o in s[part]]
+    found = [o for o in L if o["id"] == name] or [o for o in L if o["name"].strip().lower() == name.strip().lower()]
+    if len(found) > 1:
+        at = lambda o: [round(statistics.mean(v), 1) for v in zip(*outline(o["shape"]))] if "shape" in o else [o["x"], o["y"]]
+        raise ValueError(f"{len(found)} things drawn are named {name}: give as name the identifier of the one you mean ({', '.join(o['id'] + f' at {at(o)}' for o in found)}), or a new name for another thing")
+    return found[0] if found else None
+
+
 def _draw(h, b):
     from .editor import checked
     P = [_spot(h, p) for p in b["points"]]
@@ -892,9 +930,9 @@ def _draw(h, b):
     with h.lock:
         s = json.loads(json.dumps(_site(h)))
         part = "openings" if b["does"] == "opening" else "elements"
-        old = next((o for o in s[part] if o["name"].lower() == b["name"].lower()), None)
+        old = _drawn(s, b["name"], (part,))
         used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]}
-        new = {"id": old["id"] if old else next(i for i in (f"{b['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": b["name"]}
+        new = {"id": old["id"], "name": old["name"] if b["name"] == old["id"] else b["name"]} if old else {"id": next(i for i in (f"{b['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": b["name"]}
         if part == "openings":
             new.update(x=round(P[0][0], 2), y=round(P[0][1], 2), width_m=b.get("width_m", .9))
         else:
@@ -950,10 +988,10 @@ def _erase(h, b):
         return _back(h, int(b["back_to"]))
     with h.lock:
         s, kept, P = _site(h), net.load(h.path_of_site), photos.load(h.path_of_site)
-        for part in ("elements", "openings"):
-            if any(o["name"].lower() == b["name"].lower() for o in s[part]):
-                sitefile.save(h.path_of_site, {**s, part: [o for o in s[part] if o["name"].lower() != b["name"].lower()]})
-                return [{"erased": b["name"], "from": "the plan"}]
+        if o := _drawn(s, b["name"]):
+            sitefile.save(h.path_of_site, {**s, **{part: [e for e in s[part] if e is not o] for part in ("elements", "openings")}})
+            also = [what for what, L in (("a photo", P), ("a mark", kept["marks"])) if any(e["name"].lower() == b["name"].lower() for e in L)]
+            return [{"erased": o["name"], "from": "the plan", **({"still_there": f"{' and '.join(also)} of this name: call again to erase it too"} if also else {})}]
         o = next((c for c in P if c["name"].lower() == b["name"].lower()), None) or _find(kept["marks"], b["name"], "mark, photo or thing drawn named")
         P, kept = _taken_off(P, kept, {o["id"]})
         photos.save(h.path_of_site, P)
