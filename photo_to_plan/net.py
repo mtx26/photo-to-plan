@@ -711,7 +711,7 @@ def suggest(kept, hidden=lambda c, x, y, z: False):
                 far = math.sqrt(sum(v * w * C[i][q] for r in rows for i, v in r.items() for q, w in r.items()) + 2 * share ** 2)
                 if 2 * far < max(W, H) / 8:  # wider than that, it says nothing
                     out.append({"photo": c["id"], "mark": k, **({"at": how} if how else {}), "image": [round(v, 1) for v in uv], "around_px": round(2 * far, 1)})
-    worth = lambda g: (by[g["mark"]].get("sure", False), -by[g["mark"]].get("margin_m", 0) / by[g["mark"]].get("views", 1))
+    worth = lambda g: (by[g["mark"]].get("sure", False), -by[g["mark"]].get("margin_m", 0) / max(1, by[g["mark"]].get("views", 1)))
     return sorted(out, key=worth)
 
 

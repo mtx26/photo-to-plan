@@ -297,6 +297,16 @@ class NextTest(unittest.TestCase):
         r["photos"][1]["unseen"] = [{"mark": "s2"}]
         self.assertNotIn(("west", "s2"), {(g["photo"], g["mark"]) for g in net.suggest(net.held(r["photos"], r["marks"], ties))})
 
+    def test_a_known_mark_clicked_nowhere_is_one_to_look_for(self):
+        P, marks, ties = ground(hidden={(p, "s3", None) for p in ("north", "east", "south", "west")})
+        for m in marks:
+            if m["id"] == "s3":
+                m.update(ground=list(TRUE["s3"][:2]), sure_m=.1)
+        for p in P:
+            p["marks"] = [c for c in p["marks"] if c["mark"] != "s3"]
+        r = net.adjust(P, marks, ties, control=False)
+        self.assertIn("s3", {g["mark"] for g in net.suggest(net.held(r["photos"], r["marks"], ties))})
+
     def test_posts_named_one_too_far_in_one_photo_are_named_in_full(self):
         P, marks, ties = ground(3)
         self.assertIsNone(net.adjust(P, marks, ties)["odd"])
