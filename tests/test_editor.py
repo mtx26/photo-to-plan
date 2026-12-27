@@ -1,3 +1,4 @@
+import contextlib
 import io
 import json
 import os
@@ -60,9 +61,9 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(r["made"]["bed"], {"auto": "step_over", "kind": "step_over", "see_through": True, "width_m": 0.6})
         self.assertEqual({p["id"]: p["angle_deg"] % 180 for p in r["passages"]}, {"gate": 0, "front-door": 0, "back-door": 0})
 
-    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
-    def test_two_fingers_zoom_and_one_aims(self):
-        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+    @contextlib.contextmanager
+    def page(self):
+        """The page in a browser, and how to wait for something in it."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             b = Browser(next(filter(None, map(shutil.which, BROWSERS))), profile, (900, 700), 1)
             self.addCleanup(b.close)
@@ -76,7 +77,39 @@ class EditorTest(unittest.TestCase):
                         return
                     time.sleep(.1)
                 self.fail(what)
+            until("fresh")
+            yield b, until
 
+    @unittest.skipUnless(editor.PILLOW and any(map(shutil.which, BROWSERS)), "needs Pillow, and Chromium or Chrome")
+    def test_the_page_says_what_comes_first_and_sends_the_kind_of_lens(self):
+        from PIL import Image
+        f = io.BytesIO()
+        Image.new("RGB", (320, 240), "#888").save(f, "JPEG")
+        for p in ("p1", "p2"):
+            r = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_port}/api/photo/{p}", f.getvalue(), {"Content-Type": "image/jpeg"}, method="PUT")
+            urllib.request.urlopen(r).close()
+        self.assertEqual(self.call("PUT", "/api/photos", [{"id": p, "name": p, "image": [320, 240], "points": [], "device": "d"} for p in ("p1", "p2")])[0], 200)
+        kept = lambda: [(c.get("lens"), c.get("settled")) for c in photos.load(self.file)]
+        with self.page() as (b, until):
+            b.run("setMode('photos')")
+            until("$('side').querySelector('p.bad [data-goto=p1]')")  # the lens comes first, and of which photos
+            self.assertEqual(b.run("$('side').querySelectorAll('.row span.bad').length"), 2)
+            b.run("$('side').querySelector('[data-goto=p1]').click()")
+            until("$('lenskind') && $('lenskind').value === '' && $('side').querySelector('p.bad')")
+            tell = "(k => { const s = $('lenskind'); s.value = k; s.dispatchEvent(new Event('change', { bubbles: true })) })"
+            b.run(f"{tell}('cylinder')")
+            until("todo?.do === 'place' && $('lenskind').value === 'cylinder' && !$('side').querySelector('p.bad')")
+            self.assertEqual(kept(), [("cylinder", True)] * 2)
+            b.run(f"{tell}('')")
+            until("todo?.do === 'lens' && $('lenskind').value === ''")
+            self.assertEqual(kept(), [(None, False)] * 2)
+            b.run("sel = null; panel(); (f => { window.fetch = async (u, o) => { const r = await f(u, o); if (!String(u).startsWith('/api/live')) return r; const { step, ...old } = await r.json(); return new Response(JSON.stringify(old)) } })(window.fetch)")
+            until("todo === null && !$('side').querySelector('p.bad')")  # a film answers without the step
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_two_fingers_zoom_and_one_aims(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        with self.page() as (b, until):
             def touch(*steps):
                 for kind, *points in steps:
                     b.ask("Input.dispatchTouchEvent", type="touch" + kind, touchPoints=[{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)])

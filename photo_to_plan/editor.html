@@ -13,7 +13,7 @@ main{flex:1;display:flex;min-height:0}#stage{flex:1;min-width:0;min-height:0;pos
 aside{width:340px;overflow:auto;padding:10px;background:var(--panel);border-left:1px solid var(--line)}
 h2{font-size:16px;margin:14px 0 6px}h2:first-child{margin-top:0}label{display:grid;grid-template-columns:1fr 150px;gap:8px;align-items:center;margin:4px 0}
 input[type=text],input[type=number],select{width:100%;min-height:32px;padding:2px 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
-ul{margin:4px 0;padding-left:18px}li.bad,li.bad button,p.bad,.row.bad{color:var(--bad)}.row{display:flex;gap:6px;align-items:center;justify-content:space-between;margin:2px 0}.row label{display:flex;flex:none}.row .link{flex:1}.row input[type=range]{width:90px;flex:none}.hint{font-size:13px;opacity:.8;margin:4px 0}
+ul{margin:4px 0;padding-left:18px}li.bad,li.bad button,p.bad,span.bad,.row.bad{color:var(--bad)}.row{display:flex;gap:6px;align-items:center;justify-content:space-between;margin:2px 0}.row label{display:flex;flex:none}.row .link{flex:1}.row input[type=range]{width:90px;flex:none}.hint{font-size:13px;opacity:.8;margin:4px 0}
 #shot{width:100%;display:block;border:1px solid var(--line);cursor:crosshair;margin-top:6px;touch-action:none}
 #frise{width:100%;height:40px;display:block;margin:6px 0 2px;border:1px solid var(--line);background:var(--bg);cursor:ew-resize;touch-action:none}
 #bigshot{position:absolute;inset:0;background:#111;color:#ddd;display:flex;flex-direction:column}#bigshot #shot{flex:1;min-height:0}#bigshot #frise{flex:none;height:46px;margin:0;border:0;border-top:1px solid #444;background:#222}#bigshot .row{padding:2px 8px}#bigshot[hidden]{display:none}#bigshot #shot{width:100%;height:100%;margin:0;border:0}
@@ -95,7 +95,9 @@ const L = { // [English, French]
   aboveHint: ["Click a point in the image, then the same point on the plan: two or more, far apart. On an empty plan, set its scale instead.", "Clique un point dans l'image, puis le même sur le plan : deux ou plus, éloignés. Sur un plan vide, règle plutôt son échelle."],
   lay: ["Lay the photo", "Poser la photo"], laidOk: ["Photo laid", "Photo posée"], doubt: ["does not agree with the others: check it", "ne s'accorde pas avec les autres : à vérifier"],
   straights: ["Straight things", "Choses droites"], straightsHint: ["The edge of a roof, of a slab, a wall, a gutter: click its two ends, the edge between is followed by itself and the image set right. Long ones, near the edges of the photo, tell the most.", "Un bord de toit, de dalle, un mur, une gouttière : clique ses deux bouts, le bord entre les deux est suivi tout seul et l'image redressée. Les longues, près des bords de la photo, en disent le plus."],
-  rightT: ["Set the image right", "Redresser l'image"], rightIs: ["Set right", "Redressée"], rightWas: ["As it was taken", "Telle que prise"], rightAuto: ["Find its lens", "Chercher sa déformation"], rightDo: ["Set right even so", "Redresser quand même"], rightNot: ["Not sure: show a straight thing by its two ends", "Pas sûr : montre une chose droite par ses deux bouts"], rightNone: ["Straight already", "Déjà droite"],
+  rightT: ["Set the image right", "Redresser l'image"], rightIs: ["Set right", "Redressée"], rightWas: ["As it was taken", "Telle que prise"], rightAuto: ["Find its lens", "Chercher sa déformation"], rightDo: ["Set right even so", "Redresser quand même"], rightNot: ["Not sure: show a straight thing by its two ends", "Pas sûr : montre une chose droite par ses deux bouts"], rightNone: ["Straight already", "Déjà droite"], rightTold: ["Kind of lens told: the adjustment finds how strong it is", "Sorte d'objectif indiquée : l'ajustement trouve sa force"], rightKind: ["Kind of lens, when you know it", "Sorte d'objectif, si tu la connais"], kindNot: ["I do not know", "Je ne sais pas"], kind_flat: ["Ordinary", "Ordinaire"], kind_cylinder: ["Cylinder: upright things straight, level ones bowed", "Cylindre : le vertical est droit, l'horizontal est courbé"], kind_fisheye: ["Fisheye", "Fisheye"],
+  lensUnknown: ["The lens of this photo is not known: set it right below before clicking in it.", "L'objectif de cette photo n'est pas connu : redresse-la ci-dessous avant de cliquer dedans."], lensShort: ["lens not known", "objectif inconnu"],
+  step: ["Next step", "Étape suivante"], step_lens: ["set these photos right before clicking in them: their lens is not known, and what is clicked may be read wrong", "redresser ces photos avant d'y cliquer : leur objectif n'est pas connu, et ce qui est cliqué peut être mal lu"], step_place: ["place these photos: three known marks or more clicked in each, then adjust", "placer ces photos : au moins trois repères connus cliqués dans chacune, puis ajuster"], step_draw: ["draw the plan", "dessiner le plan"],
   uprightsT: ["Upright things", "Choses verticales"], uprightsHint: ["The corner of a wall, a post, the side of a door: its two ends too. They also tell how the photo was tilted.", "Un coin de mur, un poteau, un côté de porte : ses deux bouts aussi. Elles disent en plus comment la photo était penchée."], uprightOne: ["Click an upright thing", "Cliquer une chose verticale"],
   groundOnly: ["It holds for the ground: a wall or a tree is spread away from you, only its foot is in its place.", "Cela vaut pour le sol : un mur ou un arbre s'étale vers le fond, seul son pied est à sa place."],
   drawnT: ["Draw on the ground", "Dessiner au sol"], drawnHint: ["Click along something flat on the ground: the edge of a road, of a pond, of a slab. It is drawn on the plan where the photo sees it. Only the ground: the foot of a wall, not its top.", "Clique le long d'une chose posée au sol : le bord d'une route, d'un bassin, d'une dalle. Elle est dessinée sur le plan là où la photo la voit. Seulement le sol : le pied d'un mur, pas son sommet."], drawnClick: ["Click its points", "Cliquer ses points"], drawnEnd: ["Draw it", "La dessiner"], drawnDone: ["Drawn on the plan. Farthest point good to", "Dessiné sur le plan. Point le plus incertain à"], drawnSky: ["A point is above the ground: click lower", "Un point est au-dessus du sol : clique plus bas"],
@@ -153,6 +155,7 @@ let sharp = null, camReport = {}; // the sharp spot found close to the last clic
 let marking = null, offered = null, picking = false, misfit = null; // the mark being clicked in a photo; the adjustment not applied yet; a place being clicked on the plan
 let photosRead = false, doubt = {}, scaling = null, liningAs = "lines", drawnAs = "line", camsLaid = {}, layers = {}, shots = {}, pending = null, fitErr = {}, way = { pts: [], ways: null }, past = [], future = [], last = "", tap = null, pillow = false, righted = {};
 
+let todo = null; // the step that is missing first, as the program tells it: the lens, the place or the drawing
 let nextUp = null, asking = null, version = null, saving = false, clash = false; // what to do next, and which mark is being looked for; the files as last read
 let follow = true, lastLook = 0, scenes = [], scene = null, busy = false, moving = null, active = 0; // what an AI or another page does, shown as it happens: the images it looks at, one after the other, and what moves on the plan
 
@@ -356,8 +359,8 @@ function panel() {
   } else if (o && part === "photos") {
     const above = o.view === "above", er = fitErr[o.id] || [];
     if (!shots[o.id]) { shots[o.id] = "loading"; fetch(`/api/photo/${o.id}`).then(r => r.blob()).then(b => { shots[o.id] = URL.createObjectURL(b); panel() }) }
-    h += `<div class="row"><h2>${esc(o.name)}</h2><button id="allphotos">← Photos</button></div>` + field("name", o.name) + choice("view", o.view, [["", t("v_photo")], ["above", t("v_above")]], t("view")) + (above ? `<button id="scalephoto">${icon("scale")}${t("scale")}</button>` : "");
-    if (!above && pillow && !o.cropped) { const r = righted[o.id]; h += `<h2>${t("rightT")}</h2>` + (r || o.was ? `<p class="${r && !r.settled ? "bad" : ""}">${t(o.was ? "rightIs" : r.settled ? "rightNone" : "rightNot")}${r?.bent_px && (o.was || !r.settled) ? ` : ${r.bent_px} → ${r.left_px} px` : ""}</p>` : "") + `<div class="row">${o.was ? `<button data-right="undo">${t("rightWas")}</button>` : `<button data-right="">${t("rightAuto")}</button>`}${r && !r.settled ? `<button data-right="confirm">${t("rightDo")}</button>` : ""}</div>` }
+    h += `<div class="row"><h2>${esc(o.name)}</h2><button id="allphotos">← Photos</button></div>` + (lensUnknown(o) ? `<p class="bad"><b>${t("lensUnknown")}</b></p>` : "") + field("name", o.name) + choice("view", o.view, [["", t("v_photo")], ["above", t("v_above")]], t("view")) + (above ? `<button id="scalephoto">${icon("scale")}${t("scale")}</button>` : "");
+    if (!above && pillow && !o.cropped) { const r = righted[o.id], ok = o.was || o.lens || (r?.settled ?? o.settled); h += `<h2>${t("rightT")}</h2>` + (r || o.was || o.lens || o.settled != null ? `<p class="${ok ? "" : "bad"}">${t(o.was ? "rightIs" : o.lens ? "rightTold" : ok ? "rightNone" : "rightNot")}${r?.bent_px && (o.was || !ok) ? ` : ${r.bent_px} → ${r.left_px} px` : ""}</p>` : "") + `<div class="row">${o.was ? `<button data-right="undo">${t("rightWas")}</button>` : `<button data-right="">${t("rightAuto")}</button>`}${r && !ok ? `<button data-right="confirm">${t("rightDo")}</button>` : ""}</div>` + (o.was ? "" : `<label>${t("rightKind")}<select id="lenskind">${["", "flat", "cylinder", "fisheye"].map(k => `<option value="${k}" ${k === (o.lens || (ok ? "flat" : "")) ? "selected" : ""}>${t(k ? "kind_" + k : "kindNot")}</option>`).join("")}</select></label>`) }
     {
       const G = offered?.clicks[o.id] || seenBy[o.id]?.marks || [], gap = p => G.find(g => g.mark === p.mark && (g.at || "") === (p.at || ""));
       h += (above ? "" : field("device", o.device ?? "", t("device")) + field("centre", o.centre?.join(", ") ?? "", t("centre")) + choice("cropped", o.cropped, [["", t("no")], [true, t("yes")]], t("cropped"), true)) + `<h2>${t("marksT")}</h2><p class="hint">${t(marking ? "markNow" : above ? "marksAbove" : "marksHint")}</p><label>${t("markName")}<input type="text" id="markname" list="marknames" value="${esc(marking?.name ?? "")}"></label><datalist id="marknames">${site.marks.map(m => `<option value="${esc(m.name)}">`).join("")}</datalist><label>${t("markAt")}<select id="markat">${(above ? ["foot"] : ["foot", "top", "side"]).map(k => `<option value="${k}" ${marking?.at === k ? "selected" : ""}>${t("at_" + k)}</option>`).join("")}</select></label>`
@@ -405,10 +408,11 @@ function panel() {
   } else {
     // Nothing selected: what the tool in hand does and how to use it, then what the screen is for.
     const gesture = tool === "scale" ? "scaleHint" : DOES.includes(tool) ? (form() === "points" ? "drawHint" : "boxHint") : tool === "select" ? null : "clickOnce";
+    if (mode === "photos") h += stepNow();
     if (mode !== "walk") h += `<h2>${icon(tool)}${t(tool)}</h2><p>${t("d_" + tool)}</p>` + (gesture ? `<p><b>${t(gesture)}</b></p>` : ""); // nothing moves on the walking screen
     if (mode === "photos") {
       h += bestFirst() + `<p class="hint">${t("photosIntro")}</p><label class="file">${t("addPhoto")}<input type="file" id="addphotos" accept="image/*" multiple></label><p class="hint">${t("photosLocal")}</p>`
-        + (site.photos.map((p, i) => `<div class="row"><label><input type="checkbox" data-showphoto="${i}" aria-label="${t("show")} ${esc(p.name)}" ${p.hidden ? "" : "checked"}></label><button class="link" data-photo="${i}">${esc(p.name)}</button>${isLaid(p) ? `<input type="range" min="0" max="1" step=".05" value="${p.opacity ?? .8}" data-seephoto="${i}" aria-label="${t("opacity")} ${esc(p.name)}">` : `<span class="hint">${t("notLaid")}</span>`}</div>`).join("") || `<p>${t("noPhoto")}</p>`);
+        + (site.photos.map((p, i) => `<div class="row"><label><input type="checkbox" data-showphoto="${i}" aria-label="${t("show")} ${esc(p.name)}" ${p.hidden ? "" : "checked"}></label><button class="link" data-photo="${i}">${esc(p.name)}</button>${lensUnknown(p) ? `<span class="bad" title="${t("lensUnknown")}">${t("lensShort")}</span>` : isLaid(p) ? `<input type="range" min="0" max="1" step=".05" value="${p.opacity ?? .8}" data-seephoto="${i}" aria-label="${t("opacity")} ${esc(p.name)}">` : `<span class="hint">${t("notLaid")}</span>`}</div>`).join("") || `<p>${t("noPhoto")}</p>`);
       const cams = site.cameras.filter(c => CAM.every(k => c[k] != null) && frigate.some(f => f.name === (c.frigate || c.id)));
       h += marksPanel();
       if (cams.length) h += `<h2>${t("camerasLaid")}</h2><p class="hint">${t("camerasHint")}</p>` + cams.map(c => `<div class="row"><label><input type="checkbox" data-laycam="${esc(c.id)}" ${camsLaid[c.id] ? "checked" : ""}> ${esc(c.name)}</label></div>`).join("");
@@ -428,6 +432,8 @@ function panel() {
   $("side").innerHTML = h; magnify();
 }
 
+const lensUnknown = o => todo?.do === "lens" && todo.photos.includes(o.id);
+const stepNow = () => todo ? `<p class="${todo.do === "draw" ? "" : "bad"}"><b>${t("step")} :</b> ${t("step_" + todo.do)}${todo.photos.length ? ` — ${todo.photos.slice(0, 12).map(id => `<button class="link" data-goto="${esc(id)}">${photoName(id)}</button>`).join(", ")}${todo.photos.length > 12 ? "…" : ""}` : ""}</p>` : "";
 // The marks shared by the photos, what is known of them, and the adjustment of it all: shown first, applied only when accepted.
 function marksPanel() {
   const of = id => esc(site.marks.find(m => m.id === id)?.name || id), M = site.marks; let h = "";
@@ -808,6 +814,11 @@ $("side").addEventListener("change", ev => {
   if (el.id === "geoaerial") return addAerial([...el.files]);
   if (el.id === "geoheights") return f && addHeights(f);
   if (/^(mark|tie|geo)/.test(el.id)) return;
+  if (el.id === "lenskind") {
+    if (el.value) return setRight(o, { kind: el.value });
+    for (const p of site.photos) if (p === o || o.device && p.device === o.device) { delete p.lens; delete p.settled } // no longer told: looked for again, for the device
+    changed(); return setRight(o);
+  }
   if (el.id === "drawnas") { drawnAs = el.value; return panel() }
   if (d.ground || k === "check") delete o.off_m; // told of another place
   if (d.ground) { const g = [0, 1].map(n => document.querySelector(`[data-ground="${n}"]`).value); if (g.every(v => v !== "")) o.ground = g.map(Number); else if (g.every(v => v === "")) { delete o.ground; delete o.outline; delete o.check } else return; changed(); return panel() }
@@ -943,7 +954,7 @@ async function read() {
 async function live() {
   const was = version, r = await api("GET", `/api/live?after=${lastLook || 9000000000}`).catch(() => null);
   if (r?.ok && !saving && was === version) {
-    pillow = r.pillow; if (busy !== r.busy) { busy = r.busy; livePanel() }
+    pillow = r.pillow; if (JSON.stringify(todo) !== JSON.stringify(r.step ?? null)) { todo = r.step ?? null; if (mode === "photos" && idle()) panel() } if (busy !== r.busy) { busy = r.busy; livePanel() }
     if (busy) active = Date.now();
     lastLook ||= 1; for (const l of r.looks) { lastLook = l.n; watchIt(l) }
     if (r.version !== version) { if (!dirty) await reread(); else if (!clash) { clash = true; livePanel() } }

@@ -274,6 +274,20 @@ class AiTest(unittest.TestCase):
         self.assertTrue(photos.load(self.file)[0]["cropped"])
 
     @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_what_is_missing_first_is_told_first(self):
+        self.scene()
+        r = self.tool("next")  # nothing is adjusted yet
+        self.assertEqual((r["first"]["photos"], set(r)), ([c["name"] for c in photos.load(self.file)], {"first"}))
+        self.assertIn("lens", r["first"]["do"])
+        self.assertIn("first", self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [900, 900]}]))
+        self.assertIn("first", self.tool("adjust"))  # told, not refused
+        for c in photos.load(self.file):
+            self.assertTrue(self.tool("lens", photo=c["name"], kind="ordinary")["settled"])
+        self.assertNotIn("first", self.tool("click", photo="south", clicks=[{"mark": "Lamp", "remove": True}]))
+        self.assertIn("draw", self.tool("status")["first"]["do"])
+        self.assertEqual(json.loads(self.call("GET", "/api/live?after=0")[1])["step"]["do"], "draw")
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
     def test_the_work_starts_from_a_sure_base(self):
         d = self.dir.name
         with open(f"{d}/registry.geojson", "w") as f:

@@ -81,6 +81,11 @@ def checked(site):
     return _checked(json.dumps(site))
 
 
+@functools.lru_cache(maxsize=2)
+def _step(path, _version):  # asked every second, worked out again only when a file changes
+    return photos.step(photos.load(path), sitefile.load(path) if os.path.exists(path) else sitefile.EMPTY, PILLOW)
+
+
 # The plan drawn over an image, by what each thing does: the colours of the page.
 SEEN = {"enclosed": "#ff453a", "line": "#ff9f0a", "closed": "#ffd60a", "go_around": "#30d158", "covered": "#bf5af2", "ground": "#64d2ff", "movable": "#aeaeb2"}
 
@@ -558,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
             try:
                 after = int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("after", ["0"])[0])
-                self.reply(200, {"version": self.version(), "busy": len(self.busy) > 0, "pillow": PILLOW, "looks": [n for n in self.looks if n["n"] > after]})
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "looks": [n for n in self.looks if n["n"] > after]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
         elif self.path.startswith(("/api/shot.svg", "/api/pair.svg")):
