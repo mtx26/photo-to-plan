@@ -253,6 +253,7 @@ A script can use the same requests as the page, on this machine only:
 | `POST /api/camera` | Places the `camera` (its name) from a placed `photo`, for an `image` size, a `part` of it, a `range_m`. Writes nothing, unless `keep`. `undo`: puts it back where it was |
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
 | `POST /api/export` | The site sent, as another program reads it |
+| `POST /api/check` | The problems of the plan sent, and its map of where one can walk; with `photos`, also the `step` that is missing first |
 | `POST /api/next` | What to do next: `doubtful` clicks, `clicks` to look for (the `most` useful), `shots` to take |
 | `GET /api/live?after=N` | The `version` of the files, the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N` |
 | `GET /api/pair.svg?photo=ID&mark=ID[&at=top]` | Where a mark should be in a photo, beside the same mark where it was clicked in others |
