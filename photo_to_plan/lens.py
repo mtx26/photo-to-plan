@@ -416,7 +416,8 @@ def apply(folder, c, lens):
         return
     path = os.path.join(folder, c["id"])
     if "was" not in c:
-        shutil.copyfile(path, path + ".asis")
+        shutil.copyfile(path, path + ".new")
+        os.replace(path + ".new", path + ".asis")
     (_, _, back, k0), (size, to, _, k) = right(image, old), right(image, lens)
     if not any(lens):
         os.replace(path + ".asis", path)

@@ -17,6 +17,11 @@ from photo_to_plan import site as sitefile
 from photo_to_plan.editor import server, twins
 from photo_to_plan.film import BROWSERS, Browser
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
 SITE = sitefile.load("examples/site.json")
 
 
@@ -165,6 +170,22 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(editor._checked.cache_info().misses, 1)
         self.call("POST", "/api/check", {**SITE, "name": "another"} if "name" in SITE else {**SITE, "openings": []})
         self.assertEqual(editor._checked.cache_info().misses, 2)
+
+    def test_an_image_is_replaced_and_never_written_over(self):
+        os.makedirs(photos.folder(self.file))
+        path = os.path.join(photos.folder(self.file), "p1")
+        with open(path, "wb") as f:
+            f.write(b"before")
+        os.link(path, self.file + ".step")  # as a step of an AI holds it
+        f = io.BytesIO()
+        if Image:
+            Image.new("RGB", (30, 20)).save(f, "PNG")
+        data = f.getvalue() or b"\x89PNG\r\n\x1a\nafter"
+        r = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_port}/api/photo/p1", data, {"Content-Type": "image/png"}, method="PUT")
+        self.assertEqual(urllib.request.urlopen(r).status, 200)
+        with open(path, "rb") as new, open(self.file + ".step", "rb") as old:
+            self.assertNotEqual(new.read(), b"before")
+            self.assertEqual(old.read(), b"before")
 
     def test_a_photo_is_sent_again_only_when_it_changed(self):
         os.makedirs(photos.folder(self.file))

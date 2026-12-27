@@ -452,7 +452,9 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 c = {"id": next(i for n in range(len(P) + 1, 9999) if (i := f"photo-{n}") not in {c["id"] for c in P}), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
                 os.makedirs(folder, exist_ok=True)
-                im.save(os.path.join(folder, c["id"]), "JPEG", quality=95)
+                path = os.path.join(folder, c["id"])
+                im.save(path + ".new", "JPEG", quality=95)
+                os.replace(path + ".new", path)
                 P.append(c)
             c["moments"] = o["moments"]
             c["name"] = next(n for n in (when, *(f"{when} ({k})" for k in range(2, 9999))) if all(q is c or q["name"] != n for q in P))
@@ -707,8 +709,9 @@ class Handler(BaseHTTPRequestHandler):
                 im.save(f, "JPEG", quality=95)
                 data, told["image"] = f.getvalue(), list(im.size)
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "wb") as f:
+            with open(path + ".new", "wb") as f:  # replaced, never written over: a step of an AI may hold the same file
                 f.write(data)
+            os.replace(path + ".new", path)
             return self.reply(200, {"errors": [], **told})
         try:
             with open(path, "rb") as f:
