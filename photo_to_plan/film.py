@@ -30,7 +30,7 @@ from .editor import PAGE, PICTURES, Handler
 
 LOOK, MOVE, QUEUE = 1.5, 3, 8  # as in editor.html: seconds an image is shown, seconds the plan takes to move, images it keeps waiting
 OPEN, CLOSE = 2, 5  # seconds the plan is shown alone, as it was found and once finished
-BROWSERS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome-headless-shell")
+BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome-headless-shell")  # Ubuntu lets the sandbox of a packaged Chrome work, not that of any Chromium
 KEPT = ("site", "photos", "marks")
 
 
@@ -288,7 +288,7 @@ class Browser:
             while b"\0" not in self.rest:
                 if not (more := os.read(self.back, 1 << 20)):
                     self.log.seek(0)
-                    raise OSError("the browser stopped: " + self.log.read().decode(errors="replace")[-1500:])
+                    raise OSError("the browser stopped: " + self.log.read().decode(errors="replace")[:1500])  # its reason comes first, then a long trace
                 self.rest += more
             one, self.rest = self.rest.split(b"\0", 1)
             r = json.loads(one)
