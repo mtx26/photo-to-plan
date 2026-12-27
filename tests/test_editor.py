@@ -126,6 +126,14 @@ class EditorTest(unittest.TestCase):
             b.ask("Input.insertText", text="Pond")
             b.run("panel(); document.activeElement.blur()")
             self.assertIn("Pond", b.run("site.photos[0].name"))
+            # the editor stops for a while: it is said, nothing is lost, and all goes on when it is back
+            b.run("window.real = window.fetch; window.fetch = () => Promise.reject(new TypeError('cut'))")
+            until("away && $('status').textContent === t('away')")
+            b.run("save()")
+            until("!saving")
+            self.assertEqual(b.run("[dirty, site.photos.length]"), [True, 1])
+            b.run("window.fetch = window.real")
+            until("!away && $('status').textContent !== t('away')")
             b.run("sel = null; panel(); sel = { part: 'photos', i: 0 }; panel()")
             self.assertEqual(b.run("$('markname').value"), "")  # another thing was looked at
 

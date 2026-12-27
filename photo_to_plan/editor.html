@@ -98,7 +98,7 @@ const L = { // [English, French]
   lay: ["Lay the photo", "Poser la photo"], laidOk: ["Photo laid", "Photo posée"], doubt: ["does not agree with the others: check it", "ne s'accorde pas avec les autres : à vérifier"],
   straights: ["Straight things", "Choses droites"], straightsHint: ["The edge of a roof, of a slab, a wall, a gutter: click its two ends, the edge between is followed by itself and the image set right. Long ones, near the edges of the photo, tell the most.", "Un bord de toit, de dalle, un mur, une gouttière : clique ses deux bouts, le bord entre les deux est suivi tout seul et l'image redressée. Les longues, près des bords de la photo, en disent le plus."],
   rightT: ["Set the image right", "Redresser l'image"], rightIs: ["Set right", "Redressée"], rightWas: ["As it was taken", "Telle que prise"], rightAuto: ["Find its lens", "Chercher sa déformation"], rightDo: ["Set right even so", "Redresser quand même"], rightNot: ["Not sure: show a straight thing by its two ends", "Pas sûr : montre une chose droite par ses deux bouts"], rightNone: ["Straight already", "Déjà droite"], rightTold: ["Kind of lens told: the adjustment finds how strong it is", "Sorte d'objectif indiquée : l'ajustement trouve sa force"], rightKind: ["Kind of lens, when you know it", "Sorte d'objectif, si tu la connais"], kindNot: ["I do not know", "Je ne sais pas"], kind_flat: ["Ordinary", "Ordinaire"], kind_cylinder: ["Cylinder: upright things straight, level ones bowed", "Cylindre : le vertical est droit, l'horizontal est courbé"], kind_fisheye: ["Fisheye", "Fisheye"],
-  nextPhoto: ["Next", "Suivante"], lensMore: ["Lens and cropping", "Objectif et rognage"], drawEnd: ["Finish the shape", "Terminer la forme"], adding: ["Adding the photos", "Ajout des photos"], looksRight: ["Looking for the lens of the photos", "Recherche de l'objectif des photos"], working: ["Calculating…", "Calcul en cours…"], marksHere: ["Already named, not clicked here: press one, then click it in the photo", "Déjà nommés, pas cliqués ici : touche un nom, puis clique-le dans la photo"],
+  away: ["The editor does not answer: start it again. What you did stays in this page as long as it is open.", "L'éditeur ne répond pas : relance-le. Ce que tu as fait reste dans cette page tant qu'elle est ouverte."], nextPhoto: ["Next", "Suivante"], lensMore: ["Lens and cropping", "Objectif et rognage"], drawEnd: ["Finish the shape", "Terminer la forme"], adding: ["Adding the photos", "Ajout des photos"], looksRight: ["Looking for the lens of the photos", "Recherche de l'objectif des photos"], working: ["Calculating…", "Calcul en cours…"], marksHere: ["Already named, not clicked here: press one, then click it in the photo", "Déjà nommés, pas cliqués ici : touche un nom, puis clique-le dans la photo"],
   lensUnknown: ["The lens of this photo is not known: set it right below before clicking in it.", "L'objectif de cette photo n'est pas connu : redresse-la ci-dessous avant de cliquer dedans."], lensShort: ["lens not known", "objectif inconnu"],
   step: ["Next step", "Étape suivante"], step_lens: ["set these photos right before clicking in them: their lens is not known, and what is clicked may be read wrong", "redresser ces photos avant d'y cliquer : leur objectif n'est pas connu, et ce qui est cliqué peut être mal lu"], step_place: ["place these photos: three known marks or more clicked in each, then adjust", "placer ces photos : au moins trois repères connus cliqués dans chacune, puis ajuster"], step_draw: ["draw the plan", "dessiner le plan"],
   uprightsT: ["Upright things", "Choses verticales"], uprightsHint: ["The corner of a wall, a post, the side of a door: its two ends too. They also tell how the photo was tilted.", "Un coin de mur, un poteau, un côté de porte : ses deux bouts aussi. Elles disent en plus comment la photo était penchée."], uprightOne: ["Click an upright thing", "Cliquer une chose verticale"],
@@ -158,11 +158,11 @@ let sharp = null, camReport = {}; // the sharp spot found close to the last clic
 let marking = null, offered = null, picking = false, misfit = null; // the mark being clicked in a photo; the adjustment not applied yet; a place being clicked on the plan
 let photosRead = false, doubt = {}, scaling = null, liningAs = "lines", drawnAs = "line", camsLaid = {}, layers = {}, shots = {}, pending = null, fitErr = {}, way = { pts: [], ways: null }, past = [], future = [], last = "", tap = null, pillow = false, righted = {};
 
-let adjusting = false, todo = null; // the step that is missing first, as the program tells it: the lens, the place or the drawing
+let away = false, adjusting = false, todo = null; // the step that is missing first, as the program tells it: the lens, the place or the drawing
 let nextUp = null, asking = null, version = null, saving = false, clash = false; // what to do next, and which mark is being looked for; the files as last read
 let follow = true, lastLook = 0, scenes = [], scene = null, busy = false, moving = null, active = 0; // what an AI or another page does, shown as it happens: the images it looks at, one after the other, and what moves on the plan
 
-const api = (method, path, body, more) => fetch(path, { method, headers: { "X-From": "page", ...(body ? { "Content-Type": "application/json" } : {}), ...more }, body: body && JSON.stringify(body) }).then(async r => ({ ok: r.ok, ...(await r.json()) }));
+const api = (method, path, body, more) => fetch(path, { method, headers: { "X-From": "page", ...(body ? { "Content-Type": "application/json" } : {}), ...more }, body: body && JSON.stringify(body) }).then(async r => ({ ok: r.ok, ...(await r.json()) })).catch(() => ({ ok: false, errors: [t("away")] })); // stopped, or the network cut
 const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : "" };
 let ours = 0; // long calculations this page asked for: what the program does meanwhile is not the work of others
 const wait = async (said, work) => { ours++; const t0 = Date.now(), say = () => status(`${said} ${Math.round((Date.now() - t0) / 1000)} s`), every = setInterval(say, 1000); say(); try { return await work } finally { clearInterval(every); ours-- } }; // a long calculation: that it goes on is seen
@@ -586,7 +586,7 @@ const bestFirst = () => frigate.length && pillow ? `<h2>${t("bestT")}</h2><p cla
 const otherMoments = o => (o.joins ? `<p><b>${t("bestMade")}</b> : ${esc(o.moments.map(whenOf).join(" + "))}.</p><p class="hint">${t("bestMadeHint")}</p>` : "") + (frigate.some(c => c.name === o.device) && pillow ? `<h2>${t("bestOther")}</h2><p class="hint">${t("bestOtherHint")}</p>${bestList(o.device, o.id)}<button data-best="${esc(o.device)}">${t("bestTake")}</button>` : "");
 async function setRight(o, more, said = t("working")) { // on what is saved: the image itself changes, and all that is clicked in it
   lining = null; if (dirty) await save(); if (dirty) return;
-  const id = o.id, r = await wait(said, api("POST", "/api/lens", { photo: id, ...more }).then(async r => { await reread(); return r })); panel();
+  const id = o.id, r = await wait(said, api("POST", "/api/lens", { photo: id, ...more }).then(async r => { if (r.ok) await reread(); return r })); panel();
   if (!r.ok) return status(r.errors.join("; "), true);
   righted[id] = r; status(""); panel();
 }
@@ -715,7 +715,7 @@ function changed() {
 }
 function refresh() {
   fresh = false; $("undo").disabled = !past.length; $("redo").disabled = !future.length; draw(); clearTimeout(timer); status(t("computing"));
-  timer = setTimeout(async () => { const n = ++seq, r = await api("POST", "/api/check", { ...bare(), photos: site.photos }); if (n !== seq) return; chk = r; if ("step" in r) todo = r.step; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); grid = r.grid ? paint(r.grid) : null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
+  timer = setTimeout(async () => { const n = ++seq, r = await api("POST", "/api/check", { ...bare(), photos: site.photos }); if (n !== seq || away) return; chk = r; if ("step" in r) todo = r.step; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); grid = r.grid ? paint(r.grid) : null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
 }
 function back(from, to) { if (!from.length) return; to.push(last); last = from.pop(); site = JSON.parse(last); sel = offered = marking = asking = null; draft = []; pending = null; dirty = true; refresh(); panel() }
 function paint(g) { // cells: 0 free, 1 stepped over, 2 closed; +4 seen by a camera
@@ -972,8 +972,8 @@ async function save(over) { // refused when someone else, another page or an AI,
 }
 $("save").onclick = () => save();
 async function read() {
-  const now = await api("GET", "/api/live?after=9000000000"); version = now.version; pillow = now.pillow; todo = now.step ?? null; // before reading: what is written meanwhile will show as a change
-  const [r, kept, tied] = await Promise.all(["/api/site", "/api/photos", "/api/marks"].map(p => api("GET", p))); photosRead = kept.ok && tied.ok;
+  const now = await api("GET", "/api/live?after=9000000000"); pillow = now.pillow; todo = now.step ?? null; // before reading: what is written meanwhile will show as a change
+  const [r, kept, tied] = await Promise.all(["/api/site", "/api/photos", "/api/marks"].map(p => api("GET", p))); if (!now.ok || !r.ok) throw Error((r.errors || now.errors).join("; ")); version = now.version; photosRead = kept.ok && tied.ok;
   site = { ...r.site, photos: kept.photos || [], marks: tied.marks || [], ties: tied.ties || [] }; last = JSON.stringify(site); $("file").textContent = r.file;
   return [kept, tied].filter(k => !k.ok);
 }
@@ -981,12 +981,13 @@ async function read() {
 // What an AI, or another page, does while this one is open is shown, not told: the part of the photo it looks at, its clicks,
 // then on the plan the marks that go to their new place, their margin that shrinks, and what was just drawn.
 async function live() {
-  const was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}`).catch(() => null);
-  if (r?.ok && !saving && !mine && !ours && was === version) {
+  const was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}`);
+  if (!r.ok !== away) { away = !r.ok; if (away) status(r.errors.join("; "), true); else refresh() }
+  if (r.ok && !saving && !mine && !ours && was === version) {
     pillow = r.pillow; if ("step" in r && !dirty && JSON.stringify(todo) !== JSON.stringify(r.step)) { todo = r.step; if (mode === "photos" && idle()) panel() } if (busy !== r.busy) { busy = r.busy; livePanel() }
     if (busy) active = Date.now();
     lastLook ||= 1; for (const l of r.looks) { lastLook = l.n; watchIt(l) }
-    if (r.version !== version) { active = Date.now(); if (!dirty) await reread(); else if (!clash) { clash = true; livePanel() } }
+    if (r.version !== version) { active = Date.now(); if (!dirty) await reread().catch(() => {}); else if (!clash) { clash = true; livePanel() } }
   }
   setTimeout(live, 1000);
 }
@@ -1044,7 +1045,7 @@ $("form").onchange = () => { draft = []; draw(); panel() };
   $("form").innerHTML = FORMS.map(f => `<option value="${f}">${t(f)}</option>`).join(""); $("form").setAttribute("aria-label", t("form")); $("form").value = "rectangle";
   $("modes").innerHTML = Object.keys(MODES).map(m => `<button data-m="${m}">${t(m)}</button>`).join(" ");
   frigate = (await api("GET", "/api/frigate")).cameras || [];
-  const wrong = await read();
+  const wrong = await read().catch(e => status(e.message, true)); if (!wrong) return;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first
   setTool("select"); whole(); refresh(); for (const k of wrong) status(k.errors.join("; "), true); live();
 })();
