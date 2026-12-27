@@ -124,6 +124,24 @@ class LensTest(unittest.TestCase):
         self.assertNotIn("was", c)
         self.assertEqual(os.listdir(self.folder).count("a.asis"), 0)
 
+    def test_a_stored_photo_that_says_how_it_was_held_is_set_right_like_an_upright_one(self):
+        e = Image.Exif()
+        e[0x112] = 6
+        got = []
+        for name, im, more in (("a", self.seen["bent"], {}), ("b", self.seen["bent"].transpose(Image.ROTATE_90), {"exif": e})):
+            path = os.path.join(self.folder, name)
+            im.save(path, "PNG", **more)
+            c = {"id": name, "name": name, "image": [W, H], "points": [], "marks": [{"mark": "m", "image": [300.0, 250.0]}]}
+            r = lens.settle(self.folder, [c], c)
+            self.assertTrue(r["corrected"], r)
+            with Image.open(path) as f:
+                self.assertEqual(list(f.size), c["image"])
+                got.append((c["marks"], c["image"], r["found"], f.convert("RGB").tobytes()))
+            lens.settle(self.folder, [c], c, {"undo": True})
+            self.assertEqual(c["image"], [W, H])
+            self.assertLess(math.dist(c["marks"][0]["image"], [300, 250]), .05)
+        self.assertEqual(*got)
+
     def test_a_bend_the_lines_do_not_settle_is_not_given(self):
         rnd = random.Random(4)  # clicked by hand, to a pixel, on two short things in the middle of a straight image
         lines = [[[x + rnd.gauss(0, 1), y + (x - 600) / 9 + rnd.gauss(0, 1)] for x in range(600, 860, 40)] for y in (480, 560)]

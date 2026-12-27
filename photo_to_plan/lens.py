@@ -337,16 +337,20 @@ def _was(c):
     return w["image"], (w.get("distortion", 0), curve(w.get("lens"), w.get("focal_px", 0)))
 
 
+def stored(path):
+    """A photo of the site as the page shows it: a file put there by other means may still say how the phone was held."""
+    from PIL import Image, ImageOps
+    return ImageOps.exif_transpose(Image.open(path, formats=("JPEG", "PNG"))).convert("RGB")
+
+
 def original(folder, c):
-    from PIL import Image
     path = os.path.join(folder, c["id"])
-    return Image.open(path + ".asis" if "was" in c else path, formats=("JPEG", "PNG")).convert("RGB")
+    return stored(path + ".asis" if "was" in c else path)
 
 
 @functools.lru_cache(maxsize=64)
 def _edges(path, _when):
-    from PIL import Image
-    return edges(Image.open(path, formats=("JPEG", "PNG")).convert("RGB"))
+    return edges(stored(path))
 
 
 def apply(folder, c, lens):
@@ -390,12 +394,11 @@ def settle(folder, P, c, asked=None):
     """Sets a photo right, with those of the same device, from the straight things they show: the edges found in them, and the
     lines given. `asked`: `straight`, `upright` (lines of two ends or more, followed along their edge), `sure`, `wrong` (numbers of
     lines found: straight in reality, or not), `kind` of lens, `confirm` (set right even if the lines do not settle it), `undo`."""
-    from PIL import Image
     b = asked or {}
     if c.get("view") == "above" or c.get("cropped"):
         raise ValueError("a view from above has no lens to set right" if c.get("view") else "the middle of its lens is unknown, it was cropped: adjust finds its lens with the marks")
     image, now = _was(c)
-    here = Image.open(os.path.join(folder, c["id"]), formats=("JPEG", "PNG")).convert("RGB") if b.get("straight") or b.get("upright") else None
+    here = stored(os.path.join(folder, c["id"])) if b.get("straight") or b.get("upright") else None
     for name, given in (("lines", b.get("straight")), ("uprights", b.get("upright"))):
         for L in given or []:
             c.setdefault(name, []).append(trace(here, L))
