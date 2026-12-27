@@ -1,8 +1,10 @@
 import io
 import json
 import os
+import shutil
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
@@ -12,6 +14,7 @@ from tests.test_net import ground
 from photo_to_plan import editor
 from photo_to_plan import site as sitefile
 from photo_to_plan.editor import server, twins
+from photo_to_plan.film import BROWSERS, Browser
 
 SITE = sitefile.load("examples/site.json")
 
@@ -56,6 +59,71 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(set(r["sees"]), {"front", "back"})
         self.assertEqual(r["made"]["bed"], {"auto": "step_over", "kind": "step_over", "see_through": True, "width_m": 0.6})
         self.assertEqual({p["id"]: p["angle_deg"] % 180 for p in r["passages"]}, {"gate": 0, "front-door": 0, "back-door": 0})
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_two_fingers_zoom_and_one_aims(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+            b = Browser(next(filter(None, map(shutil.which, BROWSERS))), profile, (900, 700), 1)
+            self.addCleanup(b.close)
+            b.ask("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=2)
+            b.ask("Page.enable")
+            b.ask("Page.navigate", url=f"http://127.0.0.1:{self.srv.server_port}/")
+
+            def until(what):
+                for _ in range(100):
+                    if b.run(f"(() => {{ try {{ return !!({what}) }} catch {{ return false }} }})()"):
+                        return
+                    time.sleep(.1)
+                self.fail(what)
+
+            def touch(*steps):
+                for kind, *points in steps:
+                    b.ask("Input.dispatchTouchEvent", type="touch" + kind, touchPoints=[{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)])
+            until("fresh && site.elements.length")
+
+            # the plan: two fingers twice as far apart show half as much, and what was between them stays there
+            b.run("setMode('plan'); setTool('closed')")
+            x, y = b.run("(() => { const r = plan.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
+            seen = f"[view.w, ...at({{ clientX: {x}, clientY: {y} }})]"
+            w, *mid = b.run(seen)
+            touch(["Start", (x - 40, y)], ["Start", (x - 40, y), (x + 40, y)], ["Move", (x - 60, y), (x + 60, y)], ["Move", (x - 80, y), (x + 80, y)], ["End"])
+            now, *still = b.run(seen)
+            self.assertAlmostEqual(now, w / 2, delta=.02 * w)
+            for p, q in zip(mid, still):
+                self.assertAlmostEqual(p, q, delta=.02 * w)
+            self.assertEqual(b.run("[draft.length, JSON.stringify(site) === last]"), [0, True])  # no point was put
+            touch(["Start", (x, y)], ["End"])
+            self.assertEqual(b.run("draft.length"), 1)
+
+            # what one finger drags goes back when a second one comes
+            b.run("draft = []; setTool('select'); sel = { part: 'elements', i: 7 }; draw()")
+            ex, ey = b.run("(() => { const P = corners(site.elements[7].shape), m = k => P.reduce((n, p) => n + p[k], 0) / P.length; view.x = m(0) - view.w / 2; view.y = m(1) - view.w / 2 * plan.clientHeight / plan.clientWidth; draw();"
+                           " const p = new DOMPoint(m(0), m(1)).matrixTransform(plan.getScreenCTM()); return [p.x, p.y] })()")
+            touch(["Start", (ex, ey)], ["Move", (ex + 40, ey)], ["Move", (ex + 90, ey)])
+            self.assertFalse(b.run("JSON.stringify(site) === last"))
+            touch(["Start", (ex + 90, ey), (ex, ey + 80)], ["End"])
+            self.assertTrue(b.run("JSON.stringify(site) === last"))
+
+            # an image: the magnifier, one click where the finger is lifted, and the zoom
+            b.run("""(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; shots.p1 = c.toDataURL();
+                site.photos.push({ id: 'p1', name: 'P', image: [800, 600], points: [] }); setMode('photos'); sel = { part: 'photos', i: 0 }; big = true; zoom = null; panel() })()""")
+            until("$('bigshot').querySelector('#shot')")
+            b.run("window.clicks = 0; addEventListener('click', ev => ev.target.closest('#shot') && clicks++, true)")
+            x, y, u = b.run("(() => { const m = $('shot').getScreenCTM(); return [m.e, m.f, m.a] })()")
+            spot = lambda X, Y: (x + X * u, y + Y * u)
+            touch(["Start", spot(300, 200)], ["Move", spot(380, 280)], ["Move", spot(400, 300)])
+            self.assertFalse(b.run("$('loupe').hidden"))
+            touch(["End"])
+            self.assertEqual(b.run("[$('loupe').hidden, clicks]"), [True, 1])
+            for got, want in zip(b.run("pending"), (400, 300)):
+                self.assertAlmostEqual(got, want, delta=2)
+            b.run("pending = null; panel()")
+            until("$('bigshot').querySelector('#shot')")
+            touch(["Start", spot(300, 300)], ["Start", spot(300, 300), spot(500, 300)], ["Move", spot(200, 300), spot(600, 300)], ["End"])
+            self.assertEqual(b.run("[clicks, pending]"), [1, None])
+            self.assertAlmostEqual(b.run("zoom[2]"), 400, delta=8)
+            self.assertEqual(b.run("$('shot').getAttribute('viewBox')"), b.run("zoom.join(' ')"))
 
     def test_ways_are_the_engine_s(self):
         r = json.loads(self.call("POST", "/api/ways", {"site": SITE, "a": [15, 6], "b": [15, 17]})[1])
