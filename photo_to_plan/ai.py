@@ -120,7 +120,7 @@ ADVICE = {"do not hold the photo": "click more: each photo needs three marks or 
 
 def _wrong(v, s, name):
     """What is wrong in an argument, from what its tool says of it: a word misspelt must not be passed in silence."""
-    kind = {"object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}.get(s.get("type"))
+    kind = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}.get(s.get("type"))
     if kind and (not isinstance(v, kind) or isinstance(v, bool) != (kind is bool)):
         return f"{name}: {s['type']} expected"
     if "enum" in s and v not in s["enum"]:
