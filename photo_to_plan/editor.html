@@ -116,6 +116,7 @@ const L = { // [English, French]
   stand: ["Stand at number", "Mets-toi au numéro"], near: ["on the plan, near", "du plan, près de"], aimAt: ["and aim at", "et vise"], frame: ["Get these in the picture too", "Cadre aussi"], brings: ["It would make surer", "Elle précisera"],
   live: ["Work under way elsewhere, live", "Travail en cours ailleurs, en direct"], follow: ["Follow live", "Suivre en direct"], laidN: ["Photos placed", "Photos placées"], placedN: ["marks placed", "repères placés"], sureN: ["very sure", "très sûrs"],
   clash: ["The files were changed from outside while you have changes not saved.", "Les fichiers ont été modifiés de l'extérieur alors que tu as des changements non enregistrés."], theirs: ["Take the new version, drop mine", "Prendre la nouvelle version, abandonner la mienne"], mine: ["Keep mine and save it over", "Garder la mienne et l'enregistrer par-dessus"],
+  bestT: ["First, the image of each camera", "D'abord, l'image de chaque caméra"], bestHint: ["The recordings are looked through and the best image is made by itself, with as few pieces of others as can be where something is in the way: nobody on it, the least things in front, the clearest.", "Les enregistrements sont parcourus et la meilleure image est faite toute seule, avec le moins possible de morceaux d'autres images là où quelque chose gêne : personne dessus, le moins de choses devant, la plus lisible."], bestTake: ["Find the best image", "Chercher la meilleure image"], bestWait: ["Looking through the recordings, up to a minute…", "Je parcours les enregistrements, une minute au plus…"], bestOther: ["Same camera at another moment", "La même caméra à un autre moment"], bestOtherHint: ["When a mark is hidden or burnt here. The clicks stay.", "Quand un repère est caché ou trop blanc ici. Les clics restent."],
   camPlace: ["Place a camera from this image", "Placer une caméra d'après cette image"], camPlaceHint: ["When this photo is an image of a fixed camera: where it was taken from becomes the place of the camera. Adjust first.", "Quand cette photo est une image d'une caméra fixe : l'endroit d'où elle est prise devient la place de la caméra. Ajuste d'abord."], camName: ["Name of the camera", "Nom de la caméra"], camSize: ["Size of the image people are detected in (width x height), when it is another one", "Taille de l'image où les personnes sont détectées (largeur x hauteur), si c'en est une autre"], camPart: ["Part of the image it shows, when cropped (left, top, width, height)", "Partie de l'image qu'elle montre, si elle est recadrée (gauche, haut, largeur, hauteur)"],
   camMargin: ["May be off by", "Peut être fausse de"], camGap: ["Gap of the clicks", "Écart des clics"], camOut: ["Marks put by all the rest, without them", "Repères placés par tout le reste, sans eux"], camMoved: ["Moved by", "Déplacée de"], camFind: ["To hold it better, click", "Pour mieux la tenir, clique"], camBare: ["Nothing clicked there", "Rien de cliqué là"], camBack: ["Put it back where it was", "La remettre où elle était"], camPlaced: ["Placed: look at it on screen 4, then save", "Placée : regarde-la à l'écran 4, puis enregistre"], camParts: [{ "top": "top", "centre": "centre", "bottom": "bottom", "left": "left", "middle": "middle", "right": "right" }, { "top": "haut", "centre": "centre", "bottom": "bas", "left": "gauche", "middle": "milieu", "right": "droite" }],
   sharper: ["Sharper place found", "Endroit plus net trouvé"], sharperTake: ["Take it", "Le prendre"], corner: ["corner", "coin"], edge: ["edge", "bord"], exportPlan: ["Export the plan", "Exporter le plan"], exportHint: ["The file for another program that reads the plan and its cameras, such as footprint-map.", "Le fichier pour un autre programme qui lit le plan et ses caméras, comme footprint-map."],
@@ -365,6 +366,7 @@ function panel() {
     h += `<h2>${t("clicked")}</h2><p class="hint">${t(lining ? "lineHint" : pending ? "nowPlan" : above ? "aboveHint" : "photoHint")}</p><p class="hint">${t("slowHint")}</p><div class="row"><label><input type="checkbox" id="overlay" ${overlay ? "checked" : ""}> ${t("overlay")}</label><button id="big" aria-pressed="${big}">${t("big")}</button></div>`;
     const shown = big && !pending; $("bigshot").hidden = !shown; $("bigshot").innerHTML = shown ? shot(o, shots[o.id]) : ""; if (!shown) h += shot(o, shots[o.id]);
     if (!seenBy[o.id] && !looking) look();
+    h += otherMoments(o);
     h += o.points.map((p, n) => `<div class="row ${doubt[o.id] === n ? "bad" : ""}"><span>${n + 1}${er[n] != null ? ` : ${er[n]} m` : ""}${doubt[o.id] === n ? ` — ${t("doubt")}` : ""}</span><button data-delpoint="${n}">${t("del")}</button></div>`).join("");
     const things = (k, title, hint, one) => `<h2>${t(title)}</h2><p class="hint">${t(hint)}</p>` + (o[k] || []).map((l, n) => `<div class="row"><span>${n + 1} : ${l.length} ${t("pts")}</span><button data-delthing="${k} ${n}">${t("del")}</button></div>`).join("") + (lining ? liningAs === k ? `<div class="row"><button id="lineEnd" class="main" ${lining.length < (pillow ? 2 : 3) ? "disabled" : ""}>${t("lineEnd")} (${lining.length})</button><button id="lineCancel">${t("cancel")}</button></div>` : "" : `<button data-thing="${k}">${t(one)}</button>`);
     if (!above) h += things("lines", "straights", "straightsHint", "lineClick") + things("uprights", "uprightsT", "uprightsHint", "uprightOne");
@@ -404,7 +406,7 @@ function panel() {
     const gesture = tool === "scale" ? "scaleHint" : DOES.includes(tool) ? (form() === "points" ? "drawHint" : "boxHint") : tool === "select" ? null : "clickOnce";
     if (mode !== "walk") h += `<h2>${icon(tool)}${t(tool)}</h2><p>${t("d_" + tool)}</p>` + (gesture ? `<p><b>${t(gesture)}</b></p>` : ""); // nothing moves on the walking screen
     if (mode === "photos") {
-      h += `<p class="hint">${t("photosIntro")}</p><label class="file">${t("addPhoto")}<input type="file" id="addphotos" accept="image/*" multiple></label><p class="hint">${t("photosLocal")}</p>`
+      h += bestFirst() + `<p class="hint">${t("photosIntro")}</p><label class="file">${t("addPhoto")}<input type="file" id="addphotos" accept="image/*" multiple></label><p class="hint">${t("photosLocal")}</p>`
         + (site.photos.map((p, i) => `<div class="row"><label><input type="checkbox" data-showphoto="${i}" aria-label="${t("show")} ${esc(p.name)}" ${p.hidden ? "" : "checked"}></label><button class="link" data-photo="${i}">${esc(p.name)}</button>${isLaid(p) ? `<input type="range" min="0" max="1" step=".05" value="${p.opacity ?? .8}" data-seephoto="${i}" aria-label="${t("opacity")} ${esc(p.name)}">` : `<span class="hint">${t("notLaid")}</span>`}</div>`).join("") || `<p>${t("noPhoto")}</p>`);
       const cams = site.cameras.filter(c => CAM.every(k => c[k] != null) && frigate.some(f => f.name === (c.frigate || c.id)));
       h += marksPanel();
@@ -543,6 +545,14 @@ async function look() {
 }
 // the edges found in an image: green when the lens makes them straight, orange when it does not
 const found = (L, m) => (L || []).map(l => `<polyline points="${l.points.map(p => p.join(",")).join(" ")}" fill="none" stroke="${l.agrees ? "#30d158" : "#ff9f0a"}" stroke-width="${2 * m}"/>`).join("");
+let bests = {}; // the good moments of each camera, once its recordings were looked through
+async function bestImage(camera, more) { // written by the program itself, like an image set right
+  if (dirty) await save(); if (dirty) return;
+  status(t("bestWait")); const r = await api("POST", "/api/best", { camera, ...more }); if (!r.ok) return status(r.errors.join("; "), true);
+  if (r.images) bests[camera] = r.images; delete shots[r.photo]; delete layers[r.photo]; await reread(); setMode("photos"); sel = { part: "photos", i: site.photos.findIndex(p => p.id === r.photo) }; big = true; zoom = null; status(""); panel();
+}
+const bestFirst = () => frigate.length && pillow ? `<h2>${t("bestT")}</h2><p class="hint">${t("bestHint")}</p>` + frigate.map(c => { const has = site.photos.findIndex(p => p.device === c.name); return `<div class="row">${has < 0 ? `<span>${esc(c.name)}</span><button data-best="${esc(c.name)}">${t("bestTake")}</button>` : `<button class="link" data-photo="${has}">${esc(c.name)}</button><span class="hint">✓</span>`}</div>` }).join("") : "";
+const otherMoments = o => frigate.some(c => c.name === o.device) && pillow ? `<h2>${t("bestOther")}</h2><p class="hint">${t("bestOtherHint")}</p>` + (bests[o.device] || []).map(m => `<div class="row"><button data-moment="${m.at}">${esc(m.when)}</button><span class="hint">${Math.round(100 * m.usable)} %</span></div>`).join("") + `<button data-moment="">${t("bestTake")}</button>` : "";
 async function setRight(o, more) { // on what is saved: the image itself changes, and all that is clicked in it
   lining = null; if (dirty) await save(); if (dirty) return;
   status(t("computing")); const id = o.id, r = await api("POST", "/api/lens", { photo: id, ...more }); await reread(); panel();
@@ -865,6 +875,8 @@ $("side").addEventListener("click", async ev => {
   if (ev.target.id === "camback") return cameraBack(o);
   if (ev.target.id === "exportplan") return exportPlan();
   if (ev.target.id === "asphoto") return cameraPhoto(o);
+  if (d.best) return bestImage(d.best);
+  if (d.moment != null) return bestImage(o.device, { photo: o.id, ...(d.moment ? { at: +d.moment } : {}) });
   if (d.photo) { sel = { part: "photos", i: +d.photo }; big = !isLaid(cur()); zoom = null; draw(); return panel() }
   if (ev.target.id === "allphotos") { sel = null; lining = pending = marking = null; picking = false; draw(); return panel() }
   if (ev.target.id === "scalephoto") { const i = sel.i; setTool("scale"); scaling = i; return }
@@ -948,7 +960,7 @@ function play() { // each image long enough to be seen: from the whole photo, or
   requestAnimationFrame(step);
 }
 async function reread() {
-  const id = cur()?.id, old = site; await read(); for (const c of old.photos) if (JSON.stringify(c.was) !== JSON.stringify(site.photos.find(n => n.id === c.id)?.was)) { delete shots[c.id]; delete righted[c.id]; delete layers[c.id] }
+  const id = cur()?.id, old = site; await read(); for (const c of old.photos) if (((n, k = c => JSON.stringify([c?.was, c?.name])) => k(c) !== k(n))(site.photos.find(n => n.id === c.id))) { delete shots[c.id]; delete righted[c.id]; delete layers[c.id] }
   past = []; future = []; dirty = clash = false; offered = nextUp = asking = null; seenBy = {}; sel = id ? find(id) : null;
   if (follow && idle()) {
     const key = p => `${p.mark} ${p.at || ""} ${p.image}`, was = new Map(old.photos.map(c => [c.id, new Set((c.marks || []).map(key))])), had = new Map(old.elements.map(e => [e.id, JSON.stringify(e.shape)]));

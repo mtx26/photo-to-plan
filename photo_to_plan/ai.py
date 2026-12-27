@@ -42,6 +42,7 @@ def _tool(use, need=(), /, **has):
 TOOLS = {
     "status": _tool("The plan as a picture, and the state of the work: photos placed or not, marks with their place, their margin in metres and whether they are sure, what is drawn. Start here."),
     "add_photos": _tool("Adds photo files of this computer, or a whole folder. Each image is set right first: upright, its focal length read from the file, the bend of its lens measured on the straight things it shows and taken out. Answers with what is known of each, and all of them on one picture. Photos of one device share one lens; the device is read from the file.", ["files"], files={"type": "array", "items": text, "description": "Paths of JPEG or PNG files, or of folders"}, device={**text, "description": "What took them, when the file does not say it"}, from_above={"type": "boolean", "description": "An aerial view, not a photo taken on foot"}),
+    "camera_image": _tool("When fixed cameras are linked (`linked_cameras` in status): do this first, for each. Looks through the images recorded and makes the best one by itself: nobody on it, the least things in front, neither burnt nor black, the most to read. The camera does not move, so a part hidden or burnt in one comes from another (`pieces`, as few as can be). It becomes a photo like the others, set right. Takes up to a minute. Then click in it. `others`: moments that show something else (a car gone); when a mark is hidden or burnt in the image taken, call again with `photo` and `at`: the image is changed and the clicks stay, the camera not having moved.", ["camera"], camera={**text, "description": "Its name in Frigate"}, photo={**text, "description": "A photo already taken by this camera, whose image is to be changed"}, at={**number, "description": "A moment given in `others`; without it, the best one"}),
     "base": _tool("Lays the sure ground everything else grows from, out of official files of this computer: outlines of a land registry or a survey (each corner becomes a known mark), an aerial image that comes with its place, the heights of the ground. Do it first when there is any: with an aerial image and heights, sloping ground comes out several times more accurate. `place` and `plan` say once where the plan is; they are kept. In the aerial image, click only what lies on the ground: roofs lean.", (),
                   place={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "A place in the coordinates of the files: [longitude, latitude], or [east, north] in metres"}, plan={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "The point [x, y] of the plan it falls on"}, turn_deg={**number, "description": "How much the plan is turned clockwise from north up"},
                   extent={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "Width and height of the plan, in metres"},
@@ -201,6 +202,13 @@ def _status(h, _):
     out = {"extent": s["extent"], "photos": [{"name": c["name"], "size": c["image"], "placed": photos.laid(c), "marks": len(c.get("marks", [])), **({"device": c["device"]} if "device" in c else {}), **({"set_right": True} if "was" in c else {})} for c in P],
            "marks": [{"name": m["name"], **({"plan": [round(m["x"], 2), round(m["y"], 2)], "margin_m": m.get("margin_m"), "sure": m.get("sure", False), "photos": m.get("views")} if "x" in m else {"placed": False}), **({"known": m["ground"]} if "ground" in m else {}), **({"off_m": m["off_m"]} if "off_m" in m else {})} for m in kept["marks"]],
            "drawn": [{"name": e["name"], "does": e["does"], **({"points": e["shape"]["points"]} if e["shape"]["form"] == "points" else {k: v for k, v in e["shape"].items()})} for e in s["elements"]] + [{"name": o["name"], "does": "opening"} for o in s["openings"]]}
+    if h.frigate:
+        try:
+            out["linked_cameras"] = [{"camera": c["name"], "photos": [o["name"] for o in P if o.get("device") == c["name"]]} for c in h.cameras()]
+            if new := [c["camera"] for c in out["linked_cameras"] if not c["photos"]]:
+                out["first"] = f"take the best image of {', '.join(new)}, with camera_image"
+        except (OSError, ValueError) as e:  # the rest of the work does not need it
+            out["linked_cameras"] = f"Frigate does not answer: {e}"
     if h.files:
         out["files"] = sorted(os.path.relpath(os.path.join(d, n), h.files) for d, _, N in os.walk(h.files) for n in N if not n.startswith("."))[:500]
     if Image is None:
@@ -655,6 +663,16 @@ def _camera(h, b):
     worst = sorted((g for g in clicks if "left_out_px" in g), key=lambda g: -g["left_out_px"])[:5]
     return [{"camera": new["name"], "kept": r["kept"], "place": {k: new[k] for k in ("x", "y", *CAMERA, "distortion", "lens", "centre") if k in new}, "image": new["image"], "margin": r["margin"], "margin_hangs_on": r["hangs_on"], **({"moved": r["moved"]} if "moved" in r else {}),
              **{k: r[k] for k in ("gap_px", "left_out_px", "left_out", "click_px")}, "farthest": worst, "look_again": again, "checked_by_nothing": [g["mark"] for g in clicks if g["unchecked"]], "find": _named(h, r["find"]), "bare": r["bare"], "known_points": len(new["points"])}]
+
+
+def _camera_image(h, b):
+    c = b.get("photo") and _find(photos.load(h.path_of_site), b["photo"], "photo")
+    r = h.long(h.taken, {**{k: b[k] for k in ("camera", "at") if k in b}, **({"photo": c["id"]} if c else {})})
+    c = next(c for c in photos.load(h.path_of_site) if c["id"] == r["photo"])
+    h.looked(c, "/api/photo/" + c["id"], (0, 0, c["image"][0]))
+    im = _open(h, c)
+    im.thumbnail((WIDE, WIDE))
+    return [{"photo": c["name"], "size": c["image"], **({"looked_at": r["looked_at"], "usable": r["images"][0]["usable"], "pieces": r["pieces"], "others": r["images"][1:]} if "images" in r else {})}, _picture(im)]
 
 
 def _export(h, _b):

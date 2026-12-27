@@ -22,7 +22,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, fixed, lens, net, photos
+from . import ai, best, fixed, lens, net, photos
 from . import site as sitefile
 from .camera import Camera, bent, curve, unbent
 from .fit import fit
@@ -31,6 +31,8 @@ from .walk import outline
 
 PAGE = Path(__file__).with_name("editor.html")
 PILLOW = importlib.util.find_spec("PIL") is not None  # without it, images are kept as they come and nothing sets them right
+MONTH = 30 * 86400  # seconds: how far back Frigate is asked
+STILL = 2  # pixels: a fixed camera whose images differ by no more has not moved
 LOOKS = 50  # where an AI looked is kept in memory only, the latest
 LOCAL = ("127.0.0.1", "localhost")
 PICTURES = {"image/jpeg": b"\xff\xd8", "image/png": b"\x89PNG"}  # how each begins
@@ -113,6 +115,10 @@ def view(site, c, height=lambda x, y: 0):
         bow = [bent(ax + (bx - ax) * i / 24, ay + (by - ay) * i / 24, bend, W, tube) for i in range(25)]
         out["lines"].append([[round(cu + p[0], 1), round(cv + p[1], 1)] for p in bow if p])
     return out
+
+
+def _when(t):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -304,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def cameras(self):
         """The cameras Frigate knows, with the size of the image it detects on."""
-        with urllib.request.urlopen(self.frigate.rstrip("/") + "/api/config", timeout=15) as f:
+        with self.ask("config", 15) as f:
             found = [(n, [c["detect"]["width"], c["detect"]["height"]]) for n, c in json.load(f)["cameras"].items()]
         # The page writes these into itself: only a plain name and a real size get in.
         return [{"name": n, "image": size} for n, size in found if re.fullmatch(r"[\w.-]+", n) and all(isinstance(v, int) and not isinstance(v, bool) and 0 < v < 20000 for v in size)]
@@ -312,10 +318,103 @@ class Handler(BaseHTTPRequestHandler):
     def people(self, name):
         """The boxes Frigate drew round the people a camera saw, whole ones: [left, top, width, height], 0 to 1."""
         q = urllib.parse.urlencode({"camera": name, "label": "person", "limit": 300, "include_thumbnails": 0})
-        with urllib.request.urlopen(f"{self.frigate.rstrip('/')}/api/events?{q}", timeout=30) as f:
+        with self.ask(f"events?{q}") as f:
             boxes = [(e.get("data") or {}).get("box") for e in json.load(f) if not e.get("false_positive")]
         ok = lambda b: isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b) and b[0] > .03 and b[1] > .02 and b[0] + b[2] < .97 and b[1] + b[3] < .97
         return [b for b in boxes if ok(b)]
+
+    def ask(self, path, seconds=30):
+        """Frigate is only read, one address after another."""
+        return urllib.request.urlopen(f"{self.frigate.rstrip('/')}/api/{path}", timeout=seconds)
+
+    def recorded(self, name):
+        """The moments Frigate recorded of a camera, over the last month: [[start, end]]."""
+        now, spans = time.time(), []
+        with self.ask(f"{name}/recordings?after={now - MONTH}&before={now}", 60) as f:
+            for seg in sorted(json.load(f), key=lambda seg: seg["start_time"]):
+                if spans and seg["start_time"] - spans[-1][1] < 90:  # pieces a few seconds apart are one moment
+                    spans[-1][1] = max(spans[-1][1], seg["end_time"])
+                else:
+                    spans.append([seg["start_time"], seg["end_time"]])
+        return spans
+
+    def best(self, b):
+        """The best images of a fixed camera among those recorded: nobody on them, the least things in front, the most to
+        read; see `best`. The first is the best, the others show something else."""
+        name, s = b["camera"], {**sitefile.SETTINGS, **(sitefile.load(self.path_of_site)["settings"] if os.path.exists(self.path_of_site) else {})}
+        if not PILLOW or not self.frigate or name not in [c["name"] for c in self.cameras()]:
+            raise ValueError(f"no camera {name} to look at: start the editor with --frigate=ADDRESS" if PILLOW else "looking for images needs Pillow: pip install pillow, then start the editor again")
+        from PIL import Image
+        now, looks = time.time(), {}
+        with self.ask("events?" + urllib.parse.urlencode({"camera": name, "after": now - MONTH, "limit": 10000, "include_thumbnails": 0}), 60) as f:
+            seen = json.load(f)
+        people = [(e["start_time"], e.get("end_time") or now) for e in seen if e.get("label") == "person"]
+        things = [box for e in seen if e.get("label") != "person" and isinstance(box := (e.get("data") or {}).get("box"), list) and len(box) == 4]
+        changes = [t for e in seen if e.get("label") != "person" for t in (e["start_time"], e.get("end_time")) if t]
+        spans, most = self.recorded(name), s["camera_moments"]
+
+        def look(t):
+            try:
+                with self.ask(f"{name}/recordings/{t}/snapshot.jpg?height=360") as f, Image.open(io.BytesIO(f.read()), formats=("JPEG",)) as im:
+                    looks[t] = best.look(im)
+            except OSError:  # this moment is no longer kept: the others will do
+                pass
+
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:  # Frigate has its own work to do
+            list(pool.map(look, best.moments(spans, people, max(1, most // 4))))
+            if looks:
+                list(pool.map(look, [t for t in best.moments(spans, people, max(1, most - len(looks)), best.seeing(looks), changes) if t not in looks]))
+        if not looks:
+            raise ValueError(f"nothing recorded can be used for {name}: add one of its images as a photo")
+        T = sorted(looks)
+        L = [looks[t] for t in T]
+        J = best.judged(list(zip(T, L)), things)
+        start, pieces = best.cuts(L, [w for _, w in J], s["camera_pieces"])
+        others = [o for o in best.pick([(t, j[0], l[2]) for t, l, j in zip(T, L, J)], s["camera_choices"], s["camera_other"]) if o[0] != T[start]]
+        return {"looked_at": len(T), "pieces": [(T[i], *box) for i, *box in pieces], "images": [{"at": t, "when": _when(t), "usable": round(share, 2)} for t, share, *_ in [(T[start], J[start][0]), *others]]}
+
+    def taken(self, b):
+        """The best image of a fixed camera, with pieces of others where it is burnt or something is in front, or that of the
+        moment `at`, added as a photo; or put in the place of the image of `photo`, taken by the same camera: what is clicked
+        stays, once checked that the camera did not move."""
+        if b["camera"] not in [c["name"] for c in self.cameras()]:
+            raise ValueError(f"Frigate knows no camera {b['camera']}")
+        found = {} if b.get("at") else self.best(b)
+        at = float(b.get("at") or found["images"][0]["at"])
+
+        def shot(t):
+            with self.ask(f"{b['camera']}/recordings/{t}/snapshot.jpg?height=1080") as f:
+                return lens.read(io.BytesIO(f.read()))[0]
+        im, pieces, told = shot(at), [], []
+        for t, *box in found.pop("pieces", []):
+            other = shot(t)
+            if (off := best.moved(im, other)) is not None and off <= STILL:
+                pieces.append((other, *box))
+                told.append({"when": _when(t), "share": round((box[2] - box[0]) * (box[3] - box[1]) / math.prod(best.TILES), 2)})
+        im = best.paste(im, pieces)
+        if found:
+            found["pieces"] = told
+        with self.lock:
+            P, folder = photos.load(self.path_of_site), photos.folder(self.path_of_site)
+            when = f"{b['camera']} {_when(at).replace(':', 'h')}"
+            if b.get("photo"):
+                c = next(c for c in P if c["id"] == b["photo"])
+                if c.get("device") != b["camera"]:
+                    raise ValueError(f"{c['name']} was not taken by {b['camera']}")
+                off = best.moved(lens.original(folder, c), im)
+                if off is None or off > STILL:
+                    raise ValueError(f"the camera turned between the two images, by {off:.0f} pixels: add this one as another photo" if off else "too little is seen in both images to know whether the camera turned: add this one as another photo")
+                lens.replace(folder, c, im)
+            else:
+                c = {"id": next(i for n in range(len(P) + 1, 9999) if (i := f"photo-{n}") not in {c["id"] for c in P}), "name": when, "image": list(im.size), "points": [], "device": b["camera"]}
+                os.makedirs(folder, exist_ok=True)
+                im.save(os.path.join(folder, c["id"]), "JPEG", quality=95)
+                P.append(c)
+            c["name"] = when if all(o is c or o["name"] != when for o in P) else c["name"]
+            photos.save(self.path_of_site, P)
+        if not b.get("photo"):
+            self.settle({"photo": c["id"]})
+        return {**found, "photo": c["id"], "name": c["name"], "at": at, "version": self.version()}
 
     def shot(self):
         """For a script or an AI: the image of a camera, the part asked for, with a grid numbered in pixels of the
@@ -367,17 +466,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"errors": ["not a camera of Frigate, or not a moment"]})
         name, at = m[1], m[3] or ""
         if m[2] == "/recorded":
-            now = time.time()
-            with urllib.request.urlopen(f"{self.frigate.rstrip('/')}/api/{name}/recordings?after={now - 30 * 86400}&before={now}", timeout=60) as f:
-                spans = []
-                for seg in sorted(json.load(f), key=lambda seg: seg["start_time"]):
-                    if spans and seg["start_time"] - spans[-1][1] < 90:  # pieces a few seconds apart are one moment
-                        spans[-1][1] = max(spans[-1][1], seg["end_time"])
-                    else:
-                        spans.append([seg["start_time"], seg["end_time"]])
-            return self.reply(200, {"spans": spans})
-        path = f"/api/{name}/recordings/{at[4:]}/snapshot.jpg" if at else f"/api/{name}/latest.jpg"
-        with urllib.request.urlopen(self.frigate.rstrip("/") + path, timeout=30) as f:
+            return self.reply(200, {"spans": self.recorded(name)})
+        with self.ask(f"{name}/recordings/{at[4:]}/snapshot.jpg" if at else f"{name}/latest.jpg") as f:
             self.reply(200, f.read(), "image/jpeg")
 
     def log_message(self, *a):
@@ -503,6 +593,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, self.long(self.following, b))
             elif self.path == "/api/camera":
                 self.reply(200, self.long(self.placed, b))
+            elif self.path == "/api/best":
+                self.reply(200, self.long(self.taken, b))
             elif self.path == "/api/sharper":
                 self.reply(200, {"sharper": self.sharper(b) if PILLOW else None})
             elif self.path == "/api/export":

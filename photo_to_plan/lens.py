@@ -393,6 +393,15 @@ def _edges(path, _when):
     return edges(stored(path))
 
 
+def replace(folder, c, im):
+    """Another image of the same fixed camera in the place of a photo: set right the same way, and what is clicked stays."""
+    path, (size, lens) = os.path.join(folder, c["id"]), _was(c)
+    im = im if list(im.size) == list(size) else im.resize(size)
+    for name, i in ([(path + ".asis", im), (path, redrawn(im, lens))] if "was" in c else [(path, im)]):
+        i.save(name + ".new", "JPEG", quality=95)
+        os.replace(name + ".new", name)
+
+
 def apply(folder, c, lens):
     """Sets one photo right from the image as it was taken, whatever was done before; what is clicked in it follows."""
     image, old = _was(c)
