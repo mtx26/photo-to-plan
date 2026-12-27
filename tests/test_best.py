@@ -200,7 +200,7 @@ class LinkedTest(unittest.TestCase):
         self.call("PUT", "/api/site", {**SITE, "settings": {"camera_other": .1}})
 
     def test_images_are_proposed_then_taken_by_choice_and_changed_with_the_clicks_kept(self):
-        self.assertIn("gate", self.tool("status")["first"])
+        self.assertIn("gate", self.tool("status")["first"]["do"])
         before = json.loads(self.call("GET", "/api/photos")[1])["photos"]
         r = self.tool("camera_image", camera="gate")
         self.assertEqual(json.loads(self.call("GET", "/api/photos")[1])["photos"], before)  # nothing is taken without a choice
@@ -211,7 +211,7 @@ class LinkedTest(unittest.TestCase):
         one = self.tool("camera_image", camera="gate", choice=1)
         P = json.loads(self.call("GET", "/api/photos")[1])["photos"]
         self.assertEqual((P[-1]["device"], P[-1]["image"], len(P[-1]["moments"])), ("gate", [1280, 720], len(r["images"][0]["when"])))
-        self.assertNotIn("first", self.tool("status"))
+        self.assertNotIn("gate", self.tool("status")["first"]["do"])  # then comes its lens
         self.tool("click", photo=one["photo"], clicks=[{"mark": "post", "image": [300, 200]}])
         two = self.tool("camera_image", camera="gate", photo=one["photo"], choice=2)
         after = json.loads(self.call("GET", "/api/photos")[1])["photos"]

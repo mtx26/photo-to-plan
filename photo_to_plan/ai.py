@@ -218,7 +218,7 @@ def _status(h, _):
         try:
             out["linked_cameras"] = [{"camera": c["name"], "photos": [o["name"] for o in P if o.get("device") == c["name"]]} for c in h.cameras()]
             if new := [c["camera"] for c in out["linked_cameras"] if not c["photos"]]:
-                out["first"] = f"find the best image of {', '.join(new)}, with camera_image"
+                out["first"] = {"do": f"find the best image of {', '.join(new)}, with camera_image"}
         except (OSError, ValueError) as e:  # the rest of the work does not need it
             out["linked_cameras"] = f"Frigate does not answer: {e}"
     if h.files:
