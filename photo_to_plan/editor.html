@@ -430,7 +430,17 @@ function panel() {
   }
   const pr = [...(chk?.errors || []).map(m => `<li class="bad">${esc(m)}</li>`), ...(chk?.problems || []).map(p => `<li class="bad"><button class="link" data-goto="${esc(p.id)}">${esc(p[FR ? "fr" : "en"])}</button></li>`)];
   if (pr.length) h += `<h2>${t("problems")}</h2><ul>${pr.join("")}</ul>`;
-  $("side").innerHTML = h; magnify();
+  fill(h); magnify();
+}
+// The panel is drawn again by itself, when an answer comes for instance: what is being typed in it, and the place of the keyboard, stay.
+let filled = "";
+function fill(h) {
+  const S = $("side"), now = `${mode} ${tool} ${sel?.part} ${sel?.i}`, same = now === filled, way = el => el.id ? `#${el.id}` : [...el.attributes].filter(a => a.name.startsWith("data-")).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
+  const on = S.contains(document.activeElement) ? document.activeElement : null, place = on && way(on), caret = on?.type === "text" ? on.selectionStart : null;
+  const typed = same ? [...S.querySelectorAll("input[type=text],input[type=number]")].filter(el => el.value !== el.defaultValue && way(el)).map(el => [way(el), el.value]) : [];
+  filled = now; S.innerHTML = h; if (!same) S.scrollTop = 0;
+  for (const [w, v] of typed) { const el = S.querySelector(w); if (el) { el.value = v; if (!/^(mark|tie|geo|cam)/.test(el.id)) el.addEventListener("blur", () => el.isConnected && el.value === v && el.dispatchEvent(new Event("change", { bubbles: true })), { once: true }) } } // set by the page, it would not be told as changed
+  const el = place && S.querySelector(place); if (el) { el.focus({ preventScroll: true }); if (caret != null) el.setSelectionRange(caret, caret) }
 }
 
 const lensUnknown = o => todo?.do === "lens" && todo.photos.includes(o.id);
@@ -810,6 +820,7 @@ addEventListener("beforeunload", ev => { if (dirty) ev.preventDefault() });
 
 $("side").addEventListener("change", ev => {
   const el = ev.target, k = el.dataset.k, o = cur(), f = el.files?.[0], d = el.dataset;
+  if (k || d.ground) el.defaultValue = el.value; // taken, or refused: no longer being typed
   if (el.id === "addphotos") return addPhotos([...el.files]);
   if (el.id === "geofile") return f && addOutlines(f);
   if (el.id === "geoaerial") return addAerial([...el.files]);

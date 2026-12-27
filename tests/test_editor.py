@@ -114,6 +114,22 @@ class EditorTest(unittest.TestCase):
             until("dirty && todo?.do === 'place' && $('side').textContent.includes(t('step_place'))")
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_what_is_typed_stays_when_the_panel_is_drawn_again(self):
+        with self.page() as (b, until):
+            b.run("site.photos.push({ id: 'p1', name: 'P', image: [800, 600], points: [], settled: true }); setMode('photos'); sel = { part: 'photos', i: 0 }; panel()")
+            until("seenBy.p1 && !looking && $('markname')")
+            b.run("$('markname').focus()")
+            b.ask("Input.insertText", text="post")
+            b.run("panel()")
+            self.assertEqual(b.run("[$('markname').value, document.activeElement.id, document.activeElement.selectionStart]"), ["post", "markname", 4])
+            b.run("$('side').querySelector('[data-k=name]').focus()")
+            b.ask("Input.insertText", text="Pond")
+            b.run("panel(); document.activeElement.blur()")
+            self.assertIn("Pond", b.run("site.photos[0].name"))
+            b.run("sel = null; panel(); sel = { part: 'photos', i: 0 }; panel()")
+            self.assertEqual(b.run("$('markname').value"), "")  # another thing was looked at
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_two_fingers_zoom_and_one_aims(self):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
         with self.page() as (b, until):
