@@ -13,11 +13,12 @@ PARAMS = ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg")
 BEND_POINTS = 6  # with fewer points, the bend of the lens cannot be told from its focal length: it stays as given
 
 
-def crooked(lines, bend, image, tube=0):
+def crooked(lines, bend, image, tube=0, centre=None):
     """How far from straight each clicked line is left once the lens is unbent: the worst of its points, in pixels."""
     W, H = image
+    cu, cv = centre or (W / 2, H / 2)
     for L in lines:
-        P = [unbent(u - W / 2, v - H / 2, bend, W, tube) for u, v in L]
+        P = [unbent(u - cu, v - cv, bend, W, tube) for u, v in L]
         (ax, ay), (bx, by) = P[0], P[-1]
         n = math.hypot(bx - ax, by - ay) or 1
         yield max(abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / n for x, y in P)
@@ -114,7 +115,7 @@ def fit(camera, points, tries=40000, people=(), person_height_m=1.65, reach_m=0)
         cam = Camera({**camera, **dict(zip(names, p))})
         c0 = 0
         if "distortion" in names or tube:  # what the fit may change in the lens, the straight things judge
-            c0 = len(points) * sum((4 * e / fine) ** 2 for e in crooked(lines, bend, camera["image"], p[2] * tube))
+            c0 = len(points) * sum((4 * e / fine) ** 2 for e in crooked(lines, bend, camera["image"], p[2] * tube, camera.get("centre")))
         c = c0 + sum(((a - b) / h) ** 2 for a, b, h in zip(p, start, hold))
         for q in points:
             uv = cam.project(*q["ground"])

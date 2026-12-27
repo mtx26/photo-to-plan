@@ -13,6 +13,7 @@ from pathlib import Path
 from photo_to_plan import __main__, fixed, lens, net, photos
 from photo_to_plan import site as sitefile
 from photo_to_plan.camera import Camera
+from photo_to_plan.fit import crooked
 from tests import test_ai, test_editor
 from tests.test_net import POSTS, SLABS, TRUE, ground
 
@@ -130,6 +131,12 @@ class ConvertTest(unittest.TestCase):
         for image, part in (([640, 480], None), ([640, 360], [0, 0, 3000, 1000]), ([640, 360], [0, 0, 900, 900])):
             with self.assertRaises(ValueError):
                 fixed.converted(EYE, image, part)
+
+    def test_straight_things_turn_about_the_centre_of_a_cropped_image(self):
+        c = {"x": 0, "y": 0, "height_m": 2.5, "yaw_deg": 0, "pitch_deg": 20, "roll_deg": 0, "focal_px": 500, "image": [1000, 600], "lens": "fisheye", "centre": [380, 340]}
+        edge = [list(Camera(c).project(-3 + k, -6)) for k in range(7)]
+        self.assertLess(max(crooked([edge], 0, c["image"], -500, c["centre"])), .01)
+        self.assertGreater(max(crooked([edge], 0, c["image"], -500)), .3)
 
 
 class HeldTest(unittest.TestCase):
