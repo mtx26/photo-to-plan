@@ -133,7 +133,7 @@ def _picture(im):
 def _open(h, c):
     if Image is None:
         raise ValueError("pictures need Pillow: pip install pillow, then start the editor again")
-    return Image.open(os.path.join(photos.folder(h.path_of_site), c["id"]), formats=KINDS).convert("RGB")
+    return lens.stored(os.path.join(photos.folder(h.path_of_site), c["id"]))
 
 
 def _part(im, box, size):

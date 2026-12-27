@@ -13,7 +13,7 @@ from tests import test_editor, test_lens
 from tests.test_net import FROM, POSTS, TRUE, ground
 
 try:
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageChops, ImageDraw, ImageStat
 except ImportError:
     Image = None
 
@@ -110,6 +110,37 @@ class AiTest(unittest.TestCase):
         self.assertNotEqual(live()["version"], before["version"])
         self.tool("status")
         self.assertEqual(len(self.pictures), 1)
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_a_stored_photo_that_says_how_it_was_held_is_seen_upright(self):
+        self.scene()
+        self.tool("adjust")
+        im = Image.new("RGB", (2000, 1500), (90, 120, 70))
+        im.paste((200, 60, 60), (0, 0, 1000, 750))  # each quarter of its own colour: lying or turned, it is another picture
+        im.paste((60, 60, 200), (1000, 750, 2000, 1500))
+        middle = photos.eye(photos.load(self.file)[0]).ground(1000, 900)[:2]
+        ask = {"look": {"photo": "south"}, "click": {"photo": "south", "clicks": [{"mark": "Lamp", "image": [1000, 750]}]}, "compare": {"photo": "south", "mark": "p1"},
+               "above": {"at": {"plan": middle}, "wide_m": 6, "photos": ["south"]}, "lens": {"photo": "south", "undo": True}}
+
+        def seen(turn=None, flag=1):
+            e = Image.Exif()
+            e[0x112] = flag
+            (im if turn is None else im.transpose(turn)).save(f"{photos.folder(self.file)}/south", "JPEG", quality=95, exif=e)
+            got = {}
+            for name, args in ask.items():
+                said = self.tool(name, **args)
+                self.assertTrue(self.pictures, (name, said))
+                got[name] = said, self.pictures[0].convert("RGB")
+            return got
+        seen()  # the lamp is new only once
+        upright, before = seen(), photos.load(self.file)
+        for turn, flag in ((Image.ROTATE_90, 6), (Image.ROTATE_180, 3), (Image.ROTATE_270, 8)):
+            for name, (said, picture) in seen(turn, flag).items():
+                with self.subTest(name, flag=flag):
+                    self.assertEqual(said, upright[name][0])
+                    self.assertEqual(picture.size, upright[name][1].size)
+                    self.assertLess(max(ImageStat.Stat(ImageChops.difference(picture, upright[name][1])).mean), 1)
+            self.assertEqual(photos.load(self.file), before)  # nothing clicked has moved
 
     def test_a_side_replaces_the_foot_and_not_the_top(self):
         self.scene()
