@@ -131,7 +131,7 @@ flowchart LR
 ```
 
 - **To start**, one photo needs three marks known on the plan; the others follow, each through three marks already placed. No first guess is asked for. A photo that cannot be placed is named.
-- **A click** is on the foot, on the top (the foot may be hidden), or tells only left from right (`at`: none, `top`, `side`). A corner of a roof needs two photos, or its height; known on the plan without a height, it cannot start the first photo.
+- **A click** is on the foot, on the top (the foot may be hidden), or tells only left from right (`at`: none, `top`, `side`). A `side` is compared with the upright line of the mark at the height that was clicked, as upright things lean in a photo that looks up or down; two photos that see it from two sides give it a first place. A corner of a roof needs two photos, or its height; known on the plan without a height, it cannot start the first photo.
 - **Known places** are held to their margin (`sure_m`), not frozen. The corners of one **official outline** keep its shape (`outline_shape_m`) and shift together. Outlines come from a GeoJSON file, in degrees or in metres. An aerial photo shows its own date: a thing replaced since is not a support.
 - **A view from above** (`"view": "above"`) with marks clicked in it is one more photo of the adjustment: two marks already placed are enough to lay it, and it then holds the others. A view whose place is published (an orthophoto) says it in `known`, with its margins, and can start everything without any outline. A click is good to `above_click_m`. Only what is on the ground: a roof leans, and not the same way from one year to the next.
 - **A sure base to grow from**: an official outline (GeoJSON), an aerial image that says where it lies (the world file beside it, or its edges) and a survey of the heights (ESRI ASCII), all in the same coordinates; one place told on the plan ties them to it. On invented lots of 12 photos with mixed lenses on a slope, the outline alone gave 23 to 41 cm (median), with the aerial image and the heights 10 to 18 cm.
@@ -149,7 +149,7 @@ flowchart LR
 - **All gaps together** (`misfit`) compares two ways to name things: a row of posts named one too far looks nearly right everywhere, and only this total tells.
 - **No place rather than a false one**: a mark that may be off by more than `mark_lost_m` is given none (`lost`), and a photo held only by marks on one line is named (`in_line`).
 - **From a window**: a photo found more than `photo_high_m` above or below eye height is no longer held to it. With a survey, eye height is counted from the ground.
-- **The last result is a start, not a support**: when what comes out does not hold together, all is worked out again from nothing and the better one is kept.
+- **The last result is a start, not a support**: when what comes out does not hold together, all is worked out again from nothing and the better one is kept: more photos placed, then smaller gaps on the marks that both place.
 - **Accepting** moves what was drawn on a mark with it: the points of a free shape, the middle of a rectangle or an ellipse. A shape let go near a mark stands on it; its panel says which marks it stands on, and what they are worth.
 - **On the ground of a photo**: once a photo is laid, the edge of a road or of a pond is drawn by clicking along it in the photo.
 - **Drawn twice**: two outlines nowhere farther apart than `twin_m` are told, such as an official outline and the same thing measured again. Marks and ties are kept in `SITE.photos/marks.json`.

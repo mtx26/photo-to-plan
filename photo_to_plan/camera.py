@@ -38,6 +38,12 @@ class Camera:
             return None
         return self.cu + uv[0], self.cv + uv[1]
 
+    def upright(self, u, v, x, y):
+        """Where the upright line through a place shows, as far up or down as what is seen at (u, v), or None: upright things lean
+        in an image that looks up or down."""
+        d = self._sight(u, v)
+        return self.project(x, y, self.height + d[2] / (math.hypot(d[0], d[1]) or 1e-9) * math.hypot(x - self.x, y - self.y))
+
     def ground(self, u, v, z=0):
         """Point of the site seen at a pixel, at height z: (x, y, distance in metres), or None at or above the horizon."""
         d = self._sight(u, v)

@@ -30,7 +30,7 @@ VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 text = {"type": "string"}
 number = {"type": "number"}
 pixel = {"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "[x, y] in pixels of the full photo, from its top left corner, decimals allowed"}
-at = {"type": "string", "enum": ["foot", "top", "side"], "description": "What is clicked: the foot or the point itself (default); the top of a post; side: only left and right can be told, its foot is hidden"}
+at = {"type": "string", "enum": ["foot", "top", "side"], "description": "What is clicked: the foot or the point itself (default); the top of a post; side: only left and right can be told, its foot is hidden: on the middle of the trunk or of the post, at any height"}
 place = {"description": "A place: {\"mark\": name}, {\"plan\": [x, y]} in metres (y goes down the plan), or {\"photo\": name, \"image\": [x, y]} for a point ON THE GROUND seen in a placed photo", "type": "object",
          "properties": {"mark": text, "plan": {"type": "array", "items": number}, "photo": text, "image": pixel}}
 

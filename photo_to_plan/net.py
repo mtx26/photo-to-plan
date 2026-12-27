@@ -207,8 +207,8 @@ class Net:
                 j, how, px = self.where["mark", p["mark"]], p.get("at"), p.get("px", share)
                 z = j + 3 if how == "top" else j + 2
                 P = (x[j], x[j + 1], x[z])
-                # left from right only: compared at the height of the photo, where a tilt changes it least
-                see = (lambda e, P: e.project(P[0], P[1], e.height)) if how == "side" else (lambda e, P: e.project(*P))
+                # left from right only: compared as high as it was clicked
+                see = (lambda e, P: e.upright(*p["image"], P[0], P[1])) if how == "side" else (lambda e, P: e.project(*P))
                 uv = see(eyes[0], P)
                 if uv is None:  # behind the photo: nothing to go by, but it must cost
                     rows += [(50, {}, (c["id"], p["mark"], how))]
@@ -317,6 +317,10 @@ class Net:
     def cost(self, x, cut):
         return sum(e * e if abs(e) < cut else 2 * cut * abs(e) - cut * cut for e, *_ in self.clicks(x, False) + self.known(x))
 
+    def gaps_with(self, other):
+        """All gaps but those of the marks `other` has no place for: with fewer marks placed, gaps are smaller for nothing."""
+        return sum(e * e if abs(e) < 2 else 4 * abs(e) - 4 for e, _, who in self.clicks(self.x, False) + self.known(self.x) if not who or who[0] == "tie" or who[1] in other.marks)
+
     def run(self, cut=2, rounds=40):
         """Least squares by slopes (Levenberg-Marquardt). Past `cut` margins a gap counts for its size, no longer for
         its square: a wrong click, or a wrong support, does not carry the rest."""
@@ -416,13 +420,16 @@ def _tall(marks, ties):
     return {m["id"]: next((t["metres"] for t in ties if t["kind"] == "tall" and "metres" in t and m["id"] in t["marks"]), 1.5) for m in marks}
 
 
-def _crossed(sights):
-    """The point of the air closest to where several photos see it, or None when they look at it from one side only."""
+def _crossed(sights, flat=False):
+    """The point of the air closest to where several photos see it, or None when they look at it from one side only. `flat`: seen from
+    right above, for what only tells left from right."""
     A, b, seen = [[0] * 3 for _ in range(3)], [0] * 3, []
     for eye, uv in sights:
-        d = eye._sight(*uv)
-        n = math.hypot(*d)
-        d, o = [v / n for v in d], (eye.x, eye.y, eye.height)
+        d, o = eye._sight(*uv), (eye.x, eye.y, eye.height)
+        if flat:
+            d, o = (*d[:2], 0), (*o[:2], 0)
+        n = math.hypot(*d) or 1e-9
+        d = [v / n for v in d]
         seen.append(d)
         for i in range(3):
             for j in range(3):
@@ -432,7 +439,7 @@ def _crossed(sights):
     if not any(math.hypot(*(a - b for a, b in zip(d, seen[0]))) > .15 for d in seen):  # less than 9 degrees apart
         return None
     q = photos._solve(A, b)
-    return q if all(math.dist(q, (e.x, e.y, e.height)) < FAR for e, _ in sights) else None
+    return q if all(math.dist(q[:2], (e.x, e.y)) < FAR for e, _ in sights) else None
 
 
 def start(pics, marks, ties, s):
@@ -462,9 +469,9 @@ def start(pics, marks, ties, s):
                 if (g := eye.ground(*p["image"], m.get("height_m", 0))) and g[2] < FAR:
                     put(m, *g[:2])
         for m in marks:
-            for how in (None, "top"):  # a corner of a roof, or a post whose foot is hidden: two photos are needed
-                if m["id"] not in at and (q := _crossed([(Camera(c), p["image"]) for c in done if not _over(c) for p in c.get("marks", []) if p["mark"] == m["id"] and p.get("at") == how])):
-                    put({**m, "top": q[2]} if how else {**m, "z": q[2]}, *q[:2])
+            for how in (None, "top", "side"):  # a corner of a roof, or a post whose foot is hidden: two photos are needed
+                if m["id"] not in at and (q := _crossed([(Camera(c), p["image"]) for c in done if not _over(c) for p in c.get("marks", []) if p["mark"] == m["id"] and p.get("at") == how], how == "side")):
+                    put({**m, "top": q[2]} if how == "top" else m if how else {**m, "z": q[2]}, *q[:2])
         for t in ties:  # a fixed camera laid from its image shows where to look for it in the others
             if t["kind"] == "camera" and t["marks"][0] not in at and (c := next((c for c in done if c["id"] == t["photo"]), None)):
                 put({**by[t["marks"][0]], "top": c["height_m"]}, c["x"], c["y"])
@@ -609,7 +616,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
         bare = [c if _over(c) else {k: v for k, v in c.items() if k not in photos.FOUND} for c in pics]
         try:
             again = _settled(bare, [{k: v for k, v in m.items() if k not in ("x", "y", "z", "top")} for m in every], ties, s)
-            if not n or (len(again[1]) + len(again[2]), again[0].low) < (len(left) + len(aside), n.low):
+            if not n or (len(again[1]) + len(again[2]), again[0].gaps_with(n)) < (len(left) + len(aside), n.gaps_with(again[0])):
                 n, left, aside = again
         except ValueError:  # what was laid by hand, or before, is all there is to start from
             pass
@@ -741,7 +748,7 @@ def gaps(c, at, s, judged=None):
             continue
         how, z = p.get("at"), eye.height if p.get("at") == "side" else top if p.get("at") == "top" else z
         g = {"mark": p["mark"], "image": p["image"], **({"at": how} if how else {}), "seen": None}
-        if uv := eye.project(x, y, z):
+        if uv := eye.upright(*p["image"], x, y) if how == "side" else eye.project(x, y, z):
             uv = (uv[0], p["image"][1]) if how == "side" else uv
             px, cm = math.dist(uv, p["image"]), 100 * (c["metres_px"] if _over(c) else math.dist((x, y, z), (eye.x, eye.y, eye.height)) / eye.focal)
             g.update(seen=[round(v, 1) for v in uv], px=round(px, 1), cm=round(px * cm, 1))
