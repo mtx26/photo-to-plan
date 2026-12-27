@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 
 from tests.test_net import ground
-from photo_to_plan import editor
+from photo_to_plan import editor, photos
 from photo_to_plan import site as sitefile
 from photo_to_plan.editor import server, twins
 
@@ -56,6 +56,33 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(set(r["sees"]), {"front", "back"})
         self.assertEqual(r["made"]["bed"], {"auto": "step_over", "kind": "step_over", "see_through": True, "width_m": 0.6})
         self.assertEqual({p["id"]: p["angle_deg"] % 180 for p in r["passages"]}, {"gate": 0, "front-door": 0, "back-door": 0})
+
+    def test_a_plan_that_did_not_change_is_not_checked_again(self):
+        editor._checked.cache_clear()
+        one, two = (self.call("POST", "/api/check", SITE)[1] for _ in range(2))
+        self.assertEqual(one, two)
+        self.assertEqual(editor._checked.cache_info().misses, 1)
+        self.call("POST", "/api/check", {**SITE, "name": "another"} if "name" in SITE else {**SITE, "openings": []})
+        self.assertEqual(editor._checked.cache_info().misses, 2)
+
+    def test_a_photo_is_sent_again_only_when_it_changed(self):
+        os.makedirs(photos.folder(self.file))
+        path = os.path.join(photos.folder(self.file), "p1")
+        url = f"http://127.0.0.1:{self.srv.server_port}/api/photo/p1"
+
+        def keep(data):
+            with open(path, "wb") as f:
+                f.write(data)
+        keep(b"\xff\xd8one")
+        with urllib.request.urlopen(url) as r:
+            tag = r.headers["ETag"]
+            self.assertEqual((r.read(), "no-store" in r.headers["Cache-Control"]), (b"\xff\xd8one", False))
+        with self.assertRaises(urllib.error.HTTPError) as same:
+            urllib.request.urlopen(urllib.request.Request(url, headers={"If-None-Match": tag}))
+        self.assertEqual((same.exception.code, same.exception.headers["ETag"], same.exception.headers["Content-Type"]), (304, tag, None))
+        same.exception.close()
+        keep(b"\xff\xd8another")
+        self.assertEqual(self.call("GET", "/api/photo/p1", headers={"If-None-Match": tag}), (200, b"\xff\xd8another"))
 
     def test_ways_are_the_engine_s(self):
         r = json.loads(self.call("POST", "/api/ways", {"site": SITE, "a": [15, 6], "b": [15, 17]})[1])

@@ -178,6 +178,7 @@ A script can use the same requests as the page, on this machine only:
 | Request | What it does |
 |---|---|
 | `PUT /api/photo/ID` | Keeps an image (JPEG or PNG), upright and without what the phone wrote in it. Answers with its size, `device` and `known` focal length |
+| `GET /api/photo/ID` | The image, with an `ETag`: a browser that kept it is told `304` while it has not changed. A proxy in front must pass `ETag` and `If-None-Match` on |
 | `POST /api/lens` | Sets a kept `photo` right, with those of its device: `straight`, `upright` (lines of two ends or more), `sure`, `wrong` (numbers of edges found), `kind`, `confirm`, `undo` |
 | `GET`, `PUT /api/photos` | The photos: `id`, `name`, `image` (size), `points`, `marks` (`mark`, `image`, `at`, `px`: how many pixels the click is good to), `unseen`, `device`, `known`, `centre`, `lens`, `was` (how it was set right) |
 | `GET`, `PUT /api/marks` | `marks` (`id`, `name`, `ground`, `sure_m`, `outline`, `check`, `raised`, `height_m`) and `ties` (`kind`: `apart`, `tall`, `line` or `square`; `marks`, `metres`, `sure_m`, `even`) |
