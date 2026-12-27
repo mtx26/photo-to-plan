@@ -55,6 +55,12 @@ SETTINGS = {
     "above_click_m": 0.15,      # a mark clicked in a view from above is good to this
     "camera_point_m": 0.3,      # a camera placed from its image keeps as known points the marks on the ground sure to this
     "click_sharper_px": 5,      # a corner or an edge this close to a click is proposed in its place
+    "camera_moments": 320,      # recorded images looked at to find the best one of a fixed camera
+    "camera_pieces": 3,         # pieces of other images put at most in the best one, where it is burnt or something is in front
+    "camera_choices": 4,        # best images told, each showing something else
+    "camera_other": 0.25,       # share of the shapes that must differ for an image to show something else
+    "camera_still_px": 1,       # two images of a fixed camera shifted by no more than this were taken from the same place
+    "camera_join_light": 60,    # levels, of 255: a piece whose light is farther than this from that around it is not put in
     "twin_m": 0.3,              # two things whose outlines are nowhere farther apart than this are one thing drawn twice
     "photo_vague_m": 0.2,       # a photo laid fades out where one click is worth this much along the sight
     "photo_step_m": 0.25,       # the net that lays it on the plan has a node this often

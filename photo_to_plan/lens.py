@@ -393,6 +393,22 @@ def _edges(path, _when):
     return edges(stored(path))
 
 
+def replace(folder, c, im, joins=()):
+    """Another image of the same fixed camera in the place of a photo: set right the same way, and what is clicked stays. `joins`:
+    where it was put together, in pixels of `im`."""
+    path, (size, lens) = os.path.join(folder, c["id"]), _was(c)
+    c["joins"] = [[[u * size[0] / im.width, v * size[1] / im.height] for u, v in L] for L in joins]
+    if "was" in c:
+        to = right(size, lens)[1]
+        c["joins"] = [[to(p) for p in L] for L in c["joins"]]
+    if not joins:
+        del c["joins"]
+    im = im if list(im.size) == list(size) else im.resize(size)
+    for name, i in ([(path + ".asis", im), (path, redrawn(im, lens))] if "was" in c else [(path, im)]):
+        i.save(name + ".new", "JPEG", quality=95)
+        os.replace(name + ".new", name)
+
+
 def apply(folder, c, lens):
     """Sets one photo right from the image as it was taken, whatever was done before; what is clicked in it follows."""
     image, old = _was(c)
@@ -412,7 +428,7 @@ def apply(folder, c, lens):
     move = lambda p: to(back(p) or p) if any(lens) else [round(v, 2) for v in back(p) or p]
     for p in c.get("marks", []) + c.get("points", []):
         p["image"] = move(p["image"])
-    for name in ("lines", "uprights"):
+    for name in ("lines", "uprights", "joins"):
         if name in c:
             c[name] = [[move(p) for p in L] for L in c[name]]
     c["image"], known = list(size) if any(lens) else image, c.setdefault("known", {})

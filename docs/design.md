@@ -6,6 +6,7 @@ From photos to an exact plan of a place outdoors: what is drawn, how the photos 
 - [Walking model](#from-the-plan-to-the-walking-model): where a person can walk on it
 - [Editor](#site-editor): the page
 - [Photos](#photos-laid-on-the-plan), [set right](#each-photo-set-right-first), then [adjusted together](#all-photos-adjusted-together)
+- [The best image of a fixed camera](#the-best-image-of-a-fixed-camera), first when one is linked
 - [A fixed camera placed from its image](#a-fixed-camera-placed-from-its-image), [the plan for another program](#the-plan-for-another-program)
 - [Tools for an AI](#tools-for-an-ai-shown-live)
 - [Recording and film](#recording-and-film)
@@ -65,7 +66,7 @@ A local tool to draw a site and calibrate its cameras, whose product is the site
 
 | Screen | What the person does | What the editor does |
 |---|---|---|
-| 1 Photos | Adds aerial photos, a drawn plan, photos taken on foot; clicks in each what holds it (below) | Lays them flat under the drawing, with the gap of each clicked point and the one that does not agree; lays the image of a fitted camera too; shows, hides or fades each |
+| 1 Photos | Chooses first an image of each linked camera ([below](#the-best-image-of-a-fixed-camera)); adds aerial photos, a drawn plan, photos taken on foot; clicks in each what holds it (below) | Lays them flat under the drawing, with the gap of each clicked point and the one that does not agree; lays the image of a fitted camera too; shows, hides or fades each |
 | 2 Plan | Draws the site as it is, over the photos: enclosed spaces, lines, areas, grounds; puts the openings and names the outdoor spaces | Draws a readable plan; snaps points to existing ones; exports the plan as SVG |
 | 3 Walking | Looks at what the plan became; clicks an element to see why; corrects it if needed; tries a way between two points | Shows where a person can walk, what is stepped over, the openings and what each camera sees, as the program computes them; lists the corrections and what is wrong |
 | 4 Cameras | Places each camera Frigate knows, takes one of its images from Frigate (the latest, or one of a moment when nothing is in the way), clicks straight things in the image, then the same ground points on the image and on the plan | Measures the bend of the lens from the straight things, fits the camera, shows the error of each point in metres and the ground it sees, and draws the plan over the image as the camera should see it: fitted right, the lines of the plan lie on the things of the image |
@@ -160,6 +161,31 @@ flowchart LR
 - *Marks to find in other photos*: where a mark should be in a photo in which it was not clicked, and how far around to look. It is shown beside the same mark where it was already clicked, at the same scale. The eye that confirms it, a person's or an AI's, does the recognising: matches found by an image program made the plan worse. A mark said not to be seen in a photo (`unseen`) is not proposed there again.
 - *Photos to take*: where to stand, what to aim at, what to keep in the picture, and what each unsure mark would gain. Places one can stand on are tried every `advice_step_m`, in eight directions. On the invented ground of the tests with two photos out of four left out, marks unsure to 0.25 to 0.5 m were promised 0.1 to 0.23 m and got 0.11 to 0.19 m.
 
+### The best image of a fixed camera
+
+The latest image of a camera is often a poor one to click in: burnt by the sun, too dark, a car in front of the marks. When cameras are linked (`--frigate`), the first thing the page and the tool `camera_image` offer is to look for a better one in what was recorded over the last month (`photo_to_plan/best.py`). Frigate is only read, two images at a time; it takes one to three minutes for each camera.
+
+```mermaid
+flowchart LR
+  R[Moments recorded,<br>nobody there] --> S[As many from each day,<br>at the hours it sees best]
+  S --> J[Each part judged: burnt, black,<br>sharp, something in front]
+  J --> O[Best image, and others<br>that show something else]
+  J --> A[Put together from<br>as few pieces as can be]
+  A -- camera still, join clean --> C{Choice}
+  A -- doubtful --> O
+  O --> C
+  C --> P[Photo, set right,<br>clicks kept when it replaces one]
+```
+
+- **Which moments** (`camera_moments`): none when Frigate saw a person. Every day counts as much, however much was recorded; just before and after something came or went is looked at first, as a yard may be empty for a few seconds only. Images without colour, those a camera takes in the dark, are worth half.
+- **What is in front**: the scenery comes back at the very same pixels day after day; a car or a bin, once moved, does not. Frigate's own boxes tell where a car is often parked at one place.
+- **Nothing is taken without a choice.** The images are shown, the best first, then up to `camera_choices` that differ by `camera_other`. Only an image just shown can be taken.
+- **Put together, nothing made up.** The camera does not move, so what a car hides at one moment is seen at another. At most `camera_pieces` pieces go in. Each pixel comes from one real moment, at its own place, never from a mix of two. A piece holds whole things: its edge passes on bare ground, where both images show the same. Its light is set to that around it by adding a value that changes slowly and is held back short of white and of black. The date a camera writes in its image is only that of one of the moments.
+- **When it is not sure, it is not done.** The camera must be still between the moments, to `camera_still_px`. The two sides of the cut are compared closely all along it; where they differ, the piece grows round what differs. A piece whose light is too far (`camera_join_light`), or whose edge finds no clean way, is refused, and only real images are shown (`join_refused`). A thing almost as pale as burnt ground can still be missed.
+- **It says so.** The photo keeps its `moments` and, when put together, its `joins`: the page tells the moments and draws the cuts as a dashed line.
+- **Another moment later**: when a mark is hidden, the image of a photo is changed for another of the same camera and the clicks stay, unless the camera turned.
+- **From another machine**, the images of the cameras are not given: neither the tool nor the list of the cameras is there, unless `--mcp-cameras` is said. Those taken as photos are seen like the others.
+
 ### A fixed camera placed from its image
 
 The image of a fixed camera, added as a photo, clicked and adjusted with the others, tells where the camera is (`photo_to_plan/fixed.py`): the tool `camera` of the AI, a button on the page under a placed photo, or `POST /api/camera`. The camera is written in `cameras` of the site file, new or in the place of the one of that name.
@@ -201,9 +227,9 @@ flowchart LR
   P -- own changes --> F
 ```
 
-- `look` enlarges any part of a photo under a ruler in pixels of the full photo; `click` answers with each click enlarged and a cross on its exact pixel, so that the AI sees its own mistakes; `compare` puts one mark side by side in several photos; `known`, `adjust`, `next`, `measure`, `draw`, `erase`, `status`, `add_photos` do the rest. `camera` places a [fixed camera](#a-fixed-camera-placed-from-its-image) and `export` gives the plan to [another program](#the-plan-for-another-program). `base` takes the official files, `lens` sets a photo right from the edges numbered on it, and `above` shows one place of the ground in several placed photos, seen from right above at one scale: the same slab looks alike in all of them. `add_photos` reads any JPEG or PNG file the user running the editor can read, and nothing else; like the whole editor, the tools answer this machine only, to any program running on it, unless they are opened to another as below.
+- `look` enlarges any part of a photo under a ruler in pixels of the full photo; `click` answers with each click enlarged and a cross on its exact pixel, so that the AI sees its own mistakes; `compare` puts one mark side by side in several photos; `known`, `adjust`, `next`, `measure`, `draw`, `erase`, `status`, `add_photos` do the rest. `camera_image` finds [the best image of a linked camera](#the-best-image-of-a-fixed-camera), `camera` places a [fixed camera](#a-fixed-camera-placed-from-its-image) and `export` gives the plan to [another program](#the-plan-for-another-program). `base` takes the official files, `lens` sets a photo right from the edges numbered on it, and `above` shows one place of the ground in several placed photos, seen from right above at one scale: the same slab looks alike in all of them. `add_photos` reads any JPEG or PNG file the user running the editor can read, and nothing else; like the whole editor, the tools answer this machine only, to any program running on it, unless they are opened to another as below.
 - **The person sees the work, without the AI doing anything for it**: the page shows the part of the photo the AI looks at, its clicks as they come, the marks going to their new place on the plan with their margin that shrinks, and what was just drawn. The eye button stops following.
-- **An AI on another machine** (`--mcp=HOST:PORT --token=FILE --files=FOLDER`): a second address gives the tools and nothing else, to callers that hold a token. It reads only the files of that folder, which `status` lists; the page stays on this machine. It speaks plain HTTP: behind a proxy or a gateway that encrypts. A calculation longer than `--within` seconds goes on, and the same call made again gives its answer. The AI's own service receives the pictures it looks at.
+- **An AI on another machine** (`--mcp=HOST:PORT --token=FILE --files=FOLDER`): a second address gives the tools and nothing else, to callers that hold a token. It reads only the files of that folder, which `status` lists, and sees no image of the linked cameras unless `--mcp-cameras` is said; the page stays on this machine. It speaks plain HTTP: behind a proxy or a gateway that encrypts. A calculation longer than `--within` seconds goes on, and the same call made again gives its answer. The AI's own service receives the pictures it looks at.
 - **Nobody's work is overwritten**: `GET /api/live` gives the `version` of the files; a `PUT` with `If-Match: VERSION` is refused (412) when someone else wrote meanwhile. The page then asks which one to keep.
 
 A script can use the same requests as the page, on this machine only:
@@ -213,9 +239,11 @@ A script can use the same requests as the page, on this machine only:
 | `PUT /api/photo/ID` | Keeps an image (JPEG or PNG), upright and without what the phone wrote in it. Answers with its size, `device` and `known` focal length |
 | `GET /api/photo/ID` | The image, with an `ETag`: a browser that kept it is told `304` while it has not changed. A proxy in front must pass `ETag` and `If-None-Match` on |
 | `POST /api/lens` | Sets a kept `photo` right, with those of its device: `straight`, `upright` (lines of two ends or more), `sure`, `wrong` (numbers of edges found), `kind`, `confirm`, `undo` |
-| `GET`, `PUT /api/photos` | The photos: `id`, `name`, `image` (size), `points`, `marks` (`mark`, `image`, `at`, `px`: how many pixels the click is good to), `unseen`, `device`, `known`, `centre`, `lens`, `was` (how it was set right) |
+| `GET`, `PUT /api/photos` | The photos: `id`, `name`, `image` (size), `points`, `marks` (`mark`, `image`, `at`, `px`: how many pixels the click is good to), `unseen`, `device`, `known`, `centre`, `lens`, `was` (how it was set right), `moments` (seconds since 1970) and `joins` of the image of a fixed camera |
 | `GET`, `PUT /api/marks` | `marks` (`id`, `name`, `ground`, `sure_m`, `outline`, `check`, `raised`, `height_m`) and `ties` (`kind`: `apart`, `tall`, `line` or `square`; `marks`, `metres`, `sure_m`, `even`) |
 | `POST /api/adjust` | Adjusts what is kept, or what is sent; `"control": false` skips the leaving out. Under a minute for thirty photos with two processes (`--workers`). Writes nothing: put back the `photos`, `marks` and `elements` it returns to accept them |
+| `POST /api/best` | The images proposed for a `camera`, numbered; with `choice`, takes that one as a photo, or in the place of the image of `photo` |
+| `GET /api/best/CAMERA/N` | Image N of those just proposed |
 | `POST /api/camera` | Places the `camera` (its name) from a placed `photo`, for an `image` size, a `part` of it, a `range_m`. Writes nothing, unless `keep`. `undo`: puts it back where it was |
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
 | `POST /api/export` | The site sent, as another program reads it |
