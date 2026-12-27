@@ -26,7 +26,7 @@ FAR = 60  # metres: a mark first seen farther than this is not placed from one p
 
 def _order(sizes, pairs):
     """The order in which to leave the unknowns that fills their table the least: each time, those tied to the fewest others.
-    `sizes` says how many numbers each holds, `pairs` which are tied."""
+    `sizes` says how many numbers each holds, `pairs` which are tied. Each comes with those it is still tied to when it leaves."""
     ties = {k: set() for k in sizes}
     for a, b in pairs:
         if a != b:
@@ -35,8 +35,8 @@ def _order(sizes, pairs):
     out, weight = [], {k: sum(sizes[j] for j in t) for k, t in ties.items()}
     while ties:
         k = min(ties, key=weight.__getitem__)
-        out.append(k)
         near = ties.pop(k)
+        out.append((k, near))
         for j in near:
             ties[j] |= near
             ties[j] -= {j, k}
@@ -45,21 +45,48 @@ def _order(sizes, pairs):
     return out
 
 
-def _factor(rows):
-    """A symmetric table with few filled cells, as L D Lt; only what is right of its diagonal is read, and it is used up."""
+def _steps(order, sizes):
+    """The rows of the table that leave together, four at most, as (first, last + 1, the columns filled after them): rows one
+    after the other that are filled at the same places. All unknowns come by two at least (`sizes` is even)."""
+    first, out = {}, []
+    for k, _ in order:
+        first[k] = sum(sizes[j] for j in first)
+    for k, near in order:
+        end = first[k] + sizes[k]
+        far = sorted(i for j in near for i in range(first[j], first[j] + sizes[j]))
+        for i in range(first[k], end, 2):
+            J = [*range(i + 2, end), *far]
+            if out and out[-1][1] - out[-1][0] == 2 and out[-1][2] == [i, i + 1, *J]:
+                out[-1] = (i - 2, i + 2, J)
+            else:
+                out.append((i, i + 2, J))
+    return out
+
+
+def _factor(rows, steps=None):
+    """A symmetric table, as L D Lt; only what is right of its diagonal is read, and it is used up. `steps`: where it is
+    filled (`_steps`), else everywhere. Rows that leave together go through the cells below once, not once each."""
     out, n = [], len(rows)
-    for i, row in enumerate(rows):
-        d = row[i]
-        if d <= 0:
-            raise ValueError("these clicks do not hold the photos")
-        J = [j for j in range(i + 1, n) if row[j]]
-        V = [row[j] for j in J]
-        L = [v / d for v in V]
-        for q, (j, f) in enumerate(zip(J, L)):
+    for i, end, J in steps or [(i, min(i + 4, n), range(i + 4, n)) for i in range(0, n, 4)]:
+        four = rows[i:end]
+        V, L = [[row[j] for j in J] for row in four], []
+        for p, row in enumerate(four):
+            d = row[i + p]
+            if d <= 0:
+                raise ValueError("these clicks do not hold the photos")
+            near = [row[k] / d for k in range(i + p + 1, end)]
+            for q, f in enumerate(near, p + 1):
+                for k in range(i + q, end):
+                    four[q][k] -= f * row[k]
+                V[q] = [a - f * b for a, b in zip(V[q], V[p])]
+            L.append([v / d for v in V[p]])
+            out.append((d, [*range(i + p + 1, end), *J], near + L[p]))
+        none = [[0.0] * len(J)] * (4 - len(four))
+        cells = list(zip(J, *V, *none))
+        for q, (j, e, f, g, h) in enumerate(zip(J, *L, *none)):
             below = rows[j]
-            for k, w in zip(J[q:], V[q:]):
-                below[k] -= f * w
-        out.append((d, J, L))
+            for k, a, b, c, d in cells[q:]:
+                below[k] -= e * a + f * b + g * c + h * d
     return out
 
 
@@ -132,7 +159,9 @@ class Net:
         self.held = {k: list(at[k]) for k in self.marks}
         keys = list(self.where)
         size = {k: e - self.where[k] for k, e in zip(keys, [*list(self.where.values())[1:], len(self.x)])}
-        order = [i for k in _order(size, self._tied()) for i in range(self.where[k], self.where[k] + size[k])]
+        order = _order(size, self._tied())
+        self.steps = _steps(order, size)
+        order = [i for k, _ in order for i in range(self.where[k], self.where[k] + size[k])]
         self.rank = sorted(range(len(order)), key=order.__getitem__)  # the row of each unknown in the table
 
     def _new(self, key, values):
@@ -189,7 +218,7 @@ class Net:
         for c in self.pics:
             (made, cols, step), share = self._eye(c, x), _worth(c, self.s)
             eyes = [made()]
-            if slopes:
+            if slopes and (_over(c) or c.get("lines") or c.get("uprights") or any(p.get("at") == "side" for p in c.get("marks", []))):
                 for k, h in zip(cols, step):
                     y = x[k]
                     x[k] += h
@@ -212,6 +241,14 @@ class Net:
                 uv = see(eyes[0], P)
                 if uv is None:  # behind the photo: nothing to go by, but it must cost
                     rows += [(50, {}, (c["id"], p["mark"], how))]
+                    continue
+                if slopes and how != "side" and not _over(c):  # the camera tells it at once, without a step for each unknown
+                    J, wide = eyes[0].slopes(*P), max(c["image"])
+                    J[7] = [v / self._long(c) for v in J[7]]
+                    J[6] = [v * wide for v in J[6]]
+                    J += [(wide, 0), (0, wide)][:len(cols) - 8]
+                    J = [*zip(cols, J), *((k, (-u, -v)) for k, (u, v) in zip((j, j + 1, z), J))]
+                    rows += [((uv[a] - p["image"][a]) / px, {k: d[a] / px for k, d in J}, (c["id"], p["mark"], how)) for a in (0, 1)]
                     continue
                 to = [(k, see(e, P), h) for k, e, h in zip(cols, eyes[1:], step)]
                 if slopes:
@@ -333,7 +370,7 @@ class Net:
                     B = [row[:] for row in A]
                     for i, row in enumerate(B):  # what nothing tells yet stays where it is
                         row[i] = row[i] * (1 + damp) + 1e-9
-                    step = _solve(_factor(B), g)
+                    step = _solve(_factor(B, self.steps), g)
                     y = [v + step[i] for v, i in zip(x, self.rank)]
                     c, held = self.cost(y, cut), True
                     if c < low:
@@ -379,7 +416,7 @@ class Net:
     def spread(self):
         """What the clicks and the supports promise: how each unknown may be off with each other (their covariance)."""
         A, _g = self._table(self.clicks(self.x) + self.known(self.x), 2)
-        Z = _inverse(_factor(A))
+        Z = _inverse(_factor(A, self.steps))
         return [[row[j] for j in self.rank] for row in (Z[i] for i in self.rank)]
 
     def margins(self, C):

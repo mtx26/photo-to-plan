@@ -22,21 +22,48 @@ class Camera:
         self.known = c.get("points") or ()
         self._errors = None
         a, b, self.roll = (math.radians(c[k]) for k in ("yaw_deg", "pitch_deg", "roll_deg"))
+        self.cos, self.sin, self.up = math.cos(self.roll), math.sin(self.roll), (math.cos(b), math.sin(b))
         self.fwd = (math.sin(a) * math.cos(b), -math.cos(a) * math.cos(b), -math.sin(b))
         self.right = (math.cos(a), math.sin(a), 0)
         self.down = (-math.sin(a) * math.sin(b), math.cos(a) * math.sin(b), -math.cos(b))  # down the image
 
     def project(self, x, y, z=0):
         """Pixel of a point of the site at height z, or None behind the camera."""
-        dx, dy, dz = x - self.x, y - self.y, z - self.height
-        f, r, w = (sum((dx * a, dy * b, dz * c)) for a, b, c in (self.fwd, self.right, self.down))
+        f, r, w = self._ahead(x, y, z)
         if f < .05:
             return None
         u, v = self.focal * r / f, self.focal * w / f
-        c, s = math.cos(self.roll), math.sin(self.roll)
-        if (uv := bent(u * c - v * s, u * s + v * c, self.bend, self.W, self.tube)) is None:  # the lens is the sensor's: after the roll
+        if (uv := bent(u * self.cos - v * self.sin, u * self.sin + v * self.cos, self.bend, self.W, self.tube)) is None:  # the lens is the sensor's: after the roll
             return None
         return self.cu + uv[0], self.cv + uv[1]
+
+    def _ahead(self, x, y, z):
+        """How far a point is ahead of the camera, to its right, and down its image."""
+        dx, dy, dz = x - self.x, y - self.y, z - self.height
+        (a, b, c), (d, e, _), (g, h, i) = self.fwd, self.right, self.down
+        return dx * a + dy * b + dz * c, dx * d + dy * e, dx * g + dy * h + dz * i
+
+    def slopes(self, x, y, z=0):
+        """How the pixel of a point that `project` shows moves with x, y, height_m, yaw_deg, pitch_deg, roll_deg, focal_px and
+        distortion: a pair for each. A point that moves does the reverse of the first three."""
+        f, r, w = self._ahead(x, y, z)
+        F, c, s, (cb, sb), turn = self.focal, self.cos, self.sin, self.up, math.pi / 180
+        u, v = F * r / f, F * w / f
+        p, q, bend, W, tube = u * c - v * s, u * s + v * c, self.bend, self.W, self.tube
+        # what the lens does is told by small steps, whatever it is: towards the middle, where it never folds
+        a, b, h, k = bent(p, q, bend, W, tube), 1e-6 if bend < 0 else -1e-6, -.001 if p > 0 else .001, -.001 if q > 0 else .001
+        (pu, pv), (qu, qv), (bu, bv) = (((e[0] - a[0]) / d, (e[1] - a[1]) / d) for e, d in ((bent(p + h, q, bend, W, tube), h), (bent(p, q + k, bend, W, tube), k), (bent(p, q, bend + b, W, tube), b)))
+        out = []
+        for df, dr, dw in (*((-i, -j, -k) for i, j, k in zip(self.fwd, self.right, self.down)), (cb * r * turn, (sb * w - cb * f) * turn, -sb * r * turn), (w * turn, 0, -f * turn)):
+            i, j = (F * dr - u * df) / f, (F * dw - v * df) / f
+            i, j = i * c - j * s, i * s + j * c
+            out.append((i * pu + j * qu, i * pv + j * qv))
+        out.append(((p * qu - q * pu) * turn, (p * qv - q * pv) * turn))
+        tu = tv = 0
+        if tube:
+            e = bent(p, q, bend, W, tube * (1 + 1e-6))
+            tu, tv = (e[0] - a[0]) / 1e-6, (e[1] - a[1]) / 1e-6
+        return [*out, ((p * pu + q * qu + tu) / F, (p * pv + q * qv + tv) / F), (bu, bv)]
 
     def upright(self, u, v, x, y):
         """Where the upright line through a place shows, as far up or down as what is seen at (u, v), or None: upright things lean
@@ -83,7 +110,7 @@ class Camera:
     def _sight(self, u, v):
         """The direction, in the site, of what is seen at a pixel."""
         u, v = unbent(u - self.cu, v - self.cv, self.bend, self.W, self.tube)
-        c, s = math.cos(self.roll), math.sin(self.roll)
+        c, s = self.cos, self.sin
         u, v = u * c + v * s, -u * s + v * c
         return [self.focal * self.fwd[i] + u * self.right[i] + v * self.down[i] for i in range(3)]
 
