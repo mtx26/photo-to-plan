@@ -263,6 +263,46 @@ def redrawn(im, lens):
     return im.transform(size, Image.MESH, [((X[i], Y[j], X[i + 1], Y[j + 1]), (*at[j][i], *at[j + 1][i], *at[j + 1][i + 1], *at[j][i + 1])) for i in range(n) for j in range(n)], Image.BICUBIC)
 
 
+def sharper(im, p, reach):
+    """The corner or the edge an image shows close to a click, to a fraction of a pixel: {"image", "kind", "moved_px"}, or None
+    when nothing sharp is within `reach` pixels. On an edge, only the way across it can be told: the click slides no farther."""
+    from PIL import ImageFilter
+    R = math.ceil(reach) + 8
+    x0, y0 = math.floor(p[0]) - R, math.floor(p[1]) - R
+    side = 2 * R + 1
+    if x0 < 0 or y0 < 0 or x0 + side > im.width or y0 + side > im.height:
+        return None
+    B = im.convert("L").crop((x0, y0, x0 + side, y0 + side)).filter(ImageFilter.GaussianBlur(1)).tobytes()
+    G = [(i + .5, j + .5, (B[j * side + i + 1] - B[j * side + i - 1]) / 2, (B[(j + 1) * side + i] - B[(j - 1) * side + i]) / 2) for j in range(1, side - 1) for i in range(1, side - 1)]
+    here = x, y = p[0] - x0, p[1] - y0
+    for _ in range(12):  # the point all the slopes around turn about: a corner is where the edges meet
+        a = b = c = u = v = w = 0
+        for gx, gy, dx, dy in G:
+            if (d := (gx - x) ** 2 + (gy - y) ** 2) < 49:
+                k = d * math.exp(-d / 12.5)  # the tip itself is rounded by the image: its two sides tell it
+                a, b, c, w = a + k * dx * dx, b + k * dx * dy, c + k * dy * dy, w + k
+                u, v = u + k * (dx * dx * (gx - x) + dx * dy * (gy - y)), v + k * (dx * dy * (gx - x) + dy * dy * (gy - y))
+        half = math.hypot((a - c) / 2, b)
+        most, least = (a + c) / 2 + half, (a + c) / 2 - half
+        if not w or most / w < 9:  # hardly any change of light: sky, lawn
+            return None
+        if corner := least > .12 * most:
+            det = a * c - b * b
+            step = (c * u - b * v) / det, (a * v - b * u) / det
+        else:
+            t = .5 * math.atan2(2 * b, a - c)  # across the edge
+            along = (u * math.cos(t) + v * math.sin(t)) / most
+            step = along * math.cos(t), along * math.sin(t)
+        x, y = x + step[0], y + step[1]
+        if math.dist((x, y), here) > reach:
+            return None
+        if math.hypot(*step) < .01:
+            break
+    else:
+        return None
+    return {"image": [round(x0 + x, 2), round(y0 + y, 2)], "kind": "corner" if corner else "edge", "moved_px": round(math.dist((x, y), here), 2)}
+
+
 def trace(im, P):
     """The edge that runs from one end to the other of what is shown, point by point: `P` is its two ends, or a few points
     along it, each good to a hundredth of the image. It may bow, as a straight thing does through a lens."""

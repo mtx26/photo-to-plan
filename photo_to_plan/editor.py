@@ -22,7 +22,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, lens, net, photos
+from . import ai, fixed, lens, net, photos
 from . import site as sitefile
 from .camera import Camera, bent, curve, unbent
 from .fit import fit
@@ -234,12 +234,43 @@ class Handler(BaseHTTPRequestHandler):
         them, photos to take."""
         P, kept, site = self.sent(b)
         g, most = Ground(site), b.get("most", 20)
-        step, e, h = g.set["advice_step_m"], site["extent"], net.held(P, kept["marks"], kept["ties"], site.get("settings"))
+        step, e, h = g.set["advice_step_m"], site["extent"], net.held(P, kept["marks"], kept["ties"], {**site.get("settings", {}), "heights": net.heights(self.path_of_site)})
         places = [(i * step, j * step) for i in range(int(e["width_m"] / step) + 1) for j in range(int(e["height_m"] / step) + 1)]
         found = net.suggest(h, g.hides)
         # what a photo would bring is worked out as if every click were right: good to choose the place, not to be promised
         shots = [{**a, "gains": [{"mark": q["mark"], "margin_m": q["from_m"]} for q in a["gains"]]} for a in net.advise(h, [p for p in places if g.standable(g.at(*p))], g.hides)]
         return {"photos_not_placed": [c["id"] for c in P if not photos.laid(c)], "doubtful": net.doubts(h), "clicks": found[:most], "more_clicks": max(0, len(found) - most), "shots": shots}
+
+    def placed(self, b):
+        """A fixed camera placed from its image, a photo already adjusted: see `fixed.place`. With `keep`, it is written, unless a
+        click is doubtful (`keep`: "anyway" writes it all the same). `undo` puts the camera back where it was before."""
+        if b.get("undo"):
+            with self.lock:
+                site, camera = fixed.back(sitefile.load(self.path_of_site), self.path_of_site, b["camera"])
+                fixed.save(self.path_of_site, site)
+            return {"camera": camera, "kept": True, "version": self.version()}
+        before = self.version()
+        P, kept, site = self.sent(b)
+        c, old = next(c for c in P if c["id"] == b["photo"]), next((c for c in site["cameras"] if b["camera"] in (c["id"], c["name"], c.get("frigate"))), None)
+        r = fixed.place(P, kept, site, net.heights(self.path_of_site), c["id"], b.get("image") or old and old["image"], b.get("part"), Ground(site).hides)
+        new, r["camera"], old = fixed.put(site, r["camera"], b["camera"], b.get("range_m"))
+        if e := sitefile.errors(new):
+            raise ValueError("; ".join(e))
+        if old and sitefile.fitted(old):
+            r["moved"] = {"metres": round(math.dist((old["x"], old["y"]), (r["camera"]["x"], r["camera"]["y"])), 2), "turned_deg": round(abs(math.remainder(old["yaw_deg"] - r["camera"]["yaw_deg"], 360)), 2)}
+        r["kept"] = bool(b.get("keep") and (b["keep"] == "anyway" or not any(g["doubt"] for g in r["clicks"])))
+        if r["kept"]:
+            with self.lock:
+                if self.version() != before:
+                    raise ValueError("the files changed during the calculation: nothing was written, ask again")
+                fixed.save(self.path_of_site, new)
+        return {**r, "version": self.version()}
+
+    def sharper(self, b):
+        """What is sharp close to a click in a photo, see `lens.sharper`: proposed, never taken."""
+        c = next(c for c in photos.load(self.path_of_site) if c["id"] == b["photo"])
+        site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else sitefile.EMPTY
+        return lens.sharper(lens.stored(os.path.join(photos.folder(self.path_of_site), c["id"])), b["image"], {**sitefile.SETTINGS, **site["settings"]}["click_sharper_px"])
 
     def beside(self, q):
         """The place where a mark should be in a photo, then the same mark where it was clicked in others, all at one scale:
@@ -470,6 +501,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, self.long(self.adjust, b))
             elif self.path == "/api/next":
                 self.reply(200, self.long(self.following, b))
+            elif self.path == "/api/camera":
+                self.reply(200, self.long(self.placed, b))
+            elif self.path == "/api/sharper":
+                self.reply(200, {"sharper": self.sharper(b) if PILLOW else None})
+            elif self.path == "/api/export":
+                self.reply(200, sitefile.text(sitefile.export(b)).encode())
             elif self.path == "/api/outlines":
                 self.reply(200, net.outlines(b["geojson"], b["origin"], b["name"], b["sure_m"]))
             elif self.path == "/api/aerial":
@@ -504,7 +541,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"ways": Ground(b["site"]).between(b["a"], b["b"])})
             else:
                 self.reply(404, {"errors": ["not found"]})
-        except (KeyError, TypeError, ValueError, StopIteration) as e:
+        except (KeyError, OSError, TypeError, ValueError, StopIteration) as e:
             self.reply(400, {"errors": [str(e) or type(e).__name__]})
 
     def photo(self, data=None):
@@ -551,7 +588,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.photo(self.rfile.read(size))
         if (b := self.body()) is None:
             return
-        save = {"/api/photos": photos.save, "/api/marks": net.save, "/api/site": sitefile.save}.get(self.path)
+        save = {"/api/photos": photos.save, "/api/marks": net.save, "/api/site": fixed.save}.get(self.path)
         if not save:
             return self.reply(404, {"errors": ["not found"]})
         with self.lock:

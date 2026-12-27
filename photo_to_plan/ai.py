@@ -24,6 +24,7 @@ WIDE = 1200  # pixels of a picture given to the AI
 KINDS = ("JPEG", "PNG")  # nothing else is opened, whatever its name
 PROOF = 50  # pixels of the photo shown around a click just made, to judge it
 PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255, 159, 10)
+CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
 text = {"type": "string"}
@@ -51,7 +52,7 @@ TOOLS = {
                    marks={"type": "array", "items": {"type": "object", "required": ["mark"], "properties": {"mark": text, "plan": {"type": "array", "items": number, "description": "[x, y] in metres, y down"}, "sure_m": {**number, "description": "How far off it may be"}, "outline": {**text, "description": "Same name for the corners of one shape"}, "height_m": {**number, "description": "Height of the ground there, when it is not level"}, "check": {"type": "boolean"}, "remove": {"type": "boolean", "description": "Its place is no longer known (the mark and its clicks stay)"}}}},
                    sizes={"type": "array", "items": {"type": "object", "required": ["kind", "marks"], "properties": {"kind": {"type": "string", "enum": ["apart", "rectangle", "square", "tall", "line", "even"], "description": "square: a right angle at the second of three marks (the corner of a wall, of a shed); apart: a distance between two; rectangle: the four corners in turn of a flat thing on the ground, with `size` when it is known: a thing of a standard size will do (a EUR pallet 1.2 x 0.8, an A4 sheet 0.297 x 0.21, paving slabs); tall: height of posts, or equally tall without metres; line: in line; even: in line and evenly spaced"}, "marks": {"type": "array", "items": text}, "metres": number, "size": {"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "Of a rectangle: from the first corner to the second, then from the second to the third, in metres"}, "sure_m": number, "remove": {"type": "boolean"}}}}),
     "look": _tool("Looks at a photo, or closely at a part of it: a picture with a ruler in pixels of the full photo. Once the photo is placed, pink rings show where each mark not clicked in it should be: check them before naming anything. Green: marks clicked, with their gap; blue: the plan as this photo should see it. See the whole photo, then go closer (wide 100 to 300) before reading a pixel.", ["photo"], photo=text, centre={**pixel, "description": "Middle of the part, in pixels of the full photo"}, wide={**number, "description": "Pixels of the photo shown across"}, bare={"type": "boolean", "description": "Nothing drawn over but the ruler"}),
-    "click": _tool("Puts marks in a photo. A mark is one exact thing seen in several photos, with a name nothing else has (\"fence post 3 from the gate\"). Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. Only what you recognise for certain: a wrong click harms more than a missing one. The mark of a round thing is the middle of its foot: give `sides`. Of a slab: give its four `corners`.", ["photo", "clicks"], photo=text,
+    "click": _tool("Puts marks in a photo. A mark is one exact thing seen in several photos, with a name nothing else has (\"fence post 3 from the gate\"). Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a corner or an edge found close to the click, to a fraction of a pixel; nothing is moved: when it is on the very thing you mean, click again with its `image`. Only what you recognise for certain: a wrong click harms more than a missing one. The mark of a round thing is the middle of its foot: give `sides`. Of a slab: give its four `corners`.", ["photo", "clicks"], photo=text,
                    clicks={"type": "array", "items": {"type": "object", "required": ["mark"], "properties": {"mark": text, "image": pixel, "sides": {"type": "array", "items": pixel, "minItems": 2, "maxItems": 2, "description": "Instead of image, for a trunk, a post, a pot: where its left and its right side meet the ground"}, "corners": {"type": "array", "items": pixel, "minItems": 4, "maxItems": 4, "description": "Instead of image, for the middle of a slab: its four corners in turn"}, "at": at, "px": {**number, "description": "How many pixels it may be off, when it is not sharp"}, "remove": {"type": "boolean"}, "unseen": {"type": "boolean", "description": "It cannot be seen in this photo: never proposed again"}}}}),
     "compare": _tool("One mark: left, where it should be in a photo (circle); right, where it was already clicked in others, at the same scale. To find the same thing, or to judge a doubtful click.", ["photo", "mark"], photo=text, mark=text, at=at),
     "lens": _tool("Sets a photo right: what is straight in reality must be straight in it. Done by itself when photos are added, from the edges found in them; use it for a photo whose lens is not known yet, or that still looks bent. Answers with the photo as it is now and the edges found, numbered: green, they agree on one lens; orange, they do not. Show long straight things by their two ends: the edge between is followed by itself, to a tenth of a pixel. All photos of the device are set right together, and the clicks already made follow.", ["photo"], photo=text,
@@ -68,6 +69,11 @@ TOOLS = {
     "draw": _tool("Draws a thing on the plan, or draws it again when the name exists. A point on a mark follows it at the next adjustment. Answers with the problems of the plan and the margin of each point.", ["name", "does", "points"], name=text,
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: roof on posts; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate, one point on a line or an enclosed outline"},
                   points={"type": "array", "items": place}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it, from several photos if need be: the shape through them is drawn"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m={**number, "description": "Of an opening"}),
+    "camera": _tool("Places a fixed camera of the plan, or places it again, from its image added as a photo, clicked and adjusted. Answers with its place and direction, how far off each may be (`margin`), the gap of the clicks (`gap_px`), and `left_out_px`: how far the image shows a mark from where all the rest puts it without that mark, the honest measure, in pixels of the photo. It is to the pixel only when this one is about 1. `look_again`: clicks to check; `find`: marks to click in this image to hold it better; `bare`: parts of the image that nothing holds. Not kept while a click is doubtful, unless `anyway`. `undo` puts it back where it was before.", ["camera"], camera={**text, "description": "Its name or identifier on the plan; for a new one, the name the program that reads the images gives it"}, photo={**text, "description": "Its image, an adjusted photo"},
+                    image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked: without it, that of the camera already on the plan, else that of the photo"},
+                    part={"type": "array", "items": number, "minItems": 4, "maxItems": 4, "description": "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"},
+                    range_m={**number, "description": "How far it sees people, in metres"}, anyway={"type": "boolean", "description": "Keep it even so"}, undo={"type": "boolean"}),
+    "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras: checked, and without what only serves here. Answers with the file, and the cameras that are not fitted."),
     "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks.", ["name"], name=text),
 }
 
@@ -480,7 +486,7 @@ def _click(h, b):
             o["doubt"] = "far from where the last adjustment expects it: the same thing?"
     if not shown or Image is None:
         return [{"clicks": r}]
-    im, n, size = _open(h, c), min(4, len(shown)), 300
+    im, n, size, reach = _open(h, c), min(4, len(shown)), 300, {**sitefile.SETTINGS, **_site(h).get("settings", {})}["click_sharper_px"]
     sheet = Image.new("RGB", (n * (size + 6), math.ceil(len(shown) / n) * (size + 6)))
     for i, (q, o, given) in enumerate(shown):
         (u, v), shape = q["image"], given.get("sides") or given.get("corners") or [q["image"]]
@@ -490,6 +496,9 @@ def _click(h, b):
         _ruler(part, u - wide / 2, v - wide / 2, k)
         if len(shape) > 1:
             d.line([((x - u) * k + size / 2, (y - v) * k + size / 2) for x, y in (*shape, shape[0])], fill=BLUE, width=1)
+        if "image" in given and c.get("view") != "above" and (s := lens.sharper(im, (u, v), reach)) and s["moved_px"] >= .2:
+            o["sharper"] = s
+            _cross(d, (s["image"][0] - u) * k + size / 2, (s["image"][1] - v) * k + size / 2, BLUE, 16)
         _cross(d, size / 2, size / 2, PINK, 16)
         _write(d, (40, size - 24), o["name"], (255, 255, 255), 15)
         sheet.paste(part, (i % n * (size + 6), i // n * (size + 6)))
@@ -632,6 +641,25 @@ def _draw(h, b):
         sitefile.save(h.path_of_site, s)
     r = checked(s)
     return [{"drawn": b["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if b.get("round") else {}), "problems": [p["en"] for p in r.get("problems", [])]}]
+
+
+def _camera(h, b):
+    if b.get("undo"):
+        c = h.placed({"camera": b["camera"], "undo": True})["camera"]
+        return [{"camera": c["name"], "back_to": {k: c[k] for k in ("x", "y", *CAMERA) if k in c}}]
+    c = _find(photos.load(h.path_of_site), b["photo"], "photo")
+    r = h.long(h.placed, {**{k: b[k] for k in ("camera", "image", "part", "range_m") if k in b}, "photo": c["id"], "keep": "anyway" if b.get("anyway") else True})
+    h.looked(c, "/api/photo/" + c["id"], (0, 0, c["image"][0]))
+    new, clicks = r["camera"], _named(h, r["clicks"])
+    again = [{k: v for k, v in g.items() if k != "unchecked"} for g, o in zip(clicks, r["clicks"]) if o["doubt"]]
+    worst = sorted((g for g in clicks if "left_out_px" in g), key=lambda g: -g["left_out_px"])[:5]
+    return [{"camera": new["name"], "kept": r["kept"], "place": {k: new[k] for k in ("x", "y", *CAMERA, "distortion", "lens", "centre") if k in new}, "image": new["image"], "margin": r["margin"], "margin_hangs_on": r["hangs_on"], **({"moved": r["moved"]} if "moved" in r else {}),
+             **{k: r[k] for k in ("gap_px", "left_out_px", "left_out", "click_px")}, "farthest": worst, "look_again": again, "checked_by_nothing": [g["mark"] for g in clicks if g["unchecked"]], "find": _named(h, r["find"]), "bare": r["bare"], "known_points": len(new["points"])}]
+
+
+def _export(h, _b):
+    s = sitefile.export(_site(h))
+    return [{"not_fitted": [c["name"] for c in s["cameras"] if not sitefile.fitted(c)], "file": s}]
 
 
 def _erase(h, b):

@@ -116,6 +116,9 @@ const L = { // [English, French]
   stand: ["Stand at number", "Mets-toi au numéro"], near: ["on the plan, near", "du plan, près de"], aimAt: ["and aim at", "et vise"], frame: ["Get these in the picture too", "Cadre aussi"], brings: ["It would make surer", "Elle précisera"],
   live: ["Work under way elsewhere, live", "Travail en cours ailleurs, en direct"], follow: ["Follow live", "Suivre en direct"], laidN: ["Photos placed", "Photos placées"], placedN: ["marks placed", "repères placés"], sureN: ["very sure", "très sûrs"],
   clash: ["The files were changed from outside while you have changes not saved.", "Les fichiers ont été modifiés de l'extérieur alors que tu as des changements non enregistrés."], theirs: ["Take the new version, drop mine", "Prendre la nouvelle version, abandonner la mienne"], mine: ["Keep mine and save it over", "Garder la mienne et l'enregistrer par-dessus"],
+  camPlace: ["Place a camera from this image", "Placer une caméra d'après cette image"], camPlaceHint: ["When this photo is an image of a fixed camera: where it was taken from becomes the place of the camera. Adjust first.", "Quand cette photo est une image d'une caméra fixe : l'endroit d'où elle est prise devient la place de la caméra. Ajuste d'abord."], camName: ["Name of the camera", "Nom de la caméra"], camSize: ["Size of the image people are detected in (width x height), when it is another one", "Taille de l'image où les personnes sont détectées (largeur x hauteur), si c'en est une autre"], camPart: ["Part of the image it shows, when cropped (left, top, width, height)", "Partie de l'image qu'elle montre, si elle est recadrée (gauche, haut, largeur, hauteur)"],
+  camMargin: ["May be off by", "Peut être fausse de"], camGap: ["Gap of the clicks", "Écart des clics"], camOut: ["Marks put by all the rest, without them", "Repères placés par tout le reste, sans eux"], camMoved: ["Moved by", "Déplacée de"], camFind: ["To hold it better, click", "Pour mieux la tenir, clique"], camBare: ["Nothing clicked there", "Rien de cliqué là"], camBack: ["Put it back where it was", "La remettre où elle était"], camPlaced: ["Placed: look at it on screen 4, then save", "Placée : regarde-la à l'écran 4, puis enregistre"], camParts: [{ "top": "top", "centre": "centre", "bottom": "bottom", "left": "left", "middle": "middle", "right": "right" }, { "top": "haut", "centre": "centre", "bottom": "bas", "left": "gauche", "middle": "milieu", "right": "droite" }],
+  sharper: ["Sharper place found", "Endroit plus net trouvé"], sharperTake: ["Take it", "Le prendre"], corner: ["corner", "coin"], edge: ["edge", "bord"], exportPlan: ["Export the plan", "Exporter le plan"], exportHint: ["The file for another program that reads the plan and its cameras, such as footprint-map.", "Le fichier pour un autre programme qui lit le plan et ses caméras, comme footprint-map."],
   asPhoto: ["Use this image as a photo", "Prendre cette image comme photo"],
   unfitted: ["Not fitted yet: it cannot place people", "Pas encore calée : elle ne peut pas situer les personnes"],
 };
@@ -144,6 +147,7 @@ let frigate = [], adding = null, shotAt = {}, rec = {}; // the cameras Frigate k
 let alongMode = false; // the next point clicked in the image lies along a line of the plan, not on a point of it
 let seenBy = {}, looking = false, lining = null, big = false, overlay = true, lens = {}, zoom = null; // the cameras screen: the plan as each camera sees it, the straight line being clicked
 const SEEN = { enclosed: "#ff453a", line: "#ff9f0a", closed: "#ffd60a", go_around: "#30d158", covered: "#bf5af2", ground: "#64d2ff", movable: "#aeaeb2" }; // the plan drawn over the image, by what each thing does
+let sharp = null, camReport = {}; // the sharp spot found close to the last click; what the place of each camera is worth
 let marking = null, offered = null, picking = false, misfit = null; // the mark being clicked in a photo; the adjustment not applied yet; a place being clicked on the plan
 let photosRead = false, doubt = {}, scaling = null, liningAs = "lines", drawnAs = "line", camsLaid = {}, layers = {}, shots = {}, pending = null, fitErr = {}, way = { pts: [], ways: null }, past = [], future = [], last = "", tap = null, pillow = false, righted = {};
 
@@ -356,7 +360,7 @@ function panel() {
       const G = offered?.clicks[o.id] || seenBy[o.id]?.marks || [], gap = p => G.find(g => g.mark === p.mark && (g.at || "") === (p.at || ""));
       h += (above ? "" : field("device", o.device ?? "", t("device")) + field("centre", o.centre?.join(", ") ?? "", t("centre")) + choice("cropped", o.cropped, [["", t("no")], [true, t("yes")]], t("cropped"), true)) + `<h2>${t("marksT")}</h2><p class="hint">${t(marking ? "markNow" : above ? "marksAbove" : "marksHint")}</p><label>${t("markName")}<input type="text" id="markname" list="marknames" value="${esc(marking?.name ?? "")}"></label><datalist id="marknames">${site.marks.map(m => `<option value="${esc(m.name)}">`).join("")}</datalist><label>${t("markAt")}<select id="markat">${(above ? ["foot"] : ["foot", "top", "side"]).map(k => `<option value="${k}" ${marking?.at === k ? "selected" : ""}>${t("at_" + k)}</option>`).join("")}</select></label>`
         + (marking ? `<button id="markcancel">${t("cancel")}</button>` : `<button id="markclick" class="main">${t("markClick")}</button>`)
-        + (o.marks || []).map((p, n) => { const g = gap(p), m = site.marks.find(m => m.id === p.mark); return `<div class="row ${g?.doubt ? "bad" : ""}"><button class="link" data-goto="${esc(p.mark)}">${esc(m?.name || p.mark)}${p.at ? ` (${t("at_" + p.at).split(" (")[0].toLowerCase()})` : ""}${g?.cm != null ? ` : ${g.cm} cm` : ""}${g?.unchecked ? ` — ${t("lone")}` : ""}</button><button data-unmark="${n}">${t("del")}</button></div>` }).join("");
+        + (o.marks || []).map((p, n) => { const g = gap(p), m = site.marks.find(m => m.id === p.mark); return `<div class="row ${g?.doubt ? "bad" : ""}"><button class="link" data-goto="${esc(p.mark)}">${esc(m?.name || p.mark)}${p.at ? ` (${t("at_" + p.at).split(" (")[0].toLowerCase()})` : ""}${g?.cm != null ? ` : ${g.cm} cm` : ""}${g?.unchecked ? ` — ${t("lone")}` : ""}</button><button data-unmark="${n}">${t("del")}</button></div>${sharp?.photo === o.id && sharp.mark === p.mark && sharp.at === p.at ? `<div class="row"><span>${t("sharper")} : ${t(sharp.kind)}, ${sharp.moved_px} px</span><button id="sharpertake">${t("sharperTake")}</button></div>` : ""}` }).join("");
     }
     h += `<h2>${t("clicked")}</h2><p class="hint">${t(lining ? "lineHint" : pending ? "nowPlan" : above ? "aboveHint" : "photoHint")}</p><p class="hint">${t("slowHint")}</p><div class="row"><label><input type="checkbox" id="overlay" ${overlay ? "checked" : ""}> ${t("overlay")}</label><button id="big" aria-pressed="${big}">${t("big")}</button></div>`;
     const shown = big && !pending; $("bigshot").hidden = !shown; $("bigshot").innerHTML = shown ? shot(o, shots[o.id]) : ""; if (!shown) h += shot(o, shots[o.id]);
@@ -364,7 +368,7 @@ function panel() {
     h += o.points.map((p, n) => `<div class="row ${doubt[o.id] === n ? "bad" : ""}"><span>${n + 1}${er[n] != null ? ` : ${er[n]} m` : ""}${doubt[o.id] === n ? ` — ${t("doubt")}` : ""}</span><button data-delpoint="${n}">${t("del")}</button></div>`).join("");
     const things = (k, title, hint, one) => `<h2>${t(title)}</h2><p class="hint">${t(hint)}</p>` + (o[k] || []).map((l, n) => `<div class="row"><span>${n + 1} : ${l.length} ${t("pts")}</span><button data-delthing="${k} ${n}">${t("del")}</button></div>`).join("") + (lining ? liningAs === k ? `<div class="row"><button id="lineEnd" class="main" ${lining.length < (pillow ? 2 : 3) ? "disabled" : ""}>${t("lineEnd")} (${lining.length})</button><button id="lineCancel">${t("cancel")}</button></div>` : "" : `<button data-thing="${k}">${t(one)}</button>`);
     if (!above) h += things("lines", "straights", "straightsHint", "lineClick") + things("uprights", "uprightsT", "uprightsHint", "uprightOne");
-    if (!above && isLaid(o)) h += `<h2>${t("drawnT")}</h2><p class="hint">${t("drawnHint")}</p><label>${t("does")}<select id="drawnas">${DOES.map(d => `<option value="${d}" ${d === drawnAs ? "selected" : ""}>${t(d)}</option>`).join("")}</select></label>` + (lining ? liningAs === "drawn" ? `<div class="row"><button id="drawnEnd" class="main" ${lining.length < (drawnAs === "line" ? 2 : 3) ? "disabled" : ""}>${t("drawnEnd")} (${lining.length})</button><button id="lineCancel">${t("cancel")}</button></div>` : "" : `<button data-thing="drawn">${t("drawnClick")}</button>`);
+    if (!above && isLaid(o)) h += cameraPanel(o) + `<h2>${t("drawnT")}</h2><p class="hint">${t("drawnHint")}</p><label>${t("does")}<select id="drawnas">${DOES.map(d => `<option value="${d}" ${d === drawnAs ? "selected" : ""}>${t(d)}</option>`).join("")}</select></label>` + (lining ? liningAs === "drawn" ? `<div class="row"><button id="drawnEnd" class="main" ${lining.length < (drawnAs === "line" ? 2 : 3) ? "disabled" : ""}>${t("drawnEnd")} (${lining.length})</button><button id="lineCancel">${t("cancel")}</button></div>` : "" : `<button data-thing="drawn">${t("drawnClick")}</button>`);
     h += `<h2></h2><button id="locate" class="main" ${o.points.length < (above ? 2 : 3) ? "disabled" : ""}>${t("lay")}</button>${above ? "" : `<p class="hint">${t("groundOnly")}</p>`}<h2></h2><button id="del">${t("del")}</button>`;
   } else if (o && mode === "photos") { // a mark
     const by = o.by && (o.by[0] === "tie" ? `${t("ties").toLowerCase()} ${o.by[1] + 1}` : o.by[0] === "photo" ? site.photos.find(p => p.id === o.by[1])?.name : o.by[0] === "mark" ? site.marks.find(m => m.id === o.by[1])?.name : o.by[1]);
@@ -394,7 +398,7 @@ function panel() {
       h += `<div class="row"><label><input type="checkbox" id="cylinder" ${o.lens === "cylinder" ? "checked" : ""}> ${t("cylinder")}</label></div>`;
       h += field("distortion", o.distortion ?? 0, t("distortion")) + (r ? `<p class="hint">${t("bent")} ${r.bend_px} px → ${r.left_px} px</p>` : "");
     }
-    h += `<h2></h2><button id="del">${t("del")}</button>`;
+    h += `<h2></h2><button id="camback">${t("camBack")}</button><button id="del">${t("del")}</button>`;
   } else {
     // Nothing selected: what the tool in hand does and how to use it, then what the screen is for.
     const gesture = tool === "scale" ? "scaleHint" : DOES.includes(tool) ? (form() === "points" ? "drawHint" : "boxHint") : tool === "select" ? null : "clickOnce";
@@ -413,7 +417,7 @@ function panel() {
       h += `<p>${t("walkIntro")}</p><h2>${t("legend")}</h2>` + sw("#333", "lg_closed") + sw("#f2a33a", "lg_step") + sw("#17c964", "lg_open") + sw(HOME, "lg_home") + sw("#b5d6f7", "lg_seen")
         + `<h2>${t("corrections")}</h2>` + (fixed.map(e => `<div class="row"><button class="link" data-goto="${esc(e.id)}">${esc(e.name)}</button><button data-reset="${esc(e.id)}">${t("reset")}</button></div>`).join("") || `<p class="hint">${t("none")}</p>`);
     } else if (mode === "cameras") { // the cameras come from Frigate: each is placed on the plan with one click
-      h += `<h2>${t("ofFrigate")}</h2>` + (frigate.map(c => { const has = site.cameras.some(o => (o.frigate || o.id) === c.name); return `<div class="row"><span>${esc(c.name)}</span>${has ? `<span class="hint">${t("placed")}</span>` : `<button data-addcam="${esc(c.name)}">${t("addCam")}</button>`}</div>` }).join("") || `<p class="hint">${t("noFrigate")}</p>`);
+      h += `<h2>${t("ofFrigate")}</h2>` + (frigate.map(c => { const has = site.cameras.some(o => (o.frigate || o.id) === c.name); return `<div class="row"><span>${esc(c.name)}</span>${has ? `<span class="hint">${t("placed")}</span>` : `<button data-addcam="${esc(c.name)}">${t("addCam")}</button>`}</div>` }).join("") || `<p class="hint">${t("noFrigate")}</p>`) + `<h2>${t("exportPlan")}</h2><p class="hint">${t("exportHint")}</p><button id="exportplan">${t("exportPlan")}</button>`;
     }
   }
   const pr = [...(chk?.errors || []).map(m => `<li class="bad">${esc(m)}</li>`), ...(chk?.problems || []).map(p => `<li class="bad"><button class="link" data-goto="${esc(p.id)}">${esc(p[FR ? "fr" : "en"])}</button></li>`)];
@@ -511,6 +515,7 @@ function marks(o, m) { // m: the unit of the drawn sizes, so that they stay the 
     if (g?.seen) h += `<line x1="${x}" y1="${y}" x2="${g.seen[0]}" y2="${g.seen[1]}" stroke="#e6007a" stroke-width="${2 * m}"/><circle cx="${g.seen[0]}" cy="${g.seen[1]}" r="${2 * m}" fill="#e6007a"/>`;
     h += (p.at === "side" ? `<path d="M${x} ${y - 14 * m}v${28 * m}" stroke="#30d158" stroke-width="${1.5 * m}"/>` : `<circle cx="${x}" cy="${y}" r="${4 * m}" fill="none" stroke="${g?.doubt ? "#ff453a" : "#30d158"}" stroke-width="${1.5 * m}"/>`) + `<text x="${x + 6 * m}" y="${y - 5 * m}" font-size="${10 * m}" paint-order="stroke" stroke="#000" stroke-width="${2 * m}" fill="${g?.doubt ? "#ff9a94" : "#fff"}">${esc(name)}${p.at === "top" ? " ↑" : ""}${g?.cm != null ? ` ${g.cm} cm` : ""}</text>`;
   });
+  if (sharp?.photo === o.id) { const [x, y] = sharp.image, g = 3 * m, r = 12 * m; h += `<path d="M${x - r} ${y}H${x - g}M${x + g} ${y}H${x + r}M${x} ${y - r}V${y - g}M${x} ${y + g}V${y + r}" stroke="#64d2ff" stroke-width="${1.5 * m}"/>` }
   return h + (pending ? `<circle cx="${pending[0]}" cy="${pending[1]}" r="${7 * m}" fill="#e6007a"/>` : "");
 }
 // The timeline of a camera: the moments Frigate recorded, the days, and the moment of the image shown. Press or drag to go there.
@@ -551,6 +556,29 @@ async function measure(o) { // the bend of the lens from the straight lines clic
   else { const r = await api("POST", "/api/straighten", { lines: o.lines, image: o.image, lens: o.lens, focal_px: o.focal_px, centre: o.centre }); lens[o.id] = r; if (r.distortion) o.distortion = r.distortion; else delete o.distortion }
   changed(); panel();
 }
+async function sharpen(o, c) { // a corner or an edge close to the click: shown, taken only when asked
+  sharp = null; const r = (await api("POST", "/api/sharper", { photo: o.id, image: c.image })).sharper;
+  if (r && r.moved_px >= .2) { sharp = { ...r, photo: o.id, mark: c.mark, at: c.at }; panel() }
+}
+async function placeCamera(o) { // on what is shown; written when the plan is saved
+  const two = id => $(id).value.split(/[x×,;]\s*/).map(Number), camera = $("camname").value.trim(); if (!camera) return $("camname").focus();
+  const size = $("camsize").value.trim() && two("camsize"), part = $("campart").value.trim() && two("campart");
+  status(t("computing")); const r = await api("POST", "/api/camera", { photo: o.id, camera, ...(size ? { image: size } : {}), ...(part ? { part } : {}), photos: site.photos, marks: site.marks, ties: site.ties, site: bare() });
+  if (!r.ok) return status(r.errors.join("; "), true);
+  const i = site.cameras.findIndex(c => c.id === r.camera.id); if (i < 0) site.cameras.push(r.camera); else site.cameras[i] = r.camera;
+  camReport[o.id] = r; changed(); panel();
+}
+async function cameraBack(o) {
+  if (dirty) await save(); if (dirty) return;
+  const r = await api("POST", "/api/camera", { camera: o.id, undo: true }); if (!r.ok) return status(r.errors.join("; "), true);
+  await reread(); panel();
+}
+function cameraPanel(o) {
+  const r = camReport[o.id], m = r?.margin, cam = site.cameras.find(c => c.id === r?.camera.id) || site.cameras.find(c => o.name.startsWith(c.name) || o.name.includes(c.frigate || c.id));
+  return `<h2>${t("camPlace")}</h2><p class="hint">${t("camPlaceHint")}</p><label>${t("camName")}<input type="text" id="camname" list="camnames" value="${esc(cam?.name ?? "")}"></label><datalist id="camnames">${site.cameras.map(c => `<option value="${esc(c.name)}">`).join("")}</datalist><label>${t("camSize")}<input type="text" id="camsize" value="${cam ? cam.image.join(" x ") : ""}"></label><label>${t("camPart")}<input type="text" id="campart"></label><button id="camplace">${t("camPlace")}</button>`
+    + (r ? `<p><b>${t("camPlaced")}</b></p><p>${t("camMargin")} : ${Math.round(100 * Math.hypot(m.x, m.y))} cm, ${m.yaw_deg}°, ${t("height_m_cam")} ${Math.round(100 * m.height_m)} cm, ${t("focal_px")} ${m.focal_px}${r.moved ? `<br>${t("camMoved")} ${Math.round(100 * r.moved.metres)} cm, ${r.moved.turned_deg}°` : ""}<br>${t("camGap")} : ${r.gap_px} px<br>${t("camOut")} : ${r.left_out_px ?? "?"} px (${r.left_out})</p>`
+      + r.clicks.filter(g => g.doubt).map(g => `<p class="bad">${markName(g.mark)}${g.left_out_px != null ? ` : ${g.left_out_px} px` : ""}</p>`).join("") + (r.find.length ? `<p>${t("camFind")} : ${r.find.map(g => markName(g.mark)).join(", ")}</p>` : "") + (r.bare.length ? `<p class="hint">${t("camBare")} : ${r.bare.map(b => b.split(" ").map(w => t("camParts")[w]).join(" ")).join(", ")}</p>` : "") : "");
+}
 function click(ev) { // a click in the image of the camera: a point of a straight line, or the first half of a point of the plan
   const p = at(ev, $("shot")).map(v => Math.round(v * 10) / 10), [W, H] = cur().image;
   if (p[0] < 0 || p[1] < 0 || p[0] > W || p[1] > H) return; // beside the image
@@ -558,7 +586,7 @@ function click(ev) { // a click in the image of the camera: a point of a straigh
     const o = cur(), name = marking.name.trim(); let m = site.marks.find(m => m.name.trim().toLowerCase() === name.toLowerCase());
     if (!m) { let n = site.marks.length + 1; while (find(`mark-${n}`)) n++; m = { id: `mark-${n}`, name }; site.marks.push(m) }
     const c = { mark: m.id, image: p, ...(marking.at === "foot" ? {} : { at: marking.at }) }; o.marks = [...(o.marks || []).filter(q => q.mark !== c.mark || q.at !== c.at), c];
-    marking = null; changed();
+    marking = null; changed(); if (pillow && o.view !== "above") sharpen(o, c);
   } else if (lining) lining.push(p); else pending = p;
   panel();
 }
@@ -669,6 +697,10 @@ function finish() {
   if (f === "points") return draft.length < (does === "line" ? 2 : 3) ? cancel() : add("elements", { does, look: FIRST[does], shape: { form: f, points: draft } }, t(does));
   if (!b || a[0] === b[0] || a[1] === b[1]) return cancel();
   add("elements", { does, look: FIRST[does], shape: { form: f, x: snap((a[0] + b[0]) / 2), y: snap((a[1] + b[1]) / 2), length_m: snap(Math.abs(b[0] - a[0])), width_m: snap(Math.abs(b[1] - a[1])), angle_deg: 0 } }, t(does));
+}
+async function exportPlan() { // for a program that reads the plan: checked, without what only serves here
+  const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bare()) }); if (!r.ok) return status((await r.json()).errors.join("; "), true);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = "site.json"; a.click(); URL.revokeObjectURL(a.href);
 }
 function exportSvg() {
   const e = site.extent, a = document.createElement("a");
@@ -828,6 +860,10 @@ $("side").addEventListener("click", async ev => {
   }
   if (ev.target.id === "canceladjust") { offered = null; draw(); return panel() }
   if (ev.target.id === "applyadjust") { site.photos = offered.photos; site.marks = offered.marks; site.elements = offered.elements; misfit = offered.misfit; offered = nextUp = null; changed(); return panel() }
+  if (ev.target.id === "sharpertake") { const p = o.marks.find(p => p.mark === sharp.mark && p.at === sharp.at); if (p) p.image = sharp.image; sharp = null; changed(); return panel() }
+  if (ev.target.id === "camplace") return placeCamera(o);
+  if (ev.target.id === "camback") return cameraBack(o);
+  if (ev.target.id === "exportplan") return exportPlan();
   if (ev.target.id === "asphoto") return cameraPhoto(o);
   if (d.photo) { sel = { part: "photos", i: +d.photo }; big = !isLaid(cur()); zoom = null; draw(); return panel() }
   if (ev.target.id === "allphotos") { sel = null; lining = pending = marking = null; picking = false; draw(); return panel() }
