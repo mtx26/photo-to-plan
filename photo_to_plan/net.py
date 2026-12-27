@@ -520,6 +520,18 @@ def _without(what, pics, marks, ties):
             [t for n, t in enumerate(ties) if (kind, k) != ("tie", n)])
 
 
+def _free(marks):
+    """A mark to check holds nothing: its known place is left out."""
+    return [{k: v for k, v in m.items() if k not in ("ground", "outline")} if m.get("check") else m for m in marks]
+
+
+def _high(n, s):
+    """A photo taken from a window or a wall is no longer held at eye height."""
+    for c, d in zip(n.pics, n.pictures()):
+        if not _over(c) and "height_m" not in c.get("known", {}):
+            c["high"] = abs(d["height_m"] - s["photo_height_m"] - height_at(s.get("heights"), d["x"], d["y"])) > s["photo_high_m"]
+
+
 def _settled(pics, every, ties, s):
     """All photos and marks at their best place together: the adjustment, the photos left and those put aside."""
     done, at, left, aside = start(pics, every, ties, s)
@@ -532,9 +544,7 @@ def _settled(pics, every, ties, s):
         raise ValueError("no photo can be placed: three marks known on the plan are needed in one of them")
     n = Net(done, every, ties, at, s)
     n.run(6)
-    for c, d in zip(n.pics, n.pictures()):  # from a window or a wall: no longer held at eye height
-        if not _over(c) and "height_m" not in c.get("known", {}):
-            c["high"] = abs(d["height_m"] - s["photo_height_m"] - (height_at(s["heights"], d["x"], d["y"]))) > s["photo_high_m"]
+    _high(n, s)
     n.run(2)
     return n, left, aside
 
@@ -580,7 +590,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     `heights` is a survey of the ground (`survey`): marks on the ground that say no height take theirs from it.
     `workers` processes share the leaving out; the result is the same. A script that asks for several needs `if __name__ == "__main__":`."""
     s = {**sitefile.SETTINGS, **(settings or {}), "heights": heights}
-    given, marks = marks, [{k: v for k, v in m.items() if k not in ("ground", "outline")} if m.get("check") else m for m in marks]
+    given, marks = marks, _free(marks)
     pics, every = _pointed([c for c in P if c.get("marks") or c.get("points") and not _over(c)], marks)
     n = fault = None
     try:
@@ -737,12 +747,13 @@ def gaps(c, at, s, judged=None):
 def held(P, marks, ties, settings=None):
     """The adjustment as it was accepted: its marks, their places, how each may be off with the others, and the settings."""
     s = {**sitefile.SETTINGS, **(settings or {})}
-    pics, every = _pointed([c for c in P if photos.laid(c) and c.get("marks")], marks)
+    pics, every = _pointed([c for c in P if photos.laid(c) and c.get("marks")], _free(marks))
     at = {m["id"]: [m[k] for k in ("x", "y", "z", "top")] for m in marks if all(k in m for k in ("x", "y", "z", "top"))}
     at.update({m["id"]: [*m["ground"], 0, 0] for m in every if "/" in m["id"]})
     if not at or not any(not _over(c) for c in pics):
         raise ValueError("adjust the photos and accept the result first")
     n = Net(pics, every, ties, at, s)
+    _high(n, s)
     return n, at, n.spread(), marks, s
 
 

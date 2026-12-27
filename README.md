@@ -37,9 +37,9 @@ To look around first, open a copy of the invented example, [`examples/site.json`
 1. **Photos.** Add photos that overlap, taken from different places. Lay an aerial image or an official outline first if you have one: it gives the scale and the direction.
 2. **Marks.** Name things that several photos show (a post, the corner of a slab) and click each in every photo that shows it. Give the sizes you know. Then adjust all the photos together and accept the result.
 3. **Plan.** Draw over the photos; what stands on a mark takes its place. Export the plan as SVG, or read the site file: it is plain JSON.
-4. **Walking** and **Cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`).
+4. **Walking** and **Cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`). One whose image is placed like a photo takes its position, direction, height and focal length from it, with how far each may be off.
 
-`photo-to-plan check my-place.json` says what is wrong with a plan. The rules and the file are described in the [design](docs/design.md).
+`photo-to-plan check my-place.json` says what is wrong with a plan. `photo-to-plan export my-place.json plan.json` writes the plan alone, for a program that reads it such as [footprint-map](https://github.com/mtx26/footprint-map). The rules and the file are described in the [design](docs/design.md).
 
 ## Let an AI do it
 

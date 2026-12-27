@@ -9,6 +9,9 @@
                                                   caller); it reads only the files of FOLDER; a calculation longer than
                                                   SECONDS (60) goes on, and its answer is given at the next call
   python -m photo_to_plan check SITE.json         says what is wrong with a plan
+  python -m photo_to_plan export SITE.json OUT.json
+                                                  writes the plan for a program that reads it, such as footprint-map:
+                                                  checked, without what only serves here; names the cameras not fitted
   python -m photo_to_plan record FOLDER [--from=URL]
                                                   keeps in FOLDER what is done in an open editor (default
                                                   http://127.0.0.1:8377), until Ctrl+C; it only reads
@@ -51,6 +54,14 @@ def main(argv):
             print(f"setting {name}: not used here")
         print("\n".join(p["en"] for p in problems) or "nothing wrong")
         return bool(problems)
+    if len(argv) == 3 and argv[0] == "export":
+        site = sitefile.export(sitefile.load(argv[1]))
+        sitefile.save(argv[2], site)
+        for c in site["cameras"]:
+            if not sitefile.fitted(c):
+                print(f"{c['name']}: not fitted, no use to follow people")
+        print(f"{argv[2]}: written")
+        return 0
     told = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)
     argv = [a for a in argv if not a.startswith("--")]
     try:

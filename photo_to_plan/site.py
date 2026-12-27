@@ -53,6 +53,8 @@ SETTINGS = {
     "mark_sure_views": 3,       # and when it is held by this many: photos, or its place on the plan
     "click_checked_share": 0.1, # photos adjusted together: a click of which the others check less than this share is said to be checked by nothing
     "above_click_m": 0.15,      # a mark clicked in a view from above is good to this
+    "camera_point_m": 0.3,      # a camera placed from its image keeps as known points the marks on the ground sure to this
+    "click_sharper_px": 5,      # a corner or an edge this close to a click is proposed in its place
     "twin_m": 0.3,              # two things whose outlines are nowhere farther apart than this are one thing drawn twice
     "photo_vague_m": 0.2,       # a photo laid fades out where one click is worth this much along the sight
     "photo_step_m": 0.25,       # the net that lays it on the plan has a node this often
@@ -65,7 +67,7 @@ _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
 _TOP = ("version", "extent", "settings", "background", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along")}
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -138,6 +140,8 @@ def _camera(c):
         out.append("a point along a line needs image [u, v] and line: two points [x, y] of the plan or more")
     if c.get("lens", "cylinder") not in ("cylinder", "fisheye"):
         out.append("lens is cylinder or fisheye, for a camera that draws its image that way, or left out")
+    if "centre" in c and not _point(c["centre"]):
+        out.append("centre is the pixel [u, v] behind the middle of the lens, for an image cropped to one side, or left out")
     L = c.get("lines", [])
     if not isinstance(L, list) or not all(isinstance(l, list) and len(l) >= 3 and all(map(_point, l)) for l in L):
         out.append("a line is three points [u, v] or more, clicked along something straight")
@@ -191,6 +195,16 @@ def errors(site):
 def unknown(site):
     """The settings this program does not use: of another program, or a name typed wrong."""
     return sorted(set(site.get("settings", {})) - set(SETTINGS))
+
+
+OWN = frozenset(list(SETTINGS)[list(SETTINGS).index("photo_click_share"):])  # what follows it only serves to make the plan
+
+
+def export(site):
+    """The site for a program that reads the plan: the same format, without the settings that only serve to make it."""
+    if e := errors(site):
+        raise ValueError("; ".join(e))
+    return {**site, "settings": {k: v for k, v in site.get("settings", {}).items() if k not in OWN}}
 
 
 def fitted(camera):
