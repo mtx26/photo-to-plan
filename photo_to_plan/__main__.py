@@ -1,13 +1,15 @@
 """photo-to-plan
 
-  python -m photo_to_plan edit SITE.json [PORT] [--frigate=URL] [--workers=N] [--mcp=HOST:PORT --token=FILE --files=FOLDER [--within=SECONDS]]
+  python -m photo_to_plan edit SITE.json [PORT] [--frigate=URL] [--workers=N] [--mcp=HOST:PORT --token=FILE --files=FOLDER [--within=SECONDS] [--mcp-cameras]]
                                                   opens the editor on this machine (default port 8377); with the address
                                                   of Frigate, it takes the cameras and their images from it;
                                                   N processes share a long calculation (one a core, four at most);
                                                   --mcp gives the tools of an AI, and nothing else, to a caller on
                                                   another machine that holds the token of a FILE (one --token for each
                                                   caller); it reads only the files of FOLDER; a calculation longer than
-                                                  SECONDS (60) goes on, and its answer is given at the next call
+                                                  SECONDS (60) goes on, and its answer is given at the next call;
+                                                  it sees no image of the cameras of Frigate, but those taken as
+                                                  photos, unless --mcp-cameras is said
   python -m photo_to_plan check SITE.json         says what is wrong with a plan
   python -m photo_to_plan export SITE.json OUT.json
                                                   writes the plan for a program that reads it, such as footprint-map:
@@ -35,11 +37,12 @@ def main(argv):
     if len(argv) >= 2 and argv[0] == "edit":
         frigate = [a[10:] for a in argv if a.startswith("--frigate=")]
         more = {k: [a[len(k) + 3:] for a in argv if a.startswith(f"--{k}=")] for k in ("mcp", "token", "files", "within", "workers")}
+        cameras = "--mcp-cameras" in argv
         argv = [a for a in argv if not a.startswith("--")]
         s = server(argv[1], int(argv[2]) if len(argv) > 2 else 8377, frigate[0] if frigate else None, int(more["workers"][0]) if more["workers"] else min(4, os.cpu_count() or 1))
         if more["mcp"]:
             host, _, port = more["mcp"][0].rpartition(":")
-            r = remote(s, host or "127.0.0.1", int(port), [Path(p).read_text(encoding="utf-8").strip() for p in more["token"]], *more["files"][:1] or [None], *map(float, more["within"][:1]))
+            r = remote(s, host or "127.0.0.1", int(port), [Path(p).read_text(encoding="utf-8").strip() for p in more["token"]], *more["files"][:1] or [None], *map(float, more["within"][:1]), cameras=cameras)
             threading.Thread(target=r.serve_forever, daemon=True).start()
         print(f"Editor: http://127.0.0.1:{s.server_port}  (Ctrl+C to stop)\nTools for an AI (MCP): http://127.0.0.1:{s.server_port}/mcp")
         try:

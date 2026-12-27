@@ -1,16 +1,19 @@
 import io
 import json
+import math
 import random
 import threading
 import unittest
+import unittest.mock
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from photo_to_plan import best
+from photo_to_plan import best, editor
 from photo_to_plan.editor import server
 from tests import test_ai, test_editor
 from tests.test_editor import SITE
 try:
-    from PIL import Image, ImageChops, ImageDraw
+    from PIL import Image, ImageChops, ImageDraw, ImageStat
 except ImportError:
     Image = None
 
@@ -32,6 +35,30 @@ def yard(car=None, light=0, slid=(0, 0)):
     return ImageChops.offset(im, *slid).point(lambda v: max(0, min(255, v + light)))
 
 
+POST, GATE = (180, 260, 220, 420), (960, 60, 1240, 200)
+
+
+def court(car=None, light=0, open_gate=False, seed=1):
+    """An invented court of gravel, a few things that stand on it, a gate."""
+    r = random.Random(seed)
+    im = Image.frombytes("L", (320, 180), bytes(r.randrange(100, 125) for _ in range(320 * 180))).resize((1280, 720)).convert("RGB")
+    d = ImageDraw.Draw(im)
+    d.rectangle(POST, fill=(190, 160, 110))
+    d.rectangle((60, 560, 160, 660), fill=(40, 40, 30))
+    x0, y0, x1, y1 = GATE
+    for x in range(x0, x1, 40):
+        d.rectangle((x, y0, x + 18, y1) if not open_gate else (x, y0, x + 6, y0 + 60), fill=(220, 220, 230))
+    if car:
+        x, y = car
+        d.rectangle((x, y, x + 480, y + 260), fill=(20, 20, 40))
+        d.ellipse((x + 40, y + 60, x + 160, y + 200), fill=(230, 230, 230))
+    return im.point(lambda v: max(0, min(255, v + light)))
+
+
+def inside_at(parts, i, width):
+    return (i // width // 20 * 64 + i % width // 20) in parts
+
+
 def jpeg(im):
     f = io.BytesIO()
     im.save(f, "JPEG", quality=90)
@@ -47,7 +74,10 @@ class MomentsTest(unittest.TestCase):
         every = best.moments(spans, people, 1000)
         self.assertEqual(len(every), 98)
         self.assertFalse(any(a - 5 <= t <= b + 5 for t in every for a, b in people))
-        self.assertEqual({t // 3600 % 24 for t in best.moments(spans, people, 50, {9, 10})}, {9, 10})
+        # a day recorded far more than the others does not take their place
+        busy = [[d * DAY + 9, d * DAY + 19] for d in range(5)] + [[5 * DAY + k * 60, 5 * DAY + k * 60 + 10] for k in range(500)]
+        self.assertEqual({t // DAY for t in best.moments(busy, [], 20)}, set(range(6)))
+        self.assertEqual({t // 3600 % 24 for t in best.moments(spans, people, 8, {9, 10})}, {9, 10})
         self.assertEqual(best.moments([], [], 9), [])
 
 
@@ -67,16 +97,47 @@ class BestTest(unittest.TestCase):
         self.assertIn(P[0][0], self.CLEAR)
         self.assertFalse(self.CLEAR <= {p[0] for p in P})  # the others show something else
 
-    def test_a_car_is_taken_out_with_one_cut_and_never_cut_through(self):
-        L = [best.look(im) for im in (self.SEEN[4][1], self.SEEN[8][1], yard())]
+    def test_a_car_is_taken_out_with_one_piece_that_cuts_through_nothing(self):
+        start, other = court((300, 330), open_gate=False), court(light=20, open_gate=True, seed=2)
+        L = [best.look(im) for im in (start, other)]
         n = best.TILES[0] * best.TILES[1]
-        there = lambda k, x, y: x <= (k % 32 + .5) * 40 <= x + 480 and y <= (k // 32 + .5) * 40 <= y + 260
-        worths = [[0 if there(k, 330, 380) else 1 for k in range(n)], [.2] * n, [.9] * n]
-        start, pieces = best.cuts(L, worths, 3)
-        self.assertEqual((start, [p[0] for p in pieces]), (0, [2]))
-        im = best.paste(self.SEEN[4][1], [(yard(), *p[1:]) for p in pieces])
-        self.assertLess(max(hi for _, hi in ImageChops.difference(im, yard()).crop((300, 350, 840, 670)).getextrema()), 12)
-        self.assertEqual(best.cuts(L[:2], [worths[0], [0 if there(k, 290, 190) else .9 for k in range(n)]], 3)[1], [])  # both cars overlap: no clean cut
+        car = [250 < (k % 32 + .5) * 40 < 830 and 300 < (k // 32 + .5) * 40 < 640 for k in range(n)]
+        gate = [900 < (k % 32 + .5) * 40 and (k // 32 + .5) * 40 < 260 for k in range(n)]
+        worths = [[0 if c else 1 for c in car], [0 if g else .8 for g in gate]]
+        first, pieces = best.cuts(L, worths, 3, 60)
+        self.assertEqual((first, [i for i, _ in pieces]), (0, [1]))
+        parts = pieces[0][1]
+        held_parts = set(parts)
+        for x0, y0, x1, y1 in (POST, GATE):  # a post beside the car, the gate: whole, from one moment
+            held = {k in parts for k in range(best.CUTS[0] * best.CUTS[1]) if x0 < (k % 64 + 1) * 20 and k % 64 * 20 < x1 and y0 < (k // 64 + 1) * 20 and k // 64 * 20 < y1}
+            self.assertEqual(len(held), 1)
+        im = best.paste(start, other, parts, 60)
+        inside = best.mask(parts, im.size)
+        nothing = Image.new("RGB", im.size)
+        # outside the piece, the pixels of the first image; inside, those of the other, with a light added that changes slowly
+        self.assertIsNone(Image.composite(nothing, ImageChops.difference(im, start), inside).getbbox())
+        added = Image.composite(ImageChops.subtract(im, other, 1, 128), Image.new("RGB", im.size, (108,) * 3), inside)
+        for band in added.split():
+            v = band.tobytes()
+            steps = [abs(v[i] - v[i + 1]) for i in range(len(v) - 1) if (i + 1) % im.width and (w := inside_at(held_parts, i, im.width)) and w == inside_at(held_parts, i + 1, im.width)]
+            self.assertLessEqual(max(steps), 1)
+light = lambda im: ImageStat.Stat(im.crop((320, 350, 760, 580))).mean[0]
+        self.assertAlmostEqual(light(im), light(court()), delta=2)  # the light is that of the first
+        for line in best.joins(parts, im.size):
+            self.assertTrue(all(0 <= u <= 1280 and 0 <= v <= 720 and math.dist(p, q) == 20 for p, q in zip(line, line[1:]) for u, v in (p, q)))
+        back = best.lent(worths[0], worths[1], parts)
+        self.assertTrue(all(b > .7 for b, c in zip(back, car) if c))
+
+    def test_a_doubtful_join_is_refused(self):
+        start, parts = court((300, 330)), [y * 64 + x for y in range(12, 34) for x in range(10, 44)]
+        self.assertIsNotNone(best.paste(start, court(light=30, seed=2), parts, 60))
+        self.assertIsNone(best.paste(start, court(light=90, seed=2), parts, 60))
+        self.assertIsNone(best.paste(start, court(light=0, seed=2).resize((640, 360)), parts, 60))
+        half = court(seed=2)
+        half.paste((230, 230, 225), (0, 500, 640, 720))  # something else lies across the edge
+        self.assertIsNone(best.paste(start, half, parts, 60))
+        L = [best.look(im) for im in (start, court((350, 300), seed=2))]
+        self.assertEqual(best.cuts(L, [[.5] * 576, [.5] * 576], 3, 60)[1], [])  # both hide the same place: nothing to win
 
     def test_a_camera_that_moved_is_told_from_one_that_did_not(self):
         a = yard()
@@ -91,8 +152,8 @@ class LinkedTest(unittest.TestCase):
 
     def setUp(self):
         test_editor.EditorTest.setUp(self)
-        asked, shots = [], {d * DAY + 2: jpeg(im) for d, im in BestTest.SEEN} | {20 * DAY + 2: jpeg(yard(slid=(40, 0)))}
-        self.asked = asked
+        asked, shots = [], {d * DAY + 2: jpeg(im) for d, im in BestTest.SEEN}
+        self.asked, self.shots = asked, shots
 
         class Frigate(BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -118,21 +179,68 @@ class LinkedTest(unittest.TestCase):
         self.port = self.srv.server_port
         self.call("PUT", "/api/site", {**SITE, "settings": {"camera_other": .1}})
 
-    def test_the_best_image_is_taken_first_and_changed_for_another_moment_with_its_clicks(self):
+    def test_images_are_proposed_then_taken_by_choice_and_changed_with_the_clicks_kept(self):
         self.assertIn("gate", self.tool("status")["first"])
+        before = json.loads(self.call("GET", "/api/photos")[1])["photos"]
         r = self.tool("camera_image", camera="gate")
-        self.assertGreater(r["usable"], max(o["usable"] for o in r["others"]))
+        self.assertEqual(json.loads(self.call("GET", "/api/photos")[1])["photos"], before)  # nothing is taken without a choice
+        self.assertGreater(r["images"][0]["usable"], max(o["usable"] for o in r["images"][1:]))
         self.assertFalse(any(f"/{12 * DAY}" in p for p in self.asked))  # a person was there: this image is not even asked for
+        self.assertEqual(self.call("GET", "/api/best/gate/1")[0], 200)
+        self.assertEqual(self.call("GET", "/api/best/gate/99")[0], 404)
+        one = self.tool("camera_image", camera="gate", choice=1)
         P = json.loads(self.call("GET", "/api/photos")[1])["photos"]
-        self.assertEqual((P[-1]["device"], P[-1]["image"]), ("gate", [1280, 720]))
+        self.assertEqual((P[-1]["device"], P[-1]["image"], len(P[-1]["moments"])), ("gate", [1280, 720], len(r["images"][0]["when"])))
         self.assertNotIn("first", self.tool("status"))
-        self.tool("click", photo=r["photo"], clicks=[{"mark": "post", "image": [300, 200]}])
-        n = self.tool("camera_image", camera="gate", photo=r["photo"], at=r["others"][0]["at"])
+        self.tool("click", photo=one["photo"], clicks=[{"mark": "post", "image": [300, 200]}])
+        two = self.tool("camera_image", camera="gate", photo=one["photo"], choice=2)
         after = json.loads(self.call("GET", "/api/photos")[1])["photos"]
         self.assertEqual(len(after), len(P))
-        self.assertNotEqual(n["photo"], r["photo"])
+        self.assertNotEqual(two["photo"], one["photo"])
         self.assertEqual(len(after[-1]["marks"]), 1)
-        self.assertIn("turned", self.tool("camera_image", camera="gate", photo=n["photo"], at=20 * DAY + 2)[1])
+        self.shots.update({k: jpeg(ImageChops.offset(Image.open(io.BytesIO(v)), 40, 0)) for k, v in self.shots.items()})
+        self.tool("camera_image", camera="gate")
+        self.assertIn("turned", self.tool("camera_image", camera="gate", photo=two["photo"], choice=1)[1])
+        self.assertIn("look for its images first", self.tool("camera_image", camera="gate", choice=50)[1])
+
+    def test_an_image_put_together_says_so_and_a_doubtful_one_is_not_proposed(self):
+        self.shots.clear()
+        self.shots.update({d * DAY + 2: jpeg(im) for d, im in enumerate([court((300, 330), seed=d) for d in range(5)] + [court(open_gate=True, light=8, seed=9)])})
+        with unittest.mock.patch.object(best, "judged", lambda looks, boxes=(): [(sum(w) / 576, w) for t, _ in looks for w in [HIDDEN if t < 5 * DAY else SHUT]]):
+            r = self.tool("camera_image", camera="gate")
+            self.assertEqual([len(o["when"]) for o in r["images"]][:2], [2, 1])
+            self.tool("camera_image", camera="gate", choice=1)
+            c = json.loads(self.call("GET", "/api/photos")[1])["photos"][-1]
+            self.assertEqual(len(c["moments"]), 2)
+            self.assertTrue(c["joins"])
+            self.assertEqual(self.tool("status")["photos"][-1]["put_together_from"], 2)
+            self.shots[5 * DAY + 2] = jpeg(ImageChops.offset(court(open_gate=True, light=8, seed=9), 5, 0))  # the camera was not quite there
+            r = self.tool("camera_image", camera="gate")
+            self.assertIn("join_refused", r)
+            self.assertTrue(all(len(o["when"]) == 1 for o in r["images"]))
+
+    def test_a_caller_elsewhere_sees_no_camera_unless_it_is_allowed(self):
+        for cameras in (False, True):
+            asked = len(self.asked)
+            r = editor.remote(self.srv, "127.0.0.1", 0, ["a-token-of-the-tests-only"], self.dir.name, cameras=cameras)
+            self.addCleanup(r.server_close)
+            self.addCleanup(r.shutdown)
+            threading.Thread(target=r.serve_forever, daemon=True).start()
+
+            def ask(method, **params):
+                q = urllib.request.Request(f"http://127.0.0.1:{r.server_port}/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer a-token-of-the-tests-only"})
+                with urllib.request.urlopen(q) as f:
+                    return json.load(f)["result"]
+            self.assertEqual("camera_image" in [t["name"] for t in ask("tools/list")["tools"]], cameras)
+            said = ask("tools/call", name="camera_image", arguments={"camera": "gate"})
+            self.assertEqual(said.get("isError", False), not cameras)
+            self.assertEqual("linked_cameras" in json.loads(ask("tools/call", name="status")["content"][0]["text"]), cameras)
+            self.assertEqual(len(self.asked) > asked, cameras)
+
+
+# what each part is worth when a car, or an open gate, is in front
+HIDDEN = [0 if 250 < (k % 32 + .5) * 40 < 830 and 300 < (k // 32 + .5) * 40 < 640 else 1 for k in range(576)]
+SHUT = [0 if 900 < (k % 32 + .5) * 40 and (k // 32 + .5) * 40 < 260 else .7 for k in range(576)]
 
 
 if __name__ == "__main__":

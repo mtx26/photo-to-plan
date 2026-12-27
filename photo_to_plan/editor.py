@@ -32,7 +32,6 @@ from .walk import outline
 PAGE = Path(__file__).with_name("editor.html")
 PILLOW = importlib.util.find_spec("PIL") is not None  # without it, images are kept as they come and nothing sets them right
 MONTH = 30 * 86400  # seconds: how far back Frigate is asked
-STILL = 2  # pixels: a fixed camera whose images differ by no more has not moved
 LOOKS = 50  # where an AI looked is kept in memory only, the latest
 LOCAL = ("127.0.0.1", "localhost")
 PICTURES = {"image/jpeg": b"\xff\xd8", "image/png": b"\x89PNG"}  # how each begins
@@ -118,7 +117,7 @@ def view(site, c, height=lambda x, y: 0):
 
 
 def _when(t):
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+    return time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(t)).strip()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -126,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
     files = None  # the only folder an AI that calls from elsewhere can read
     workers = 1  # processes that share a long calculation
+    proposed = None  # the images last proposed for each camera of Frigate
     frigate = None  # its address, to take the cameras and their images from it; it is only read
 
     def version(self):
@@ -340,10 +340,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def best(self, b):
         """The best images of a fixed camera among those recorded: nobody on them, the least things in front, the most to
-        read; see `best`. The first is the best, the others show something else."""
+        read; see `best`. The first may be made of several moments; the others are images as they came, the best one, then those that show
+        something else. They are kept here until the next search, and only one of them can be taken."""
         name, s = b["camera"], {**sitefile.SETTINGS, **(sitefile.load(self.path_of_site)["settings"] if os.path.exists(self.path_of_site) else {})}
-        if not PILLOW or not self.frigate or name not in [c["name"] for c in self.cameras()]:
-            raise ValueError(f"no camera {name} to look at: start the editor with --frigate=ADDRESS" if PILLOW else "looking for images needs Pillow: pip install pillow, then start the editor again")
+        if not PILLOW:
+            raise ValueError("looking for images needs Pillow: pip install pillow, then start the editor again")
         from PIL import Image
         now, looks = time.time(), {}
         with self.ask("events?" + urllib.parse.urlencode({"camera": name, "after": now - MONTH, "limit": 10000, "include_thumbnails": 0}), 60) as f:
@@ -360,6 +361,11 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:  # this moment is no longer kept: the others will do
                 pass
 
+        def shot(t):
+            with self.ask(f"{name}/recordings/{t}/snapshot.jpg?height=1080") as f:
+                data = f.read()
+            return data, lens.read(io.BytesIO(data))[0]
+
         with concurrent.futures.ThreadPoolExecutor(2) as pool:  # Frigate has its own work to do
             list(pool.map(look, best.moments(spans, people, max(1, most // 4))))
             if looks:
@@ -369,52 +375,73 @@ class Handler(BaseHTTPRequestHandler):
         T = sorted(looks)
         L = [looks[t] for t in T]
         J = best.judged(list(zip(T, L)), things)
-        start, pieces = best.cuts(L, [w for _, w in J], s["camera_pieces"])
-        others = [o for o in best.pick([(t, j[0], l[2]) for t, l, j in zip(T, L, J)], s["camera_choices"], s["camera_other"]) if o[0] != T[start]]
-        return {"looked_at": len(T), "pieces": [(T[i], *box) for i, *box in pieces], "images": [{"at": t, "when": _when(t), "usable": round(share, 2)} for t, share, *_ in [(T[start], J[start][0]), *others]]}
+        found = []
+        for t, share, _ in best.pick([(t, j[0], l[2]) for t, l, j in zip(T, L, J)], s["camera_choices"], s["camera_other"]):
+            try:
+                found.append({"moments": [t], "joins": [], "usable": round(share, 2), "image": shot(t)[0]})
+            except OSError:
+                pass
+        start, pieces = best.cuts(L, [w for _, w in J], s["camera_pieces"], s["camera_join_light"])
+        doubtful = False
+        if pieces:
+            have, moments, joins = list(J[start][1]), [T[start]], []
+            im = first = shot(T[start])[1]
+            for i, parts in pieces:
+                other = shot(T[i])[1]
+                off = best.moved(first, other)
+                im = None if off is None or off > s["camera_still_px"] else best.paste(im, other, parts, s["camera_join_light"])
+                if doubtful := im is None:  # one real image is better than a join nobody can trust
+                    break
+                moments.append(T[i])
+                joins += best.joins(parts, im.size)
+                have = best.lent(have, J[i][1], parts)
+            else:
+                f = io.BytesIO()
+                im.save(f, "PNG", compress_level=1)
+                found.insert(0, {"moments": moments, "joins": joins, "usable": round(sum(have) / len(have), 2), "image": f.getvalue()})
+        if not found:
+            raise ValueError(f"the images of {name} are no longer kept: try again")
+        self.proposed[name] = found
+        return {"camera": name, "looked_at": len(T), "join_refused": doubtful, "images": [{"choice": n, "when": [_when(t) for t in o["moments"]], **{k: o[k] for k in ("moments", "usable")}} for n, o in enumerate(found, 1)]}
+
+    def proposal(self, camera, choice):
+        L = self.proposed.get(camera) or []
+        if not isinstance(choice, int) or not 1 <= choice <= len(L):
+            raise ValueError(f"no image {choice} proposed for {camera}: look for its images first")
+        return L[choice - 1]
 
     def taken(self, b):
-        """The best image of a fixed camera, with pieces of others where it is burnt or something is in front, or that of the
-        moment `at`, added as a photo; or put in the place of the image of `photo`, taken by the same camera: what is clicked
-        stays, once checked that the camera did not move."""
-        if b["camera"] not in [c["name"] for c in self.cameras()]:
-            raise ValueError(f"Frigate knows no camera {b['camera']}")
-        found = {} if b.get("at") else self.best(b)
-        at = float(b.get("at") or found["images"][0]["at"])
-
-        def shot(t):
-            with self.ask(f"{b['camera']}/recordings/{t}/snapshot.jpg?height=1080") as f:
-                return lens.read(io.BytesIO(f.read()))[0]
-        im, pieces, told = shot(at), [], []
-        for t, *box in found.pop("pieces", []):
-            other = shot(t)
-            if (off := best.moved(im, other)) is not None and off <= STILL:
-                pieces.append((other, *box))
-                told.append({"when": _when(t), "share": round((box[2] - box[0]) * (box[3] - box[1]) / math.prod(best.TILES), 2)})
-        im = best.paste(im, pieces)
-        if found:
-            found["pieces"] = told
+        """Without `choice`, the images proposed for a `camera`, and nothing is taken. With it, that image is added as a photo; or put
+        in the place of the image of `photo`, taken by the same camera: what is clicked stays, once checked that the camera did not move."""
+        if not self.frigate or b["camera"] not in [c["name"] for c in self.cameras()]:
+            raise ValueError(f"no camera {b['camera']} is linked here: start the editor with --frigate=ADDRESS")
+        if b.get("choice") is None:
+            return self.best(b)
+        o = self.proposal(b["camera"], b["choice"])
+        im = lens.read(io.BytesIO(o["image"]))[0]
         with self.lock:
             P, folder = photos.load(self.path_of_site), photos.folder(self.path_of_site)
-            when = f"{b['camera']} {_when(at).replace(':', 'h')}"
+            when = f"{b['camera']} {_when(o['moments'][0]).replace(':', 'h')}"
             if b.get("photo"):
                 c = next(c for c in P if c["id"] == b["photo"])
                 if c.get("device") != b["camera"]:
                     raise ValueError(f"{c['name']} was not taken by {b['camera']}")
+                s = {**sitefile.SETTINGS, **(sitefile.load(self.path_of_site)["settings"] if os.path.exists(self.path_of_site) else {})}
                 off = best.moved(lens.original(folder, c), im)
-                if off is None or off > STILL:
+                if off is None or off > s["camera_still_px"]:
                     raise ValueError(f"the camera turned between the two images, by {off:.0f} pixels: add this one as another photo" if off else "too little is seen in both images to know whether the camera turned: add this one as another photo")
-                lens.replace(folder, c, im)
+                lens.replace(folder, c, im, o["joins"])
             else:
-                c = {"id": next(i for n in range(len(P) + 1, 9999) if (i := f"photo-{n}") not in {c["id"] for c in P}), "name": when, "image": list(im.size), "points": [], "device": b["camera"]}
+                c = {"id": next(i for n in range(len(P) + 1, 9999) if (i := f"photo-{n}") not in {c["id"] for c in P}), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
                 os.makedirs(folder, exist_ok=True)
                 im.save(os.path.join(folder, c["id"]), "JPEG", quality=95)
                 P.append(c)
-            c["name"] = when if all(o is c or o["name"] != when for o in P) else c["name"]
+            c["moments"] = o["moments"]
+            c["name"] = next(n for n in (when, *(f"{when} ({k})" for k in range(2, 9999))) if all(q is c or q["name"] != n for q in P))
             photos.save(self.path_of_site, P)
         if not b.get("photo"):
             self.settle({"photo": c["id"]})
-        return {**found, "photo": c["id"], "name": c["name"], "at": at, "version": self.version()}
+        return {"photo": c["id"], "name": c["name"], "when": [_when(t) for t in o["moments"]], "version": self.version()}
 
     def shot(self):
         """For a script or an AI: the image of a camera, the part asked for, with a grid numbered in pixels of the
@@ -548,6 +575,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"errors": [str(e)]})
         elif self.path.startswith("/api/photo/"):
             self.photo()
+        elif m := re.fullmatch(r"/api/best/([\w.-]+)/(\d{1,3})(\?\d+)?", self.path):  # an image proposed, not taken yet
+            try:
+                data = self.proposal(m[1], int(m[2]))["image"]
+                self.reply(200, data, next(k for k, start in PICTURES.items() if data.startswith(start)))
+            except ValueError as e:
+                self.reply(404, {"errors": [str(e)]})
         elif self.path == "/api/site":
             p = self.path_of_site
             self.reply(200, {"file": os.path.basename(p), "site": sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY})
@@ -744,13 +777,13 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "busy": []}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "busy": [], "proposed": {}}))
 
 
-def remote(local, host, port, tokens, files, within=60):
-    """Beside the editor `local`, the same work given to an AI elsewhere."""
+def remote(local, host, port, tokens, files, within=60, cameras=False):
+    """Beside the editor `local`, the same work given to an AI elsewhere. It gets no image of the linked cameras unless `cameras`."""
     if not tokens or not all(len(t) >= 20 for t in tokens):
         raise ValueError("a token of 20 characters or more is needed for each caller")
     if not files or not os.path.isdir(files):
         raise ValueError("the folder of the files the AI can read is needed (--files)")
-    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "within": within, "jobs": {}, "pool": concurrent.futures.ThreadPoolExecutor(Remote.at_once)}))
+    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "pool": concurrent.futures.ThreadPoolExecutor(Remote.at_once)}))

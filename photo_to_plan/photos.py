@@ -332,7 +332,7 @@ def errors(P):
         if c["id"] in seen:
             out.append(f"{w}: this id is used twice")
         seen.add(c["id"])
-        if unknown := set(c) - {"id", "name", "image", "view", "points", "lines", "uprights", "hidden", "opacity", "marks", "unseen", "cropped", "device", "known", "lens", "centre", "was", *FOUND, *ABOVE}:
+        if unknown := set(c) - {"id", "name", "image", "view", "points", "lines", "uprights", "hidden", "opacity", "marks", "unseen", "cropped", "device", "known", "lens", "centre", "was", "moments", "joins", *FOUND, *ABOVE}:
             out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
         if c.get("view", "above") != "above" or c.get("hidden", True) is not True or c.get("cropped", True) is not True:
             out.append(f"{w}: view can only be above, hidden and cropped true")
@@ -349,6 +349,8 @@ def errors(P):
             out.append(f"{w}: known gives, for x, height_m, focal_px…, its value and its margin")
         if not isinstance(c.get("device", ""), str) or "centre" in c and not point(c["centre"]):
             out.append(f"{w}: device is a name, centre [u, v]")
+        if not isinstance(c.get("moments", []), list) or not all(num(t) for t in c.get("moments", [])) or not isinstance(c.get("joins", []), list) or not all(isinstance(L, list) and all(map(point, L)) for L in c.get("joins", [])):
+            out.append(f"{w}: moments are seconds since 1970, joins lines of [u, v]")
         if "was" in c and not (isinstance(c["was"], dict) and not set(c["was"]) - {"image", "lens", "focal_px", "distortion"} and point(c["was"].get("image")) and c["was"].get("lens", "fisheye") in ("cylinder", "fisheye") and num(c["was"].get("focal_px", 1)) and num(c["was"].get("distortion", 0))):
             out.append(f"{w}: was says the size of the image as it was taken, and the lens it was set right from")
         out += [f"{w}: {m}" for m in sitefile._camera({**{k: c.get(k, []) for k in ("image", "points", "lines")}, **({"lens": c["lens"]} if "lens" in c else {})}) + sitefile._camera({"image": c.get("image"), "lines": c.get("uprights", [])})]
