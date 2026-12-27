@@ -1,8 +1,9 @@
 """photo-to-plan
 
-  python -m photo_to_plan edit SITE.json [PORT] [--frigate=URL] [--mcp=HOST:PORT --token=FILE --files=FOLDER [--within=SECONDS]]
+  python -m photo_to_plan edit SITE.json [PORT] [--frigate=URL] [--workers=N] [--mcp=HOST:PORT --token=FILE --files=FOLDER [--within=SECONDS]]
                                                   opens the editor on this machine (default port 8377); with the address
                                                   of Frigate, it takes the cameras and their images from it;
+                                                  N processes share a long calculation (one a core, four at most);
                                                   --mcp gives the tools of an AI, and nothing else, to a caller on
                                                   another machine that holds the token of a FILE (one --token for each
                                                   caller); it reads only the files of FOLDER; a calculation longer than
@@ -16,6 +17,7 @@
   python -m photo_to_plan film FOLDER VIDEO.mp4 [--seconds=90] [--speed=1.5] [--size=1080x1920] [--fps=25] [--chromium=PATH] [--ffmpeg=PATH]
                                                   writes it to a video, with Chromium or Chrome, and ffmpeg
 """
+import os
 import sys
 import threading
 from pathlib import Path
@@ -29,9 +31,9 @@ from .ground import Ground
 def main(argv):
     if len(argv) >= 2 and argv[0] == "edit":
         frigate = [a[10:] for a in argv if a.startswith("--frigate=")]
-        more = {k: [a[len(k) + 3:] for a in argv if a.startswith(f"--{k}=")] for k in ("mcp", "token", "files", "within")}
+        more = {k: [a[len(k) + 3:] for a in argv if a.startswith(f"--{k}=")] for k in ("mcp", "token", "files", "within", "workers")}
         argv = [a for a in argv if not a.startswith("--")]
-        s = server(argv[1], int(argv[2]) if len(argv) > 2 else 8377, frigate[0] if frigate else None)
+        s = server(argv[1], int(argv[2]) if len(argv) > 2 else 8377, frigate[0] if frigate else None, int(more["workers"][0]) if more["workers"] else min(4, os.cpu_count() or 1))
         if more["mcp"]:
             host, _, port = more["mcp"][0].rpartition(":")
             r = remote(s, host or "127.0.0.1", int(port), [Path(p).read_text(encoding="utf-8").strip() for p in more["token"]], *more["files"][:1] or [None], *map(float, more["within"][:1]))

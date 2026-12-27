@@ -6,9 +6,12 @@ the clicks, the marks known on the plan (an official outline, to its own precisi
 """
 import json
 import math
+import multiprocessing
 import os
 import random
 import re
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 from . import photos
 from . import site as sitefile
@@ -17,43 +20,76 @@ from .camera import Camera
 POSE = ("x", "y", "height_m", "yaw_deg", "pitch_deg", "roll_deg")
 KINDS = ("apart", "tall", "line", "square")
 AT = ("top", "side")  # a click on the top of a mark, or one that only tells left from right: its foot is hidden
+MANY = 10  # photos: fewer are adjusted before other processes have started
 FAR = 60  # metres: a mark first seen farther than this is not placed from one photo
 
 
-def _factor(A, order):
-    """A symmetric table with few filled cells, as L D Lt. The unknowns go in `order`: the marks first, each tied to
-    few others, so that hardly more than the photos is left to solve."""
-    rank = {k: i for i, k in enumerate(order)}
-    rows = [{} for _ in order]
-    for (i, j), v in A.items():
-        a, b = sorted((rank[i], rank[j]))
-        rows[a][b] = rows[a].get(b, 0) + v
+def _order(sizes, pairs):
+    """The order in which to leave the unknowns that fills their table the least: each time, those tied to the fewest others.
+    `sizes` says how many numbers each holds, `pairs` which are tied."""
+    ties = {k: set() for k in sizes}
+    for a, b in pairs:
+        if a != b:
+            ties[a].add(b)
+            ties[b].add(a)
+    out, weight = [], {k: sum(sizes[j] for j in t) for k, t in ties.items()}
+    while ties:
+        k = min(ties, key=weight.__getitem__)
+        out.append(k)
+        near = ties.pop(k)
+        for j in near:
+            ties[j] |= near
+            ties[j] -= {j, k}
+        for j in near:
+            weight[j] = sum(sizes[q] for q in ties[j])
+    return out
+
+
+def _factor(rows):
+    """A symmetric table with few filled cells, as L D Lt; only what is right of its diagonal is read, and it is used up."""
+    out, n = [], len(rows)
     for i, row in enumerate(rows):
-        d = row.pop(i, 0)
+        d = row[i]
         if d <= 0:
             raise ValueError("these clicks do not hold the photos")
-        cells = sorted(row.items())
-        for n, (j, v) in enumerate(cells):
-            f, below = v / d, rows[j]
-            for k, w in cells[n:]:
-                below[k] = below.get(k, 0) - f * w
-        rows[i] = (d, [(j, v / d) for j, v in cells])
-    return order, rows
+        J = [j for j in range(i + 1, n) if row[j]]
+        V = [row[j] for j in J]
+        L = [v / d for v in V]
+        for q, (j, f) in enumerate(zip(J, L)):
+            below = rows[j]
+            for k, w in zip(J[q:], V[q:]):
+                below[k] -= f * w
+        out.append((d, J, L))
+    return out
 
 
 def _solve(factor, b):
-    order, rows = factor
-    y = [b[k] for k in order]
-    for i, (_, cells) in enumerate(rows):
-        for j, f in cells:
-            y[j] -= f * y[i]
-    y = [v / d for v, (d, _) in zip(y, rows)]
-    for i in range(len(rows) - 1, -1, -1):
-        y[i] -= sum(f * y[j] for j, f in rows[i][1])
-    x = [0] * len(b)
-    for k, v in zip(order, y):
-        x[k] = v
-    return x
+    y = list(b)
+    for i, (_, J, L) in enumerate(factor):
+        if t := y[i]:
+            for j, f in zip(J, L):
+                y[j] -= f * t
+    y = [v / d for v, (d, *_) in zip(y, factor)]
+    for i in range(len(y) - 1, -1, -1):
+        _, J, L = factor[i]
+        y[i] -= sum([f * y[j] for j, f in zip(J, L)])
+    return y
+
+
+def _inverse(factor):
+    """The whole inverse, from its last row up: each row comes from those below it."""
+    n = len(factor)
+    Z = [[0.0] * n for _ in factor]
+    for i in range(n - 1, -1, -1):
+        d, J, L = factor[i]
+        right = [0.0] * (n - i - 1)
+        for k, f in zip(J, L):
+            right = [v - f * z for v, z in zip(right, Z[k][i + 1:])]
+        Z[i][i] = 1 / d - sum([f * right[k - i - 1] for k, f in zip(J, L)])
+        Z[i][i + 1:] = right
+        for j, v in enumerate(right, i + 1):
+            Z[j][i] = v
+    return Z
 
 
 def _over(c):
@@ -88,19 +124,42 @@ class Net:
         for c in pics:
             if c.get("cropped") and not _over(c):  # where the middle of the lens falls in what is left of the image
                 self._new(("centre", c["id"]), [v / max(c["image"]) for v in c.get("centre") or (c["image"][0] / 2, c["image"][1] / 2)])
-        self.sides = len(self.x)
         for m in self.marks.values():
             if m.get("outline") and m.get("ground") and ("outline", m["outline"]) not in self.where:
                 self._new(("outline", m["outline"]), [0, 0])
         for k in self.marks:
             self._new(("mark", k), at[k])
         self.held = {k: list(at[k]) for k in self.marks}
-        n = len(self.x)
-        self.order = [*range(self.sides, n), *range(self.sides)]
+        keys = list(self.where)
+        size = {k: e - self.where[k] for k, e in zip(keys, [*list(self.where.values())[1:], len(self.x)])}
+        order = [i for k in _order(size, self._tied()) for i in range(self.where[k], self.where[k] + size[k])]
+        self.rank = sorted(range(len(order)), key=order.__getitem__)  # the row of each unknown in the table
 
     def _new(self, key, values):
         self.where[key] = len(self.x)
         self.x += values
+
+    def _tied(self):
+        """Which unknowns hang on one another: a photo with its lens and the marks clicked in it, a mark with its outline, the marks of a tie."""
+        groups = [[("mark", k) for k in t["marks"]] for t in self.ties]
+        groups += [[("mark", k), ("outline", m.get("outline"))] for k, m in self.marks.items()]
+        for c in self.pics:
+            own = [("photo", c["id"]), self.lens(c), ("centre", c["id"])]
+            groups += [own] + [[*own, ("mark", p["mark"])] for p in c.get("marks", [])]
+        return {(a, b) for g in groups for a in g for b in g if a in self.where and b in self.where}
+
+    def _table(self, rows, cut):
+        """The normal equations of these rows, in the order of `self.rank`: the table right of its diagonal, and its right side."""
+        A, g = [[0.0] * len(self.x) for _ in self.x], [0.0] * len(self.x)
+        for e, d, _w in rows:
+            w = 1 if abs(e) < cut else cut / abs(e)
+            cells = sorted([(self.rank[i], a) for i, a in d.items()])
+            for n, (i, a) in enumerate(cells):
+                row, a = A[i], w * a
+                g[i] -= a * e
+                for j, b in cells[n:]:
+                    row[j] += a * b
+        return A, g
 
     @staticmethod
     def lens(c):
@@ -261,17 +320,14 @@ class Net:
         x, damp = self.x, 1e-3
         low = self.cost(x, cut)
         for _ in range(rounds):
-            A, g = {(i, i): 0 for i in range(len(x))}, [0] * len(x)  # what nothing tells yet stays where it is
-            for e, d, _w in self.clicks(x) + self.known(x):
-                w = 1 if abs(e) < cut else cut / abs(e)
-                cells = sorted(d.items())
-                for n, (i, a) in enumerate(cells):
-                    g[i] -= w * a * e
-                    for j, b in cells[n:]:
-                        A[i, j] = A.get((i, j), 0) + w * a * b
+            A, g = self._table(self.clicks(x) + self.known(x), cut)
             for _ in range(10):
                 try:
-                    y = [a + b for a, b in zip(x, _solve(_factor({k: v * (1 + damp) + 1e-9 if k[0] == k[1] else v for k, v in A.items()}, self.order), g))]
+                    B = [row[:] for row in A]
+                    for i, row in enumerate(B):  # what nothing tells yet stays where it is
+                        row[i] = row[i] * (1 + damp) + 1e-9
+                    step = _solve(_factor(B), g)
+                    y = [v + step[i] for v, i in zip(x, self.rank)]
                     c, held = self.cost(y, cut), True
                     if c < low:
                         break
@@ -315,14 +371,9 @@ class Net:
 
     def spread(self):
         """What the clicks and the supports promise: how each unknown may be off with each other (their covariance)."""
-        A = {}
-        for e, d, _w in self.clicks(self.x) + self.known(self.x):
-            w, cells = 1 if abs(e) < 2 else 2 / abs(e), sorted(d.items())
-            for n, (i, a) in enumerate(cells):
-                for j, b in cells[n:]:
-                    A[i, j] = A.get((i, j), 0) + w * a * b
-        f, n = _factor(A, self.order), len(self.x)
-        return [_solve(f, [float(i == j) for i in range(n)]) for j in range(n)]
+        A, _g = self._table(self.clicks(self.x) + self.known(self.x), 2)
+        Z = _inverse(_factor(A))
+        return [[row[j] for j in self.rank] for row in (Z[i] for i in self.rank)]
 
     def margins(self, C):
         """For each mark, in metres: too hopeful, see `adjust`."""
@@ -488,7 +539,37 @@ def _settled(pics, every, ties, s):
     return n, left, aside
 
 
-def adjust(P, marks, ties, settings=None, control=True, heights=None):
+def _rest(what, done, every, ties, at, s):
+    """All adjusted again without one photo or one support; None when what is left does not hold."""
+    try:
+        return Net(*_without(what, done, every, ties), at, s).run(2, 8)
+    except ValueError:
+        return None
+
+
+def _share(*work):  # in a process of its own: told once, not again for each
+    global _work
+    _work = work
+
+
+def _shared(what):
+    return _rest(what, *_work)
+
+
+def _each(whats, workers, *work):
+    """`_rest` of each in turn, over several processes when they are asked for and there is enough to do for them."""
+    if min(workers, len(whats)) < 2 or len(work[0]) < MANY:
+        yield from (_rest(what, *work) for what in whats)
+        return
+    # started afresh, not copied: a copy of a server with threads can stop for ever
+    with ProcessPoolExecutor(min(workers, len(whats)), multiprocessing.get_context("spawn"), _share, work) as pool:
+        try:
+            yield from pool.map(_shared, whats)
+        except BrokenProcessPool:
+            raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
+
+
+def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1):
     """Places all the photos and marks together. Returns the photos and marks with their places, the photos that could
     not be placed (`left`: too few marks known in them; `aside`: they contradict the others), the gap of every click, and `misfit`, all gaps together: of two ways to name the posts of a fence, the
     right one has the smaller. With `control`, each photo and each support is left out in turn: how
@@ -496,7 +577,8 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None):
     `check` holds nothing: how far from there the photos put it, `off_m`, judges the work from outside.
     The last result is where it starts from; when what comes out does not hold together, that may be why: it starts once
     more from nothing, and the better of the two is kept.
-    `heights` is a survey of the ground (`survey`): marks on the ground that say no height take theirs from it."""
+    `heights` is a survey of the ground (`survey`): marks on the ground that say no height take theirs from it.
+    `workers` processes share the leaving out; the result is the same. A script that asks for several needs `if __name__ == "__main__":`."""
     s = {**sitefile.SETTINGS, **(settings or {}), "heights": heights}
     given, marks = marks, [{k: v for k, v in m.items() if k not in ("ground", "outline")} if m.get("check") else m for m in marks]
     pics, every = _pointed([c for c in P if c.get("marks") or c.get("points") and not _over(c)], marks)
@@ -523,10 +605,9 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None):
     strayed = {k: {"kind": k[0], "name": k[1], "off_m": round(d, 2), "sure_m": sure} for k, (d, sure) in n.strayed().items() if "/" not in k[1]}
     least = {k: d for k, (d, _) in n.strayed().items()}
     if control:
-        for what in [("photo", c["id"]) for c in done if len(done) > 1] + _supports([m for m in every if m["id"] in at], ties):
-            try:
-                rest = Net(*_without(what, done, every, ties), at, s).run(2, 8)
-            except ValueError:
+        whats = [("photo", c["id"]) for c in done if len(done) > 1] + _supports([m for m in every if m["id"] in at], ties)
+        for what, rest in zip(whats, _each(whats, workers, done, every, ties, at, s)):
+            if not rest:
                 continue
             there = rest.places()
             if what[0] == "photo":
@@ -763,7 +844,7 @@ def advise(kept, places, hidden=lambda c, x, y, z: False, count=3):
         prior = [[wide[a] * wide[b] * C[j[a] + p][j[b] + q] for b in range(len(seen)) for q in range(3)] for a in range(len(seen)) for p in range(3)]
         cross = [[sum(J[r][q] * row[3 * (r // 2) + q] for q in range(3)) for r in range(len(J))] for row in prior]  # each mark with each click
         S = [[sum(J[r][q] * cross[3 * (r // 2) + q][t] for q in range(3)) + sum(u * v for u, v in zip(pose[r], pose[t])) + (r == t) * share ** 2 for t in range(len(J))] for r in range(len(J))]
-        f = _factor({(r, t): S[r][t] for r in range(len(J)) for t in range(r, len(J))}, range(len(J)))
+        f = _factor(S)
         out, least = [], min(margin.values())  # no surer than the surest: the supports have their own error
         for a, k in enumerate(seen):
             left = [prior[3 * a + p][3 * a + p] - sum(u * v for u, v in zip(cross[3 * a + p], _solve(f, cross[3 * a + p]))) for p in (0, 1)]

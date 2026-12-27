@@ -4,6 +4,7 @@ import os
 import random
 import tempfile
 import unittest
+import unittest.mock
 
 from photo_to_plan import net, photos
 from photo_to_plan.camera import Camera
@@ -33,6 +34,27 @@ def ground(seed=1, off=1.5, hidden=(), slope=lambda x, y: 0):
 
 def off(r, but=()):
     return {m["id"]: math.dist((m["x"], m["y"]), TRUE[m["id"]]) for m in r["marks"] if "x" in m and m["id"] not in but}
+
+
+class TableTest(unittest.TestCase):
+    def test_a_table_is_solved_and_inverted_and_what_is_tied_to_few_leaves_first(self):
+        rnd, n = random.Random(3), 9
+        L = [[rnd.gauss(0, 1) if j < i and rnd.random() < .4 else 2.0 * (i == j) for j in range(n)] for i in range(n)]
+        A = [[sum(a * b for a, b in zip(r, q)) for q in L] for r in L]
+        b = [rnd.gauss(0, 1) for _ in range(n)]
+        f = net._factor([row[:] for row in A])
+        for got, want in zip(net._solve(f, b), photos._solve(A, b)):
+            self.assertAlmostEqual(got, want, places=9)
+        for got, want in zip(net._inverse(f), photos._inverse(A)):
+            for v, w in zip(got, want):
+                self.assertAlmostEqual(v, w, places=9)
+        self.assertRaises(ValueError, net._factor, [[0.0, 1.0], [1.0, 1.0]])
+        star = net._order({"middle": 1, **{k: 4 for k in "abcd"}}, {("middle", k) for k in "abcd"})
+        self.assertGreaterEqual(star.index("middle"), 3)  # first, it would tie all the others to one another
+
+    def test_several_processes_give_the_same_result(self):
+        with unittest.mock.patch.object(net, "MANY", 2):
+            self.assertEqual(net.adjust(*ground(), workers=2), net.adjust(*ground()))
 
 
 class AdjustTest(unittest.TestCase):

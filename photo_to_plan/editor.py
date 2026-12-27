@@ -108,6 +108,7 @@ class Handler(BaseHTTPRequestHandler):
     path_of_site = None
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
     files = None  # the only folder an AI that calls from elsewhere can read
+    workers = 1  # processes that share a long calculation
     frigate = None  # its address, to take the cameras and their images from it; it is only read
 
     def version(self):
@@ -200,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         P, kept, site = self.sent(b)
         if b.get("keep") and {"photos", "marks", "site"} & set(b):
             raise ValueError("keep works on what is saved: save first, and send neither photos, marks nor site")
-        r = net.adjust(P, kept["marks"], kept["ties"], site.get("settings"), b.get("control", True), net.heights(self.path_of_site))
+        r = net.adjust(P, kept["marks"], kept["ties"], site.get("settings"), b.get("control", True), net.heights(self.path_of_site), self.workers)
         r["elements"] = net.follow(site["elements"], kept["marks"], r["marks"])
         M = [m for m in r["marks"] if "x" in m]
         weak = sorted((m for m in M if not m.get("sure")), key=lambda m: -m["margin_m"])
@@ -595,8 +596,8 @@ class Remote(Handler):
                     del self.jobs[key]
 
 
-def server(path, port=8377, frigate=None):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "lock": threading.Lock(), "looks": [], "busy": []}))
+def server(path, port=8377, frigate=None, workers=1):
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "busy": []}))
 
 
 def remote(local, host, port, tokens, files, within=60):
