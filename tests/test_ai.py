@@ -93,6 +93,7 @@ class AiTest(unittest.TestCase):
         h = type("H", (), {"path_of_site": self.file})
         r = ai._hang(h, weak)
         self.assertEqual(r, {"hang_on": [{"mark": "A", "holds": 2, "marks": ["B", "C"]}], "only_lack_a_photo": ["E"]})
+        self.assertEqual(ai._some([1, 2, 3], 2), [1, 2, "and 1 more"])
         r = ai._hang(h, [{**m, "by": ["tie", 0]} for m in weak[:2]])
         self.assertEqual(r["hang_on"][0]["size"], {"kind": "apart", "marks": ["A", "B"], "metres": 2})
         self.assertEqual(ai._hang(h, []), {})
@@ -120,8 +121,11 @@ class AiTest(unittest.TestCase):
         self.assertEqual(len(live()["looks"]), 1)
         self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [900, 900]}])
         self.assertNotEqual(live()["version"], before["version"])
-        self.tool("status")
+        r = self.tool("status")
         self.assertEqual(len(self.pictures), 1)
+        self.assertEqual((r["photos"], r["marks_without_place"][-1]), ("0 of 4 placed", "and 5 more"))
+        r = self.tool("status", list=["marks", "photos"])
+        self.assertEqual((len(r["marks"]), r["marks"]["c1"], len(r["photos"]), self.pictures), (15, "no place, known at 10.00, 10.00", 4, []))
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_stored_photo_that_says_how_it_was_held_is_seen_upright(self):
@@ -194,9 +198,12 @@ class AiTest(unittest.TestCase):
         r = self.tool("known")
         self.assertEqual((len(r["marks"]), [t["marks"] for t in r["sizes"]]), (4, [list(POSTS)]))
         slab = {"kind": "rectangle", "marks": ["s1", "s2", "s3", "s4"]}
-        self.assertEqual(sum(t["kind"] == "square" for t in self.tool("known", sizes=[slab])["sizes"]), 3)
-        self.assertEqual(len(self.tool("known", sizes=[{**slab, "size": [3, 2]}])["sizes"]), 10)
-        r = self.tool("known", sizes=[{**slab, "remove": True}, {"kind": "tall", "marks": list(POSTS), "remove": True}], marks=[{"mark": "c1", "remove": True}])
+        self.assertEqual(sum(t["kind"] == "square" for t in (self.tool("known", sizes=[slab]), self.tool("known"))[1]["sizes"]), 3)
+        self.assertEqual(self.tool("known", sizes=[{**slab, "size": [3, 2]}])["sizes_known"], 10)
+        self.assertEqual(self.tool("known", marks=[{"mark": "c11", "plan": [1, 1]}])["new_marks"], ["c11"])
+        self.tool("erase", name="c11")
+        self.tool("known", sizes=[{**slab, "remove": True}, {"kind": "tall", "marks": list(POSTS), "remove": True}], marks=[{"mark": "c1", "remove": True}])
+        r = self.tool("known")
         self.assertEqual((len(r["marks"]), r["sizes"]), (3, []))
 
     def test_the_base_shows_before_anything_is_adjusted_and_the_ground_may_slope(self):
