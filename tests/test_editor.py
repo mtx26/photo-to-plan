@@ -210,6 +210,9 @@ class EditorTest(unittest.TestCase):
         one, two = (self.call("POST", "/api/check", SITE)[1] for _ in range(2))
         self.assertEqual(one, two)
         self.assertEqual(editor._checked.cache_info().misses, 1)
+        for P, step in (([{"id": "p1", "name": "P", "image": [800, 600], "points": []}], "lens" if editor.PILLOW else "place"), ([{"id": "../x"}], None), ("x", None)):
+            r = json.loads(self.call("POST", "/api/check", {**SITE, "photos": P})[1])  # photos that cannot be read never stop the check of the plan
+            self.assertEqual(((r.get("step") or {}).get("do"), r["errors"]), (step, []))
         self.call("POST", "/api/check", {**SITE, "name": "another"} if "name" in SITE else {**SITE, "openings": []})
         self.assertEqual(editor._checked.cache_info().misses, 2)
 
