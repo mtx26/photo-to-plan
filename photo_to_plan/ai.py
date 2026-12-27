@@ -62,7 +62,7 @@ TOOLS = {
                   confirm={"type": "boolean", "description": "Set it right with the best lens found, though the lines do not settle it"}, undo={"type": "boolean", "description": "Back to the image as it was taken, without the lines shown"},
                   device={**text, "description": "The camera or phone it was taken with, when the file did not say: photos of one device share one lens, which makes all of them surer"}, photos={"type": "array", "items": text, "description": "With device: others taken with the same one, at the same zoom"},
                   cropped={"type": "boolean", "description": "The image was cut out of a larger one: the middle of its lens is worked out by adjust, from six marks or more"}),
-    "adjust": _tool("Places all photos and marks together from the clicks and what is known. Says what is not sure yet, the clicks that do not agree with all the others, and the photo that spoils the rest with the names it seems to mix up: then nothing is kept until it is set right. A photo that flatly contradicts the others is put aside (`put_aside`) and the rest goes on without it: correct its names, and adjust again. Nothing is kept either when the clicks move what is known for certain well beyond its margin (`known_moved`, with the photo that does it). `gaps`: all of them together, 1 is what good clicks give, above 3 something is wrong. `photos_held_in_line`: click one more mark in them, away from that line. About half a minute for twenty photos, three minutes for forty.", (), anyway={"type": "boolean", "description": "Keep the result even so"}),
+    "adjust": _tool("Places all photos and marks together from the clicks and what is known. Says what is not sure yet, the clicks that do not agree with all the others, and the photo that spoils the rest with the names it seems to mix up: then nothing is kept until it is set right. A photo that flatly contradicts the others is put aside (`put_aside`) and the rest goes on without it: correct its names, and adjust again. Nothing is kept either when the clicks move what is known for certain well beyond its margin (`known_moved`, with the photo that does it). `gaps`: all of them together, 1 is what good clicks give, above 3 something is wrong. `hang_on`: the photo, the known mark, the outline or the size that many unsure marks hang on, with how many it `holds`: look at its clicks or its value first, then tie those marks to something else (another photo, a size). `only_lack_a_photo`: precise enough, one more photo of them makes them sure. `photos_held_in_line`: click one more mark in them, away from that line. About a minute for thirty photos.", (), anyway={"type": "boolean", "description": "Keep the result even so"}),
     "next": _tool("What is most useful to do now: clicks to look at again, marks to find in photos that should show them (then compare, click), and photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin.", ["a", "b"], a=place, b=place),
     "draw": _tool("Draws a thing on the plan, or draws it again when the name exists. A point on a mark follows it at the next adjustment. Answers with the problems of the plan and the margin of each point.", ["name", "does", "points"], name=text,
@@ -569,6 +569,24 @@ def _left(h, ids):
     return [{"photo": c["name"], "marks_with_a_place": [at[p["mark"]] for p in c.get("marks", []) if p["mark"] in at and p.get("at") != "side"], "needs": 2 if c.get("view") == "above" else 3} for c in photos.load(h.path_of_site) if c["id"] in ids]
 
 
+def _hang(h, weak):
+    """What the unsure marks hang on: what moves the most of them when it is left out comes first. One look there tells about all."""
+    kept, s = net.load(h.path_of_site), {**sitefile.SETTINGS, **_site(h).get("settings", {})}
+    name, on = {o["id"]: o["name"] for o in photos.load(h.path_of_site) + kept["marks"]}, {}
+    for m in weak:
+        if m.get("by") and m["margin_m"] > s["mark_sure_m"]:
+            on.setdefault(tuple(m["by"]), []).append(m["name"])
+
+    def told(kind, k):
+        if kind != "tie":
+            return {kind: name.get(k, k)}
+        t = kept["ties"][k]
+        return {"size": {"kind": t["kind"], "marks": [name[i] for i in t["marks"]], **({"metres": t["metres"]} if "metres" in t else {})}}
+    most = sorted(on.items(), key=lambda q: -len(q[1]))
+    short = [m["name"] for m in weak if m["margin_m"] <= s["mark_sure_m"]]
+    return {**({"hang_on": [{**told(*k), "holds": len(M), "marks": M[:5]} for k, M in most[:5] if len(M) > 1]} if most and len(most[0][1]) > 1 else {}), **({"only_lack_a_photo": short} if short else {})}
+
+
 def _adjust(h, b):
     r = h.long(h.adjust, {"keep": "anyway" if b.get("anyway") else True})
     name = {o["id"]: o["name"] for o in photos.load(h.path_of_site) + net.load(h.path_of_site)["marks"]}
@@ -579,7 +597,7 @@ def _adjust(h, b):
         return [{"kept": False, "why": "the clicks move what is known for certain", "known_moved": moved, **({"odd": odd} if odd else {}), "then": "look again at the clicks of that photo, first those on what is known; or give what is known its true margin (sure_m)"}]
     if "kept" not in r:
         return [{"kept": False, "why": f"all agree but for {odd['photo']}: look at it again", **odd, "then": "remove the wrong clicks, click them under the right names, adjust again"}]
-    return [{"sure": r["sure"], "to_confirm": [{"mark": m["name"], "margin_m": m["margin_m"], "photos": m.get("views")} for m in r["to_confirm"]], "not_placed": [m["name"] for m in net.load(h.path_of_site)["marks"] if m["id"] in r["not_placed"]],
+    return [{"sure": r["sure"], "to_confirm": [{"mark": m["name"], "margin_m": m["margin_m"], "photos": m.get("views")} for m in r["to_confirm"]], **_hang(h, r["to_confirm"]), "not_placed": [m["name"] for m in net.load(h.path_of_site)["marks"] if m["id"] in r["not_placed"]],
              "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _named(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": r["checks"]} if r["checks"] else {})}]
 
 
