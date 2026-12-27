@@ -196,8 +196,8 @@ class ToolTest(unittest.TestCase):
 
     def test_a_camera_clicked_in_other_photos_is_told_and_goes_with_its_image(self):
         self.scene()
-        r = self.tool("known", sizes=[{"kind": "camera", "marks": ["gate lens"], "photo": "gate image"}])
-        self.assertIn({"kind": "camera", "marks": ["gate lens"], "photo": "gate image"}, r["sizes"])
+        self.tool("known", sizes=[{"kind": "camera", "marks": ["gate lens"], "photo": "gate image"}])
+        self.assertIn({"kind": "camera", "marks": ["gate lens"], "photo": "gate image"}, self.tool("known")["sizes"])
         self.tool("erase", name="gate image")
         self.assertNotIn("camera", [t["kind"] for t in self.tool("known")["sizes"]])
 

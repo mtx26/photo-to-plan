@@ -236,7 +236,7 @@ class LinkedTest(unittest.TestCase):
             c = json.loads(self.call("GET", "/api/photos")[1])["photos"][-1]
             self.assertEqual(len(c["moments"]), 2)
             self.assertTrue(c["joins"])
-            self.assertEqual(self.tool("status")["photos"][-1]["put_together_from"], 2)
+            self.assertEqual(self.tool("status", list=["photos"])["photos"][-1]["put_together_from"], 2)
             self.shots[5 * DAY + 2] = jpeg(ImageChops.offset(court(open_gate=True, light=8, seed=9), 5, 0))  # the camera was not quite there
             r = self.tool("camera_image", camera="gate")
             self.assertIn("join_refused", r)
