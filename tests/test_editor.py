@@ -130,6 +130,22 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(b.run("$('markname').value"), "")  # another thing was looked at
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_it_begins_with_the_photos_and_a_mark_is_named_once(self):
+        with self.page() as (b, until):
+            self.assertEqual(b.run("mode"), "photos")  # nothing drawn yet
+            b.run("""(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; c.getContext('2d').fillRect(0, 0, 9, 9); const B = await new Promise(ok => c.toBlob(ok, 'image/png'));
+                const d = new DataTransfer(); for (const n of ['one.png', 'two.png']) d.items.add(new File([B], n, { type: 'image/png' })); d.items.add(new File(['?'], 'notes.txt', { type: 'text/plain' }));
+                dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) })()""")
+            until("site.photos.length === 2 && $('status').textContent.startsWith('notes.txt') && !sel")  # the list, and the file that is no photo is told
+            until("!ours && (!pillow || site.photos.every(o => o.settled != null))")
+            b.run("sel = { part: 'photos', i: 0 }; big = true; panel(); $('markname').value = 'post'; $('markname').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+            self.assertEqual(b.run("marking.name"), "post")
+            b.run("site.marks.push({ id: 'mark-1', name: 'post' }); site.photos[0].marks = [{ mark: 'mark-1', image: [10, 10] }]; marking = null; panel()")
+            self.assertFalse(b.run("!!$('side').querySelector('[data-markas]')"))  # clicked here already
+            b.run("sel = { part: 'photos', i: 1 }; panel(); $('side').querySelector('[data-markas]').click()")
+            self.assertEqual(b.run("[marking.name, marking.at]"), ["post", "foot"])
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_two_fingers_zoom_and_one_aims(self):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
         with self.page() as (b, until):
