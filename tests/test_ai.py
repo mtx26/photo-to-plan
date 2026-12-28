@@ -727,7 +727,10 @@ class AiTest(unittest.TestCase):
         self.assertNotIn("outside_the_plan", r)
         self.assertIn("1 of these", self.tool("measure", a={"plan": [1, 1]}, b={"plan": [1, 300]})["outside_the_plan"])
         self.assertIn("40 x 30", self.tool("draw", things=[{"name": "Far", "does": "line", "points": at([1, 1], [90, 1])}])["outside_the_plan"])
-        self.assertEqual((r["problems"], r["problems_elsewhere"]), ([], 1))  # the door joins no named space: told once, when it was drawn
+        self.assertEqual((r["problems"], "problems_elsewhere" in r), ([], False))  # no space is named: what the door joins is no matter
+        self.assertEqual(len(self.tool("draw", things=[{**door, "name": "Lost door", "points": at([20, 20], [21, 20])}])["problems"]), 1)
+        r = self.tool("draw", things=[{"name": "Fence", "does": "line", "points": at([8, 8], [13, 8])}])
+        self.assertEqual((r["problems"], r["problems_elsewhere"]), ([], 1))  # told once, when it was drawn
 
     def test_several_things_of_one_name_are_told_apart(self):
         square = lambda x: {"form": "points", "points": [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]}
