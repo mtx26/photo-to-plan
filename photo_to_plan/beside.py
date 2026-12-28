@@ -9,6 +9,7 @@ from . import photos, share
 
 SKY, WIDE = (214, 228, 238), 480  # the colour of what has none, and pixels across
 CLOSE = .1  # metres before the lens, where faces are cut
+FINE = 2  # places tested across each pixel, and down it: a wire is thinner than one
 
 
 PLANS = 2  # that each process keeps ready: the plan, and a copy where something is tried
@@ -65,7 +66,7 @@ def _sides(eye, box):
 def _ready(o):
     """The faces of a thing by colour, and the corners of the box that holds them: worked out once, it does not change."""
     if "ready" not in o:
-        faces = [([int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1) < 1, [[tuple(p) for p in tri] for tri in q["triangles"]]) for q in o.get("painted", [o])]
+        faces = [([int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1), [[tuple(p) for p in tri] for tri in q["triangles"]]) for q in o.get("painted", [o])]
         P = {p for *_, T in faces for tri in T for p in tri}
         ends = [(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)] if P else []
         o["ready"] = faces, [(x, y, z) for x in ends[0] for y in ends[1] for z in ends[2]] if P else []
@@ -75,9 +76,10 @@ def _ready(o):
 def seen(parts, eye, box):
     """This part of the photo ([left, top, wide, high]) as the 3D: its size, its pixels in RGB, and how many of them each thing has."""
     left, top, wide, high = box
-    W, H = WIDE, max(1, round(WIDE * high / wide))
+    W, H = FINE * WIDE, FINE * max(1, round(WIDE * high / wide))
     k = W / wide
-    depth, colour, whose = [0.0] * (W * H), [SKY] * (W * H), [None] * (W * H)
+    # what is seen through is kept apart, the nearest of it: what it leaves of what is behind is worked out at the end
+    plain, glass = (([0.0] * (W * H), [SKY] * (W * H), [None] * (W * H)) for _ in range(2))
     known, sides = {}, _sides(eye, box)
 
     def on(p):  # its place in the picture, the inverse of how far it is, which goes evenly across a face, and how far
@@ -94,7 +96,8 @@ def seen(parts, eye, box):
         if all(p[0] is not None for p in B) and (max(p[0] for p in B) < -W or min(p[0] for p in B) > 2 * W or max(p[1] for p in B) < -H or min(p[1] for p in B) > 2 * H):
             continue
         id = o["told"].get("id")
-        for fill, glass, T in faces:
+        for fill, thin, T in faces:
+            depth, colour, whose = glass if thin < 1 else plain
             for P in T:
                 Q = [known.get(p) or on(p) for p in P]
                 ahead = [q[3] for q in Q]
@@ -116,7 +119,7 @@ def seen(parts, eye, box):
                 n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
                 size = math.hypot(*n) or 1
                 lit = .62 + .38 * abs(.35 * n[0] + .5 * n[1] + .8 * n[2]) / size
-                shade = tuple(min(255, int(c * lit)) for c in fill)
+                shade = (*(min(255, int(c * lit)) for c in fill), thin)
                 for a, b, c in ((Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)):
                     area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
                     if abs(area) < 1e-9:
@@ -131,13 +134,33 @@ def seen(parts, eye, box):
                         x0, x1 = max(0, math.ceil(min(X) - .5)), min(W, math.ceil(max(X) - .5))
                         near = a[2] + across * (x0 + .5 - a[0]) + down * (at - a[1])
                         for i in range(y * W + x0, y * W + x1):
-                            if near > depth[i] and not (glass and (i + y) % 2):  # through glass and mesh, every other pixel
+                            if near > depth[i]:
                                 depth[i], colour[i], whose[i] = near, shade, id
                             near += across
     count = {}
+    (far, colour, whose), (near, tint, over) = plain, glass
+    for i, id in enumerate(over):
+        if id is not None and near[i] <= far[i]:
+            over[i] = None
+
+    def edge(L, i):  # where one thing ends and the next begins
+        return i % W and L[i - 1] != L[i] or i >= W and L[i - W] != L[i]
+
+    out = []
     for i, id in enumerate(whose):
+        c = colour[i][:3]
         if id is not None:
             count[id] = count.get(id, 0) + 1
-        if i % W and whose[i - 1] != id or i >= W and whose[i - W] != id:  # where one thing ends and the next begins
-            colour[i] = tuple(c * 6 // 10 for c in colour[i])
-    return (W, H), bytes(v for c in colour for v in c), count
+        if edge(whose, i):
+            c = [v * 6 // 10 for v in c]
+        if over[i] is not None:
+            count[over[i]] = count.get(over[i], 0) + 1
+            *g, thin = tint[i]
+            c = [int(thin * a + (1 - thin) * b) for a, b in zip(g, c)]
+        if edge(over, i):
+            c = [v * 6 // 10 for v in c]
+        out.append(c)
+    w, h, n = W // FINE, H // FINE, FINE * FINE
+    square = [y * W + x for y in range(FINE) for x in range(FINE)]
+    data = bytes(sum(out[y * FINE * W + x * FINE + d][k] for d in square) // n for y in range(h) for x in range(w) for k in range(3))
+    return (w, h), data, {i: max(1, v // n) for i, v in count.items()}
