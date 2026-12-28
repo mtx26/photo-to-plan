@@ -228,6 +228,15 @@ class AiTest(unittest.TestCase):
         r = self.tool("known")
         self.assertEqual((len(r["marks"]), r["sizes"]), (3, []))
 
+    def test_what_adjust_worked_out_is_no_news_when_it_is_given_back(self):
+        self.scene()
+        self.tool("adjust")
+        m = next(m for m in net.load(self.file)["marks"] if m["id"] == "s1")
+        self.assertEqual(self.tool("known", marks=[{"mark": "s1", "plan": [round(m["x"], 2), round(m["y"], 2)]}])["worked_out_by_adjust"], ["s1"])
+        self.tool("known", marks=[{"mark": "s1", "remove": True}])
+        self.assertNotIn("worked_out_by_adjust", self.tool("known", marks=[{"mark": "s1", "plan": [round(m["x"] + .1, 2), round(m["y"], 2)]}]))
+        self.assertIn("Yard: 3 points", self.tool("draw", things=[{"name": "Yard", "does": "ground", "points": [{"plan": [1, 1]}, {"plan": [2, 2]}]}])[1])
+
     def test_the_base_shows_before_anything_is_adjusted_and_the_ground_may_slope(self):
         self.scene()
         self.assertIn("not level", self.tool("base", level=False)["ground"])

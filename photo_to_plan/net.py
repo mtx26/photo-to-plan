@@ -4,6 +4,7 @@ The unknowns are where each photo was taken from, the lens of each device, and t
 the clicks, the marks known on the plan (an official outline, to its own precision), and what is known of the marks
 (how far apart, how tall, in line). Nothing drawn before is a support unless it is said to be one.
 """
+import itertools
 import json
 import math
 import multiprocessing
@@ -18,7 +19,7 @@ from . import site as sitefile
 from .camera import Camera
 
 POSE = ("x", "y", "height_m", "yaw_deg", "pitch_deg", "roll_deg")
-KINDS = ("apart", "tall", "line", "square", "camera")
+KINDS = ("apart", "tall", "level", "line", "square", "camera")
 AT = ("top", "side")  # a click on the top of a mark, or one that only tells left from right: its foot is hidden
 MANY = 10  # photos: fewer are adjusted before other processes have started
 CLOSE = 2  # margins: past this a gap counts for its size, no longer for its square
@@ -359,6 +360,8 @@ class Net:
             d = math.hypot(dx, dy) or 1e-9
             dx, dy = dx / d / w, dy / d / w
             return [((d - t["metres"]) / w, {a: dx, a + 1: dy, b: -dx, b + 1: -dy})]
+        if t["kind"] == "level":  # as high as each other, nobody knows how high
+            return [((x[j + 2] - x[i + 2]) / w, {j + 2: 1 / w, i + 2: -1 / w}) for i, j in zip(J, J[1:])]
         if t["kind"] == "tall":  # from the foot to the top; of no known size: all as tall
             tall = [x[j + 3] - x[j + 2] for j in J]
             if "metres" in t:
@@ -668,11 +671,30 @@ def _crossed(sights, flat=False):
     return q if all(math.dist(q[:2], (e.x, e.y)) < FAR for e, _ in sights) else None
 
 
+def _rectangles(ties):
+    """The rectangles that right angles or real sizes tell, their corners in turn: three right angles are enough."""
+    size = {frozenset(t["marks"]): t["metres"] for t in ties if t["kind"] == "apart"}
+    right = {(frozenset((a, c)), b) for a, b, c in (t["marks"] for t in ties if t["kind"] == "square")}
+    for one, two in itertools.combinations(size, 2):
+        if len(b := one & two) == 1 and abs(math.hypot(size[one], size[two]) - size.get(one ^ two, math.inf)) < .001:
+            right.add((one ^ two, *b))
+    at = {}
+    for ends, b in right:
+        at.setdefault(b, []).append(ends)
+    for ends, b in right:
+        for a, c in itertools.permutations(ends):
+            for d in (d for more in at.get(c, []) if b in more for d in more - {b, a}):
+                if (frozenset((b, d)), a) in right or (frozenset((a, c)), d) in right:
+                    yield a, b, c, d
+
+
 def start(pics, marks, ties, s):
     """A first place for every photo and mark: from the marks known on the plan, one photo after the other, each giving
     places to the marks it sees. A photo that contradicts those placed before it is put aside, and tried once more when all
     the others hold the marks better. Returns the photos placed, the marks placed, the photos left and those put aside."""
     tall, by, at = _tall(marks, ties), {m["id"]: m for m in marks}, {}
+    flat = {tuple(L[k:] + L[:k]) for L in _rectangles(ties) for k in range(4)}
+    level = {k: t["marks"] for t in ties if t["kind"] == "level" for k in t["marks"]}
 
     def put(m, x, y):
         z = m.get("height_m", height_at(s.get("heights"), x, y))
@@ -690,6 +712,8 @@ def start(pics, marks, ties, s):
             eye = photos.eye(c)
             for p in c.get("marks", []):
                 m = by[p["mark"]]
+                if m.get("raised") and "height_m" not in m and (z := next((at[k][2] for k in level.get(m["id"], ()) if k in at), None)) is not None:
+                    m = {**m, "height_m": z}  # as high as one that has its place: one photo is enough
                 if m["id"] in at or p.get("at") or m.get("raised") and "height_m" not in m:
                     continue
                 if g := stands(eye, p["image"], m, s):
@@ -698,6 +722,9 @@ def start(pics, marks, ties, s):
             for how in (None, "top", "side"):  # a corner of a roof, or a post whose foot is hidden: two photos are needed
                 if m["id"] not in at and (q := _crossed([(Camera(c), p["image"]) for c in done if not _over(c) for p in c.get("marks", []) if p["mark"] == m["id"] and p.get("at") == how], how == "side")):
                     put({**m, "top": q[2]} if how == "top" else m if how else {**m, "z": q[2]}, *q[:2])
+        for a, b, c, d in flat:  # the corner nobody sees
+            if d in by and d not in at and {a, b, c} <= at.keys():
+                put(by[d], *(at[a][k] + at[c][k] - at[b][k] for k in (0, 1)))
         for t in ties:  # a fixed camera laid from its image shows where to look for it in the others
             if t["kind"] == "camera" and t["marks"][0] not in at and (c := next((c for c in done if c["id"] == t["photo"]), None)):
                 put({**by[t["marks"][0]], "top": c["height_m"]}, c["x"], c["y"])
@@ -1409,7 +1436,7 @@ def uneven(g, i, j):
 
 def stands(eye, uv, m, s):
     """Where on the ground a mark clicked in a photo stands: [x, y, height], or None when it is too far or in the sky."""
-    z = m.get("height_m", 0)
+    z = m.get("height_m", height_at(s.get("heights"), eye.x, eye.y))
     for _ in range(8 if s.get("heights") and "height_m" not in m else 1):  # the ground is as high as where the sight meets it
         if not (g := eye.ground(*uv, z)) or g[2] >= FAR:
             return None
@@ -1458,7 +1485,7 @@ def errors(kept, P=()):
         elif (t["kind"] == "camera") != isinstance(t.get("photo"), str) or t["kind"] == "camera" and len(t["marks"]) != 1:
             out.append(f"{w}: a camera is one mark, and the photo it took")
         elif t["kind"] != "camera" and (t["kind"] == "apart" and (len(t["marks"]) != 2 or "metres" not in t) or t["kind"] == "line" and len(t["marks"]) < 3 or t["kind"] == "square" and len(t["marks"]) != 3 or len(t["marks"]) < (1 if "metres" in t else 2)):
-            out.append(f"{w}: two marks and metres apart, three marks in line or at a right angle, or two as tall as each other")
+            out.append(f"{w}: two marks and metres apart, three marks in line or at a right angle, or two as tall or as high as each other")
     out += [f"{c['name']}: the mark {p['mark']} does not exist" for c in P for p in c.get("marks", []) if p["mark"] not in seen]
     return list(dict.fromkeys(out))
 

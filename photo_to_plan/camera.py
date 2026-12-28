@@ -72,11 +72,10 @@ class Camera:
         return self.project(x, y, self.height + d[2] / (math.hypot(d[0], d[1]) or 1e-9) * math.hypot(x - self.x, y - self.y))
 
     def ground(self, u, v, z=0):
-        """Point of the site seen at a pixel, at height z: (x, y, distance in metres), or None at or above the horizon."""
+        """Point of the site seen at a pixel, at height z: (x, y, distance in metres), or None when the sight does not meet it: at or above the horizon, for what is lower than the eye."""
         d = self._sight(u, v)
-        if d[2] >= 0:
+        if not d[2] or (t := (z - self.height) / d[2]) <= 0:
             return None
-        t = (z - self.height) / d[2]
         return self.x + t * d[0], self.y + t * d[1], t * math.hypot(d[0], d[1])
 
     def place(self, u, v, most, spread=0):
