@@ -1376,7 +1376,7 @@ async function load3() { // one at a time: a plan that changes all the time is a
   finally { if (n === S3.asked) { S3.loading = null; wait3(); if (mode === "solid") panel(); if (S3.again) load3() } }
 }
 function wait3() { // nothing to see yet, or no more: what is waited for, or what went wrong
-  const bare = !S3.data || !S3.g; $("wait3").hidden = mode !== "solid" || !bare; $("wait3").innerHTML = S3.wrong && !S3.loading ? `<p>${esc(S3.wrong)}</p><button id="again3">${t("again3")}</button>` : `<p>${t("load3")}</p>`;
+  const bare = !S3.data || !S3.g; $("wait3").hidden = mode !== "solid" || !bare; $("wait3").innerHTML = S3.wrong && S3.loading == null ? `<p>${esc(S3.wrong)}</p><button id="again3">${t("again3")}</button>` : `<p>${t("load3")}</p>`;
 }
 $("wait3").onclick = ev => { if (ev.target.id === "again3") load3() };
 function whole3() { // all of it in sight, seen from where it is

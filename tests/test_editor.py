@@ -111,13 +111,14 @@ class EditorTest(unittest.TestCase):
             until("S3.data")
             self.assertLessEqual(b.run("asks"), 3)
             b.run("clearInterval(busy3)")
-            until("!S3.loading")
+            until("S3.loading == null")
             for answer, said in (("new Response('', { status: 502, statusText: 'Bad Gateway' })", "502"), ("null.nothing", "")):
                 b.run(f"window.fetch = async (u, o) => {{ if (String(u).startsWith('/api/solid.glb')) return {answer}; return real(u, o) }}; S3.data = null; load3()")
+                self.assertFalse(b.run("!!$('again3')"))  # what went wrong before is not said while it is tried again
                 until("$('again3')")
                 self.assertIn(said, b.run("$('wait3').textContent"))
                 b.run("window.fetch = real; $('again3').click()")
-                until("S3.data && !S3.wrong")
+                until("S3.data && S3.loading == null")
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_only_what_an_ai_does_from_now_on_is_followed_and_a_screen_that_was_chosen_stays(self):
