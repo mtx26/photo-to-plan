@@ -255,6 +255,7 @@ flowchart LR
 - **Heights are told above the middle of the ground under a thing.** The ground is a survey when there is one, else it goes through the marks that stand on it. A mark far off all its neighbours is left out, and what is known beyond a stone wall counts little, since a wall may hold the ground.
 - **What is kept is what was clicked**, in `site.photos/solids.json`: when the photos are adjusted again, the heights follow. The site file, and what footprint-map reads, do not change.
 - **One file for all** (`model.glb`): the page draws the very GLB it lets one download, so that both show the same. In metres, `y` up; each thing is a node with its name, and its height, margin and state in `extras`.
+- **It follows weak machines.** The next picture is asked for only when the graphics card is done with the last one, and that time is the measure: past 50 ms twice in a row while it moves, it draws fewer pixels, without strokes, soft shadows nor names, and again until it follows. It is sharp again once it stops. Dragging the 2D plan only moves its frame.
 - **No 3D library.** The page needs flat shapes, their edges and no perspective: about a hundred lines of WebGL 2. three.js (MIT, well kept, about one release a month or two) would add several hundred kilobytes to a page that is one file, and updates to follow, for what is not used here. To be weighed again if shadows, textures or a loader of others' files are ever needed.
 
 ### Tools for an AI, shown live
