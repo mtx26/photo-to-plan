@@ -129,6 +129,7 @@ def _when(t):
 class Handler(BaseHTTPRequestHandler):
     path_of_site = None
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
+    acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
     files = None  # the only folder an AI that calls from elsewhere can read
     workers = 1  # processes that share a long calculation
     proposed = None  # the images last proposed for each camera of Frigate
@@ -602,8 +603,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, PAGE.read_bytes(), "text/html")
         elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
             try:
-                after = int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("after", ["0"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "looks": [n for n in self.looks if n["n"] > after]})
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                after, acted = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0])
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None)})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
         elif self.path.startswith(("/api/shot.svg", "/api/pair.svg")):
@@ -855,7 +857,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
 def remote(local, host, port, tokens, files, within=60, cameras=False):

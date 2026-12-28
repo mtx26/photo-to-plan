@@ -165,7 +165,7 @@ def answer(h, b):
                 asked = {k: v for k, v in asked.items() if v is not None}
             if e := _wrong(asked, TOOLS[p["name"]]["inputSchema"], p["name"]):
                 raise ValueError(e)
-            out = h.timely(p["name"], asked, lambda: _done(h, p["name"], asked))
+            out = h.timely(p["name"], asked, lambda: _noted(h, p["name"], asked))
             r = {"content": [{"type": "text", "text": json.dumps(o, ensure_ascii=False)} if o.get("type") != "image" else o for o in out]}
         except (ArithmeticError, AttributeError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError) as e:  # told to the AI, which can set it right
             said = f"missing: {e}" if isinstance(e, KeyError) else str(e) or type(e).__name__
@@ -173,6 +173,28 @@ def answer(h, b):
     else:
         return {"jsonrpc": "2.0", "id": b["id"], "error": {"code": -32601, "message": f"no {ask} {p.get('name', '')}"}}
     return {"jsonrpc": "2.0", "id": b["id"], "result": r}
+
+
+SAID = ("kept", "why", "known_contradicted", "lens_looks", "known_moved", "put_aside", "odd", "sure", "to_confirm", "gaps", "erased", "from")  # of an answer: why the work goes as it does
+
+
+def _noted(h, name, b):
+    """A tool at work, told to who follows (`/api/live`): what it is about and, once done, how long it took and what came of it."""
+    about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict))] for k in ("photo", "mark", "name", "camera") if (v := o.get(k))))
+    now, came = {"tool": name, "since": time.time(), **({"about": about[:12]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
+    h.doing.append(now)
+    try:
+        out = _done(h, name, b)
+        came = {k: out[0][k] for k in SAID if k in out[0]}
+        return out
+    except (ArithmeticError, AttributeError, LookupError, OSError, StopIteration, TypeError, ValueError) as e:
+        came = {"error": str(e) or type(e).__name__}
+        raise
+    finally:
+        h.doing.remove(now)
+        t = time.time()
+        h.acts.append({"t": max(t, h.acts[-1]["t"] + 1e-4) if h.acts else t, "took_s": round(t - now["since"], 1), **{k: v for k, v in now.items() if k != "since"}, **came})
+        del h.acts[:-STEPS * 20]
 
 
 # --- what is kept before each change, to go back to it

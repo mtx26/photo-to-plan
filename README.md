@@ -20,7 +20,7 @@ An AI can do the work with the same tools, while you watch it live on the page.
 Python 3.11 or later:
 
 ```sh
-pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.6.0"
+pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.7.0"
 photo-to-plan edit my-place.json       # then open http://127.0.0.1:8377
 ```
 
@@ -28,7 +28,7 @@ Or with Docker, on Linux. The page answers its own machine only, hence the host 
 
 ```sh
 docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/plan:/data" \
-  ghcr.io/mtx26/photo-to-plan:0.6.0 edit /data/my-place.json
+  ghcr.io/mtx26/photo-to-plan:0.7.0 edit /data/my-place.json
 ```
 
 To look around first, open a copy of the invented example, [`examples/site.json`](examples/site.json).
@@ -64,6 +64,8 @@ claude mcp add --transport http photo-to-plan http://127.0.0.1:8377/mcp
 ```
 
 Give it your photos and what you know for certain, and keep the page open: it shows the photo being looked at, each click, and the plan moving into place.
+
+To follow the work without a hand on it, on a phone for example, `photo-to-plan follow my-place-work` serves a page to look at only, at `http://127.0.0.1:8379`: what the AI looks at, clicks, places, corrects and gives up, live or gone back to. See [following the work](docs/design.md#following-the-work).
 
 For an AI on another machine, open a second address that gives the tools only, to a caller that holds a token, on the files of one folder:
 
