@@ -1010,22 +1010,6 @@ class AiTest(unittest.TestCase):
         self.tool("erase", back_to=int(r["undo"].split()[-1]))
         self.assertEqual(list(got()["site"]["things"]), ["frog", "toad"])
 
-    def test_an_ai_asks_for_a_model_that_another_makes(self):
-        self.scene()
-        live = lambda: json.loads(self.call("GET", "/api/live")[1])["wanted"]
-        for args, said in (({}, "say in about"), ({"name": "a frog", "about": "a frog"}, "letters, digits"), ({"name": "bench", "about": "a bench"}, "already in the catalogue"), ({"about": "a frog", "photo": "nowhere"}, "nowhere"), ({"remove": True}, "nobody asked")):
-            self.assertIn(said, self.tool("make_model", **{"name": "frog", "ask": True, "who": "garden", **args})[1])
-        self.assertEqual(live(), {})
-        r = self.tool("make_model", name="frog", ask=True, who="garden", about="a stone frog, 0.4 m wide", photo="south", centre=[900, 700], wide=400)
-        self.assertEqual((r["wanted"], "undo" in r), ("frog", False))  # the plan did not change
-        self.assertEqual(live(), {"frog": {"who": "garden", "about": "a stone frog, 0.4 m wide", "photo": "south", "centre": [900, 700], "wide": 400}})
-        self.assertEqual((self.tool("models")["wanted"], self.tool("status")["models_wanted"]), (live(), ["frog"]))
-        self.assertTrue([a for a in self.srv.RequestHandlerClass.acts if a["tool"] == "make_model"][-1]["asked"])
-        self.tool("make_model", name="toad", ask=True, who="garden", about="a toad")
-        self.assertEqual(self.tool("make_model", name="toad", ask=True, remove=True, who="garden")["wanted"], ["frog"])
-        self.assertEqual(self.tool("make_model", name="frog", who="garden", parts=[{"ball": [.4, .4, .3]}])["was_wanted_by"], "garden")
-        self.assertEqual((live(), "wanted" in self.tool("models")), ({}, False))
-
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]
         cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}

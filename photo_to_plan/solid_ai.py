@@ -27,7 +27,7 @@ TOOLS = {
                         look=_with(text, f"What it is mostly made of: {', '.join(sitefile.MADE)}"),
                         parts=_with({"type": "array", "items": {"type": "object"}, "maxItems": 64}, "All its parts, in place of those it had. Each holds one of: " + "; ".join(f"{k}: {v}" for k, v in things.SHAPES.items()) + ". And can hold: at [x, y, z], the middle of its foot; turn [around x, around y, around z] in degrees; look, a material or a colour as #c04040; sides, of what is round; repeat {n, step [x, y, z], turn, about [x, y], size}; mirror x, y or xy, the same on the other side; above false, left out of the plan seen from above"),
                         change=_list("Some of its parts only: what is given replaces what the part held, null takes it off", ["part", "to"], part={"type": "integer", "minimum": 1}, to={"type": "object"}), add={"type": "array", "items": {"type": "object"}, "description": "Parts to add at the end"}, drop={"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the parts to take off, as they were before this call"},
-                        photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), ask=_with(yes, "Asks the AI that makes the models for this one, instead of making it: say in about what it is, its size in metres and its front, and give photo, centre and wide where it is seen best. It is `wanted` (models) until it is made"), remove=_with(yes, "Takes it out of the catalogue of this plan; with ask, it is no longer wanted")),
+                        photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it out of the catalogue of this plan")),
     "heights": _tool("For the plan in 3D, once it is drawn: which things have a height, which are doubtful and why, which have none, and pictures of the most useful ones to do now: each thing in the two placed photos that tell its height best, already framed, in one picture with a `view` number. Orange: its outline on the ground, and a gauge in metres. Then click with raise in these pictures. With `things`, shows those, with the 3D found drawn over the photos (pink).", (),
                      things=_with(texts, "Names of things drawn; without it, the most useful to do"), photos=_with(texts, "With things: the photos to look in, instead of the best two")),
     "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
@@ -402,7 +402,6 @@ def catalogued(site, name):
 
 
 def _models(h, b):
-    from . import ai
     s = _site(h)
     L = {**things.THINGS, **s.get("things", {})}
     if wrong := [n for n in b.get("names", []) if n not in L]:
@@ -412,8 +411,6 @@ def _models(h, b):
         raise ValueError("twelve names at most in one call, or none for the whole catalogue")
     told = [{"name": n, "is": L[n].get("about") or L[n].get("en", n), "usual_size_m": usual(L[n]), **({"of_this_plan": True} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
     out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around, its outline as large as the object; then raise its height: without one it shows on the plan, not in 3D"}
-    if not b.get("names") and (wanted := ai._wanted(h)):
-        out["wanted"] = wanted
     if Image is None:
         return [{**out, "pictures": PILLOW}]
     if not b.get("names"):
@@ -429,8 +426,6 @@ def _sides(s, n):
 def _make_model(h, b):
     from . import ai
     name = b["name"].strip()
-    if b.get("ask"):
-        return _ask_model(h, name, b)
     with h.lock:
         s = json.loads(json.dumps(_site(h)))
         own = s.setdefault("things", {})
@@ -466,40 +461,13 @@ def _make_model(h, b):
         if e := sitefile.errors(s):
             raise ValueError("; ".join([*e[:5], "nothing was kept"]))
         sitefile.save(h.path_of_site, s)
-        wanted = ai._wanted(h)
-        if asked := wanted.pop(name, None):
-            ai._wanted_kept(h, wanted)
-    out = {"model": name, "usual_size_m": usual(m), "parts": len(parts), "triangles": things.count(m), "of": things.MOST, **({"drawn_with_it": [e["name"] for e in users]} if users else {}), **({"was_wanted_by": asked["who"]} if asked else {}),
+    out = {"model": name, "usual_size_m": usual(m), "parts": len(parts), "triangles": things.count(m), "of": things.MOST, **({"drawn_with_it": [e["name"] for e in users]} if users else {}),
            "then": "compare with the photo, then make_model again with change, add or drop; once it looks like it, draw with thing " + name}
     if Image is None:
         return [{**out, "pictures": PILLOW}]
     beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") else []
     stood, over = placed(h, [e["id"] for e in users][:3])
     return [{**out, **{k: v for k, v in stood.items() if k != "then"}}, _sides(s, name), *beside, *over]
-
-
-def _ask_model(h, name, b):
-    from . import ai
-    with h.lock:
-        s, wanted = _site(h), ai._wanted(h)
-        if b.get("remove"):
-            if name not in wanted:
-                raise ValueError(f"nobody asked for {name}; wanted: {', '.join(wanted) or 'nothing'}")
-            del wanted[name]
-            ai._wanted_kept(h, wanted)
-            return [{"no_longer_wanted": name, "wanted": list(wanted)}]
-        if name in {**things.THINGS, **s.get("things", {})}:
-            raise ValueError(f"{name} is already in the catalogue: draw with thing {name}, or ask under another name")
-        if e := sitefile.errors({**s, "things": {name: {"en": name, "fr": name, "parts": [{"box": [1, 1, 1]}]}}}):
-            raise ValueError("; ".join([*e[:3], "nothing was asked"]))
-        if not (about := " ".join(b.get("about", "").split())[:600]):
-            raise ValueError("say in about what it is, its size in metres and its front; nothing was asked")
-        if name not in wanted and len(wanted) >= OWN:
-            raise ValueError(f"{OWN} models are wanted already; nothing was asked")
-        beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") else []  # first: a photo that is not there is refused
-        wanted[name] = {"who": h.who, "about": about, **{k: b[k] for k in ("photo", "centre", "wide") if k in b}}
-        ai._wanted_kept(h, wanted)
-    return [{"wanted": name, "then": f"draw its plain shape meanwhile; once models shows it, draw again with thing {name}"}, *beside]
 
 
 def placed(h, ids):
