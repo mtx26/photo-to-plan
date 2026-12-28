@@ -756,7 +756,17 @@ class AiTest(unittest.TestCase):
             self.assertEqual(saved(), was)
         self.assertIn("whole plan", self.tool("adjust", who="trees")[1])
         self.assertIn("give `who`", self.tool("erase", name="Near")[1])
-        self.assertIn("only an AI that has the whole plan", self.tool("zones", who="trees", set=[{"who": "trees", "whole": True}])[1])
+        give = lambda who, name, **zone: self.tool("zones", who=who, set=[{"who": name, **zone}])
+        self.assertIn("that is you", give("trees", "trees", whole=True)[1])
+        for zone in ({"whole": True}, {"zone": [[5, 5], [11, 5], [11, 8]]}):
+            self.assertIn("as large as yours, or smaller", give("trees", "pots", **zone)[1])
+        self.assertIn("outside your zone", give("trees", "chief", zone=[[1, 1], [2, 1], [2, 2]])[1])
+        self.assertEqual(set(give("trees", "pots", zone=[[0, 0], [10, 0], [10, 10], [0, 10]])["zones"]), {"trees", "pots"})  # as large as its own
+        self.assertIn("pots", give("trees", "pots", zone=[[1, 1], [5, 1], [5, 5], [1, 5]])["zones"])
+        give("chief", "hollow", zone=[[0, 0], [9, 0], [9, 9], [6, 9], [6, 3], [3, 3], [3, 9], [0, 9]])
+        self.assertIn("as large as yours", give("hollow", "x", zone=[[1, 8], [8, 8], [8, 1], [1, 1]])[1])  # its corners are in, not its sides
+        for name in ("pots", "hollow"):
+            give("chief", name, whole=True)
         self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": box(3, 3)}]))  # drawn by another, but in its zone
         self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1}])
         self.assertIn("erased", self.tool("erase", who="chief", name="Far"))

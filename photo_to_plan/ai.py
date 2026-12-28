@@ -56,7 +56,7 @@ START = """Photos in, an exact plan out. You recognise things; the program does 
 A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
 1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models: bench, statue, barbecue...), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. When none fits an object that matters, make_model makes one from what the photos show; else keep its plain shape.
 When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
-Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. An AI may be given a zone (zones): it changes all it wants in there, and nothing outside. One that has none has the whole plan, and is the only kind that adjusts, or says who works where.
+Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. An AI may be given a zone (zones): it changes all it wants in there, and nothing outside. One that has none has the whole plan, and is the only kind that adjusts. An AI gives others a zone as large as its own, or smaller.
 Pixels are those of the full photo, as the ruler of look shows them. Places are [x, y] in metres, y down the plan. Names, not identifiers. Do not guess: a wrong click harms more than a missing one."""
 
 
@@ -118,7 +118,7 @@ TOOLS = {
                     camera=_with(text, "Its name on the plan; for a new one, the name the program that reads the images gives it"), photo=_with(text, "Its image, an adjusted photo"), image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked"},
                     part=_with(four, "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"), range_m=_with(number, "How far it sees people, in metres"), anyway=_with(yes, "Keep it even so"), undo=_with(yes, "Back where it was before")),
     "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras. Names the cameras that are not fitted."),
-    "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones and who worked lately. An AI that has the whole plan gives each of the others its zone: there it can change everything, elsewhere nothing.", (),
+    "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones and who worked lately. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing. The one that has the whole plan gives any.", (),
                    set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"))),
     "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts plan, photos and marks as they were then; that can be taken back too.", (),
                    name=text, back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, everyone=_with(yes, "With back_to: undoes what the others changed since then too. Ask the person first"), steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
@@ -354,6 +354,13 @@ def _zoned(h):
     """{name of an AI: the outline it may change things in}."""
     p = Path(photos.folder(h.path_of_site), "zones.json")
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def _within(P, zone):
+    """Whether an outline is all in a zone, its sides too: a zone may have a hollow."""
+    ring = [*zone, zone[0]]
+    held = lambda x, y: inside(zone, x, y) or near(ring, x, y) < .05
+    return all(held(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for a, b in zip(P, P[1:] + P[:1]) for n in [min(500, max(1, math.ceil(math.dist(a, b) / .1)))] for i in range(n))
 
 
 def _outside_zone(was, files, zone):
@@ -1584,14 +1591,17 @@ def _export(h, _b):
 def _zones(h, b):
     zones = _zoned(h)
     if b.get("set"):
-        if h.who in zones:
-            raise ValueError(f"{h.who} has a zone: only an AI that has the whole plan says who works where")
+        mine, busy = zones.get(h.who), {a.get("who") for a in h.acts}
         for q in b["set"]:
             name = " ".join(q["who"].split())[:24]
             if bool(q.get("whole")) == ("zone" in q) or not name:
                 raise ValueError("each: who, and zone or whole")
             if name == h.who:
-                raise ValueError("that is you: who gives the zones keeps the whole plan")
+                raise ValueError("that is you: another AI gives you your zone; nothing was changed")
+            if mine and (q.get("whole") or not _within(q["zone"], mine)):
+                raise ValueError(f"{name}: a zone you give is as large as yours, or smaller, and all in it; nothing was changed")
+            if mine and (not _within(zones[name], mine) if name in zones else name in busy):  # it has more than you can give
+                raise ValueError(f"{name} works outside your zone: ask the AI that gave it its place; nothing was changed")
             zones.pop(name, None)
             if "zone" in q:
                 zones[name] = q["zone"]
