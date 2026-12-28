@@ -83,8 +83,8 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
   let laid = 0;
   function laying(look, from, turn, to) { const id = "u" + laid++; el("pattern", { id, href: "#t-" + look, patternTransform: `translate(${from}) rotate(${turn.toFixed(1)})` }, to); return `url(#${id})` } // a texture set along a side
   function dress(e, to) {
-    if (e.crown) e = { ...e, look: "logs", thing: null }; // its trunk
-    const P = e.points, f = `f-${e.look}`, d = "M" + P.map(p => p.map(v => +v.toFixed(3)).join(" ")).join("L") + (e.does === "line" ? "" : "z"), add = (c, more = {}, at = to) => el("path", { class: c, d, ...more }, at);
+    if (e.crown) e = { ...e, look: "logs", thing: null, colour: null }; // its trunk
+    const P = e.points, f = e.colour ? "c-" + e.colour.slice(1) : `f-${e.look}`, d = "M" + P.map(p => p.map(v => +v.toFixed(3)).join(" ")).join("L") + (e.does === "line" ? "" : "z"), add = (c, more = {}, at = to) => el("path", { class: c, d, ...more }, at);
     const big = P.map((p, i) => [p, P[(i + 1) % P.length]]).sort((a, b) => Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1]) - Math.hypot(a[1][0] - a[0][0], a[1][1] - a[0][1]))[0]; // its longest side: slabs and planks follow it
     const turn = Math.atan2(big[1][1] - big[0][1], big[1][0] - big[0][0]) * 180 / Math.PI, wide = Math.sqrt(area(P) / 2);
     const texture = look => { add("texture", { fill: laying(look, big[0], turn, to) }) };
@@ -204,7 +204,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
     const by = Math.min(.3, .08 + Math.sqrt(l * w) * .1), path = rings => rings.map(R => "M" + R.map(p => { const q = at(p); return `${mm(x + fit * q[0])} ${mm(y + fit * q[1])}` }).join("L") + "z").join("");
     el("path", { class: "shadow", d: path(seen.flatMap(q => q[3])), transform: `translate(${mm(.7 * by)} ${mm(by)})`, "stroke-width": 0 }, to);
     for (const [look, lit, edges, rings] of seen) {
-      const d = path(rings), paint = look?.[0] === "#" ? { style: `fill:${look};stroke:${look}` } : { class: look ? "f-" + look : f };
+      const d = path(rings), own = look?.match(/#\w{6}$/)?.[0], paint = own ? { style: `fill:${own};stroke:${own}` } : { class: look ? "f-" + look : f };
       el("path", { d, ...paint, "stroke-width": .008 }, to);
       if (look === "water") el("path", { d, class: "texture", fill: laying("water", [x, y], a, to) }, to);
       if (lit) el("path", { d, class: lit > 0 ? "lit" : "deep", "fill-opacity": mm(Math.abs(lit) * (lit > 0 ? .3 : .34)) }, to);
@@ -243,7 +243,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
   patterns(el("defs", {}, root));
   for (const e of E) dress(e, el("g", {}, root));
   for (const e of E) if (e.crown) dress({ ...e, ...e.crown, crown: null }, el("g", { class: "crown" }, root)); // the leaves of a tree whose trunk alone is on the ground, seen through
-  const style = Object.entries(look).filter(([, c]) => c[0] !== "none").map(([k, [fill]]) => `.f-${k}{fill:${fill};stroke:${fill}}`).join("") + Object.entries({ brick: "#c0937c", slats: "#7d858c", timber: "#c39a66", pane: "#8fa9b8", panel: "#5d6f82", frame: "#f0f0ec" }).map(([k, c]) => `.f-${k}{fill:${c};stroke:${c}}`).join("") + Object.entries(COVERS).map(([k, c]) => `.c-${k}{fill:${c};stroke:${c}}`).join("")
+  const style = Object.entries(look).filter(([, c]) => c[0] !== "none").map(([k, [fill]]) => `.f-${k}{fill:${fill};stroke:${fill}}`).join("") + Object.entries({ brick: "#c0937c", slats: "#7d858c", timber: "#c39a66", pane: "#8fa9b8", panel: "#5d6f82", frame: "#f0f0ec" }).map(([k, c]) => `.f-${k}{fill:${c};stroke:${c}}`).join("") + Object.entries(COVERS).map(([k, c]) => `.c-${k}{fill:${c};stroke:${c}}`).join("") + [...new Set(E.map(e => e.colour).filter(Boolean))].map(c => `.c-${c.slice(1)}{fill:${c};stroke:${c}}`).join("")
     + "#ground{stroke-linejoin:round;stroke-linecap:round}#ground .line{fill:none}.shadow{fill:#24302a;stroke:#24302a;opacity:.2}.f-bloom{fill:#e08aa4}.f-bloom2{fill:#f0c24e}.f-bloom3{fill:#a98ad0}.f-fruit{fill:#c23b3f}.f-building{stroke:#5b4a3a}"
     + ".lit{fill:#fff;stroke:none}.deep{fill:#24302a;stroke:none}.l-lit{fill:none;stroke:#fff}.l-deep{fill:none;stroke:#24302a}.panel{fill:#33465f;stroke:#c9d3df;stroke-opacity:.75}#ground .texture{stroke:none}.over{opacity:.72}.crown{opacity:.62}" + (fine ? "" : ".joint{stroke-width:.09}");
   const [x0, y0, x1, y1] = round([[0, 0], [W, H], ...E.flatMap(e => [...e.points, ...(e.crown?.points || [])])]).map((v, i) => i < 2 ? Math.max(-Math.max(W, H), Math.floor(v) - 1) : Math.min([W, H][i - 2] + Math.max(W, H), Math.ceil(v) + 1)), all = [x0, y0, x1 - x0, y1 - y0];

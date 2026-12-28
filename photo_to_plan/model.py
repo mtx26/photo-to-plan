@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 
 from . import things
+from .site import NEAREST
 from .shapes import THIN, boulders, dressed, growing, hooped, normal, stones, within
 from .walk import core, crosses, inside, near, outline, touches
 
@@ -172,6 +173,17 @@ def edges(faces):
 _painted = {}  # {(thing, part): (its faces, what they are drawn with)}: a change of the plan is seldom one of more than a few things
 
 
+def paint(look):
+    """A material, or one in a colour of its own ("leaves #2f3b2c"), or a coat of paint ("#c04040"): what it is made of, its colour, and that of its edges."""
+    made, _, own = look.rpartition("#")
+    return (made.strip() or "frame", "#" + own, "#" + "".join(f"{int(own[k:k + 2], 16) * 6 // 10:02x}" for k in (0, 2, 4))) if own != look else (look, *LOOK[look])
+
+
+def _coloured(F, look, colour):
+    """The faces of a thing that are of its main material, in the colour it was given."""
+    return [(k, f, f"{l} {colour}" if NEAREST.get(l, l) == look else l) for k, f, l in F] if colour else F
+
+
 def _gap(P, Q):
     """How far apart the boxes around two outlines are; less than nothing, how much they share."""
     return max(min(p[k] for p in A) - max(q[k] for q in B) for A, B in ((P, Q), (Q, P)) for k in (0, 1))
@@ -212,10 +224,10 @@ def parts(S, zone=None):
         # one level above what it covers, and no higher: the grounds side by side are level, and nothing shows between them
         laid.append((q, P, line, q["does"] == "ground" or q["id"] in lying, 1 + max((n for _, Q, other, _, n in laid if not other and _over(P, Q, line)), default=-1)))
     for q, P, line, lies, n in laid:
-        (fill, edge), lift = LOOK[q["look"]], .012 + .004 * min(n, 20)
+        (_, fill, edge), lift = paint(" ".join([q["look"], *([q["colour"]] if "colour" in q else [])])), .012 + .004 * min(n, 20)
         rings = stones(P) if q["look"] == "steps" and len(P) == 4 and not line else [P]
         look = q["look"] if rings[0] is P else "concrete"  # each stone is of one piece
-        same = [[*Q, Q[0]] for o, Q, other, there, _ in laid if o is not q and lies and there and not line and not other and rings[0] is P and o["look"] == q["look"] and _gap(P, Q) < SEAM]
+        same = [[*Q, Q[0]] for o, Q, other, there, _ in laid if o is not q and lies and there and not line and not other and rings[0] is P and (o["look"], o.get("colour")) == (q["look"], q.get("colour")) and _gap(P, Q) < SEAM]
         bare = lambda L: [l for l in L if not any(inside(Q[:-1], x, y) or near(Q, x, y) < SEAM for x, y in [[(l[0][k] + l[1][k]) / 2 for k in (0, 1)]] for Q in same)]  # no edge between two grounds of one material
         out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, "triangles": [] if line else [f for R in rings for f in land.laid(R, lift)], "lines": bare(seen([b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lies)])), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
     grown, water = {}, [known[q["id"]] for q in s["elements"] if q["look"] == "water"]
@@ -226,12 +238,13 @@ def parts(S, zone=None):
         if F:
             grown[q["id"]] = {"id": q["id"], "name": q["name"], "part": "", "does": q["does"], "form": "flat", "state": "flat", "margins_m": {}, "ground_m": 0}, F
     for t, F in [*((t, dressed(S, t)) for t in S.things if t["id"] in up), *grown.values()]:
+        F = _coloured(F, t.get("own_look") or E[t["id"]]["look"], E[t["id"]].get("colour"))
         had = _painted.get((t["id"], t["part"]))
         painted = had[1] if had and had[0] == F else []
-        for look, bark in [] if painted else dict.fromkeys((l, l == "wood" and k == "curve") for k, _, l in F):
-            L = [(k, f) for k, f, l in F if (l, l == "wood" and k == "curve") == (look, bark)]
-            fill, edge = LOOK.get(look) or (look, "#" + "".join(f"{int(look[k:k + 2], 16) * 6 // 10:02x}" for k in (1, 3, 5)))  # a colour of its own is a coat of paint
-            painted.append({"look": "bark" if bark else look if look in LOOK else "frame", "fill": fill, "edge": edge, "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+        for look, bark in [] if painted else dict.fromkeys((l, l[:4] == "wood" and k == "curve") for k, _, l in F):
+            L = [(k, f) for k, f, l in F if (l, l[:4] == "wood" and k == "curve") == (look, bark)]
+            made, fill, edge = paint(look)
+            painted.append({"look": "bark" if bark else made, "fill": fill, "edge": edge, "thin": THIN.get(made, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
         _painted[t["id"], t["part"]] = F, painted
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}

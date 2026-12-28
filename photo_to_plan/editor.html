@@ -266,7 +266,7 @@ function detailed(fine, live) {
 function planSvg(u, live, plain) {
   let [h, moved] = plain ? ["", []] : detailed(u < .075, live);
   const Z = live && area(); site.elements.map((e, i) => [e, i]).filter(([e]) => !Z || touches(corners(e.shape), Z, e.does === "line")).sort((a, b) => RANK[a[0].does] - RANK[b[0].does]).forEach(([e, i]) => {
-    const s = e.shape, [fill, edge] = LOOK[e.look], hid = e.look === "invisible", isLine = e.does === "line", on = sel?.part === "elements" && sel.i === i && live, seen = plain || moved[i] || hid;
+    const s = e.shape, [fill, edge] = e.colour ? [e.colour, e.colour] : LOOK[e.look], hid = e.look === "invisible", isLine = e.does === "line", on = sel?.part === "elements" && sel.i === i && live, seen = plain || moved[i] || hid;
     if (!live && (hid || !seen)) return;
     const thick = e.thickness_m ?? .1, w = isLine ? Math.max(thick, 3 * u, .1) : e.does === "enclosed" ? Math.max(thick, 2 * u) : Math.max(.04, 1.5 * u);
     const dash = hid || e.look === "mesh" && isLine || e.does === "covered" || e.does === "movable" ? ` stroke-dasharray="${Math.max(.25, 5 * u)} ${Math.max(.15, 3 * u)}"` : "";

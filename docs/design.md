@@ -21,7 +21,7 @@ One file describes a site, and it is the only one a person changes: the plan, dr
 |---|---|
 | `extent`, `background` | Size of the site in metres; `background` is where an image used to sit, read in older files and no longer used (see [photos](#photos-laid-on-the-plan)) |
 | `settings` | Any setting that differs from its default (`site.SETTINGS`) |
-| `elements` | What is drawn: what it does to someone walking (`does`), how it looks (`look`), what it is (`thing`), its shape, its corrections (`fix`), and for an enclosed space `home` (a building people live in, for a program that follows people), and `roof`: how it is drawn |
+| `elements` | What is drawn: what it does to someone walking (`does`), how it looks (`look`, and `colour`, as `#2f3b2c`, when that material has another one there), what it is (`thing`), its shape, its corrections (`fix`), and for an enclosed space `home` (a building people live in, for a program that follows people), and `roof`: how it is drawn |
 | `openings` | Doors and gates: a point and a width; each sets itself on the closest line |
 | `spaces` | A named point in each outdoor space (street, garden): the ground is split from them |
 | `cameras` | Position, direction, tilt, focal length, height, image size, range, the points clicked to fit them, `lens` (`cylinder` for a camera that draws its image on a cylinder), `along` (pixels clicked on something that lies along a line of the plan, with that line), `distortion` and the `lines` clicked along straight things to measure it (how much a wide lens bends the image towards its edges: 0 for none, negative for the usual barrel), `centre` (the pixel behind the middle of the lens, only for an image cropped to one side), and `frigate`: the name of the camera in Frigate when it is not the identifier |
@@ -250,7 +250,7 @@ A model is written in metres, at the usual size of the thing: `x` to its right, 
 |---|---|
 | `at` | `[x, y, z]`, where the middle of its foot goes |
 | `turn` | `[around x, around y, around z]` in degrees, done before `at` |
-| `look` | a material of the plan, or `brick`, `slats`, `timber`, `pane`, `frame`, or a colour as `#c04040`; without it, what the thing itself is made of |
+| `look` | a material of the plan, or `brick`, `slats`, `timber`, `pane`, `frame`, a colour as `#c04040`, or both, `leaves #2f3b2c`: the strokes of a material in that colour; without it, what the thing itself is made of |
 | `repeat` | `{n, step, turn, about, size}`: `n` in all, each moved by `step`, turned by `turn` degrees around `about` and `size` times as large as the one before; a list of them for a grid |
 | `mirror` | `x`, `y` or `xy`: the same again on the other side |
 | `above` | `false` leaves it out of the view from above: the hood that hides the grill |

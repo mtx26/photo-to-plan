@@ -1093,6 +1093,11 @@ class AiTest(unittest.TestCase):
         self.assertEqual(seat()["fix"], {"walk": "free", "see_through": True})
         self.tool("draw", things=[{"name": "Seat", "look": "wood"}])
         self.assertEqual(seat()["fix"], {"walk": "free", "see_through": True})
+        self.tool("draw", things=[{"name": "Seat", "colour": "#2f3b2c"}])
+        self.assertEqual(seat()["colour"], "#2f3b2c")
+        self.assertIn("colour of its material", self.tool("draw", things=[{"name": "Seat", "colour": "dark"}])[1])
+        self.tool("draw", things=[{"name": "Seat", "colour": "none"}])
+        self.assertNotIn("colour", seat())
         self.tool("draw", things=[{"name": "Seat", "walk": "none"}])
         self.assertEqual(seat()["fix"], {"see_through": True})
 
