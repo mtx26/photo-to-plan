@@ -19,6 +19,13 @@ TRIES = 12000  # of a fit: enough for what is checked here, one test keeps those
 
 
 class GroundTest(unittest.TestCase):
+    def test_what_hides_a_thing_does_not_wait_for_what_cameras_see(self):
+        quick = Ground(SITE, views=False)
+        self.assertFalse(hasattr(quick, "seen"))
+        c = SITE["cameras"][0]
+        for k in range(0, len(G.c), 97):
+            self.assertEqual((quick.standable(k), quick.hides(c, *G.xy(k))), (G.standable(k), G.hides(c, *G.xy(k))))
+
     def test_example_has_no_problem(self):
         self.assertEqual(G.problems, [])
 

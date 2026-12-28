@@ -245,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         """What to do next, the most useful first: clicks to look at again, marks to look for in photos that should show
         them, photos to take."""
         P, kept, site = self.sent(b)
-        g, most = Ground(site), b.get("most", 20)
+        g, most = Ground(site, views=False), b.get("most", 20)
         step, e, h = g.set["advice_step_m"], site["extent"], net.held(P, kept["marks"], kept["ties"], {**site.get("settings", {}), "heights": net.heights(self.path_of_site)})
         places = [(i * step, j * step) for i in range(int(e["width_m"] / step) + 1) for j in range(int(e["height_m"] / step) + 1)]
         found = net.suggest(h, g.hides)
@@ -264,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         before = self.version()
         P, kept, site = self.sent(b)
         c, old = next(c for c in P if c["id"] == b["photo"]), next((c for c in site["cameras"] if b["camera"] in (c["id"], c["name"], c.get("frigate"))), None)
-        r = fixed.place(P, kept, site, net.heights(self.path_of_site), c["id"], b.get("image") or old and old["image"], b.get("part"), Ground(site).hides)
+        r = fixed.place(P, kept, site, net.heights(self.path_of_site), c["id"], b.get("image") or old and old["image"], b.get("part"), Ground(site, views=False).hides)
         new, r["camera"], old = fixed.put(site, r["camera"], b["camera"], b.get("range_m"))
         if e := sitefile.errors(new):
             raise ValueError("; ".join(e))
