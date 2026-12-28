@@ -2,6 +2,7 @@ import json
 import math
 import os
 import pickle
+import re
 import shutil
 import struct
 import tempfile
@@ -12,7 +13,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, beside, editor, model, net, photos, shapes, share, solid
+from photo_to_plan import ai, beside, editor, model, net, photos, shapes, share, solid, things
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -414,6 +415,21 @@ class ToolsTest(unittest.TestCase):
         drawn = [any(data[3 * (y * W + x)] < beside.SKY[0] - 40 for y in range(H)) for x in range(W)]
         self.assertTrue(all(drawn[drawn.index(True):W - drawn[::-1].index(True)]))
 
+    def test_the_3d_beside_a_photo_has_the_strokes_of_the_page_and_the_edges_that_nothing_hides(self):
+        page = (Path(beside.__file__).parent / "editor.html").read_text(encoding="utf-8")
+        for look in json.loads(re.search(r"const MADE = (\[.*?\])", page)[1]):  # a material the page draws and that has no strokes here would look flat to an AI
+            found = {beside._made(look, (100, 120, 140), .5, (x, .37, z), (x, z), n, .001) for x in [i / 50 for i in range(60)] for z in (.02, .29) for n in ((0, -1, 0), (0, 0, 1))}
+            self.assertEqual(len(found) == 1, look == "frame", look)
+        eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
+        def wall(id, y, w, lines=()):
+            a, b, c, d = (-w, y, 1 - w), (w, y, 1 - w), (w, y, 1 + w), (-w, y, 1 + w)
+            return {"told": {"id": id}, "look": "frame", "fill": "#808080", "edge": "#000000", "triangles": [(a, b, c), (a, c, d)], "lines": lines}
+        across = [((-1, -4, 1), (1, -4, 1))]
+        dark = lambda *parts: (lambda r: (min(r[1][3 * (180 * 480 + 240) - 3 * 480 * 3::3 * 480][:6]), r[2]))(beside.seen(parts, eye, (0, 0, 2000, 1500)))
+        (bare, n), (lined, same), (hidden, _) = dark(wall("w", -4, 1)), dark(wall("w", -4, 1, across)), dark(wall("w", -4, 1, across), wall("before", -2, .3))
+        self.assertLess(lined, .7 * bare)
+        self.assertEqual((n, hidden), (same, bare))  # a line takes nothing from what is counted as seen
+
     def test_the_3d_beside_a_photo_is_the_same_from_several_processes(self):
         self.plan()
         S = solid.scene(self.file)
@@ -522,6 +538,18 @@ class ToolsTest(unittest.TestCase):
             S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], "flat", thing(BOX, "closed", more.get("look", "building"), height_m=2.5), **{k: v for k, v in more.items() if k == "glass"})
             self.assertEqual(min((shapes.THIN.get(k) for _, _, k in shapes.dressed(S, S.things[0])), key=str), thin)
 
+    def test_a_material_takes_a_colour_of_its_own(self):
+        self.assertEqual((model.paint("leaves #2f3b2c")[:2], model.paint("#c04040")[:2], model.paint("leaves")[1]), (("leaves", "#2f3b2c"), ("frame", "#c04040"), model.LOOK["leaves"][0]))
+        part = {"box": [1, 1, 1]}
+        wrong = lambda look: things.errors({"parts": [{**part, "look": look}]}, sitefile.MADE)
+        self.assertEqual([bool(wrong(k)) for k in ("leaves #2f3b2c", "#2f3b2c", "leaves", "leaves#2f3b2c", "hay #2f3b2c", "leaves #2f3b")], [False] * 3 + [True] * 3)
+        for does, clicks in (("closed", [("top", "south", 10, 11, 1.8)]), ("ground", [])):
+            e = {**thing(BOX, does, "leaves"), "colour": "#2f3b2c"}
+            self.assertEqual(sitefile.errors({**sitefile.EMPTY, "elements": [e]}), [])
+            painted = [q for o in model.parts(told(clicks, e=e)) if o["told"].get("id") == "t" for q in o.get("painted", [o]) if q["triangles"]]
+            self.assertEqual({(q["look"], q["fill"]) for q in painted}, {("leaves", "#2f3b2c")}, does)
+        self.assertTrue(sitefile.errors({**sitefile.EMPTY, "elements": [{**e, "colour": "green"}]}))
+
     def test_grounds_side_by_side_are_level_and_of_one_piece_when_of_one_material(self):
         S = told([], e=thing([[1, 1], [4, 1], [4, 4], [1, 4]], "ground", "grass"))
         lay = lambda i, look, *P: {**S.site["elements"][0], "id": i, "name": i, "look": look, "shape": {"form": "points", "points": [list(p) for p in P]}}
@@ -618,7 +646,7 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(t["ground_m"], -.6, places=2)
 
     def test_a_pond_has_stones_and_a_bed_has_plants_always_the_same(self):
-        for look, made in (("water", "stone"), ("earth", "leaves")):
+        for look, made in (("water", "concrete"), ("earth", "leaves")):  # each stone in one piece, without joints
             grown = lambda: [q for o in model.parts(told([], e=thing(BOX, "go_around", look))) for q in o.get("painted", [])]
             self.assertEqual([q["look"] for q in grown()], [made])
             self.assertEqual(grown(), grown())

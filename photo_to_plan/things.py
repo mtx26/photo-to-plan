@@ -32,12 +32,16 @@ def _once(work):
     return functools.wraps(work)(lambda model, *more: kept(json.dumps(model), more))
 
 
+def own_colour(v):
+    return isinstance(v, str) and len(v) == 7 and v[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in v[1:])
+
+
 @_once
 def errors(model, looks):
     """What is wrong with a model, in words that tell how to right it. looks: the materials it may name."""
     if not isinstance(model, dict) or set(model) - {"en", "fr", "about", "look", "parts"} or not all(isinstance(model.get(k, ""), str) for k in ("en", "fr", "about")):
         return ["a model holds parts, and can hold en, fr (its name), about and look"]
-    good = lambda v: isinstance(v, str) and (v in looks or len(v) == 7 and v[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in v[1:]))
+    good = lambda v: isinstance(v, str) and (v in looks or own_colour(v[-7:]) and (len(v) == 7 or v[:-8] in looks and v[-8] == " "))
     out = [] if model.get("look", looks[0]) in looks else [f"look, what it is mostly made of, is one of {', '.join(looks)}"]
     if not isinstance(model.get("parts"), list) or not 1 <= len(model["parts"]) <= 64:
         return [*out, "parts is a list of 1 to 64 shapes"]
@@ -60,7 +64,7 @@ def errors(model, looks):
         if p.get("sides", 8) not in range(2 if k == "bar" else 3, 25):
             out.append(f"{w}: sides is 3 to 24; 2 for a bar that is flat, as a blade of grass")
         if "look" in p and not good(p["look"]):
-            out.append(f"{w}: look is one of {', '.join(looks)}, or a colour as #c04040")
+            out.append(f"{w}: look is one of {', '.join(looks)}, a colour as #c04040, or both, a material in that colour: leaves #2f3b2c")
         if not _nums(p.get("at", [0, 0, 0]), 3) or not _nums(p.get("turn", [0, 0, 0]), 3, -360, 360):
             out.append(f"{w}: at is [x, y, z]; turn is [around x, around y, around z] in degrees")
         if p.get("mirror", "x") not in ("x", "y", "xy"):

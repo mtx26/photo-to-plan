@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -198,6 +199,12 @@ def _light(path, tag, wide):  # `tag`: made again when the photo changes
 
 def _solid(path, plan, zone):
     return model.glb(solid.scene(path, plan=plan), None, zone)
+
+
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), ConnectionError):  # who asked left before the answer: nothing is wrong here
+            super().handle_error(request, client_address)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1026,7 +1033,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {**trial.state(path), "frigate": frigate, "workers": workers, "trials": trial.found(path)}))
+    return Server(("127.0.0.1", port), type("H", (Handler,), {**trial.state(path), "frigate": frigate, "workers": workers, "trials": trial.found(path)}))
 
 
 def remote(local, host, port, tokens, files, within=50, cameras=False, calls=8):
@@ -1036,4 +1043,4 @@ def remote(local, host, port, tokens, files, within=50, cameras=False, calls=8):
         raise ValueError("a token of 20 characters or more is needed for each caller")
     if not files or not os.path.isdir(files):
         raise ValueError("the folder of the files the AI can read is needed (--files)")
-    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "counting": threading.Lock(), "pool": concurrent.futures.ThreadPoolExecutor(calls)}))
+    return Server((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "counting": threading.Lock(), "pool": concurrent.futures.ThreadPoolExecutor(calls)}))

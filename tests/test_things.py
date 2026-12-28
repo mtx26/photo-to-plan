@@ -153,12 +153,27 @@ class ThingsTest(unittest.TestCase):
         self.assertTrue(any("model stool" in m for m in sitefile.errors(wrong)))
         self.assertTrue(sitefile.errors({**S.site, "things": {"<b>": STOOL}}))
 
+    def test_a_trunk_keeps_the_model_it_was_given_under_its_crown(self):
+        crown = {"form": "ellipse", "x": 10, "y": 8, "length_m": 4, "width_m": 4, "angle_deg": 0}
+        S, F = standing("old", {**crown, "length_m": .4, "width_m": .4}, 3, {"old": {"parts": [{"box": [1, 1, 1], "look": "#a0c020"}]}}, crown=crown, look="leaves")
+        self.assertEqual({l for _, _, l in F}, {"#a0c020"})
+
+    def test_a_boulder_has_no_joints_and_a_round_wall_has(self):
+        looks = lambda p: {q["look"] for name in ["own"] for S, _ in [standing(name, {"form": "rectangle", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0}, 1, {name: {"parts": [p]}})] for o in model.parts(S) for q in o.get("painted", [])}
+        self.assertEqual(looks({"ball": [1, 1, 1], "look": "stone"}), {"concrete"})
+        self.assertEqual(looks({"lathe": [[.5, 0], [.5, 1]], "sides": 24, "look": "stone"}), {"stone"})
+
     def test_a_colour_of_its_own_is_painted(self):
         S, _ = standing("pot", {"form": "rectangle", "x": 9, "y": 8, "length_m": .4, "width_m": .4, "angle_deg": 0}, .45, {"pot": {"parts": [{"box": [1, 1, 1], "look": "#a0c020"}]}})
         q, = next(o["painted"] for o in model.parts(S) if "painted" in o)
         self.assertEqual((q["fill"], q["look"]), ("#a0c020", "frame"))
         self.assertTrue(re.fullmatch("#[0-9a-f]{6}", q["edge"]))
         json.dumps(things.views(S.site))
+
+    def test_a_ribbon_has_no_line_around_it_and_a_box_does(self):
+        lines = lambda p: model.edges([(k, f) for k, _, f in things.built({"parts": [p]})])
+        self.assertEqual(lines({"bar": [[0, 0, 0], [0, .1, .3], [0, .3, .4]], "r": .02, "sides": 2}), [])
+        self.assertEqual(len(lines({"box": [1, 1, 1]})), 12)
 
 
 if __name__ == "__main__":
