@@ -4,6 +4,7 @@ geometry and says how sure each place is. What it looks at, clicks and draws sho
 Pictures need Pillow; the rest of the program does not.
 """
 import base64
+import contextlib
 import difflib
 import functools
 import hashlib
@@ -22,7 +23,7 @@ from pathlib import Path
 from . import lens, net, photos, things
 from . import site as sitefile
 from .ground import Ground
-from .walk import outline
+from .walk import inside, near, outline
 
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -38,7 +39,9 @@ SHEET = 36  # images on one sheet
 SHEETS = 4  # sheets in one answer: a larger folder is looked at in parts
 GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
 STEPS = 100  # changes that can be taken back, the latest
+STARTED = time.time()  # nobody is taken for gone just because the program was started again
 READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights")  # these change nothing
+BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -54,6 +57,7 @@ START = """Photos in, an exact plan out. You recognise things; the program does 
 A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
 1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models: bench, statue, barbecue...), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. When none fits an object that matters, make_model makes one from what the photos show; else keep its plain shape.
 When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
+Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. Each AI has a zone (zones): it changes all it wants in there, and nothing outside, so that adjust, which moves everything, needs the whole plan. The first to come has the whole plan, or the zone it says; it gives the next ones a zone as large as its own, or smaller. To go on with the work of an AI that was stopped, give its name.
 Pixels are those of the full photo, as the ruler of look shows them. Places are [x, y] in metres, y down the plan. Names, not identifiers. Do not guess: a wrong click harms more than a missing one."""
 
 
@@ -115,8 +119,10 @@ TOOLS = {
                     camera=_with(text, "Its name on the plan; for a new one, the name the program that reads the images gives it"), photo=_with(text, "Its image, an adjusted photo"), image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked"},
                     part=_with(four, "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"), range_m=_with(number, "How far it sees people, in metres"), anyway=_with(yes, "Keep it even so"), undo=_with(yes, "Back where it was before")),
     "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras. Names the cameras that are not fitted."),
+    "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing. It can make its own smaller too.", (),
+                   set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"))),
     "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts plan, photos and marks as they were then; that can be taken back too.", (),
-                   name=text, back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
+                   name=text, back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, everyone=_with(yes, "With back_to: undoes what the others changed since then too. Ask the person first"), steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
 }
 # What to do about an error told by the rest of the program, by the words it holds.
 ADVICE = {"do not hold the photo": "click more: each photo needs three marks or more, not in line, that have a place or that other photos show too",
@@ -185,7 +191,7 @@ def shown(h, name, asked, does=()):
     with the part of each photo they show (`tiles`). Nobody follows it."""
     if name not in (*SHOWS, *does) and (name, asked) != ("erase", {"steps": True}) or "files" in asked:
         raise ValueError(f"the page does not show {name}")
-    h.quiet = []
+    h.quiet, h.who = [], "the page"
     out = _done(h, name, _asked(name, asked))
     return {"tiles": [{"photo": o["id"], "tile": o["tile"]} for o in h.quiet if "tile" in o], "told": [o for o in out if o.get("type") != "image"], "pictures": [f"data:{o['mimeType']};base64,{o['data']}" for o in out if o.get("type") == "image"]}
 
@@ -204,7 +210,8 @@ def answer(h, b):
     elif ask == "tools/call" and isinstance(p.get("name"), str) and p["name"] in TOOLS:
         try:
             asked = _asked(p["name"], p.get("arguments") or {})
-            out = h.timely(p["name"], asked, lambda: _noted(h, p["name"], asked))
+            h.who = " ".join(str(asked.pop("who", "")).split())[:24]
+            out = h.timely(p["name"], {**asked, "who": h.who}, lambda: _noted(h, p["name"], asked))
             r = {"content": [{"type": "text", "text": json.dumps(o, ensure_ascii=False)} if o.get("type") != "image" else o for o in out]}
         except (ArithmeticError, AttributeError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError) as e:  # told to the AI, which can set it right
             r = {"content": [{"type": "text", "text": _advised(e)}], "isError": True}
@@ -226,7 +233,7 @@ def _given(h, name, about, out, files):
         data = base64.b64decode(o["data"])
         with h.lock:
             n = max(int(time.time()), h.given[-1]["n"] + 1 if h.given else 0)
-            h.given.append({"n": n, "t": round(time.time(), 2), "tool": name, "about": [said["photo"]] if name == "look" and "photo" in said else about[:12], "size": Image.open(io.BytesIO(data)).size,
+            h.given.append({"n": n, "t": round(time.time(), 2), "tool": name, **({"who": h.who} if h.who else {}), "about": [said["photo"]] if name == "look" and "photo" in said else about[:12], "size": Image.open(io.BytesIO(data)).size,
                             "href": f"/api/{'best/given' if name == 'camera_image' or files else 'given'}/{n}", "data": data})
             del h.given[:-GIVEN]
 
@@ -248,7 +255,7 @@ def _shown_on_plan(name, b, out):
 def _noted(h, name, b):
     """A tool at work, told to who follows (`/api/live`): what it is about and, once done, how long it took and what came of it."""
     about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict)), *({"name": o} for o in b.get("things") or [] if isinstance(o, str))] for k in ("photo", "mark", "name", *(() if name == "draw" else ("thing",)), "camera") if (v := o.get(k))))
-    now, came = {"tool": name, "since": time.time(), **({"about": about[:12]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
+    now, came = {"tool": name, "since": time.time(), **({"who": h.who} if h.who else {}), **({"about": about[:12]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
     h.doing.append(now)
     try:
         out = _done(h, name, b)
@@ -270,7 +277,7 @@ def _noted(h, name, b):
 def _files(h):
     """The files that hold the work, each under the name it has in a step."""
     folder = Path(photos.folder(h.path_of_site))
-    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new"}
+    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name != "zones.json"}  # who works where is not a change of the plan
 
 
 def _same(a, b):
@@ -299,8 +306,19 @@ def _now(h):
 
 def _done(h, name, b):
     """A tool at work. When it changes something, what was there before is kept, and its answer says how to go back."""
-    if name in READS or b.get("steps"):
+    if name in READS or b.get("steps") or name == "zones" and not b.get("set"):
         return globals()["_" + name](h, b)
+    if h.quiet is None:  # what the person does on the page has no zone
+        with h.lock:
+            _place(h, name)
+    if _zoned(h).get(h.who) and name not in (*BRIEF, "add_photos") and not (name == "adjust" and b.get("tries")):
+        raise ValueError(f"{name} changes the whole plan, which is larger than the zone of {h.who}: ask an AI whose zone is the whole plan; nothing was changed")
+    with h.lock if name in BRIEF else contextlib.nullcontext():
+        return _kept(h, name, b)
+
+
+def _kept(h, name, b):
+    began = time.time()
     steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: p.read_bytes() if n.endswith(".json") else p.stat().st_mtime_ns for n, p in _files(h).items()}
     with h.lock:
         old = sorted(steps.glob("[0-9]*"))
@@ -309,11 +327,16 @@ def _done(h, name, b):
         (to / "site.photos").mkdir(parents=True)
         for k, p in _files(h).items():
             _same(p, to / k)
-        (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k))]), "when": time.time()}), encoding="utf-8")
+        (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k))]), "when": began, "who": h.who}), encoding="utf-8")
         before = stamp()
         mine, others = sitefile.WATCH[threading.get_ident()] = set(), set()
     try:
         out = globals()["_" + name](h, b)
+        if (zone := _zoned(h).get(h.who)) and name in BRIEF and (far := _outside_zone(to, _files(h), zone)):
+            for k in {k for k in {*before, *_files(h)} if k.endswith(".json") or k not in _files(h)}:  # all as it was: nobody wrote meanwhile
+                path = Path(h.path_of_site) if k == "site.json" else Path(photos.folder(h.path_of_site), k.split("/", 1)[1])
+                _same(to / k, path) if (to / k).exists() else path.unlink(missing_ok=True)
+            raise ValueError(f"outside the zone of {h.who}: {', '.join(far[:8])}. Nothing was changed; ask an AI whose zone holds it")
     finally:
         with h.lock:
             del sitefile.WATCH[threading.get_ident()]
@@ -321,10 +344,94 @@ def _done(h, name, b):
                 shutil.rmtree(to)
             else:
                 about, files = json.loads((to / "about.json").read_text(encoding="utf-8")), _files(h)
-                sitefile.write(str(to / "about.json"), json.dumps({**about, "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
+                (to / "mine.json").write_text(json.dumps(_own_steps(steps, to, began, before, stamp())), encoding="utf-8")
+                sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
             for p in [] if same else old[:1 - STEPS]:
                 shutil.rmtree(p, ignore_errors=True)
     return out if same else [{**out[0], "undo": f"erase, back_to {n}"}, *out[1:]]
+
+
+def _zoned(h):
+    """{name of an AI: the outline it may change things in, None for the whole plan}."""
+    p = Path(photos.folder(h.path_of_site), "zones.json")
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def _zones_kept(h, zones):
+    path = os.path.join(photos.folder(h.path_of_site), "zones.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    sitefile.write(path, json.dumps(zones))
+
+
+def _free(h, zones):
+    """The AIs that left, the largest zone first: nothing tells when one is stopped, only that it no longer calls. Then those that are there."""
+    last, busy = {a.get("who", ""): a["t"] for a in h.acts}, {a.get("who", "") for a in h.doing}
+    limit = 60 * {**sitefile.SETTINGS, **_site(h).get("settings", {})}["ai_away_min"]
+    gone = [w for w in zones if w not in busy and time.time() - max(last.get(w, 0), STARTED) > limit]
+    size = lambda P: math.inf if P is None else abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1])))
+    return sorted(gone, key=lambda w: -size(zones[w])), [w for w in zones if w not in gone and w != h.who]
+
+
+def _place(h, name):
+    """The zone of an AI that is to change something: its own, all the plan when it is alone, or that of one that left."""
+    zones = _zoned(h)
+    if h.who and h.who in zones:
+        return
+    gone, here = _free(h, zones)
+    if here and not h.who:
+        raise ValueError(f"{', '.join(here)} work on this plan, each in its zone: give `who`, your short name; nothing was changed")
+    if here and not gone:
+        raise ValueError(f"{', '.join(here)} work on this plan and {h.who} has no zone yet: ask one of them to give you one (zones, set). To go on with the work of one that was stopped, give its name as `who`. Nothing was changed; you can look at everything meanwhile")
+    if here:
+        zones[h.who] = zones.pop(gone[0])
+    elif h.who:
+        zones = {h.who: None}
+    if h.who:
+        _zones_kept(h, zones)
+
+
+def _within(P, zone):
+    """Whether an outline is all in a zone, its sides too: a zone may have a hollow. None is the whole plan."""
+    if zone is None or P is None:
+        return zone is None
+    ring = [*zone, zone[0]]
+    held = lambda x, y: inside(zone, x, y) or near(ring, x, y) < .05
+    return all(held(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for a, b in zip(P, P[1:] + P[:1]) for n in [min(500, max(1, math.ceil(math.dist(a, b) / .1)))] for i in range(n))
+
+
+def _outside_zone(was, files, zone):
+    """What changed and is not all in this zone, by name: things, marks, clicks of marks and heights, as they were and as they are."""
+    read = lambda d, k, none: json.loads(d.read_text(encoding="utf-8")) if d and d.exists() else none
+    both = lambda k, none: [read(was / k, k, none), read(files.get(k), k, none)]
+    S, M, P, H = (both(k, none) for k, none in (("site.json", sitefile.EMPTY), ("site.photos/marks.json", {"marks": [], "ties": []}), ("site.photos/photos.json", []), ("site.photos/solids.json", [])))
+    ring = [*zone, zone[0]]
+    held = lambda q: inside(zone, *q) or near(ring, *q) < .05
+    def spots(o):
+        return outline(o["shape"]) + (outline(o["crown"]) if "crown" in o else []) if "shape" in o else [(o["x"], o["y"])] if "x" in o else [o["plan"]] if "plan" in o else []
+    things = [{o["id"]: o for part in ("elements", "openings", "spaces", "cameras") for o in s.get(part, [])} for s in S]
+    marks = [{m["id"]: m for m in k["marks"]} for k in M]
+    out = [o.get("name", i) for a, z in (things, marks, reversed(things), reversed(marks)) for i, o in a.items() if o != z.get(i) and not all(map(held, spots(o)))]
+    far = lambda i: any(not all(map(held, spots(d[i]))) for d in (*things, *marks) if i in d)
+    out += [marks[1].get(i, {"name": i})["name"] for a, z in (M, M[::-1]) for t in a["ties"] if t not in z["ties"] for i in t["marks"] if far(i)]
+    clicks = [{(c["id"], json.dumps(p, sort_keys=True)): p["mark"] for c in L for p in [*c.get("marks", []), *c.get("unseen", [])]} for L in P]
+    out += [marks[1].get(i, {"name": i})["name"] for a, z in (clicks, clicks[::-1]) for k, i in a.items() if k not in z and far(i)]
+    out += [f"photo {c['name']}" for c in P[0] if c["id"] not in {c["id"] for c in P[1]}]
+    out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and far(o["id"])]
+    own = [s.get("things", {}) for s in S]
+    out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not all(map(held, spots(o)))]
+    return list(dict.fromkeys(out))
+
+
+def _own_steps(steps, to, began, before, after):
+    """What this change made of each file, from and to: without what other tools finished while it was at work."""
+    out, read = {}, lambda d, k: json.loads(d[k]) if k in d else None
+    for k in {k for k in {**before, **after} if k.endswith(".json") and before.get(k) != after.get(k)}:
+        was = read(before, k)
+        for d in sorted(steps.glob("[0-9]*")):
+            if d != to and (d / "mine.json").exists() and json.loads((d / "about.json").read_text(encoding="utf-8")).get("ended", 0) > began and (its := json.loads((d / "mine.json").read_text(encoding="utf-8")).get(k)):
+                was = sitefile.moved(was, *its, [])
+        out[k] = [was, read(after, k)]
+    return out
 
 
 def _state(path):
@@ -343,17 +450,17 @@ def _steps(h, most=12):
         if not (d / "about.json").exists():  # stopped while it was being kept
             continue
         about, n = json.loads((d / "about.json").read_text(encoding="utf-8")), int(d.name)
-        if out and out[-1]["before"].split()[0] == about["before"].split()[0]:
+        if out and out[-1]["before"].split()[0] == about["before"].split()[0] and out[-1].get("who", "") == about.get("who", ""):
             out[-1].update(step=n, and_to=out[-1].get("and_to", out[-1]["step"]))
         elif len(out) == most:
             break
         else:
             out.append({"step": n})
-        out[-1].update(before=about["before"], when=time.strftime("%m-%d %H:%M", time.localtime(about["when"])), was=d)
+        out[-1].update(**({"who": about["who"]} if about.get("who") else {}), before=about["before"], when=time.strftime("%m-%d %H:%M", time.localtime(about["when"])), was=d)
     return [{**o, "was": _state(str(o["was"] / "site.json"))} for o in out]
 
 
-def _back(h, n):
+def _back(h, n, everyone):
     d = Path(photos.folder(h.path_of_site), "steps", f"{n:06}")
     with h.lock:
         if not (d / "about.json").exists():
@@ -365,6 +472,13 @@ def _back(h, n):
             others |= {what for what in {**(left or {}), **here} if left is not None and left.get(what) != here.get(what)}
             about = json.loads((e / "about.json").read_text(encoding="utf-8")) if e and (e / "about.json").exists() else {}
             left, others = about.get("left"), others | set(about.get("others", []))
+        since = [(e, json.loads((e / "about.json").read_text(encoding="utf-8"))) for e in sorted(p for p in d.parent.glob("[0-9]*") if int(p.name) >= n) if (e / "about.json").exists()]
+        after = [(e, a) for e, a in since if (e / "mine.json").exists()]
+        who = sorted({a.get("who") or "an AI without a name" for _, a in after if a.get("who", "") != h.who})
+        if (who or others) and not everyone:
+            if any("left" in a and not (e / "mine.json").exists() for e, a in since):
+                raise ValueError("an older version kept some of these steps without telling whose they are: everyone goes back all the same, once the person agrees")
+            return _back_alone(h, n, [e for e, a in after if a.get("who", "") == h.who], [*who, *(["the page"] if others else [])])
         named = {f"site.photos/{c['id']}{end}" for c in photos.load(h.path_of_site) for end in ("", ".asis")}
         for k in kept:
             _same(d / k, Path(h.path_of_site) if k == "site.json" else Path(photos.folder(h.path_of_site), k.split("/", 1)[1]))
@@ -372,6 +486,46 @@ def _back(h, n):
             if k.endswith(".json") or k in named:  # another image was just sent by the page, which has not saved its list yet
                 live[k].unlink()
     return [{"back_to": n, "now": _state(h.path_of_site), **({"also_undone": f"someone else, on the page perhaps, had changed {', '.join(sorted(others))} since then: that is undone too. Tell the person, or take this back with `undo`"} if others else {})}]
+
+
+def _back_alone(h, n, steps, others):
+    """Only what this AI changed since step `n` is undone, the last first; what the others did stays."""
+    if not steps:
+        raise ValueError(f"since step {n} only others changed the plan ({', '.join(others)}): nothing of yours to undo. everyone undoes theirs, once the person agrees")
+    files, now, lost = _files(h), {}, []
+    for d in reversed(steps):
+        for k, (old, new) in json.loads((d / "mine.json").read_text(encoding="utf-8")).items():
+            if k not in now:
+                now[k] = json.loads(files[k].read_text(encoding="utf-8")) if k in files else None
+            now[k] = sitefile.moved(now[k], new, old, lost)
+    P0, L = photos.load(h.path_of_site), now.get("site.photos/photos.json")
+    P, M = P0 if L is None else L, now.get("site.photos/marks.json") or net.load(h.path_of_site)
+    if e := photos.errors(P) or net.errors(M, P) or ("site.json" in now and sitefile.errors(now["site.json"] or sitefile.EMPTY)) or solid_ai.solid.errors(now.get("site.photos/solids.json") or []):
+        raise ValueError(f"what the others did since rests on it ({'; '.join(e[:3])}): nothing was undone")
+    folder, was = Path(photos.folder(h.path_of_site)), {c["id"]: c for c in P0}
+    for c in P:  # its image goes with it: as it was before the first of these changes that touched it
+        if (old := was.pop(c["id"], None)) is None or old.get("was") != c.get("was") or old["image"] != c["image"]:
+            for end in ("", ".asis"):
+                kept = next((p for d in steps if (p := d / "site.photos" / (c["id"] + end)).exists()), None)
+                _same(kept, folder / (c["id"] + end)) if kept else (folder / (c["id"] + end)).unlink(missing_ok=True) if end else None
+    for k, v in now.items():
+        to = Path(h.path_of_site) if k == "site.json" else folder / k.split("/", 1)[1]
+        if v is None:
+            to.unlink(missing_ok=True)
+        elif k == "site.json":
+            sitefile.save(h.path_of_site, v)
+        elif k == "site.photos/photos.json":
+            photos.save(h.path_of_site, v)
+        elif k == "site.photos/marks.json":
+            net.save(h.path_of_site, v)
+        elif k == "site.photos/solids.json":
+            solid_ai.solid.save(h.path_of_site, v)
+        else:
+            sitefile.write(str(to), json.dumps(v))
+    for i in was:
+        for end in ("", ".asis"):
+            (folder / (i + end)).unlink(missing_ok=True)
+    return [{"back_to": n, "now": _state(h.path_of_site), "others_kept": f"{', '.join(others)} changed the plan since: that stays", **({"not_undone": lost, "why": "changed by someone else since"} if lost else {})}]
 
 
 # --- what the tools share
@@ -1336,7 +1490,7 @@ def _adjust(h, b):
     if "kept" not in r:
         return [{**bent, "kept": False, "why": f"all agree but for {odd['photo']}: look at it again", **odd, "then": "remove the wrong clicks, click them under the right names, adjust again"}]
     return [{**bent, "sure": r["sure"], "whole_plan_may_be_off_m": r["whole_m"], "sure_within_m": {**sitefile.SETTINGS, **_site(h).get("settings", {})}["mark_sure_m"], "margins": "+- is beside the other marks, where a distance on the plan counts; on the ground, add how far the whole plan may be off: status gives both. compare with a mark says what its margin comes from", "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),
-             "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": {name[k]: v for k, v in r["checks"].items()}} if r["checks"] else {}), **_told_only(net.load(h.path_of_site)["marks"]), **_very_near(h)}]
+             **({"changed_meanwhile": r["changed_meanwhile"]} if "changed_meanwhile" in r else {}), "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": {name[k]: v for k, v in r["checks"].items()}} if r["checks"] else {}), **_told_only(net.load(h.path_of_site)["marks"]), **_very_near(h)}]
 
 
 def _next(h, _b):
@@ -1470,13 +1624,31 @@ def _export(h, _b):
     return [{"not_fitted": [c["name"] for c in s["cameras"] if not sitefile.fitted(c)], "file": s}]
 
 
+def _zones(h, b):
+    zones = _zoned(h)
+    if b.get("set") and not h.who:
+        raise ValueError("give `who`, your short name, to share the plan")
+    for q in b.get("set", []):
+        name, zone = " ".join(q["who"].split())[:24], q.get("zone")
+        if bool(q.get("whole")) == ("zone" in q) or not name:
+            raise ValueError("each: who, and zone or whole; nothing was changed")
+        if not _within(zone, zones[h.who]):
+            raise ValueError(f"{name}: a zone you give is as large as yours, or smaller, and all in it; nothing was changed")
+        if name in zones and not _within(zones[name], zones[h.who]):
+            raise ValueError(f"{name} has more than your zone: it is not yours to change; nothing was changed")
+        zones[name] = zone
+    if b.get("set"):
+        _zones_kept(h, zones)
+    return [{"zones": {w: P or "the whole plan" for w, P in zones.items()}, "free": _free(h, zones)[0], "seconds_since_last_call": {a["who"]: round(time.time() - a["t"]) for a in h.acts if a.get("who")}}]
+
+
 def _erase(h, b):
     if not {"name", "back_to", "steps"} & set(b):
         raise ValueError("erase what? name, back_to or steps")
     if b.get("steps"):
         return [{"steps": _steps(h), "then": "back_to a step puts all as it was just before that change; from step to and_to, changes of the same kind"}]
     if "back_to" in b:
-        return _back(h, int(b["back_to"]))
+        return _back(h, int(b["back_to"]), b.get("everyone"))
     with h.lock:
         s, kept, P = _site(h), net.load(h.path_of_site), photos.load(h.path_of_site)
         if o := _drawn(s, b["name"]):
@@ -1500,4 +1672,6 @@ def _erase(h, b):
 from . import solid_ai  # noqa: E402  last: it is made of what is above
 
 TOOLS.update(solid_ai.TOOLS)
-_heights, _raise, _models, _make_model = solid_ai._heights, solid_ai._raise, solid_ai._models, solid_ai._make_model
+_heights, _raise, _models, _make_model =  solid_ai._heights, solid_ai._raise, solid_ai._models, solid_ai._make_model
+for _t in TOOLS.values():
+    _t["inputSchema"]["properties"]["who"] = _with(text, "Your short name, the same at each call")
