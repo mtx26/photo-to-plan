@@ -259,7 +259,7 @@ class Player(Handler):
                 slots.append((t, after, margin))
             film = json.dumps({"slots": slots, "end": r.end, "close": CLOSE, "speed": r.speed})
             self.reply(200, PAGE.read_text(encoding="utf-8").replace("</head>", SCRIPT.replace("FILM", film, 1) + "</head>", 1).encode(), "text/html")
-        elif m := re.fullmatch(r"/api/live\?after=(\d+)(?:&given=\d+)?", self.path):  # numbered from 2: the page takes 1 for "nothing yet"
+        elif m := re.fullmatch(r"/api/live\?after=(\d+)(?:&\w+=[\d.]+)*", self.path):  # numbered from 2: the page takes 1 for "nothing yet"
             looks = [{**e["look"], "n": n + 2} for n, e in so_far if e["type"] == "look" and n + 2 > int(m[1])]
             self.reply(200, {"version": state, "busy": False, "pillow": False, "looks": looks})
         elif self.path == "/api/frigate":

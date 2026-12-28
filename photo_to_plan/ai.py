@@ -175,14 +175,17 @@ def _advised(e):
 
 
 SHOWS = ("look", "above", "compare", "measure", "heights")  # what the page asks to see what an AI would: they change nothing, and read no file
+DOES = ("raise", "erase")  # what the person does on the page with the tool of the AI
 
 
-def shown(h, name, asked):
-    """A tool asked by the page itself, to look only: the answer and the very pictures an AI gets. Nobody follows it."""
-    if name not in SHOWS and (name, asked) != ("erase", {"steps": True}) or "files" in asked:
+def shown(h, name, asked, does=()):
+    """A tool asked by the page itself, to look only unless it is one of `does`: the answer and the very pictures an AI gets,
+    with the part of each photo they show (`tiles`). Nobody follows it."""
+    if name not in (*SHOWS, *does) and (name, asked) != ("erase", {"steps": True}) or "files" in asked:
         raise ValueError(f"the page does not show {name}")
+    h.quiet = []
     out = _done(h, name, _asked(name, asked))
-    return {"told": [o for o in out if o.get("type") != "image"], "pictures": [f"data:{o['mimeType']};base64,{o['data']}" for o in out if o.get("type") == "image"]}
+    return {"tiles": [{"photo": o["id"], "tile": o["tile"]} for o in h.quiet if "tile" in o], "told": [o for o in out if o.get("type") != "image"], "pictures": [f"data:{o['mimeType']};base64,{o['data']}" for o in out if o.get("type") == "image"]}
 
 
 def answer(h, b):
@@ -226,14 +229,28 @@ def _given(h, name, about, out, files):
             del h.given[:-GIVEN]
 
 
+def _shown_on_plan(name, b, out):
+    """What a tool that gives no picture is about, for who follows to see it on the plan: lines between marks or places, and marks."""
+    if name == "known":
+        L = [{"between": o["marks"], **({"said": f"{o['metres']} m"} if o.get("metres") else {})} for o in b.get("sizes") or [] if o.get("marks")]
+        return {"on": {"lines": L[:12], "marks": [o["mark"] for o in (b.get("marks") or [])][:40]}} if L or b.get("marks") else {}
+    if name == "measure" and "a" in out:
+        return {"on": {"lines": [{"between": [out["a"], out["b"]], "said": f"{out['metres']:.2f} m" + (f" +-{out['margin_m']}" if out.get("margin_m") is not None else "")}], "marks": []}}
+    if name == "next":
+        return {"on": {"lines": [], "marks": list(dict.fromkeys(o["mark"] for k in ("doubtful", "clicks") for o in out.get(k) or [] if isinstance(o, dict) and "mark" in o))[:40]}}
+    if name == "add_photos":
+        return {"about": [o["name"] for o in out["added"]][:12]}
+    return {}
+
+
 def _noted(h, name, b):
     """A tool at work, told to who follows (`/api/live`): what it is about and, once done, how long it took and what came of it."""
-    about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict)), *({"name": o} for o in b.get("things") or [] if isinstance(o, str))] for k in ("photo", "mark", "name", "camera") if (v := o.get(k))))
+    about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict)), *({"name": o} for o in b.get("things") or [] if isinstance(o, str))] for k in ("photo", "mark", "name", "thing", "camera") if (v := o.get(k))))
     now, came = {"tool": name, "since": time.time(), **({"about": about[:12]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
     h.doing.append(now)
     try:
         out = _done(h, name, b)
-        came = {k: out[0][k] for k in SAID if k in out[0]}
+        came = {**{k: out[0][k] for k in SAID if k in out[0]}, **_shown_on_plan(name, b, out[0])}
         _given(h, name, about, out, "files" in b)
         return out
     except (ArithmeticError, AttributeError, LookupError, OSError, StopIteration, TypeError, ValueError) as e:
