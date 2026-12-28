@@ -4,7 +4,7 @@ import os
 import shutil
 import threading
 
-from .things import THINGS as _MODELS, kept
+from .things import THINGS as _MODELS, kept, own_colour
 from .things import errors as _model
 
 VERSION = 1
@@ -88,7 +88,7 @@ _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
 _TOP = ("version", "extent", "settings", "background", "things", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -129,6 +129,8 @@ def _shape(s, line=False):
 def _element(e, own=()):
     out = [f"{k} must be one of {', '.join(known)}" for k, known in (("does", DOES), ("look", LOOKS)) if e.get(k) not in known]
     out += _shape(e.get("shape"), e.get("does") == "line")
+    if "colour" in e and not own_colour(e["colour"]):
+        out.append("colour is the colour of its material, as #2f3b2c")
     if "home" in e and (e["home"] is not True or e.get("does") != "enclosed"):
         out.append("home can only be true, on an enclosed space")
     if "height_m" in e and not (_num(e["height_m"]) and 0 <= e["height_m"] <= 50):

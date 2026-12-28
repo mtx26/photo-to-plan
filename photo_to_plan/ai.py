@@ -113,10 +113,11 @@ TOOLS = {
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides.", ["a"], a=airy, b=airy),
     "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
-                    things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn")),
+                    things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn"), plan=_with(text, "Another plan of the same place, in summer for instance, to look at only: a wrong name tells which there are")),
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
                   front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270"),
+                  walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, colour=_with(text, "The colour its material has there, as #2f3b2c, when the usual one is too light or too dark: its texture stays. none: the usual one"), see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
                   roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
                   roof=_with({"type": "string", "enum": list(sitefile.ROOFS)}, "With roof_to: its form (gable: two slopes)"),
@@ -366,7 +367,7 @@ def _kept(h, name, b):
             raise
         if far:
             put_back()
-            raise ValueError(f"outside the zone of {h.who}: {', '.join(far[:8])}. Nothing was changed; ask an AI whose zone holds it")
+            raise ValueError(f"outside the zone of {h.who}: {'; '.join(far[:8])}. Nothing was changed; ask an AI whose zone holds it")
     finally:
         with h.lock:
             del sitefile.WATCH[threading.get_ident()]
@@ -434,6 +435,20 @@ def _within(P, zone):
     return all(held(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for a, b in zip(P, P[1:] + P[:1]) for n in [min(500, max(1, math.ceil(math.dist(a, b) / .1)))] for i in range(n))
 
 
+def _spots(o):
+    return outline(o["shape"]) + (outline(o["crown"]) if "crown" in o else []) if "shape" in o else [(o["x"], o["y"])] if "x" in o else [o["plan"]] if "plan" in o else []
+
+
+def _past(h, zone, *things):
+    """Which points of these things are out of a zone, how far, and the AIs whose zone holds them all; nothing when all is in it."""
+    P, ring = list(dict.fromkeys(tuple(p[:2]) for o in things if o for p in _spots(o))), zone and [*zone, zone[0]]
+    far = [] if zone is None else [(p, near(ring, *p) if zone else 0) for p in P if not zone or not inside(zone, *p) and near(ring, *p) >= .05]
+    if not far:
+        return ""
+    can = [w for w, Z in _zoned(h).items() if w != h.who and (Z is None or Z and all(inside(Z, *p) or near([*Z, Z[0]], *p) < .05 for p in P))]
+    return f"outside the zone of {h.who}: " + ", ".join(f"[{p[0]:.2f}, {p[1]:.2f}] by {d:.2f} m" for p, d in far[:6]) + (f" and {len(far) - 6} more" if len(far) > 6 else "") + (f". {', '.join(can[:3])} can do it" if can else "")
+
+
 def _outside_zone(was, files, zone):
     """What changed and is not all in this zone, by name: things, marks, clicks of marks and heights, as they were and as they are."""
     read = lambda d, k, none: json.loads(d.read_text(encoding="utf-8")) if d and d.exists() else none
@@ -441,8 +456,7 @@ def _outside_zone(was, files, zone):
     S, M, P, H = (both(k, none) for k, none in (("site.json", sitefile.EMPTY), ("site.photos/marks.json", {"marks": [], "ties": []}), ("site.photos/photos.json", []), ("site.photos/solids.json", [])))
     ring = [*zone, *zone[:1]]
     held = lambda q: bool(zone) and (inside(zone, *q) or near(ring, *q) < .05)
-    def spots(o):
-        return outline(o["shape"]) + (outline(o["crown"]) if "crown" in o else []) if "shape" in o else [(o["x"], o["y"])] if "x" in o else [o["plan"]] if "plan" in o else []
+    spots = _spots
     things = [{o["id"]: o for part in ("elements", "openings", "spaces", "cameras") for o in s.get(part, [])} for s in S]
     marks = [{m["id"]: m for m in k["marks"]} for k in M]
     out = [o.get("name", i) for a, z in (things, marks, reversed(things), reversed(marks)) for i, o in a.items() if o != z.get(i) and not all(map(held, spots(o)))]
@@ -1606,12 +1620,27 @@ def _drawn(s, name, parts=("elements", "openings")):
     return found[0] if found else None
 
 
+def _each(L, name, work, none):
+    """Does each of a list by itself: what is wrong is refused and told, the rest is done. When all is wrong nothing is, and that is an error."""
+    refused = []
+    for q in L:
+        try:
+            work(q)
+        except ValueError as e:
+            refused.append({"name": name(q), "why": str(e).removesuffix(f"; {none}")})
+    if refused and len(refused) == len(L):
+        raise ValueError("; ".join([*dict.fromkeys(o["why"] for o in refused), none]))
+    return {"refused": refused, "then": "the rest is done: send again only these, set right"} if refused else {}
+
+
 def _draw(h, b):
     told, mine = [], set()
     with h.lock:
         s = json.loads(json.dumps(_site(h)))
         tall = {o["id"] for o in solid_ai.solid.load(h.path_of_site)}  # a thing taken off leaves its height there: a new one must not get it
-        for t in b["things"]:
+        zone = _zoned(h).get(h.who)
+
+        def one(t):
             P = [_spot(h, p) for p in t.get("points", [])]
             if "does" not in t:
                 known = _drawn(s, t["name"], ("elements",))
@@ -1649,6 +1678,11 @@ def _draw(h, b):
                     for k in ("thing",) if t.get("thing", "none") != "none" else ("thing", "front_deg"):
                         new.pop(k, None)
                 new.update({k: t[k] for k in ("thing", "front_deg") if t.get(k, "none") != "none"})
+                new.update({"colour": t["colour"]} if t.get("colour", "none") != "none" else {})
+                if t.get("colour") == "none" or "look" in t and "colour" not in t:  # another material has its own colour
+                    new.pop("colour", None)
+                fix = {k: v for k, v in {**new.pop("fix", {}), **{k: t[k] for k in ("walk", "see_through") if k in t}}.items() if v != "none"}
+                new.update({"fix": fix} if fix else {})
                 if (what := new.get("thing")) and what not in (known := (*sitefile.THINGS, *s.get("things", {}))):
                     raise ValueError(f"{t['name']}: no model is called {what}; there is {', '.join(known)} (models shows them). None that fits: leave thing out, it stays a plain shape; nothing was drawn")
                 if what and t["does"] not in ("closed", "go_around"):
@@ -1664,24 +1698,26 @@ def _draw(h, b):
                         if not (over := net.squared([_spot(h, p)[:2] for p in t["roof_to"]], .3)):  # they are read up in the air, less well than a wall
                             raise ValueError(f"{t['name']}: roof_to is the four corners of a rectangle, in turn; nothing was drawn")
                         new["roof"]["over"] = over
-            s[part] = [new if o is old else o for o in s[part]] if old else [*s[part], new]
+            if far := _past(h, zone, old, new):
+                raise ValueError(f"{new['name']}: {far}; nothing was drawn")
+            now = {**s, part: [new if o is old else o for o in s[part]] if old else [*s[part], new]}
+            if e := sitefile.errors(now):  # by the name it was given: its identifier says nothing yet
+                raise ValueError("; ".join([*(m.replace(f" {new['id']}: ", f" {new['name']}: ") for m in e), "nothing was drawn"]))
+            s[part] = now[part]
             mine.add(new["id"])
             told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {})})
-        if e := sitefile.errors(s):
-            for o in (o for part in ("elements", "openings", "spaces") for o in s[part] if o["id"] in mine):  # by the name it was given: its identifier says nothing yet
-                e = [m.replace(f" {o['id']}: ", f" {o['name']}: ") for m in e]
-            raise ValueError("; ".join([*e, "nothing was drawn"]))
+        refused = _each(b["things"], lambda t: t["name"], one, "nothing was drawn")
         sitefile.save(h.path_of_site, s)
-    return lambda: _drew(h, b, s, mine, told)
+    return lambda: _drew(h, b, s, mine, told, refused)
 
 
-def _drew(h, b, s, mine, told):
+def _drew(h, b, s, mine, told, refused):
     """What `draw` answers, once the plan is written and given back to the others."""
     from .editor import checked
     L = checked(s, h.workers)["problems"]
     here = [p["en"] for p in L if p["id"] in mine]
     stood, pictures = solid_ai.placed(h, [i for i in mine if any(e["id"] == i and "thing" in e for e in s["elements"])]) if any("thing" in t or "front_deg" in t for t in b["things"]) else ({}, [])
-    return [{"things": told, "problems": _some(here), **_outside(h, [p["plan"] for t in told for p in t["points"]]), **({"problems_elsewhere": len(L) - len(here)} if len(L) > len(here) else {}), **stood}, *pictures]
+    return [{**refused, "things": told, "problems": _some(here), **_outside(h, [p["plan"] for t in told for p in t["points"]]), **({"problems_elsewhere": len(L) - len(here)} if len(L) > len(here) else {}), **stood}, *pictures]
 
 
 def _camera(h, b):

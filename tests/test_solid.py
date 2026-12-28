@@ -12,7 +12,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, beside, editor, model, net, photos, shapes, share, solid
+from photo_to_plan import ai, beside, editor, model, net, photos, shapes, share, solid, things
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -521,6 +521,30 @@ class ToolsTest(unittest.TestCase):
         for more, thin in (({"glass": True}, shapes.THIN["glass"]), ({"look": "mesh"}, shapes.THIN["mesh"]), ({}, None)):
             S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], "flat", thing(BOX, "closed", more.get("look", "building"), height_m=2.5), **{k: v for k, v in more.items() if k == "glass"})
             self.assertEqual(min((shapes.THIN.get(k) for _, _, k in shapes.dressed(S, S.things[0])), key=str), thin)
+
+    def test_a_material_takes_a_colour_of_its_own(self):
+        self.assertEqual((model.paint("leaves #2f3b2c")[:2], model.paint("#c04040")[:2], model.paint("leaves")[1]), (("leaves", "#2f3b2c"), ("frame", "#c04040"), model.LOOK["leaves"][0]))
+        part = {"box": [1, 1, 1]}
+        wrong = lambda look: things.errors({"parts": [{**part, "look": look}]}, sitefile.MADE)
+        self.assertEqual([bool(wrong(k)) for k in ("leaves #2f3b2c", "#2f3b2c", "leaves", "leaves#2f3b2c", "hay #2f3b2c", "leaves #2f3b")], [False] * 3 + [True] * 3)
+        for does, clicks in (("closed", [("top", "south", 10, 11, 1.8)]), ("ground", [])):
+            e = {**thing(BOX, does, "leaves"), "colour": "#2f3b2c"}
+            self.assertEqual(sitefile.errors({**sitefile.EMPTY, "elements": [e]}), [])
+            painted = [q for o in model.parts(told(clicks, e=e)) if o["told"].get("id") == "t" for q in o.get("painted", [o]) if q["triangles"]]
+            self.assertEqual({(q["look"], q["fill"]) for q in painted}, {("leaves", "#2f3b2c")}, does)
+        self.assertTrue(sitefile.errors({**sitefile.EMPTY, "elements": [{**e, "colour": "green"}]}))
+
+    def test_grounds_side_by_side_are_level_and_of_one_piece_when_of_one_material(self):
+        S = told([], e=thing([[1, 1], [4, 1], [4, 4], [1, 4]], "ground", "grass"))
+        lay = lambda i, look, *P: {**S.site["elements"][0], "id": i, "name": i, "look": look, "shape": {"form": "points", "points": [list(p) for p in P]}}
+        S.site["elements"] = [lay("a", "grass", (1, 1), (4, 1), (4, 4), (1, 4)), lay("b", "grass", (4, 1), (7, 1), (7, 4), (4, 4)), lay("c", "gravel", (7, 1), (9, 1), (9, 4), (7, 4)), lay("d", "concrete", (2, 2), (3, 2), (3, 3), (2, 3)),
+                              *(lay(f"e{n}", "gravel", (n / 4, 6), (n / 4 + .25, 6), (n / 4 + .25, 7), (n / 4, 7)) for n in range(30))]
+        P = {o["told"].get("id"): o for o in model.parts(S)}
+        high = {i: round(max(p[2] for T in o["triangles"] for p in T), 3) for i, o in P.items() if i}
+        self.assertEqual({high[i] for i in high if i != "d"}, {high["a"]})  # nothing to see between them, however many they are
+        self.assertGreater(high["d"], high["a"])
+        at = lambda i, x: [l for l in P[i]["lines"] if all(abs(p[0] - x) < .001 for p in l)]
+        self.assertEqual([bool(at(*k)) for k in (("a", 1), ("a", 4), ("b", 4), ("b", 7), ("c", 7))], [True, False, False, True, True])
 
     def test_stepping_stones_are_apart_on_what_is_under_them(self):
         S = told([], e=thing([[2, 2], [8, 2], [8, 3], [2, 3]], "ground", "steps"))

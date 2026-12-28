@@ -20,11 +20,16 @@ def inside(P, x, y):
     return r
 
 
-def touches(P, zone, line=False):
-    """Whether an outline, or a line, has a part in a zone."""
+def crosses(P, zone, line=False):
+    """Whether a side of an outline, or of a line, crosses a side of a zone."""
     turn = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     sides, round_it = list(zip(P, P[1:] if line else P[1:] + P[:1])), list(zip(zone, zone[1:] + zone[:1]))
-    return any(inside(zone, *p) for p in P) or not line and any(inside(P, *p) for p in zone) or any(turn(a, b, c) * turn(a, b, d) < 0 and turn(c, d, a) * turn(c, d, b) < 0 for a, b in sides for c, d in round_it)
+    return any(turn(a, b, c) * turn(a, b, d) < 0 and turn(c, d, a) * turn(c, d, b) < 0 for a, b in sides for c, d in round_it)
+
+
+def touches(P, zone, line=False):
+    """Whether an outline, or a line, has a part in a zone."""
+    return any(inside(zone, *p) for p in P) or not line and any(inside(P, *p) for p in zone) or crosses(P, zone, line)
 
 
 def nearest(P, x, y):

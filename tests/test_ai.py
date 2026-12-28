@@ -771,7 +771,7 @@ class AiTest(unittest.TestCase):
         self.assertIn("outside the zone", self.tool("raise", who="trees", things=[{"thing": "Near", "part": "hoops", "height_m": 1, "points": [[1, 1], [12, 1], [12, 2]]}])[1])  # what it carries counts too
         kept = os.path.join(photos.folder(self.file), "solids.json")
         had = Path(kept).read_bytes()
-        self.assertIn("outside the zone of trees: Far", self.tool("raise", who="trees", things=[{"thing": k, "height_m": 1, "plan": "summer"} for k in ("Near", "Far")])[1])
+        self.assertIn("Far: outside the zone of trees: [", self.tool("raise", who="trees", things=[{"thing": "Far", "height_m": 1, "plan": "summer"}])[1])
         self.assertEqual(Path(kept).read_bytes(), had)
         self.assertIn("things", self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1, "plan": "summer"}]))
         with unittest.mock.patch.object(ai, "_outside_zone", side_effect=KeyError("x")):  # what cannot be checked does not stay
@@ -837,14 +837,21 @@ class AiTest(unittest.TestCase):
         photo = r["photo"]
         self.assertNotIn("Near", self.tool("beside", who="chief", photo=photo, without=["Near"])["shows"])
         self.assertIn("Near", self.tool("beside", who="chief", photo=photo, without=["Far"])["shows"])
-        self.assertIn("outside the zone of trees", self.tool("beside", who="trees", alike=["Near", "Far"])[1])
+        self.assertIn("chief can do it", self.tool("beside", who="trees", alike=["Far"])[1])
         self.assertIn("has a zone", self.tool("beside", who="nobody", alike=["Near"])[1])
         self.assertEqual(count()["alike"], 0)  # nothing was kept
-        self.assertEqual(self.tool("beside", who="trees", alike=["Near"])["left_to_check"], 0)
+        r = self.tool("beside", who="trees", alike=["Far", "Near"])
+        self.assertEqual(([o["name"] for o in r["refused"]], r["left_to_check"]), (["Far"], 0))  # one that is wrong does not undo the others
         self.assertEqual((count("trees")["left"], count()["left"]), (0, 1))
         self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1.5}])
         self.assertEqual(count("trees")["left"], 1)
         self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])
+        s = site.load(self.file)
+        os.makedirs(folder := os.path.join(photos.folder(self.file), "plans"))
+        site.save(os.path.join(folder, "summer.json"), {**s, "elements": [{**e, "name": "Pool"} if e["name"] == "Near" else e for e in s["elements"]]})
+        self.assertIn("Pool", self.tool("beside", who="trees", plan="summer", photo=photo)["shows"])
+        self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])  # that was not the plan itself
+        self.assertIn("there is summer", self.tool("beside", who="trees", plan="winter", photo=photo)[1])
 
     def test_a_thing_no_photo_shows_is_told_until_one_more_is_placed(self):
         self.scene()
@@ -1082,6 +1089,17 @@ class AiTest(unittest.TestCase):
         self.assertEqual(seat()["thing"], "statue")
         self.tool("draw", things=[{"name": "Seat", "thing": "none"}])
         self.assertFalse({"thing", "front_deg"} & set(seat()))
+        self.tool("draw", things=[{"name": "Seat", "walk": "free", "see_through": True}])  # as under the crown of a tree
+        self.assertEqual(seat()["fix"], {"walk": "free", "see_through": True})
+        self.tool("draw", things=[{"name": "Seat", "look": "wood"}])
+        self.assertEqual(seat()["fix"], {"walk": "free", "see_through": True})
+        self.tool("draw", things=[{"name": "Seat", "colour": "#2f3b2c"}])
+        self.assertEqual(seat()["colour"], "#2f3b2c")
+        self.assertIn("colour of its material", self.tool("draw", things=[{"name": "Seat", "colour": "dark"}])[1])
+        self.tool("draw", things=[{"name": "Seat", "colour": "none"}])
+        self.assertNotIn("colour", seat())
+        self.tool("draw", things=[{"name": "Seat", "walk": "none"}])
+        self.assertEqual(seat()["fix"], {"see_through": True})
 
     @unittest.skipUnless(Image, "Pillow draws the pictures")
     def test_an_object_is_seen_from_all_sides_from_its_place_alone(self):
@@ -1142,14 +1160,20 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[{"name": "Can", "does": "closed", "points": box(6)}])
         self.assertEqual([t["high_m"] for t in ai.solid_ai.solid.scene(self.file).things if t["name"] == "Can"], [None])
 
-    def test_several_things_are_drawn_at_once_or_none(self):
+    def test_several_things_are_drawn_at_once_and_what_is_wrong_is_refused_alone(self):
         at = lambda *P: [{"plan": p} for p in P]
         cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}
         door = {"name": "Door", "does": "opening", "points": at([2, 4], [3, 4])}
-        self.assertIn("nothing was drawn", self.tool("draw", things=[cabin, {**door, "points": at([1, 1], [2, 1], [3, 1])}])[1])
-        self.assertIn("nothing was drawn", self.tool("draw", things=[cabin, {"name": "Path", "does": "ground", "points": at([1, 1])}])[1])
+        wrong = [{**door, "points": at([1, 1], [2, 1], [3, 1])}, {"name": "Path", "does": "ground", "points": at([1, 1])}]
+        self.assertIn("nothing was drawn", self.tool("draw", things=wrong)[1])
         self.assertFalse(os.path.exists(self.file))
-        self.assertEqual([t["drawn"] for t in self.tool("draw", things=[cabin, door])["things"]], ["Cabin", "Door"])
+        r = self.tool("draw", things=[wrong[0], cabin, wrong[1]])
+        self.assertEqual(([t["drawn"] for t in r["things"]], [o["name"] for o in r["refused"]]), (["Cabin"], ["Door", "Path"]))
+        self.assertIn("points or more", r["refused"][1]["why"])
+        r = self.tool("draw", things=[cabin, door])
+        self.assertEqual(([t["drawn"] for t in r["things"]], "refused" in r), (["Cabin", "Door"], False))
+        r = self.tool("raise", things=[{"thing": "Cabin", "height_m": 2}, {"thing": "Nobody", "height_m": 2}, {"thing": "Cabin", "wide_m": 1}]) if Image else {"refused": [{}, {}], "things": [0]}
+        self.assertEqual((len(r["refused"]), len(r["things"])), (2, 1))
         o, = json.loads(self.call("GET", "/api/site")[1])["site"]["openings"]
         self.assertEqual((o["x"], o["y"], o["width_m"]), (2.5, 4, 1))
         r = self.tool("draw", things=[{"name": "Fence", "does": "line", "points": at([8, 8], [12, 8])}])

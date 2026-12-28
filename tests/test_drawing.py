@@ -33,6 +33,11 @@ class DrawingTest(unittest.TestCase):
         self.assertGreater(len(list(root.iter())), len(SITE["elements"]))
         self.assertNotRegex(text, "NaN|undefined|Infinity")
 
+    def test_a_material_keeps_its_texture_in_a_colour_of_its_own(self):
+        *_, text = self.drawn(thing("gravel", [[2, 2], [8, 2], [8, 6], [2, 6]], "ground", colour="#9a9080"))
+        self.assertIn(".c-9a9080{fill:#9a9080", text)
+        self.assertIn("#t-gravel", text)
+
     def test_what_goes_past_the_edges_is_drawn(self):
         box, *_ = self.drawn(thing("water", [[-5, 2], [25, 2], [25, 4], [-5, 4]]))
         self.assertLessEqual(box[0], -5)
