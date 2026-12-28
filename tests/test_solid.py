@@ -267,6 +267,17 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "post (p2)", "height_m": 1}])
         self.assertEqual([o["id"] for o in solid.load(self.file)], ["p2"])
 
+    def test_what_a_thing_carries_has_its_own_width_or_outline(self):
+        m, at = self.plan()
+        self.assertIn("give its part", self.tool("raise", things=[{"thing": "post", "height_m": 2, "wide_m": 3}])[1])
+        hoops = [[1, 1], [3, 1], [3, 1.4], [1, 1.4]]
+        self.tool("raise", things=[{"thing": "post", "part": "crown", "height_m": 5, "under_m": 2, "look": "wood", "wide_m": 3}, {"thing": "post", "part": "hoops", "height_m": 2.4, "open": True, "round_top": True, "points": hoops}])
+        self.tool("raise", things=[{"thing": "post", "part": "crown", "wide_m": 4}])  # its heights stay
+        parts = {t["part"]: t for t in solid.scene(self.file).things}
+        self.assertAlmostEqual(max(p[0] for p in parts["crown"]["points"]) - min(p[0] for p in parts["crown"]["points"]), 4, delta=.1)
+        self.assertAlmostEqual(parts["crown"]["high_m"] - parts["crown"]["ground_m"], 5, delta=.01)
+        self.assertEqual(parts["hoops"]["points"], hoops)
+
     def test_a_click_added_leaves_what_the_marks_told(self):
         m, at = self.plan()
         k, q = next(iter(at.items()))

@@ -43,7 +43,7 @@ def core(P, precision=.01):
     return _core(tuple(map(tuple, P)), precision)
 
 
-@lru_cache(maxsize=1024)  # the editor asks again for every shape at every change
+@lru_cache(maxsize=16384)  # the editor asks again for every shape at every change
 def _core(P, precision):
     P = list(P)
     ring = P + P[:1]
