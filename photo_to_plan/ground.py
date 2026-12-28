@@ -12,7 +12,8 @@ from .walk import model, nearest, outline
 
 
 class Ground:
-    def __init__(self, site):
+    def __init__(self, site, views=True):
+        """`views`: what each camera sees too (`seen`, `clear`, `sees`), half of the work; not needed for `hides` nor `standable`."""
         self.site, m = site, model(site)
         self.made, self.places, self.problems = m["made"], m["places"], m["problems"]
         self.set = s = {**SETTINGS, **site.get("settings", {})}
@@ -87,7 +88,8 @@ class Ground:
                 for part in zip(P, P[1:] + P[:1]):
                     self.parked.update({k: e["id"] for k, d in self.along(part, s["vehicle_reach_m"]) if d <= s["vehicle_reach_m"]})
         self._zones()
-        self._views()
+        if views:
+            self._views()
 
     def xy(self, k):
         return (k % self.w + .5) * self.step, (k // self.w + .5) * self.step
@@ -240,6 +242,7 @@ class Ground:
             half, tall = cam.field_deg / 2, self.set["person_height_m"]
             # In the image: the feet or the head of a person standing there. Under a camera and beside its image, neither.
             shown = lambda p: p is not None and 0 <= p[0] <= cam.W and 0 <= p[1] <= cam.H
+            inside = {}  # of each cell met: rays a quarter of a degree apart pass many times over the same ones
             x, y = self._eye(c)
             over = c["height_m"] - self.set["person_height_m"]  # how far the camera is above a head
             P = [[round(x, 2), round(y, 2)]]
@@ -255,10 +258,13 @@ class Ground:
                     through = through or k in built
                     if self.opaque[k]:
                         edge = edge or q
-                    elif over / q <= low and (shown(cam.project(*self.xy(k))) or shown(cam.project(*self.xy(k), tall))):
-                        self.seen.setdefault(k, set()).add(c["id"])
-                        if not through:
-                            self.clear.add(k)
+                    elif over / q <= low:
+                        if k not in inside:
+                            inside[k] = shown(cam.project(*self.xy(k))) or shown(cam.project(*self.xy(k), tall))
+                        if inside[k]:
+                            self.seen.setdefault(k, set()).add(c["id"])
+                            if not through:
+                                self.clear.add(k)
                     if self.tall[k]:
                         low = min(low, (c["height_m"] - self.tall[k]) / q)
                         if low <= 0:  # as tall as the camera: nothing is seen behind

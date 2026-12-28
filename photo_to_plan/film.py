@@ -199,13 +199,15 @@ SCRIPT = """<style>header,aside,#follow{display:none!important}.dot{animation:no
     const [, after, margin] = film.slots.findLast(s => s[0] <= now / 1000), m = Math.floor(after / 60); let c = $("film"); if (!c) { c = document.createElement("div"); c.id = "film"; $("stage").append(c) }
     c.textContent = `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` + (margin == null ? "" : ` · ${FR ? "marge médiane" : "median margin"} ${Math.max(1, Math.round(margin * 100))} cm`);
   };
+  let ready = null;
   window.filmTick = async ms => {
+    await (ready ||= settled()); // the page has read how the work began: a first step taken before would be missed
     now += ms; tell(); for (const [id, [t, f]] of [...timers]) if (t <= now) { timers.delete(id); f() }
     const F = frames; frames = []; for (const f of F) f(now); caption();
     if (!ended && now / 1000 >= film.end - film.close) { ended = true; scenes = []; $("watch").hidden = true; site.photos.forEach(p => p.hidden = true); setMode("plan"); whole() }
     await settled(); const was = last; last = $("stage").innerHTML; return { on: now / 1000 < film.end, same: was === last };
   };
-  if (!location.search) addEventListener("load", async () => { await settled(); for (let t = real(), on = true; on;) { await new Promise(frame); const u = real(); ({ on } = await filmTick(Math.min(u - t, 100) * film.speed)); t = u } });
+  if (!location.search) addEventListener("load", async () => { for (let t = real(), on = true; on;) { await new Promise(frame); const u = real(); ({ on } = await filmTick(Math.min(u - t, 100) * film.speed)); t = u } });
 }</script>"""
 
 

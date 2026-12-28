@@ -257,7 +257,7 @@ def _back(h, n):
 
 @functools.lru_cache(maxsize=2)
 def _ground(site):  # by its text: worked out again only when the plan changes
-    return Ground(json.loads(site))
+    return Ground(json.loads(site), views=False)
 
 
 def _find(L, name, what):
