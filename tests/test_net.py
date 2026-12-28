@@ -371,6 +371,31 @@ class AdjustTest(unittest.TestCase):
             q = n([t], at)
             self.assertEqual(len(q.tie(t, q.x)), rows, (t, at))
 
+    def test_the_corner_nobody_sees_is_told_by_the_three_others(self):
+        P, marks, ties = ground()
+        P = [{**c, "marks": [p for p in c["marks"] if p["mark"] != "c4"]} for c in P]
+        marks = [{"id": "c4", "name": "c4"} if m["id"] == "c4" else m for m in marks]
+        right = [{"kind": "square", "marks": list(q)} for q in (("c1", "c2", "c3"), ("c2", "c3", "c4"), ("c3", "c4", "c1"))]
+        long = [{"kind": "apart", "marks": list(q), "metres": m} for *q, m in (("c1", "c2", 4), ("c3", "c4", 4), ("c2", "c3", 3), ("c4", "c1", 3), ("c1", "c3", 5), ("c2", "c4", 5))]
+        for known, placed in ((right, True), (long, True), (right[:2], False)):
+            m = next(m for m in net.adjust(P, marks, ties + known)["marks"] if m["id"] == "c4")
+            self.assertEqual("x" in m, placed)
+            if placed:
+                self.assertLess(math.dist((m["x"], m["y"]), TRUE["c4"]), m["margin_m"])
+                self.assertEqual((m["views"], m["sure"]), (0, False))
+
+    def test_what_is_as_high_as_something_placed_needs_one_photo_only(self):
+        P, marks, ties = ground()
+        eye = {k: Camera({"x": x, "y": y, "height_m": 1.6, "yaw_deg": yaw, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]}) for k, (x, y, yaw) in FROM.items()}
+        window = {"w1": (10.5, 13, 2.2), "w2": (13, 13, 2.2)}
+        for c in P:
+            c["marks"] += [{"mark": k, "image": uv} for k, q in window.items() if (k == "w1" or c["id"] == "south") and (uv := eye[c["id"]].project(*q)) and 0 < uv[0] < 2000 and 0 < uv[1] < 1500]
+        marks += [{"id": k, "name": k, "raised": True} for k in window]
+        for known, placed in (([], False), ([{"kind": "level", "marks": ["w2", "w1"]}], True)):
+            m = next(m for m in net.adjust(P, marks, ties + known, control=False)["marks"] if m["id"] == "w2")
+            self.assertEqual("x" in m, placed)
+        self.assertLess(math.dist((m["x"], m["y"], m["z"]), window["w2"]), .2)
+
     def test_a_right_angle_and_its_slopes(self):
         t, _ = {"kind": "square", "marks": ["c1", "c2", "s4"]}, 0
         n = net.Net([], ground()[1], [t], {k: [*TRUE[k], 0, 1] for k in t["marks"]}, net.sitefile.SETTINGS)

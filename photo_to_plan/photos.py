@@ -285,7 +285,7 @@ def spots(c, pixels, marks=(), settings=None):
     [x, y, margin], or None above the horizon."""
     s, e, height, out = {**sitefile.SETTINGS, **(settings or {})}, eye(c), relief(marks), []
     for uv in pixels:
-        z, g = 0, None
+        z, g = height(c["x"], c["y"]), None  # not from zero: where the ground falls, the photo may be below it
         for _ in range(20):  # the height is read where the sight meets the ground, which depends on the height
             if not (g := e.ground(*uv, z)):
                 break
