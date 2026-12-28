@@ -4,6 +4,9 @@ import os
 import shutil
 import struct
 import tempfile
+import threading
+import time
+import unittest.mock
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -521,6 +524,17 @@ class ToolsTest(unittest.TestCase):
         self.assertNotEqual(json.loads(self.call("GET", "/api/live")[1])["version"], before)
         code, body = self.call("GET", "/api/solid.glb")[:2]
         self.assertEqual((code, body[:4]), (200, b"glTF" if isinstance(body, bytes) else "glTF"))
+
+    def test_two_who_ask_for_the_3d_together_have_it_worked_out_once(self):
+        self.plan()
+        real = solid.scene
+        with unittest.mock.patch.object(solid, "scene", side_effect=lambda *a, **k: (time.sleep(.3), real(*a, **k))[1]) as made:
+            L = [threading.Thread(target=self.call, args=("GET", "/api/solid.glb")) for _ in range(2)]
+            for t in L:
+                t.start()
+            for t in L:
+                t.join()
+        self.assertEqual(made.call_count, 1)
 
 
 if __name__ == "__main__":

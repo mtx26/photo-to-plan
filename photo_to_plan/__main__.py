@@ -28,9 +28,11 @@
   python -m photo_to_plan film FOLDER VIDEO.mp4 [--seconds=90] [--speed=1.5] [--size=1080x1920] [--fps=25] [--chromium=PATH] [--ffmpeg=PATH]
                                                   writes it to a video, with Chromium or Chrome, and ffmpeg
 """
+import contextlib
 import os
 import sys
 import threading
+import urllib.request
 from pathlib import Path
 
 from . import follow, model, solid
@@ -52,6 +54,7 @@ def main(argv):
             r = remote(s, host or "127.0.0.1", int(port), [Path(p).read_text(encoding="utf-8").strip() for p in more["token"]], *more["files"][:1] or [None], *map(float, more["within"][:1]), cameras=cameras)
             threading.Thread(target=r.serve_forever, daemon=True).start()
         print(f"Editor: http://127.0.0.1:{s.server_port}  (Ctrl+C to stop)\nTools for an AI (MCP): http://127.0.0.1:{s.server_port}/mcp")
+        threading.Thread(target=ready, args=(f"http://127.0.0.1:{s.server_port}/api/solid.glb",), daemon=True).start()
         s.serve_forever()
         return 0
     if len(argv) == 2 and argv[0] == "check":
@@ -97,6 +100,12 @@ def main(argv):
         s.serve_forever()
     print(__doc__)
     return 2
+
+
+def ready(url):
+    """Asks for the 3D once, so that the first who opens it does not wait for it."""
+    with contextlib.suppress(OSError):  # nothing to draw yet
+        urllib.request.urlopen(url).close()
 
 
 def cli():

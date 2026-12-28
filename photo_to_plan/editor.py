@@ -658,12 +658,13 @@ class Handler(BaseHTTPRequestHandler):
                 plan = asked.get("plan", "")
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
                 now = self.version(), plan, *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
-                made = self.model.get(now)
-                if made is None:  # some seconds of work for a large plan: once for all who look at it
-                    made = model.glb(solid.scene(self.path_of_site, plan=plan))
-                    for old in [k for k in self.model if k[0] != now[0] or k[1] == plan]:
-                        del self.model[old]
-                    self.model[now] = made
+                with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
+                    made = self.model.get(now)
+                    if made is None:
+                        made = model.glb(solid.scene(self.path_of_site, plan=plan))
+                        for old in [k for k in self.model if k[0] != now[0] or k[1] == plan]:
+                            del self.model[old]
+                        self.model[now] = made
                 self.reply(200, made, "model/gltf-binary")
             except (ArithmeticError, LookupError, OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e) or type(e).__name__]})
@@ -908,7 +909,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "making": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
 def remote(local, host, port, tokens, files, within=60, cameras=False):
