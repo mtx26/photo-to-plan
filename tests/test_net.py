@@ -37,7 +37,7 @@ def adjusted(*args, _known={}, _adjust=net.adjust, **more):
     """`net.adjust`, worked out once for what several tests start from."""
     key = json.dumps([args, more])
     if key not in _known:
-        _known[key] = _adjust(*args, **more)
+        _known[key] = copy.deepcopy(_adjust(*args, **more))  # what it gives back shares the clicks of who asked, who may change them
     return copy.deepcopy(_known[key])
 
 
