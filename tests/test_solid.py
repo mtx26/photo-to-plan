@@ -500,6 +500,19 @@ class ToolsTest(unittest.TestCase):
         self.assertLess(lined, .7 * bare)
         self.assertEqual((n, hidden), (same, bare))  # a line takes nothing from what is counted as seen
 
+    def test_one_thing_is_looked_for_without_a_picture(self):
+        S = told([("top", "south", 7, 11, 2.5), ("top", "south", 13, 11, 2.5)])
+        parts, box = model.parts(S), (0, 0, 2000, 1500)
+        behind = {"name": "behind", "told": {"id": "behind", "state": "done"}, "look": "frame", "fill": "#000000", "edge": "#000000", "lines": [], "triangles": [((9.5, 8, .2), (10.5, 8, .2), (10, 8, 1))]}
+        eye = S.eyes["south"]
+        whole = beside.seen([*parts, behind], eye, box)[2]
+        for i in ("t", "behind"):
+            size, data, n = beside.seen([*parts, behind], eye, box, i)
+            self.assertEqual((size, data, list(n)), (None, None, [i]))
+            self.assertAlmostEqual(n[i], whole.get(i, 0), delta=.05 * whole["t"])
+        self.assertEqual(beside.seen([behind], eye, box, "behind")[2]["behind"] > 0, True)
+        self.assertEqual(n["behind"], 0)
+
     def test_the_3d_beside_a_photo_is_the_same_from_several_processes(self):
         self.plan()
         S = solid.scene(self.file)
