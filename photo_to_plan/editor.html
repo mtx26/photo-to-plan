@@ -51,7 +51,7 @@ const L = { // [English, French]
   d_line: ["Like a fence, a wall or a railing: nobody crosses it, except through an opening.", "Comme une clôture, un mur ou une rambarde : on ne la traverse pas, sauf par une ouverture."],
   d_closed: ["Like a thick hedge, a wood pile or a large piece of furniture: nobody walks through it.", "Comme une haie épaisse, un tas de bois ou un gros meuble : on ne passe pas à travers."],
   d_go_around: ["Like a flower bed, a pond or a planter: people walk around it. A narrow one is stepped over.", "Comme un parterre, un bassin ou une jardinière : on la contourne. Si elle est étroite, on l'enjambe."],
-  d_covered: ["Like a pergola or a carport: people walk under it; only the posts at its corners stop them.", "Comme une pergola ou un carport : on passe dessous ; seuls les poteaux des coins bloquent."],
+  d_covered: ["Like a pergola or a carport: people walk under it; only the posts at its corners stop them. Not for the roof of a building that goes beyond its walls: it has no posts.", "Comme une pergola ou un carport : on passe dessous ; seuls les poteaux des coins bloquent. Pas pour le toit d'un bâtiment qui dépasse de ses murs : il n'a pas de poteaux."],
   d_ground: ["Like a lawn, a path or a terrace: it makes the plan readable and changes nothing for walking.", "Comme une pelouse, une allée ou une terrasse : il rend le plan lisible et ne change rien à la marche."],
   d_movable: ["Like a parking space or garden chairs: what stands there comes and goes, so it never blocks.", "Comme une place de voiture ou des chaises de jardin : ce qui s'y trouve va et vient, donc ça ne bloque jamais."],
   d_opening: ["A door or a gate. Put it on a line or on the outline of an enclosed space: it sets itself on the closest one and takes its angle.", "Une porte ou un portail. Pose-la sur une ligne ou sur le contour d'un espace clos : elle se place sur le plus proche et prend son angle."],
@@ -725,6 +725,7 @@ function closer(f, p, q = p) { // the image f times as wide in view, with its po
 }
 $("bigshot").addEventListener("wheel", ev => { ev.preventDefault(); if (asking) return; closer(ev.deltaY < 0 ? .8 : 1.25, at(ev, $("shot"))); panel() }, { passive: false }); // around the pointer, to click to the pixel
 
+function unranked() { for (const m of site.marks) if (m.by?.[0] === "tie") delete m.by } // told by its rank among the sizes, which has just changed
 function changed() {
   seenBy = {};
   const now = JSON.stringify(site);
@@ -918,7 +919,7 @@ $("side").addEventListener("click", async ev => {
   if (ev.target.id === "markcancel") { marking = null; return panel() }
   if (d.unmark) { o.marks.splice(+d.unmark, 1); if (!o.marks.length) delete o.marks; changed(); return panel() }
   if (ev.target.id === "pickmark") { picking = !picking; return panel() }
-  if (d.untie) { site.ties.splice(+d.untie, 1); changed(); return panel() }
+  if (d.untie) { site.ties.splice(+d.untie, 1); unranked(); changed(); return panel() }
   if (ev.target.id === "addtie") {
     const kind = $("tiekind").value, names = $("tiemarks").value.split(",").map(v => v.trim()).filter(Boolean), shot = kind === "camera" && site.photos.find(p => p.name.toLowerCase() === names[1]?.toLowerCase()); if (shot) names.splice(1, 1);
     const M = names.map(n => site.marks.find(m => m.name.toLowerCase() === n.toLowerCase())), miss = names.filter((n, i) => !M[i]);
@@ -971,7 +972,7 @@ $("side").addEventListener("click", async ev => {
   if (ev.target.id === "lineEnd" && sel.part === "photos" && pillow && !o.cropped) return setRight(o, { [liningAs === "lines" ? "straight" : "upright"]: [lining] });
   if (ev.target.id === "lineEnd") { (o[liningAs] ||= []).push(lining); lining = null; if (sel.part === "cameras") return measure(o); changed(); return panel() }
   if (d.delline != null) { o.lines.splice(+d.delline, 1); return measure(o) }
-  if (ev.target.id === "del") { const [gone] = site[sel.part].splice(sel.i, 1); if (sel.part === "photos") site.ties = site.ties.filter(k => k.photo !== gone.id); sel = null; changed(); return panel() }
+  if (ev.target.id === "del") { const [gone] = site[sel.part].splice(sel.i, 1); if (sel.part === "photos") { site.ties = site.ties.filter(k => k.photo !== gone.id); unranked(); } sel = null; changed(); return panel() }
   if (ev.target.id === "topoints") { o.shape = { form: "points", points: o.shape.form === "rectangle" ? corners(o.shape) : Array.from({ length: 24 }, (_, n) => { const s = o.shape, a = s.angle_deg * Math.PI / 180, p = s.length_m / 2 * Math.cos(n * Math.PI / 12), q = s.width_m / 2 * Math.sin(n * Math.PI / 12); return [snap(s.x + p * Math.cos(a) - q * Math.sin(a)), snap(s.y + p * Math.sin(a) + q * Math.cos(a))] }) }; changed(); return panel() }
   if (d.goto != null) { const s = find(d.goto); if (!s) return; if (!CAN[mode].includes(s.part)) mode = s.part === "cameras" ? "cameras" : "plan"; sel = s; if (s.part === "photos") { big = !isLaid(cur()); zoom = lining = pending = marking = null } return setMode(mode, true) }
   if (d.reset != null) { const s = find(d.reset), x = s && site[s.part][s.i]; if (x) { delete x.fix; if (s.part === "openings") delete x.angle_deg; changed(); panel() } return }
