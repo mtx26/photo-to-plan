@@ -188,6 +188,13 @@ class AdjustTest(unittest.TestCase):
         self.assertEqual((len(m.pics), left, aside), (4, [], []))
         self.assertLess(math.dist([next(c for c in m.pictures() if c["id"] == "east")[k] for k in "xy"], FROM["east"][:2]), .3)
 
+    def test_photos_taken_along_a_slope_are_not_all_as_high(self):
+        P, marks, _ = ground(slope=lambda x, y: .08 * (x - 12))
+        P = [{**c, "marks": [p for p in c["marks"] if not p.get("at")]} for c in P]  # no upright thing tells which way is up
+        r = net.adjust(P, marks, [], {"ground_level_m": .5}, control=False)
+        west, east = (next(c["height_m"] for c in r["photos"] if c["id"] == k) for k in ("west", "east"))
+        self.assertGreater(east - west, .2)  # little, but not all as high as one another
+
     def test_a_known_corner_carried_away_goes_back_where_it_is_known(self):
         r = adjusted(*ground(), control=False)
         n, *_ = net.held(r["photos"], r["marks"], ground()[2])

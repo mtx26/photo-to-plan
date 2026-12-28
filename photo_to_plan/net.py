@@ -283,8 +283,8 @@ class Net:
                 e = x[j] * f - v
                 rows.append(((e + 180) % 360 - 180 if k == "yaw_deg" else e, f, j, margin))
             if "height_m" not in own:  # an upstairs window is far from it, and then this no longer holds
-                ground = height_at(s["heights"], x[i], x[i + 1]) if s.get("heights") else 0
-                rows.append((x[i + 2] - ground - s["photo_height_m"], 1, i + 2, self._uneven(s["photo_high_m" if c.get("high") else "photo_height_margin_m"], x[i], x[i + 1])))
+                ground, level = (height_at(s["heights"], x[i], x[i + 1]), 0) if s.get("heights") else (0, s["ground_level_m"])
+                rows.append((x[i + 2] - ground - s["photo_height_m"], 1, i + 2, self._uneven(math.hypot(level, s["photo_high_m" if c.get("high") else "photo_height_margin_m"]), x[i], x[i + 1])))
             if "roll_deg" not in own:
                 rows.append((x[i + 5], 1, i + 5, 5))
             if (o := self.where.get(("centre", c["id"]))) is not None:
