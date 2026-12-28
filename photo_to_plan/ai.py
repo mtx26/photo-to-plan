@@ -89,7 +89,7 @@ TOOLS = {
                   extent=_with(two, "Width and height of the plan, in metres"), outlines=_with(text, "Path of a GeoJSON file"), heights=_with(text, "Path of an ESRI ASCII grid (.asc), in metres"), level=_with(yes, "Without a heights file: false when the ground slopes or has steps, so that the photos find how high each mark is"),
                   aerial=_with(text, "Path of a JPEG or PNG; the world file beside it (.jgw, .pgw, .wld) says where it lies"), edges=_with(four, "[west, south, east, north] of the aerial image, without a world file"), sure_m=_with(number, "How far off the files of this call may be (0.3): one call for each when they differ")),
     "above": _tool("Placed photos seen from right above, side by side at one scale: the same slab or post foot looks alike in all of them. To recognise a point from one photo to another, or to check that photos agree. Only the ground is true: what stands on it leans outwards.", ["at", "wide_m"],
-                   at=place, wide_m=_with(number, "Metres shown across: 3 to 10"), photos=_with(texts, "Without it, those that see the place best")),
+                   at=place, wide_m=_with(number, "Metres shown across: 3 to 10"), photos=_with(texts, "Without it, those that see the place best"), plan=_with(yes, "What is drawn there comes first, seen from right above in the colours of the 3D: does it lie as on the aerial image, and what is missing? What is tall hides what is under it, as on the image")),
     "known": _tool("Says what is known for certain: the place of marks, real sizes (they give the scale). Without anything, lists it. `new_marks` in the answer: names no mark had, a slip perhaps.", (),
                    marks=_list("", ["mark"], mark=text, plan=_with(two, "[x, y] in metres, y down"), sure_m=_with(number, "How far off it may be (0.1; say 0.01 for what was measured with a tape: all margins rest on it)"), outline=_with(text, "Same name for the corners of one shape"), height_m=_with(number, "Its height in metres, without `plan` if that is all you know: of the ground there, or of a point clicked `at` high"),
                                check=_with(yes, "Holds nothing: adjust tells how far off the photos put it (`checks_off_m`), the honest test of the plan"), remove=_with(yes, "Its place is no longer known; the mark and its clicks stay")),
@@ -1019,10 +1019,15 @@ def _above(h, b):
             seen.append((far / c["focal_px"] * max(c["image"]) if far else 0, c["id"], c, uv))
     if not seen:
         raise ValueError(_unseen(P, "name the photos to look in"))
-    seen = sorted(seen, key=lambda q: q[:2])[:6]
-    n, cols = 13, min(3, len(seen))
-    sheet = Image.new("RGB", (cols * (size + 6), math.ceil(len(seen) / cols) * (size + 6)))
-    for i, (_, _, c, uv) in enumerate(seen):
+    first = 1 if b.get("plan") else 0
+    seen = sorted(seen, key=lambda q: q[:2])[:6 - first]
+    n, cols = 13, min(3, len(seen) + first)
+    sheet = Image.new("RGB", (cols * (size + 6), math.ceil((len(seen) + first) / cols) * (size + 6)))
+    if first:
+        tile = solid_ai.from_above(h, x, y, wide, size)
+        _write(ImageDraw.Draw(tile), (6, 4), "the plan", (255, 255, 255), 14)
+        sheet.paste(tile, (0, 0))
+    for i, (_, _, c, uv) in enumerate(seen, first):
         eye, k = photos.eye(c), size / wide
         on = lambda px, py: (lambda X, Y: eye.project(X, Y, relief(X, Y)) or (-9999, -9999))(x + (px - size / 2) / k, y + (py - size / 2) / k)
         X = [round(size * j / (n - 1)) for j in range(n)]

@@ -500,6 +500,18 @@ class ToolsTest(unittest.TestCase):
         self.assertLess(lined, .7 * bare)
         self.assertEqual((n, hidden), (same, bare))  # a line takes nothing from what is counted as seen
 
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_a_model_is_shown_with_the_materials_of_the_page(self):
+        site = {**sitefile.EMPTY, "things": {n: {"en": n, "look": n, "parts": [{"box": [1, 1, 1]}]} for n in ("wood", "brick", "frame")}}
+        colours = {}
+        for n in site["things"]:
+            im = ai.solid_ai._seen(ai.solid_ai.catalogued(site, n), 100, 0, 0)
+            self.assertEqual(im.size, (100, 100))
+            self.assertEqual(im.getpixel((0, 0)), beside.SKY)
+            colours[n] = len(set(im.crop((30, 30, 70, 70)).getdata()))
+        self.assertGreater(min(colours["wood"], colours["brick"]), 5)
+        self.assertEqual(colours["frame"], 1)
+
     def test_one_thing_is_looked_for_without_a_picture(self):
         S = told([("top", "south", 7, 11, 2.5), ("top", "south", 13, 11, 2.5)])
         parts, box = model.parts(S), (0, 0, 2000, 1500)

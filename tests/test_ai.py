@@ -541,6 +541,12 @@ class AiTest(unittest.TestCase):
             tile = self.pictures[0].convert("L").crop((n % 3 * 396, n // 3 * 396, n % 3 * 396 + 390, n // 3 * 396 + 390))
             for x, y, black in ((160, 195, True), (230, 195, True), (195, 160, True), (110, 195, False), (280, 195, False), (195, 280, False)):
                 self.assertEqual(tile.getpixel((x, y)) < 100, black, (r["photos"][n], x, y))
+        x, y = TRUE["s1"]
+        self.tool("draw", things=[{"name": "slab", "does": "ground", "look": "stone", "colour": "#c02020", "points": [{"plan": [x + a, y + b]} for a, b in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5))]}])
+        self.assertEqual(self.tool("above", at={"mark": "s1"}, wide_m=4, plan=True)["photos"], r["photos"][:5])  # what is drawn comes first, at the same scale
+        for x, y, red in ((160, 195, True), (230, 195, True), (195, 160, True), (110, 195, False), (280, 195, False), (195, 280, False)):
+            p = self.pictures[0].convert("RGB").getpixel((x, y))
+            self.assertEqual(p[0] > 2 * p[1], red, (x, y, p))
 
     def test_a_thing_of_a_standard_size_gives_the_scale(self):
         self.scene()

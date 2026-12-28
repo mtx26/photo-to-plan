@@ -360,22 +360,24 @@ SEEN_FROM = (("front", 0, 12), ("its right", 90, 12), ("back", 180, 12), ("above
 
 
 def _seen(F, size, turn, tilt):
-    """Faces in the colours of the 3D, far ones first, as seen from `turn` degrees around and `tilt` above. At turn 0, one looks up the plan (y down)."""
-    a, b = math.radians(turn), math.radians(tilt)
-    eye = [math.sin(a) * math.cos(b), math.cos(a) * math.cos(b), math.sin(b)]
-    right, up = [math.cos(a), -math.sin(a), 0], [-math.sin(a) * math.sin(b), -math.cos(a) * math.sin(b), math.cos(b)]
-    dot = lambda p, q: sum(i * j for i, j in zip(p, q))
-    L = sorted(((dot([sum(v) / len(f) for v in zip(*f)], eye), [(dot(p, right), -dot(p, up)) for p in f], n if dot(n, eye) > 0 else [-v for v in n], look, kind) for kind, f, look in F for n in [shapes.normal(f)]), key=lambda q: q[0])
-    X, Y = zip(*(p for q in L for p in q[1]))
-    k = 2 * .86 * size / max(max(X) - min(X), max(Y) - min(Y), .01)
-    on = lambda p: (size + k * (p[0] - (min(X) + max(X)) / 2), size + k * (p[1] - (min(Y) + max(Y)) / 2))
-    im = Image.new("RGB", (2 * size, 2 * size), model.PAPER)
-    d = ImageDraw.Draw(im)
-    for _, P, n, look, kind in L:
-        _, fill, edge = model.paint(look)
-        lit = .72 + .28 * max(0, .35 * n[0] + .5 * n[1] + .8 * n[2])
-        d.polygon([on(p) for p in P], fill=tuple(int(int(fill[i:i + 2], 16) * lit) for i in (1, 3, 5)), outline=edge if kind != "curve" else None)
-    return im.resize((size, size), Image.LANCZOS)
+    """Faces as the page shows them, from `turn` degrees around and `tilt` above. At turn 0, one looks up the plan (y down)."""
+    P, a, b = [p for _, f, _ in F for p in f], math.radians(turn), math.radians(tilt)
+    c = [(min(v) + max(v)) / 2 for v in zip(*P)]
+    far = 8 * max(max(math.dist(p, c) for p in P), .01)  # from there it is hardly wider in front
+    x, y, z = (i + far * j for i, j in zip(c, (math.sin(a) * math.cos(b), math.cos(a) * math.cos(b), math.sin(b))))
+    eye = photos.eye({"id": "", "name": "", "image": [size, size], "x": x, "y": y, "height_m": z, "yaw_deg": -turn, "pitch_deg": tilt, "roll_deg": 0, "focal_px": 4 * size})
+    X, Y = zip(*(eye.project(*p) for p in P))
+    wide = max(max(X) - min(X), max(Y) - min(Y)) / .86
+    made, data, _ = beside.seen([{"told": {}, "painted": model.painting(F)}], eye, ((min(X) + max(X) - wide) / 2, (min(Y) + max(Y) - wide) / 2, wide, wide), across=size // 16 * 16 + 16)
+    return Image.frombytes("RGB", made, data).resize((size, size), Image.LANCZOS)
+
+
+def from_above(h, x, y, wide, size):
+    """What is drawn around a place, from so high that nothing leans."""
+    far = 40 * wide
+    c = {"id": "", "name": "", "image": [size, size], "x": x, "y": y, "height_m": far, "yaw_deg": 0, "pitch_deg": 90, "roll_deg": 0, "focal_px": size * far / wide}
+    made, data, _ = beside.painter(_key(h.path_of_site, ""), built(h)[1], h.workers)(c, (0, 0, size, size))()
+    return Image.frombytes("RGB", made, data).resize((size, size), Image.LANCZOS)
 
 
 def _sheet(L, size=200, across=6):
@@ -624,7 +626,7 @@ def _beside(h, b):
             """The 3D from where a photo was taken, asked for: without the things `out`."""
             c = ai._find(P, name, "photo")
             if not photos.laid(c) or c.get("view") == "above":
-                raise ValueError(f"{name} is not a placed photo taken from the ground")
+                raise ValueError(f"{name} is not a placed photo taken from the ground" + ("; above with `plan` puts what is drawn beside it" if c.get("view") == "above" else ""))
             (u, v), (W, H) = uv, c["image"]
             w = max(40, min(W, w))
             box = max(0, min(W - w, u - w / 2)), max(0, min(H - w * H / W, v - w * H / W / 2)), w, w * H / W

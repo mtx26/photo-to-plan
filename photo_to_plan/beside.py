@@ -258,11 +258,11 @@ def _light(n, side, thin, kind):
     return tuple(v + (1 - v) * .35 for v in L) if kind == "land" else L
 
 
-def _coloured(eye, box, shown, plain, glass):
+def _coloured(eye, box, shown, plain, glass, W):
     """The pixels: each thing seen in one is worked out there once, not at each of the places tested in it."""
     left, top, wide, high = box
     (far, whose), (near, over) = plain, glass
-    W, side, F, faces = WIDE, wide / WIDE, eye.focal * WIDE / wide, {}
+    side, F, faces = wide / W, eye.focal * W / wide, {}
 
     def turned(f, ray):
         """What is the same all over a face: made of, turned to, lit."""
@@ -298,8 +298,11 @@ def _coloured(eye, box, shown, plain, glass):
         r, s, b = r * light[0], s * light[1], b * light[2]
         return r if r < 255 else 255, s if s < 255 else 255, b if b < 255 else 255, a
 
-    out, step, even = bytearray(), WIDE // 16, {}  # what has no strokes is of one colour all over a face
+    out, step, even = bytearray(), W // 16, {}  # what has no strokes is of one colour all over a face
     for y in range(len(far) // W):
+        if not any(whose[y * W:y * W + W]) and not any(over[y * W:y * W + W]):
+            out += bytes(SKY) * W
+            continue
         # the way of each pixel, between those of a few: a lens bends little from one to the next
         K = [[v / eye.focal for v in eye._sight(left + side * (16 * x + .5), top + side * (y + .5))] for x in range(step + 1)]
         rays = [(a + (d - a) * k, b + (e - b) * k, c + (f - c) * k) for (a, b, c), (d, e, f) in zip(K, K[1:]) for k in (v / 16 for v in range(16))]
@@ -315,14 +318,15 @@ def _coloured(eye, box, shown, plain, glass):
             if not g and (not shown[f][1] or shown[f][1][0] == "frame"):
                 even[f] = C
             out += C
-    return (WIDE, len(out) // 3 // WIDE), bytes(out)
+    return (W, len(out) // 3 // W), bytes(out)
 
 
-def seen(parts, eye, box, only=None):
+def seen(parts, eye, box, only=None, across=WIDE):
     """This part of the photo ([left, top, wide, high]) as the 3D: its size, its pixels in RGB, and how many of them each thing has.
-    `only`: no picture, just how many of them this thing has, counted from one place in `ROUGH` x `ROUGH`."""
+    `only`: no picture, just how many of them this thing has, counted from one place in `ROUGH` x `ROUGH`.
+    `across`: how many pixels, a multiple of 16."""
     left, top, wide, high = box
-    W, H = (n := WIDE // (ROUGH if only else 1), max(1, round(n * high / wide)))
+    W, H = (n := across // (ROUGH if only else 1), max(1, round(n * high / wide)))
     k = W / wide
     # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
     # end, for what is left to see. What is seen through is kept apart, the nearest of it.
@@ -455,4 +459,4 @@ def seen(parts, eye, box, only=None):
                 # a line is on the faces it ends: they are held back by how much they go away in a pixel, or they would hide it
                 if z + shown[whose[i]][4] >= far[i]:
                     far[i], whose[i] = max(z, far[i]), f
-    return *_coloured(eye, box, shown, plain, glass), dict(count)
+    return *_coloured(eye, box, shown, plain, glass, W), dict(count)
