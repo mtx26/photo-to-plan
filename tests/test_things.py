@@ -137,6 +137,9 @@ class ThingsTest(unittest.TestCase):
         Z = [p[2] for _, f, _ in dressed(S, t) for p in f]
         self.assertAlmostEqual(min(Z), t["under_m"], delta=.02)
         self.assertAlmostEqual(max(Z), t["low_m"], delta=.02)
+        whole = len(dressed(S, t))
+        S.things.append({**t, "part": "shelf"})  # an object told piece by piece: this is only its top
+        self.assertLess(len(dressed(S, t)), whole)
 
     def test_a_place_has_models_of_its_own_that_other_programs_are_spared(self):
         S, F = standing("stool", {"form": "rectangle", "x": 9, "y": 8, "length_m": .4, "width_m": .4, "angle_deg": 0}, .45, {"stool": STOOL}, front_deg=0)
