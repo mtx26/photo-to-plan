@@ -526,7 +526,10 @@ def _beside(h, b):
     if Image is None:
         raise ValueError(PILLOW)
     s, prints = _site(h), _prints(h)
-    E, zone, keep = {e["id"]: e for e in s["elements"]}, ai._zoned(h).get(h.who), {}
+    E, zones, keep = {e["id"]: e for e in s["elements"]}, ai._zoned(h), {}
+    zone = zones.get(h.who)
+    if b.get("alike") and zones and h.who not in zones:
+        raise ValueError("only an AI that has a zone says what looks like its photo: give `who`, or ask for a zone (zones); nothing was kept")
     mine = lambda e: _within(zone, e)
     for e in [_which(s, n) for n in b.get("alike", [])]:
         if not mine(e):
