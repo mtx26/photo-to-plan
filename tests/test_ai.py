@@ -713,6 +713,16 @@ class AiTest(unittest.TestCase):
             e.exception.close()
         self.assertEqual(self.call("PUT", "/api/photo/steps", {}, {"Content-Type": "image/png"})[0], 400)
 
+    def test_a_round_thing_is_drawn_from_its_middle_and_a_size_that_is_wrong_is_told(self):
+        self.scene()
+        self.tool("known", sizes=[{"kind": "apart", "marks": ["p1", "p2"], "metres": 3.2, "sure_m": .01}])
+        t, = self.tool("adjust", anyway=True)["known_contradicted"]
+        self.assertEqual((t["marks"], t["metres"]), (["p1", "p2"], 3.2))
+        self.assertLess(abs(t["found_m"] - 2.5), .1)
+        r, = self.tool("draw", things=[{"name": "Well", "does": "go_around", "round": "circle", "width_m": 1.2, "points": [{"plan": [6, 7]}]}])["things"]
+        self.assertEqual(r["round"], {"x": 6, "y": 7, "length_m": 1.2, "width_m": 1.2, "angle_deg": 0})
+        self.assertIn("three for a circle", self.tool("draw", things=[{"name": "Pond", "does": "go_around", "round": "circle", "points": [{"plan": [6, 7]}]}])[1])
+
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]
         cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}
