@@ -636,6 +636,16 @@ class RemoteTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 editor.remote(self.srv, "127.0.0.1", 0, tokens, files)
 
+    def test_an_answer_worked_out_before_the_last_changes_says_so(self):
+        self.serve(.05)
+        real = ai._status
+        with unittest.mock.patch.object(ai, "_status", lambda h, b: (real(h, b), time.sleep(.4))[0]):
+            self.assertIn("running", self.tool("status")[1])
+            net.save(self.file, {"marks": [{"id": "a", "name": "a"}], "ties": []})
+            time.sleep(.6)
+            self.assertIn("out_of_date", self.tool("status")[1])
+        self.assertNotIn("out_of_date", self.tool("status")[1])
+
     def test_nothing_is_read_outside_its_folder(self):
         self.serve()
         out = os.path.join(self.dir.name, "secret.json")

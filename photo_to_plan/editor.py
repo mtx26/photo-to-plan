@@ -789,7 +789,15 @@ class Remote(Handler):
 
     def timely(self, name, asked, work):
         """A long calculation goes on when its answer would come too late: the same call, made again
-        by the same caller, gives it."""
+        by the same caller, gives it, and says so when the files changed since."""
+        def run():
+            before = self.version()
+            out = work()
+            return out, self.version() if "undo" in out[0] else before  # undo: it wrote something itself
+
+        def told(r):
+            out, version = r
+            return out if version == self.version() else [{**out[0], "out_of_date": f"the photos, the marks or the plan changed since this was worked out: call {name} again for them to count"}, *out[1:]]
         key = self.caller, name, json.dumps(asked, sort_keys=True)
         with self.lock:
             if not (job := self.jobs.get(key)):
@@ -798,12 +806,12 @@ class Remote(Handler):
                     raise ValueError(f"{self.at_once} calculations are still running: call one of them again for its answer first")
                 for k in [k for k in mine if self.jobs[k].done()][:-self.at_once]:  # answers nobody came back for
                     del self.jobs[k]
-                job = self.jobs[key] = self.pool.submit(work)
+                job = self.jobs[key] = self.pool.submit(run)
         try:
-            return job.result(self.within)
+            return told(job.result(self.within))
         except concurrent.futures.TimeoutError:
             if job.done():  # just finished, or the tool's own error
-                return job.result()
+                return told(job.result())
             return [{"running": True, "then": f"still calculating: call {name} again, the same way, for its answer"}]
         finally:
             with self.lock:
