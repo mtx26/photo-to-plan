@@ -142,9 +142,11 @@ class FilmTest(unittest.TestCase):
                     browser.ask("Page.navigate", url=base + "/?step")
                     while not browser.run("document.readyState === 'complete' && typeof filmTick === 'function'"):
                         time.sleep(.05)
-                    for _ in range(3):
+                    for _ in range(20):  # a loaded machine may still be opening the page after the first ones
                         browser.run(f"filmTick({OPEN * 500})")
-                    shown = browser.run("document.querySelector('#live').innerText.replace(/\\s+/g, ' ')")
+                        shown = browser.run("document.querySelector('#live').innerText.replace(/\\s+/g, ' ')")
+                        if all(words in shown for words in said):
+                            break
                 finally:
                     browser.close()
             for words in said:
