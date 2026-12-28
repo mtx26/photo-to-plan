@@ -257,6 +257,7 @@ flowchart LR
 - **Heights are told above the middle of the ground under a thing.** The ground is a survey when there is one, else it goes through the marks that stand on it. A mark far off all its neighbours is left out, and what is known beyond a stone wall counts little, since a wall may hold the ground.
 - **What is kept is what was clicked**, in `site.photos/solids.json`: when the photos are adjusted again, the heights follow. The site file, and what footprint-map reads, do not change.
 - **One file for all** (`model.glb`): the page draws the very GLB it lets one download, so that both show the same. In metres, `y` up; each thing is a node with its name, and its height, margin and state in `extras`.
+- **The 3D always comes.** One file is asked for at a time: a plan that changes meanwhile is asked for again once this one is shown, so that an AI that draws without a pause does not keep the view empty. What is waited for, or why it failed, is said over the view, with a button to try again; a network cut or a proxy without an answer is tried again by itself.
 - **It follows weak machines.** The next picture is asked for only when the graphics card is done with the last one, and that time is the measure: past 50 ms twice in a row while it moves, it draws fewer pixels, without strokes, soft shadows nor names, and again until it follows. It is sharp again once it stops. Dragging the 2D plan only moves its frame.
 - **No 3D library.** The page needs flat shapes, their edges and no perspective: about a hundred lines of WebGL 2. three.js (MIT, well kept, about one release a month or two) would add several hundred kilobytes to a page that is one file, and updates to follow, for what is not used here. To be weighed again if shadows, textures or a loader of others' files are ever needed.
 
@@ -294,6 +295,8 @@ flowchart LR
   | `heights`, `raise` | The thing in 3D, lit, beside the picture the AI got |
 
   A tool that is added shows its work there too.
+
+  Only what is done from the moment the page is open is followed. A screen the person chooses (its button, or a tap on the bar at the top while an AI works) is never left by itself: the list goes on, and "Follow the AI" goes back to following.
 - **Edits by hand are asked for** ("Edit by hand"), on a computer: the tools come back. An AI that starts to work takes the page back to watching, unless something is being edited. The button is not there on a small screen, nor behind a proxy that lets the page only read.
 - **An AI on another machine** (`--mcp=HOST:PORT --token=FILE --files=FOLDER`): a second address gives the tools and nothing else, to callers that hold a token. It reads only the files of that folder, which `status` lists, and sees no image of the linked cameras unless `--mcp-cameras` is said; the page stays on this machine. It speaks plain HTTP: behind a proxy or a gateway that encrypts. A calculation longer than `--within` seconds goes on, and the same call made again gives its answer. The AI's own service receives the pictures it looks at.
 - **Heights**: `heights` says what has none or is doubtful, and shows each in the photos that tell it best, already framed, under a gauge in metres; `raise` takes the clicks and draws the result over the photos, one of them not clicked in: the honest check.
@@ -320,7 +323,7 @@ A script can use the same requests as the page, on this machine only:
 | `GET /api/solid.glb` | The plan in 3D, as it was last saved; with `?plan=NAME`, another plan of the same place |
 | `POST /api/export` | The site sent, as another program reads it |
 | `POST /api/next` | What to do next: `doubtful` clicks, `clicks` to look for (the `most` useful), `shots` to take |
-| `GET /api/live?after=N` | The `version` of the files, the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N`. With `acted=TIME`, also the tools it called since (`acts`: `tool`, `about`, `took_s`, `error` or what came of it, `on`: the `lines` and `marks` of the plan it is about); `doing`: the one at work. With `given=N`, also the pictures given to an AI since `N` (`n`, `tool`, `about`, `size`, `href`) |
+| `GET /api/live?after=N` | The `version` of the files, the number of the last look (`look`), the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N`. With `acted=TIME`, also the tools it called since (`acts`: `tool`, `about`, `took_s`, `error` or what came of it, `on`: the `lines` and `marks` of the plan it is about); `doing`: the one at work. With `given=N`, also the pictures given to an AI since `N` (`n`, `tool`, `about`, `size`, `href`) |
 | `GET /api/given/N`, `GET /api/best/given/N` | One of those pictures, while it is kept |
 | `GET /api/see?tool=NAME&with=JSON` | What an AI would get from a tool that changes nothing: `told`, and its `pictures` as data URLs. Writes nothing, and is not told to who follows |
 | `GET /api/pair.svg?photo=ID&mark=ID[&at=top]` | Where a mark should be in a photo, beside the same mark where it was clicked in others |

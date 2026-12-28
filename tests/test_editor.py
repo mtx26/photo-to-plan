@@ -100,6 +100,43 @@ class EditorTest(unittest.TestCase):
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [1, 3]}}}})
             until("!hand && plan.textContent.includes('2.00 m')")  # the AI takes the page back
 
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_the_3d_shows_while_the_plan_keeps_changing_and_says_why_when_it_does_not_come(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        with self.page(hand=False) as (b, until):
+            # the file takes longer to come than an AI takes to change the plan again
+            b.run("window.asks = 0; window.real = fetch; window.fetch = async (u, o) => { const r = real(u, o); if (String(u).startsWith('/api/solid.glb')) { asks++; await new Promise(ok => setTimeout(ok, 1500)) } return r }")
+            b.run("window.busy3 = setInterval(() => load3(), 300); document.querySelector('[data-m=solid]').click()")
+            self.assertFalse(b.run("$('wait3').hidden"))  # said over the view, not a blank one
+            until("S3.data")
+            self.assertLessEqual(b.run("asks"), 3)
+            b.run("clearInterval(busy3)")
+            until("!S3.loading")
+            for answer, said in (("new Response('', { status: 502, statusText: 'Bad Gateway' })", "502"), ("null.nothing", "")):
+                b.run(f"window.fetch = async (u, o) => {{ if (String(u).startsWith('/api/solid.glb')) return {answer}; return real(u, o) }}; S3.data = null; load3()")
+                until("$('again3')")
+                self.assertIn(said, b.run("$('wait3').textContent"))
+                b.run("window.fetch = real; $('again3').click()")
+                until("S3.data && !S3.wrong")
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_only_what_an_ai_does_from_now_on_is_followed_and_a_screen_that_was_chosen_stays(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        measure = lambda x: self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [1, x]}}}})
+        H = self.srv.RequestHandlerClass
+        H.looks.append({"n": int(time.time()) - 60, "id": "old", "href": "/x", "box": [0, 0, 9]})
+        with self.page(hand=False) as (b, until):
+            b.run("window.seen = []; const was = watchIt; watchIt = l => { seen.push(l); was(l) }; document.querySelector('[data-m=solid]').click()")
+            until("heard && lastLook > 1")
+            time.sleep(2.2)
+            self.assertEqual(b.run("[seen.length, mode].join()"), "0,solid")
+            measure(3)
+            until("seen.length && $('followai')")
+            self.assertEqual(b.run("mode"), "solid")
+            b.run("$('followai').click()")
+            measure(4)
+            until("mode === 'plan' && plan.textContent.includes('3.00 m')")
+
     @unittest.skipUnless(editor.PILLOW and any(map(shutil.which, BROWSERS)), "needs Pillow, and Chromium or Chrome")
     def test_the_page_says_what_comes_first_and_sends_the_kind_of_lens(self):
         from PIL import Image
