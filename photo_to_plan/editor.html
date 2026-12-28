@@ -1120,6 +1120,7 @@ const draw3 = () => { if (!due3) { due3 = true; requestAnimationFrame(() => { du
 function paint3() {
   const on = mode === "solid" && S3.data && S3.g; for (const e of [said3, eye3]) e.toggleAttribute("hidden", mode !== "solid"); if (!on) return;
   const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.round(eye3.clientWidth * dpr), H = Math.round(eye3.clientHeight * dpr); if (eye3.width !== W || eye3.height !== H) { eye3.width = W; eye3.height = H }
+  if (!S3.shown && W && H) { S3.shown = true; whole3() } // only once on screen: before, it has no size
   if (!S3.moving && $("top3")) $("top3").setAttribute("aria-pressed", isTop());
   eye3.style.opacity = isTop() ? 0 : 1; if (isTop()) { said3.innerHTML = ""; return } // the plan itself, under it
   S3.g.draw(S3.data, turn3(), where3(), S3.on ?? -1, dpr);
@@ -1137,7 +1138,7 @@ async function load3() {
   const id = S3.data?.things[S3.on]; S3.data = readGlb(await r.arrayBuffer()); S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
   const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
   try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
-  panel(); if (!S3.shown) { S3.shown = true; paint3(); whole3() } draw3(); // the panel first: on a phone it takes its height from the view; painted once so that it has a size
+  panel(); draw3();
 }
 function whole3() { // all of it in sight, seen from where it is
   const c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, all = S3.data.things, up = all.filter(o => o.state && o.state !== "flat"), F = frames3(seen3()).filter((_, j) => !up.length || up.includes(all[j])); // what stands: the paper goes on around it
@@ -1201,6 +1202,6 @@ $("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.
   frigate = (await api("GET", "/api/frigate")).cameras || [];
   const wrong = await read().catch(e => status(e.message, true)); if (!wrong) return;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first
-  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); live();
+  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); live();
 })();
 </script></body></html>

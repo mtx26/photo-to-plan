@@ -180,7 +180,8 @@ def parts(S):
     W, H = e["width_m"], e["height_m"]
     out = [{"name": "ground", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(0, 0), (W, 0), (W, H), (0, H), (0, 0)], .01), "told": {"does": "land"}}]
     up = {t["id"] for t in S.things if "lies" not in t and S.faces(t)}
-    flat = [q for q in sorted(s["elements"], key=lambda q: RANK.index(q["does"])) if q["id"] not in up and q["look"] != "invisible"]
+    open_below = {t["id"] for t in S.things if t["id"] in up and t["does"] == "movable" and t["under_m"] is not None}  # the place of cars under their roof: its ground is seen
+    flat = [{**q, "does": "ground"} if q["id"] in up else q for q in sorted(s["elements"], key=lambda q: RANK.index(q["does"])) if (q["id"] not in up or q["id"] in open_below) and q["look"] != "invisible"]
     for n, q in enumerate(flat):
         P, (fill, edge) = [tuple(p) for p in outline(q["shape"])], LOOK[q["look"]]
         lift, line = .012 + .004 * min(n, 20), q["does"] == "line"
