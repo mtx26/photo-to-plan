@@ -65,7 +65,7 @@ class AiTest(unittest.TestCase):
         for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
                                  ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("known", {"sizes": [{"kind": "even", "marks": ["p1", "p2", "p3"], "remove": True}]}, "no such size is known"), ("look", {"views": [{"photo": "south"}] * 11}, "views: 10 or fewer expected, not 11"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
                                  ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "by image with its photo"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
-                                 ("known", {"marks": "p1"}, "marks: array expected"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
+                                 ("known", {"marks": 1}, "marks: array expected"), ("look", {"photo": "south", "mark": "p1"}, "compare shows a mark"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
             self.assertIn(told, self.tool(name, **args)[1])
         self.assertIn("placed", self.tool("look", photo="south", centre=None) if Image else "placed")  # null is not given
         rest = "".join(Path(ai.__file__).with_name(f"{n}.py").read_text(encoding="utf-8") for n in ("net", "photos", "lens", "editor"))
@@ -147,6 +147,9 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["photos"], r["marks_without_place"][-1]), ("0 of 4 placed", "and 5 more"))
         r = self.tool("status", list=["marks", "photos"])
         self.assertEqual((len(r["marks"]), r["marks"]["c1"], len(r["photos"]), self.pictures), (15, "no place, known at 10.00, 10.00", 4, []))
+        self.assertEqual(len(self.tool("status", list="marks")["marks"]), 15)  # one word alone is a list of one
+        self.assertIn("compare", self.tool("status")["why_without_place"])
+        self.assertIn("has the number 5", self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [9, 9], "view": 5}])[1])
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_stored_photo_that_says_how_it_was_held_is_seen_upright(self):
@@ -215,6 +218,37 @@ class AiTest(unittest.TestCase):
             self.tool("erase", name="p4")
         self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
 
+    def test_a_foot_seen_nearly_level_and_a_thing_very_near_are_told(self):
+        self.scene()
+        self.tool("adjust", anyway=True)
+        c = next(c for c in photos.load(self.file) if c["id"] == "south")
+        eye = photos.eye(c)
+        yaw = math.radians(c["yaw_deg"])
+        spot = lambda d: [round(v, 1) for v in eye.project(c["x"] + d * math.sin(yaw), c["y"] - d * math.cos(yaw))]
+        far, close = self.tool("click", photo="south", clicks=[{"mark": "far tree", "image": spot(40)}, {"mark": "tub", "image": spot(5)}])["clicks"]
+        self.assertIn("nearly level", far["foot"])
+        self.assertNotIn("foot", close)
+        self.assertNotIn("foot", self.tool("click", photo="south", clicks=[{"mark": "far tree", "image": spot(40), "at": "side"}])["clicks"][0])
+        self.assertNotIn("very_near", self.tool("adjust", anyway=True))
+        self.tool("known", marks=[{"mark": "chair", "plan": [round(c["x"] + .5 * math.sin(yaw), 2), round(c["y"] - .5 * math.cos(yaw), 2)]}])
+        self.tool("click", photo="south", clicks=[{"mark": "chair", "image": [1000, 1450], "at": "side"}])
+        self.assertEqual(self.tool("adjust", anyway=True)["very_near"]["clicks"], ["chair in south"])
+
+    def test_one_wrong_click_does_not_lose_the_others_of_its_call(self):
+        self.scene()
+        at = lambda name: [p for c in photos.load(self.file) if c["id"] == "south" for p in c["marks"] if p["mark"] == name]
+        r = self.tool("click", photo="south", clicks=[{"mark": "tub", "image": [700, 900]}, {"mark": "tree", "image": [-10, 900]}, {"mark": "tub", "image": [710, 900], "at": "side"}])
+        self.assertEqual(([o["mark"] for o in r["refused"]], len(r["clicks"]), len(r["given_twice"])), (["tree"], 2, 1))
+        self.assertNotIn("kept", r["refused"][0]["why"])
+        ids = {m["name"]: m["id"] for m in net.load(self.file)["marks"]}
+        self.assertEqual(([p["image"] for p in at(ids["tub"])], "tree" in ids), ([[710, 900]], False))
+        self.assertIn("no click was kept", self.tool("click", photo="south", clicks=[{"mark": "tree", "image": [-10, 900]}, {"mark": "bush", "image": [1, -1]}])[1])
+
+    def test_a_place_that_no_photo_shows_is_told_to_rest_on_what_was_said(self):
+        r = self.tool("known", marks=[{"mark": "supposed", "plan": [3, 4]}, {"mark": "corner", "plan": [5, 6], "outline": "house"}])
+        self.assertEqual(r["no_photo_shows"]["marks"], ["supposed"])
+        self.assertNotIn("no_photo_shows", self.tool("known", marks=[{"mark": "supposed", "remove": True}]))
+
     def test_what_is_known_is_listed_and_taken_back(self):
         self.scene()
         r = self.tool("known")
@@ -249,9 +283,10 @@ class AiTest(unittest.TestCase):
     def test_a_photo_is_taken_away_and_one_without_a_place_says_why(self):
         self.scene()
         P = photos.load(self.file)
-        P[0]["marks"] = P[0]["marks"][:2]
+        P[0]["marks"] = [*P[0]["marks"][:2], {**P[0]["marks"][2], "at": "side"}]
         photos.save(self.file, P)
         left, = self.tool("adjust")["photos_not_placed"]
+        self.assertIn("1 at side", left["not_counted"])
         self.assertEqual((left["photo"], len(left["marks_with_a_place"]), left["needs"]), ("south", 2, 3))
         self.assertEqual(self.tool("erase", name="South")["from"], "the photos")
         self.assertNotIn("south", [c["id"] for c in photos.load(self.file)])
@@ -472,7 +507,10 @@ class AiTest(unittest.TestCase):
         self.assertEqual(self.tool("look", files=[folder])["files"], ["0.jpg", "1.jpg", "2.jpg"])
         self.assertEqual([self.pictures[0].getpixel(p)[0] > 130 for p in ((100, 100), (500, 100), (100, 700), (100, 1100))], [False, True, False, True])  # the last one was held upright
         with unittest.mock.patch.object(ai, "SHEET", 2):
-            self.assertEqual(self.tool("look", files=[folder])["not_shown"], ["2.jpg"])
+            self.assertNotIn("not_shown", self.tool("look", files=folder))  # one path alone is a list of one
+            self.assertEqual(len(self.pictures), 2)
+            with unittest.mock.patch.object(ai, "SHEETS", 1):
+                self.assertEqual(self.tool("look", files=[folder])["not_shown"], ["2.jpg"])
         self.assertEqual(self.tool("look", files=[f"{folder}/2.jpg"], centre=[300, 450], wide=100)["size"], [600, 900])
         self.assertEqual([self.pictures[0].getpixel(p)[0] > 130 for p in ((600, 700), (600, 1100))], [False, True])
         self.assertEqual(photos.load(self.file), [])
@@ -539,7 +577,7 @@ class AiTest(unittest.TestCase):
         self.assertEqual(self.tool("measure", a={"view": n, "image": [600, 450]}, b={"photo": "west", "image": [1000, 700]})["metres"], 0)
         before = f()
         for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark"), ({"mark": "Lamp", "photo": "west", "image": [9, 9], "px": 0}, "more than 0"), ({"mark": " ", "photo": "west", "image": [9, 9]}, "no mark")):
-            self.assertIn(said, self.tool("click", clicks=[{"mark": "Lamp", "photo": "south", "image": [100, 100]}, wrong])[1])
+            self.assertIn(said, self.tool("click", clicks=[wrong])[1])
             self.assertEqual(f(), before)  # none is kept
 
     @unittest.skipUnless(Image, "pictures need Pillow")
@@ -722,6 +760,22 @@ class AiTest(unittest.TestCase):
         r, = self.tool("draw", things=[{"name": "Well", "does": "go_around", "round": "circle", "width_m": 1.2, "points": [{"plan": [6, 7]}]}])["things"]
         self.assertEqual(r["round"], {"x": 6, "y": 7, "length_m": 1.2, "width_m": 1.2, "angle_deg": 0})
         self.assertIn("three for a circle", self.tool("draw", things=[{"name": "Pond", "does": "go_around", "round": "circle", "points": [{"plan": [6, 7]}]}])[1])
+
+    def test_a_rectangle_stays_one_and_a_crown_goes_with_its_trunk(self):
+        site = json.loads(self.call("GET", "/api/site")[1])["site"]
+        site["elements"] += [{"id": "bench", "name": "Bench", "does": "go_around", "look": "wood", "shape": {"form": "rectangle", "x": 10, "y": 10, "length_m": 2, "width_m": 1, "angle_deg": 0}},
+                             {"id": "tree", "name": "Tree", "does": "go_around", "look": "leaves", "shape": {"form": "ellipse", "x": 5, "y": 5, "length_m": .4, "width_m": .4, "angle_deg": 0}, "crown": {"form": "ellipse", "x": 5.5, "y": 5, "length_m": 4, "width_m": 4, "angle_deg": 0}}]
+        self.call("PUT", "/api/site", site)
+        drawn = lambda: {e["id"]: e for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]}
+        for turn, side in ((0, 1), (0, -1), (30, 1)):  # its corners told one way round, then the other
+            c, n = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+            P = [[11 + a * 1.5 * c - b * side * .5 * n, 10 + a * 1.5 * n + b * side * .5 * c] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            self.tool("draw", things=[{"name": "Bench", "does": "go_around", "points": [{"plan": p} for p in P]}])
+            self.assertEqual(drawn()["bench"]["shape"], {"form": "rectangle", "x": 11, "y": 10, "length_m": 3, "width_m": 1, "angle_deg": turn})
+        self.tool("draw", things=[{"name": "Bench", "does": "go_around", "points": [{"plan": p} for p in ([9, 9], [12, 9], [12, 11], [10, 11])]}])
+        self.assertEqual(drawn()["bench"]["shape"]["form"], "points")
+        self.tool("draw", things=[{"name": "Tree", "does": "go_around", "round": "circle", "width_m": .4, "points": [{"plan": [6, 7]}]}])
+        self.assertEqual([drawn()["tree"]["crown"][k] for k in "xy"], [6.5, 7])
 
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]

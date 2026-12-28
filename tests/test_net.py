@@ -251,7 +251,51 @@ class AdjustTest(unittest.TestCase):
         a, b = net._onto_plan({m["id"]: (m["x"], m["y"]) for m in r["marks"]}, TRUE)
         for m in r["marks"]:
             self.assertLessEqual(abs(a + b * complex(m["x"], m["y"]) - complex(*TRUE[m["id"]])), m["margin_m"] + .005, m)
+            self.assertLessEqual(math.dist((m["x"], m["y"]), TRUE[m["id"]]), m["ground_margin_m"] + .005, m)
         self.assertGreater(sum(m["sure"] for m in r["marks"]), 8)
+
+    def test_two_outlines_off_together_are_worth_no_more_than_one(self):
+        P, marks, ties = ground()
+        for n, m in enumerate(m for m in marks if "ground" in m):
+            m.update(ground=[m["ground"][0] + .1, m["ground"][1] + .1], outline="ab"[n % 2], sure_m=.1)
+        r = net.adjust(P, marks, ties, control=False)
+        self.assertGreaterEqual(r["whole_m"], .17)
+        for m in r["marks"]:
+            self.assertLessEqual(math.dist((m["x"], m["y"]), TRUE[m["id"]]), m["ground_margin_m"] + .005, m)
+
+    def test_choices_shared_between_processes_give_the_same_and_one_that_fails_is_told(self):
+        P, marks, ties = ground()
+        works = [(P, marks, ties, None, False, None), (P[:3], marks, ties, None, False, None), ([], marks, ties, None, False, None)]
+        with unittest.mock.patch.object(net, "MANY", 1):
+            one, two = net.choices(works), net.choices(works, 2)
+        self.assertEqual(one, two)
+        self.assertIsInstance(one[2], str)
+
+    def test_a_wrong_size_that_moves_what_is_known_is_named_and_not_a_photo(self):
+        P, marks, ties = ground()
+        marks = [{**m, "sure_m": .02} if "ground" in m else m for m in marks]
+        told = [{"kind": "apart", "marks": [a, b], "metres": 1.18 * math.dist(TRUE[a], TRUE[b]), "sure_m": .01} for a, b in (("p1", "p4"),)]
+        r = net.adjust(P, marks, ties + told)
+        self.assertEqual({tuple(o["tie"]["marks"]) for o in r["strayed"]}, {("p1", "p4")})
+
+    def test_a_row_that_one_photo_may_count_from_the_wrong_one_is_told(self):
+        def scene(extra, shift=0):
+            P, marks, ties = ground()
+            posts = {f"post-{n}": (4 + 2.5 * n, 19) for n in range(1, 8)}
+            near = {"stone": (12, 21.5), "pole": (9, 22), "tank": (14.5, 21)} if extra else {}
+            views = {**{f"far{n}": (x, y, yaw, posts) for n, (x, y, yaw) in enumerate(((6, 27, 20), (18, 27, 340)))}, "late": (12, 25, 0, posts)}
+            for k, (x, y, yaw, row) in views.items():
+                eye = Camera({"x": x, "y": y, "height_m": 1.6, "yaw_deg": yaw, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]})
+                L = [(f"post-{int(m[5:]) + (shift if k == 'late' else 0)}", p, h) for m, p in row.items() for h in (None, "top")] + [(m, p, None) for m, p in {**near, **(TRUE if k != "late" else {})}.items()]
+                M = [{"mark": m, "image": [round(v, 1) for v in uv], **({"at": h} if h else {})} for m, p, h in L if m != "post-8" and (uv := eye.project(*p, 1.8 if h else 0)) and 0 < uv[0] < 2000 and 0 < uv[1] < 1500]
+                P.append({"id": k, "name": k, "image": [2000, 1500], "device": "phone", "points": [], "marks": M})
+            marks += [{"id": m, "name": m} for m in [*posts, *near]]
+            return P, marks, [*ties, {"kind": "tall", "marks": list(posts), "metres": 1.8}]
+        for shift in (0, 1):
+            rows = net.adjust(*scene(False, shift))["shiftable"]
+            self.assertTrue(rows, shift)
+            self.assertEqual(({tuple(o["photos"]) for o in rows}, rows[0]["marks"][0]), ({("late",)}, "post-1"))
+        self.assertEqual(net.adjust(*scene(True))["shiftable"], [])
 
     def test_a_photo_put_aside_comes_back_once_the_others_agree(self):
         P, marks, ties = ground()

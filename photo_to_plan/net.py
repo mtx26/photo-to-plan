@@ -11,6 +11,7 @@ import multiprocessing
 import os
 import random
 import re
+import statistics
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
@@ -495,7 +496,8 @@ class Net:
 
     def within(self, C):
         """The two parts of a margin, for each mark: how far it may be off within the plan, and how far the whole plan may be
-        shifted or turned there. No photo tells the second: an outline that is a little off takes everything with it."""
+        shifted or turned there. No photo tells the second: an outline that is a little off takes everything with it. Two outlines
+        of one file are off together, and so may be two files made from one another: many are worth no more than the best."""
         wide, at, worth = self._strain(), self.places(), {k: 1 / (C[j][j] + C[j + 1][j + 1]) for k in self.marks for j in [self.where["mark", k]]}
         W = sum(worth.values())
         mx, my = (sum(w * at[k][a] for k, w in worth.items()) / W for a in (0, 1))
@@ -507,12 +509,13 @@ class Net:
             fit[2][j], fit[2][j + 1] = w * (my - at[k][1]) / far, w * (at[k][0] - mx) / far
         tied = [[sum(v * C[j][i] for j, v in f.items()) for i in range(len(C))] for f in fit]
         whole = [[sum(v * t[j] for j, v in f.items()) for f in fit] for t in tied]
+        best = min([m.get("sure_m", self.s["plan_error_m"]) for m in self.marks.values() if m.get("ground")] + [c["known"]["x"][1] for c in self.pics if _over(c) and "x" in c.get("known", {})], default=0)
         for k in self.marks:
             j, own, all_ = self.where["mark", k], 0, 0
             for i, g in (j, (1, 0, my - at[k][1])), (j + 1, (0, 1, at[k][0] - mx)):
                 moves = sum(a * b * v for a, row in zip(g, whole) for b, v in zip(g, row))
                 own, all_ = own + C[i][i] - 2 * sum(a * t[i] for a, t in zip(g, tied)) + moves, all_ + moves
-            out[k] = wide * TWO_WAYS * math.sqrt(max(0, own)), wide * TWO_WAYS * math.sqrt(max(0, all_))
+            out[k] = wide * TWO_WAYS * math.sqrt(max(0, own)), max(wide * TWO_WAYS * math.sqrt(max(0, all_)), TWO_WAYS * best)
         return out
 
     def _seat(self, k, L, now):
@@ -1018,12 +1021,30 @@ def _each(whats, workers, *work):
             raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
 
 
+def _choice(work):
+    try:
+        return adjust(*work)
+    except ValueError as e:
+        return str(e)
+
+
+def choices(works, workers=1):
+    """Several adjustments (what `adjust` is given), shared between processes. Returns the result of each, or why it failed."""
+    if min(workers, len(works)) < 2 or len(works[0][0]) < MANY:
+        return [_choice(w) for w in works]
+    with ProcessPoolExecutor(min(workers, len(works)), multiprocessing.get_context("spawn")) as pool:
+        try:
+            return list(pool.map(_choice, works))
+        except BrokenProcessPool:
+            raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
+
+
 def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1):
     """Places all the photos and marks together. Returns the photos and marks with their places, the photos that could
     not be placed (`left`: too few marks known in them; `aside`: they contradict the others), the gap of every click, and `misfit`, all gaps together: of two ways to name the posts of a fence, the
     right one has the smaller. With `control`, each photo and each support is left out in turn: how
     far that moves a mark among the others is its margin, which tells more than what the clicks alone promise; `whole_m` is how
-    far the plan itself may be shifted or turned. A mark known on the plan to
+    far the plan itself may be shifted or turned, and `ground_margin_m` of a mark counts both. A mark known on the plan to
     `check` holds nothing: how far from there the photos put it, `off_m`, judges the work from outside.
     The last result is where it starts from; when what comes out does not hold together, that may be why: the photos in
     doubt start once more from nothing, all of them when they are half or when a known place has moved, and the better of
@@ -1079,19 +1100,24 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
             there = places.get(what) or rest.places()
             if what[0] == "photo":
                 alike[what[1]] = rest.low
+            if strayed and what[0] in ("photo", "tie") and not places.get(what):
                 still = rest.strayed()
-                for k, o in strayed.items():  # the photo without which it goes back to its place the most
+                for k, o in strayed.items():  # the photo, or the size told, without which it goes back to its place the most
                     if (d := still.get(k, (0, 0))[0]) < .7 * least[k]:
-                        least[k], o["photo"] = d, what[1]
+                        least[k] = d
+                        o.pop("photo", None), o.pop("tie", None)
+                        o.update({"photo": what[1]} if what[0] == "photo" else {"tie": {a: ties[what[1]][a] for a in ("kind", "marks", "metres") if a in ties[what[1]]}})
             # the plan may move as a whole, which is told apart
             a, b = _onto_plan(there, at)
             for k, q in there.items():
                 if n.marks[k].get("ground") and what == _held(n.marks[k]):
                     continue  # where it goes when nobody knows its place any more is no doubt on that place
                 moved[k] = max(moved[k], (abs(a + b * complex(*q[:2]) - complex(*at[k][:2])), what), key=lambda t: t[0])
+    rows = shiftable(n, every, ties, s) if control else []
+    shaky = {p["mark"] for o in rows for c in done if c["id"] in o["photos"] for p in c["marks"]} - {p["mark"] for o in rows for c in done if c["id"] not in o["photos"] for p in c["marks"]}
     by, out, lost, disputed = {c["id"]: c for c in done}, [], [], n.disputed(names)
     for m in given:
-        m = {k: v for k, v in m.items() if k not in ("x", "y", "z", "top", "margin_m", "views", "sure", "by", "off_m")}
+        m = {k: v for k, v in m.items() if k not in ("x", "y", "z", "top", "margin_m", "ground_margin_m", "views", "sure", "by", "off_m")}
         if (k := m["id"]) in at and not m.get("ground") and (k in disputed or max(sd[k], moved[k][0]) > s["mark_lost_m"]):
             lost.append(k)  # no place at all is better than one that misleads
         elif k in at:
@@ -1099,9 +1125,9 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
             margin, held = math.hypot(TWO_WAYS * s["outline_shape_m"], max(sd[k], moved[k][0])), views[k] + bool(m.get("ground") and not m.get("check"))
             if m.get("check"):
                 m["off_m"] = round(math.dist(at[k][:2], m["ground"]), 2)
-            m.update(zip(("x", "y", "z", "top"), (round(v, 3) for v in at[k])), margin_m=round(margin, 2), views=views[k])
+            m.update(zip(("x", "y", "z", "top"), (round(v, 3) for v in at[k])), margin_m=round(margin, 2), ground_margin_m=round(math.hypot(margin, whole[k]), 2), views=views[k])
             if control:
-                m["sure"] = held >= s["mark_sure_views"] and margin <= s["mark_sure_m"]
+                m["sure"] = held >= s["mark_sure_views"] and margin <= s["mark_sure_m"] and k not in shaky
                 if moved[k][1]:
                     m["by"] = list(moved[k][1])
         out.append(m)
@@ -1124,7 +1150,90 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     aside = [{"photo": k, "names": misnamed(c, n, every, s), "worst": _worst(c, at, s)} for k in aside for c in pics if c["id"] == k]
     gone = {a["photo"] for a in aside}
     placed = [{a: v for a, v in c.items() if a not in photos.FOUND} if c["id"] in gone else c for c in placed]
-    return {"photos": placed, "marks": out, "whole_m": round(max((whole[m["id"]] for m in out if "x" in m), default=0), 2), "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "contradicted": n.contradicted(), "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
+    return {"photos": placed, "marks": out, "whole_m": round(max((whole[m["id"]] for m in out if "x" in m), default=0), 2), "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "contradicted": n.contradicted(), "shiftable": rows, "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
+
+
+def _rows(marks, ties, at):
+    """Things all alike, one after the other at even steps: a photo named one too far along them looks as right. Told by a tie, or
+    by their names (post-3, post-4) when their places are evenly spaced too. Returns lists of marks, in their order."""
+    out, named = [t["marks"] for t in ties if t.get("even")], {}
+    for m in marks:
+        if q := re.search(r"(?<!\d)\d{1,9}(?=\D{0,20}$)", m["name"]):  # bounded: a name may come from anywhere
+            named.setdefault(m["name"][:q.start()], {})[int(q[0])] = m["id"]
+    for L in named.values():
+        run = []
+        for n in sorted(L):
+            if run and n != last + 1:
+                out.append(run)
+                run = []
+            run, last = [*run, L[n]], n
+        out.append(run)
+    rows = []
+    for row in out:
+        row = [k for k in row if k in at]
+        steps = sorted(math.dist(at[a][:2], at[b][:2]) for a, b in zip(row, row[1:]))
+        if len(row) > 3 and steps[-1] < 1.4 * steps[0] and not any(set(row) <= set(o) for o in rows):
+            rows.append(row)
+    return rows
+
+
+def _apart(n, group, row, every, ties, s):
+    """The photos of `group` alone, on the marks that the others or the plan hold: what a row named otherwise does to them, without
+    working out all the rest again."""
+    at, pics, out = n.places(), [c for c in n.pictures() if c["id"] in group], [c for c in n.pics if c["id"] not in group]
+    mine, held = {p["mark"] for c in pics for p in c["marks"]} | set(row), {p["mark"] for c in out for p in c["marks"]}
+    marks = [{**{k: v for k, v in m.items() if k not in ("outline", "check")}, **({"ground": at[k][:2], "height_m": at[k][2], "sure_m": .05} if k in held or m.get("ground") else {})} for m in every if (k := m["id"]) in mine and k in at]
+    pics = [{**c, "known": {**c.get("known", {}), "focal_px": [c["focal_px"], .01 * c["focal_px"]], "distortion": [c.get("distortion", 0), .002]}} if not _over(c) else c for c in pics]
+    there = {m["id"] for m in marks}
+    return Net([{**c, "marks": [p for p in c["marks"] if p["mark"] in there]} for c in pics], marks, [t for t in ties if t["kind"] in ("tall", "level", "apart") and set(t["marks"]) <= there], {k: at[k] for k in there}, s, n.wrong).run(rounds=15)
+
+
+def _shifted(n, row, by, ties, s):
+    """The same photos, with the marks of `row` named `by` places further: they move along with it."""
+    then, at = {a: b for a, b in zip(row[max(0, -by):], row[max(0, by):])}, n.places()
+    step = [statistics.mean(at[b][a] - at[k][a] for k, b in then.items() if k in at and b in at) for a in (0, 1)]
+    pics = [{**c, "x": c["x"] + step[0], "y": c["y"] + step[1], "marks": [{**p, "mark": then.get(p["mark"], p["mark"])} for p in c["marks"] if p["mark"] not in row or p["mark"] in then]} for c in n.pictures()]
+    at = {k: q if n.marks[k].get("ground") else [q[0] + step[0], q[1] + step[1], *q[2:]] for k, q in at.items()}
+    return Net(pics, list(n.marks.values()), ties, at, s, n.wrong).run(rounds=15)
+
+
+def shiftable(n, every, ties, s):
+    """The rows that some photos may show one place too far: named so, the rest agrees nearly as well. A group is what little
+    but the row ties to the other photos. Returns [{"marks", "photos", "by", "gap"}]: how much all gaps grow so, less than 0 when
+    they shrink."""
+    at, out, pics = n.places(), [], [c for c in n.pics if not _over(c)]
+    for row in _rows(every, ties, at):
+        shows = {c["id"]: {p["mark"] for p in c["marks"]} for c in pics}
+        if any(n.marks[k].get("ground") and "outline" not in n.marks[k] for k in row):
+            continue
+        groups = []
+        for least in (1, 2, 3, 4):  # photos that share this many other marks hold together
+            left = set(shows)
+            while left:
+                group, new = set(), {left.pop()}
+                while new:
+                    group |= new
+                    left -= new
+                    new = {b for b in left if any(len(shows[a] & shows[b] - set(row)) >= least for a in new)}
+                among, rest = (set().union(*(shows[k] for k in L)) for L in (group, set(shows) - group))
+                held = {k for k in (among - set(row)) & n.marks.keys() if k in rest or n.marks[k].get("ground")}  # six of them settle it, and this is long to try
+                if any(len(shows[a] & set(row)) > 1 for a in group) and 2 * len(group) <= len(shows) and len(held) < 6 and group not in groups:
+                    groups.append(group)
+        for group in groups:
+            try:
+                alone = _apart(n, group, row, every, ties, s)
+            except ValueError:
+                continue
+            named = sum(p["mark"] in row for c in pics if c["id"] in group for p in c["marks"])
+            for by in (-1, 1):
+                try:
+                    m = _shifted(alone, row, by, alone.ties, s)
+                except (ValueError, statistics.StatisticsError):
+                    continue
+                lost = named - sum(p["mark"] in row for c in m.pics if c["id"] in group for p in c["marks"])
+                if m.low - alone.low < s["row_shift_gap"] and lost < named / 2:
+                    out.append({"marks": row, "photos": sorted(group), "by": by, "gap": round(m.low - alone.low, 1)})
+    return out
 
 
 def _in_line(P):
@@ -1367,6 +1476,28 @@ def rounded(P, circle=False):
     return [x0 + r * u, y0 + r * v, *(2 * r * math.sqrt(k / w) for w in axes), math.degrees(turn)]
 
 
+def squared(P):
+    """The rectangle whose corners, in turn, are these four points, to 5 cm; None when they make another form."""
+    if len(P) != 4:
+        return None
+    x, y = (sum(p[k] for p in P) / 4 for k in (0, 1))
+    u, v = ([(P[b][k] - P[a][k] + P[c][k] - P[d][k]) / 2 for k in (0, 1)] for a, b, c, d in ((0, 1, 2, 3), (1, 2, 3, 0)))
+    length, width, turn = math.hypot(*u), math.hypot(*v), math.atan2(u[1], u[0])
+    form = {"form": "rectangle", "x": round(x, 3), "y": round(y, 3), "length_m": round(length, 3), "width_m": round(width, 3), "angle_deg": round(math.degrees(turn), 2)}
+    side = 1 if u[0] * v[1] - u[1] * v[0] > 0 else -1
+    there = [(x + a * length / 2 * math.cos(turn) - b * side * width / 2 * math.sin(turn), y + a * length / 2 * math.sin(turn) + b * side * width / 2 * math.cos(turn)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    return form if min(length, width) > 0 and max(map(math.dist, there, P)) < .05 else None
+
+
+def carried(e, old):
+    """A thing drawn that moved, with what is drawn over it: the crown of a tree goes with its trunk."""
+    middle = lambda s: [sum(p[k] for p in s["points"]) / len(s["points"]) for k in (0, 1)] if s["form"] == "points" else [s["x"], s["y"]]
+    if "crown" not in e or e["shape"] == old["shape"]:
+        return e
+    c, (dx, dy) = e["crown"], (b - a for a, b in zip(middle(old["shape"]), middle(e["shape"])))
+    return {**e, "crown": {**c, "points": [[round(x + dx, 3), round(y + dy, 3)] for x, y in c["points"]]} if c["form"] == "points" else {**c, "x": round(c["x"] + dx, 3), "y": round(c["y"] + dy, 3)}}
+
+
 def follow(elements, before, after):
     """What was drawn on a mark goes where the mark goes: the points of a free shape, the middle of a rectangle or of an
     ellipse (a post, a trunk). Returns the elements moved, the others as they are."""
@@ -1379,7 +1510,7 @@ def follow(elements, before, after):
             s = {**s, "points": [new(p) for p in s["points"]]}
         elif (at := new(here := [s["x"], s["y"]])) != here:
             s = {**s, "x": at[0], "y": at[1]}
-        out.append({**e, "shape": s})
+        out.append(carried({**e, "shape": s}, e))
     return out
 
 
@@ -1529,7 +1660,7 @@ def errors(kept, P=()):
     num, point, out = sitefile._num, sitefile._point, []
     if not isinstance(kept, dict) or set(kept) - {"marks", "ties"} or not all(isinstance(kept.get(k, []), list) for k in ("marks", "ties")):
         return ["the marks are not an object with marks and ties"]
-    seen, names, above = set(), set(), {"sure_m", "margin_m"}
+    seen, names, above = set(), set(), {"sure_m", "margin_m", "ground_margin_m"}
     for n, m in enumerate(kept.get("marks", [])):
         w = f"mark {n + 1}"
         if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not re.fullmatch(r"[\w-]{1,60}", m["id"]) or not isinstance(m.get("name"), str) or not m["name"].strip():
@@ -1540,9 +1671,9 @@ def errors(kept, P=()):
             out.append(f"{w}: two marks have this name or this id: two things need two names")
         seen.add(m["id"])
         names.add(m["name"].strip().lower())
-        if unknown := set(m) - {"id", "name", "ground", "sure_m", "outline", "raised", "height_m", "x", "y", "z", "top", "margin_m", "views", "sure", "by", "check", "off_m"}:
+        if unknown := set(m) - {"id", "name", "ground", "sure_m", "outline", "raised", "height_m", "x", "y", "z", "top", "margin_m", "ground_margin_m", "views", "sure", "by", "check", "off_m"}:
             out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
-        if "ground" in m and not point(m["ground"]) or not all(num(m[k]) and (k not in above or m[k] >= (.001 if k == "sure_m" else 0)) for k in ("sure_m", "height_m", "x", "y", "z", "top", "margin_m", "views", "off_m") if k in m) or ("x" in m) != ("y" in m):
+        if "ground" in m and not point(m["ground"]) or not all(num(m[k]) and (k not in above or m[k] >= (.001 if k == "sure_m" else 0)) for k in ("sure_m", "height_m", "x", "y", "z", "top", "margin_m", "ground_margin_m", "views", "off_m") if k in m) or ("x" in m) != ("y" in m):
             out.append(f"{w}: ground is [x, y]; sure_m, height_m and the rest are numbers")
         if m.get("check", True) is not True or "check" in m and "ground" not in m:
             out.append(f"{w}: only a mark known on the plan (ground) can be a check, and check can only be true")
