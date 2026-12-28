@@ -402,7 +402,11 @@ class AiTest(unittest.TestCase):
         c, = photos.load(self.file)
         self.assertLess(math.dist(photos.eye(c).ground(100, 100)[:2], (10, 10)), .001)
         self.assertEqual(self.tool("above", at={"plan": [12, 11]}, wide_m=6)["photos"], ["sky"])
-        self.assertIn("beside the plan", self.tool("base", place=[10, 45], outlines=f"{d}/registry.geojson")[1])
+        state = lambda: (self.call("GET", "/api/site"), net.load(self.file))
+        before = state()
+        self.assertIn("beside the plan", self.tool("base", place=[10, 45], extent=[50, 60], outlines=f"{d}/registry.geojson")[1])
+        self.assertIn("nowhere", self.tool("base", level=False, outlines=f"{d}/registry.geojson", aerial=f"{d}/nowhere.jpg", edges=[0, 0, 1, 1])[1])
+        self.assertEqual(state(), before)  # nothing is half done
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_placed_photos_are_seen_from_above_at_one_scale(self):
@@ -471,6 +475,9 @@ class AiTest(unittest.TestCase):
         m = next(m for m in net.load(self.file)["marks"] if m["name"] == "Window")
         self.assertLess(math.dist((m["x"], m["y"], m["z"]), (*POSTS["p2"], 1.8)), .15)
         self.assertRegex(self.tool("status", list=["marks"])["marks"]["Window"], r"1\.[78]\d m high")
+        k, other = [k for k, q in top.items() if q][:2]
+        self.assertIn(other, self.tool("compare", mark="Window", photo=k, at="high")["clicked_elsewhere"])
+        self.assertNotIn("failed", self.tool("adjust", tries=[{"clicks": [{"photo": k, "mark": "Window", "at": "high"}]}])["tries"][1])
         k, (x, y, yaw) = next(iter(FROM.items()))
         sill = [round(v) for v in Camera({"x": x, "y": y, "height_m": 1.6, "yaw_deg": yaw, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]}).project(*TRUE["s5"], .4)]
         self.tool("click", photo=k, clicks=[{"mark": "Sill", "image": sill, "at": "high"}])  # one photo, and its height
@@ -517,7 +524,7 @@ class AiTest(unittest.TestCase):
         self.tool("adjust", anyway=True)
         self.assertEqual(self.tool("measure", a={"view": n, "image": [600, 450]}, b={"photo": "west", "image": [1000, 700]})["metres"], 0)
         before = f()
-        for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark")):
+        for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark"), ({"mark": "Lamp", "photo": "west", "image": [9, 9], "px": 0}, "more than 0"), ({"mark": " ", "photo": "west", "image": [9, 9]}, "no mark")):
             self.assertIn(said, self.tool("click", clicks=[{"mark": "Lamp", "photo": "south", "image": [100, 100]}, wrong])[1])
             self.assertEqual(f(), before)  # none is kept
 

@@ -153,15 +153,15 @@ class Handler(BaseHTTPRequestHandler):
             del self.looks[:-LOOKS]
 
     def clicks(self, b):
-        """Marks clicked in one photo, or taken off it, or said not to be seen in it, without sending all the rest. A mark
-        is told by its id or its name; a name nobody has makes a new mark."""
+        """Marks clicked in photos, or taken off them, or said not to be seen in them, without sending all the rest: all are kept, or
+        none. A mark is told by its id or its name; a name nobody has makes a new mark. `at`: high is a point above the ground."""
         with self.lock:
             P, kept = photos.load(self.path_of_site), net.load(self.path_of_site)
-            c, out = next((c for c in P if c["id"] == b["photo"]), None), []
-            if c is None:
-                raise ValueError(f"no photo {b['photo']}")
+            by, out = {c["id"]: c for c in P}, []
             for q in b["clicks"]:
-                name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot") else {}
+                if not (c := by.get(q["photo"])):
+                    raise ValueError(f"no photo {q['photo']}")
+                name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot", "high") else {}
                 m = next((m for m in kept["marks"] if m["id"] == name), None) or next((m for m in kept["marks"] if m["name"].strip().lower() == name.lower()), None)
                 if new := m is None:
                     if q.get("remove") or q.get("unseen") or not name:
@@ -176,20 +176,24 @@ class Handler(BaseHTTPRequestHandler):
                 if q.get("unseen"):
                     c["unseen"].append({"mark": m["id"], **at})
                 elif not q.get("remove"):
+                    if q.get("at") in ("foot", "high"):
+                        m.pop("raised", None)
+                        m.update({"raised": True} if q["at"] == "high" else {})
                     c["marks"].append({"mark": m["id"], "image": q["image"], **at, **({"px": q["px"]} if "px" in q else {})})
                     if not all(0 <= v <= size for v, size in zip(q["image"], c["image"])):
                         raise ValueError(f"{name}: {q['image']} is not in the image, {c['image'][0]} x {c['image'][1]}")
+                for k in ("marks", "unseen"):
+                    if not c[k]:
+                        del c[k]
                 out.append({"mark": m["id"], "name": m["name"], **at, **({"new": True} if new else {})})
-            for k in ("marks", "unseen"):
-                if not c[k]:
-                    del c[k]
             site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else {}
             if e := photos.errors(P) or net.errors(kept, P):
                 raise ValueError("; ".join(e))
             net.save(self.path_of_site, kept)
             photos.save(self.path_of_site, P)
-        for g in net.seen(c, kept["marks"], site.get("settings")):  # where the last adjustment expected it
-            for o in out:
+        seen = {k: net.seen(by[k], kept["marks"], site.get("settings")) for k in {q["photo"] for q in b["clicks"]}}
+        for q, o in zip(b["clicks"], out):
+            for g in seen[q["photo"]]:  # where the last adjustment expected it
                 if (o["mark"], o.get("at")) == (g["mark"], g.get("at")):
                     sure = next(m for m in kept["marks"] if m["id"] == g["mark"]).get("sure")  # one that is not sure yet is no judge
                     o.update({k: g[k] for k in ("px", "cm", "doubt") if k in g and (k != "doubt" or sure)})

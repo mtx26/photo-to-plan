@@ -591,11 +591,12 @@ def _known(h, b):
                     m[k] = q[k]
                 else:
                     m.pop(k, None)
+        same_size = lambda t: (t["kind"], sorted(t["marks"]) if t["kind"] in ("apart", "tall") else t["marks"])  # told in any order
         flat = lambda q: [{**{k: v for k, v in q.items() if k != "size"}, "kind": "apart", "marks": [q["marks"][i], q["marks"][j]], "metres": round(m, 4)} for i, j, m in zip((0, 2, 1, 3, 0, 1), (1, 3, 2, 0, 2, 3), (q["size"][0],) * 2 + (q["size"][1],) * 2 + (math.hypot(*q["size"]),) * 2)]
         square = lambda q: [{**{k: v for k, v in q.items() if k != "size"}, "kind": "square", "marks": [q["marks"][i] for i in c]} for c in ((0, 1, 2), (1, 2, 3), (2, 3, 0))]
         for q in [r for q in b.get("sizes", []) for r in ([q] if q["kind"] != "rectangle" else flat(q) if "size" in q else flat({**q, "size": (1, 1)}) + square(q) if q.get("remove") else square(q))]:
             t = {"kind": "line" if q["kind"] == "even" else q["kind"], "marks": [mark(n)["id"] for n in q["marks"]], **({"even": True} if q["kind"] == "even" else {}), **{k: q[k] for k in ("metres", "sure_m") if k in q}, **({"photo": _find(photos.load(h.path_of_site), q["photo"], "photo")["id"]} if q.get("photo") else {})}
-            kept["ties"] = [o for o in kept["ties"] if (o["kind"], o["marks"]) != (t["kind"], t["marks"])] + ([] if q.get("remove") else [t])
+            kept["ties"] = [o for o in kept["ties"] if same_size(o) != same_size(t)] + ([] if q.get("remove") else [t])
         if sizes == len(kept["ties"]) and b.get("sizes") and all(q.get("remove") for q in b["sizes"]):
             raise ValueError("no such size is known, nothing was changed: known without anything lists them")
         if b.get("marks") or b.get("sizes"):  # only asked: nothing is written, the page has nothing to read again
@@ -618,12 +619,16 @@ def _base(h, b):
         except FileNotFoundError:
             origin = {}
         origin.update({k: b[k] for k in ("place", "plan", "turn_deg") if k in b})
+        s, save = _site(h), []  # nothing is written before all is read and right
         if "extent" in b:
-            sitefile.save(h.path_of_site, {**_site(h), "extent": dict(zip(("width_m", "height_m"), b["extent"]))})
+            s = {**s, "extent": dict(zip(("width_m", "height_m"), b["extent"]))}
         if "level" in b:
-            s = _site(h)
-            sitefile.save(h.path_of_site, {**s, "settings": {**s.get("settings", {}), "ground_level_m": sitefile.SETTINGS["ground_level_m"] if b["level"] else .5}})
-        extent, sure = _site(h)["extent"], b.get("sure_m", .3)
+            s = {**s, "settings": {**s.get("settings", {}), "ground_level_m": sitefile.SETTINGS["ground_level_m"] if b["level"] else .5}}
+        if e := sitefile.errors(s):
+            raise ValueError("; ".join(e))
+        if {"extent", "level"} & set(b):
+            save.append(lambda: sitefile.save(h.path_of_site, s))
+        extent, sure = s["extent"], b.get("sure_m", .3)
         if {"outlines", "heights", "aerial"} & set(b) and not {"place", "plan"} <= set(origin):
             raise ValueError("where is the plan? give place, in the coordinates of these files, and plan, the point it falls on")
         if "outlines" in b:
@@ -632,11 +637,14 @@ def _base(h, b):
             if not any(-extent["width_m"] < m["ground"][0] < 2 * extent["width_m"] and -extent["height_m"] < m["ground"][1] < 2 * extent["height_m"] for m in r["marks"]):
                 raise ValueError("these outlines fall beside the plan: is the place told in the same coordinates?")
             new = {m["id"] for m in r["marks"]}
-            net.save(h.path_of_site, {**kept, "marks": [m for m in kept["marks"] if m["id"] not in new] + r["marks"]})
+            kept["marks"] = [m for m in kept["marks"] if m["id"] not in new] + r["marks"]
+            if e := net.errors(kept):
+                raise ValueError("; ".join(e))
+            save.append(lambda: net.save(h.path_of_site, kept))
             out["outlines"] = [{"name": o["name"], "corners": [m["name"] for m in r["marks"] if m["outline"] == o["name"]], "points": [[round(v, 2) for v in p] for p in o["points"]]} for o in r["outlines"]]
         if "heights" in b:
             g = net.survey(read(b["heights"]), origin, extent)
-            net.keep_heights(h.path_of_site, g)
+            save.append(lambda: net.keep_heights(h.path_of_site, g))
             Z = [v - g["zero"] for r in g["rows"] for v in r]
             out["heights"] = {"lowest_m": round(min(Z), 2), "highest_m": round(max(Z), 2), "every_m": g["step_m"]}
         if "aerial" in b:
@@ -652,11 +660,14 @@ def _base(h, b):
             if old and old["image"] != list(im.size):
                 raise ValueError(f"another photo is named {name}: rename the file of the aerial image and its world file")
             c = {"points": [], **(old or {"id": next(f"aerial-{n}" for n in range(1, 999) if all(c["id"] != f"aerial-{n}" for c in P))}), "name": name, "image": list(im.size), **lies}
-            os.makedirs(folder, exist_ok=True)
-            _store(im, folder, c)
-            photos.save(h.path_of_site, [c if o is old else o for o in P] if old else [*P, c])
+            P = [c if o is old else o for o in P] if old else [*P, c]
+            if e := photos.errors(P):
+                raise ValueError("; ".join(e))
+            save += [lambda: _store(im, folder, c), lambda: photos.save(h.path_of_site, P)]
             out["aerial"] = {"photo": name, "wide_m": round(im.width * lies["metres_px"], 1), "cm_a_pixel": round(100 * lies["metres_px"], 1)}
         os.makedirs(folder, exist_ok=True)
+        for f in save:
+            f()
         sitefile.write(path, json.dumps(origin))
     return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {_site(h).get('settings', {}).get('ground_level_m', sitefile.SETTINGS['ground_level_m'])} m", **out}, *_status(h, {})[1:]]
 
@@ -803,11 +814,14 @@ def _click(h, b):
             _find(kept, q["mark"], "mark")
         if "image" in q and not all(0 <= v <= size for v, size in zip(q["image"], c["image"])):
             raise ValueError(f"{q['mark']}: {q['image']} is not in the image of {c['name']}, {c['image'][0]} x {c['image'][1]}; no click was kept")
+        if not q.get("px", 1) > 0:
+            raise ValueError(f"{q['mark']}: px is how many pixels the click may be off, more than 0; no click was kept")
         by.setdefault(c["id"], []).append((q, given))
-    out, sheets = [], []
+    told, out, sheets = iter(h.clicks({"clicks": [{**q, "photo": k} for k, L in by.items() for q, _ in L]})["clicks"]), [], []
+    told = {k: [next(told) for _ in L] for k, L in by.items()}
     for c in P:
         if c["id"] in by:
-            r, sheet = _clicked(h, c, kept, *zip(*by[c["id"]]))
+            r, sheet = _clicked(h, c, told[c["id"]], *zip(*by[c["id"]]))
             out += [{**({"photo": c["name"]} if len(by) > 1 else {}), **o} for o in r]
             sheets += sheet
     bent = {i for c in P if c["id"] in by for i in (photos.step([c], sitefile.EMPTY, Image is not None) or {"photos": ()})["photos"]}
@@ -824,18 +838,8 @@ def _top_known(h, c, k):
     return any(p["mark"] == k and p.get("at") == "top" for o in photos.load(h.path_of_site) if o["id"] != c["id"] for p in o.get("marks", []))
 
 
-def _clicked(h, c, kept, asked, clicks):
-    """The clicks of one photo: what is told of each, and the picture that shows them enlarged."""
-    high = {q["mark"].strip().lower(): q.get("at") == "high" for q in asked if q.get("at") in ("high", "foot")}
-    r = h.clicks({"photo": c["id"], "clicks": [{k: v for k, v in q.items() if k != "photo" and (k, v) != ("at", "high")} for q in asked]})["clicks"]
-    if high:
-        with h.lock:
-            now, ids = net.load(h.path_of_site), {o["mark"]: high[o["name"].strip().lower()] for o in r if o["name"].strip().lower() in high}
-            for m in now["marks"]:
-                if m["id"] in ids and ids[m["id"]] != m.get("raised", False):
-                    m.pop("raised", None)
-                    m.update({"raised": True} if ids[m["id"]] else {})
-            net.save(h.path_of_site, now)
+def _clicked(h, c, r, asked, clicks):
+    """The clicks just kept in one photo: what is told of each, and the picture that shows them enlarged."""
     had = {p["mark"]: p.get("at", "foot") for p in c.get("marks", []) if p.get("at") != "top"}
     for q, o in zip(asked, r):
         if not q.get("remove") and not q.get("unseen") and (now := o.get("at", "foot")) != "top" and had.get(o["mark"], now) != now:
@@ -967,7 +971,7 @@ def _everywhere(h, P, marks, m):
 
 
 def _compare(h, b):
-    P, how, marks = photos.load(h.path_of_site), b.get("at") if b.get("at") != "foot" else None, net.load(h.path_of_site)["marks"]
+    P, how, marks = photos.load(h.path_of_site), AT.get(b.get("at"), b.get("at")), net.load(h.path_of_site)["marks"]
     m, c = _find(marks, b["mark"], "mark"), _find(P, b["photo"], "photo") if b.get("photo") else None
     if not c or "x" not in m or not photos.laid(c):  # nothing says where it should be: what is known of it is told instead
         return _everywhere(h, P, marks, m)
@@ -1066,7 +1070,7 @@ def _changed(P, kept, t):
                     o.update({"lens": q["kind"]}, **({"distortion": 0} if "distortion" in o else {}))
     swaps = {}
     for q in t.get("clicks", []):
-        swaps[_find(P, q["photo"], "photo")["id"], mark(q["mark"]), None if q.get("at") == "foot" else q.get("at")] = mark(q["is"]) if "is" in q else None
+        swaps[_find(P, q["photo"], "photo")["id"], mark(q["mark"]), AT.get(q.get("at"), q.get("at"))] = mark(q["is"]) if "is" in q else None
     for k, i, how in swaps:
         c = next(c for c in P if c["id"] == k)
         if all((p["mark"], p.get("at")) != (i, how) for p in c.get("marks", [])):
