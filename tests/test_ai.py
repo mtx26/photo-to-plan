@@ -822,6 +822,46 @@ class AiTest(unittest.TestCase):
         self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": [{"plan": p} for p in ([1, 1], [2, 1], [2, 2])]}]))
         self.assertEqual(list(json.loads(Path(self.file).read_text(encoding="utf-8"))["things"]), ["bench"])
 
+    @unittest.skipUnless(Image, "needs Pillow")
+    def test_the_holes_of_a_zone_are_found_and_told_to_the_page(self):
+        box = lambda i, x, y, X, Y, **more: {"id": i, "name": i, "does": "ground", "look": "grass", "shape": {"form": "points", "points": [[x, y], [X, y], [X, Y], [x, Y]]}, **more}
+        E = [box("lawn", 0, 0, 10, 20), box("path", 10.08, 0, 20, 14), box("shed", 10.08, 14, 14, 20, does="enclosed"), box("roof", 14, 14, 20, 20, does="covered")]
+        self.call("PUT", "/api/site", {**test_editor.SITE, "extent": {"width_m": 20, "height_m": 20}, "elements": E, "openings": [], "spaces": [], "cameras": []})
+        r = self.tool("holes", who="a")
+        self.assertAlmostEqual(r["holes"][0]["area_m2"], 36, delta=.4)  # under the roof, seen from the side
+        self.assertEqual({"roof", "path", "shed"}, set(r["holes"][0]["beside"]))
+        self.assertAlmostEqual(r["holes"][1]["wide_m"], .08, delta=.021)
+        self.assertEqual(set(r["holes"][1]["beside"][:2]) & {"lawn"}, {"lawn"})
+        self.assertEqual((len(r["holes"]), len(self.pictures)), (2, 1))
+        self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)
+        self.tool("zones", who="a", set=[{"who": "a", "zone": [[1, 1], [9, 1], [9, 9], [1, 9]]}])
+        self.assertIn("no hole", self.tool("holes", who="a")["then"])
+        self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)  # those of elsewhere are still there
+
+    def test_a_ground_that_comes_apart_is_a_slit_but_not_where_a_wall_holds_it(self):
+        from photo_to_plan import holes
+        flat = [((0, 0, 0), (4, 0, 0), (4, 4, 0)), ((0, 0, 0), (4, 4, 0), (0, 4, 0)), ((4, 0, .1), (8, 0, 0), (4, 4, 0))]
+        parts, wall = [{"name": "ground", "told": {"does": "land"}, "triangles": flat}], {"name": "w", "does": "line", "look": "stone", "shape": {"form": "points", "points": [[4, 0], [4, 4]]}}
+        self.assertEqual([(o["place"], o["high_m"]) for o in holes.slits({"elements": []}, parts)], [([4, 0], .1)])
+        self.assertEqual(holes.slits({"elements": [wall]}, parts), [])
+
+
+    def test_what_the_page_shows_paler_is_told_and_things_of_one_name_have_their_identifier(self):
+        from photo_to_plan import solid
+        self.scene()
+        self.tool("adjust")
+        box = lambda x, y: [{"plan": p} for p in ([x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1])]
+        self.tool("draw", things=[{"name": n, "does": "closed", "points": box(x, 8)} for n, x in (("Pile", 8), ("Heap", 11))])
+        s = site.load(self.file)
+        a, b = (e["id"] for e in s["elements"])
+        site.save(self.file, {**s, "elements": [{**e, "name": "Pile"} for e in s["elements"]]})
+        solid.save(self.file, [{"id": a, "form": "flat", "reads": [{"what": "top", "metres": 1}]}, {"id": b, "form": "flat", "reads": [{"what": "top", "metres": 1, "sure_m": .9}]}])
+        r = self.tool("beside", things=[b])
+        self.assertEqual((r["paler_in_the_page"], r["next"], r["next_of_one_name"]), (["Pile"], [a, b], {a: "Pile", b: "Pile"}))
+        self.assertNotIn("paler_in_the_page", self.tool("beside", things=[a], without=[b]))
+        self.assertEqual(ai._find([{"id": "1", "name": "2026-05-01_pond-and-shed"}, {"id": "2", "name": "2026-05-01_pond"}], "pond-and-shed", "photo")["id"], "1")
+        self.assertRaises(ValueError, ai._find, [{"id": "1", "name": "2026-05-01_pond-and-shed"}, {"id": "2", "name": "2026-05-01_ponds"}], "2026-05", "photo")
+
     def test_a_thing_is_checked_once_seen_beside_its_photo_and_until_it_changes(self):
         self.scene()
         self.tool("adjust")
@@ -1186,6 +1226,11 @@ class AiTest(unittest.TestCase):
         self.assertEqual(len(self.tool("draw", things=[{**door, "name": "Lost door", "points": at([20, 20], [21, 20])}])["problems"]), 1)
         r = self.tool("draw", things=[{"name": "Fence", "does": "line", "points": at([8, 8], [13, 8])}])
         self.assertEqual((r["problems"], r["problems_elsewhere"]), ([], 1))  # told once, when it was drawn
+        self.assertEqual(len(self.tool("status", list=["problems"])["problems"]), 1)
+        slab = lambda name, x: {"name": name, "does": "ground", "look": "grass" if name == "Lawn" else "gravel", "points": at([x, 24], [x + 2, 24], [x + 2, 27], [x, 27])}
+        self.assertIn("leave a gap of 0.10 m", self.tool("draw", things=[slab("Lawn", 20), slab("Path", 22.1)])["problems"][0])
+        self.assertIn("leave a gap of 0.05 m", self.tool("draw", things=[slab("Lawn", 20.05)])["problems"][0])  # whichever of the two is drawn again
+        self.assertEqual(self.tool("draw", things=[slab("Lawn", 20.1)])["problems"], [])
 
     def test_several_things_of_one_name_are_told_apart(self):
         square = lambda x: {"form": "points", "points": [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]}

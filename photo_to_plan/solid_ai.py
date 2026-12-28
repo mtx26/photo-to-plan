@@ -44,7 +44,7 @@ TOOLS = {
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
 }
 
 
@@ -616,6 +616,7 @@ def _beside(h, b):
     if asked or b.get("photo"):
         _, parts = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
+        unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")} - left_out
 
         def drawn(name, uv, w, out):
@@ -645,7 +646,8 @@ def _beside(h, b):
                 if "unseen" in was.get(i, {}):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
+            paler = [E[i]["name"] for i in shows if i in unsure]
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
         enough, L, g = 3 if len(asked) < 3 else 2, [], _Best(s, solid.scene(h.path_of_site, plan=plan), h.workers).g if asked else None
         for e in asked:
@@ -678,10 +680,12 @@ def _beside(h, b):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             sitefile.write(path, json.dumps(kept))
     (alike, none), L = _state(h), [e for e in s["elements"] if e["id"] in prints and mine(e)]
-    left = [e["name"] for e in L if e["id"] not in alike | none]
+    names = [e["name"].strip().lower() for e in s["elements"]]
+    left = [e["id"] if names.count(e["name"].strip().lower()) > 1 else e["name"] for e in L if e["id"] not in alike | none]
+    shared = {i: E[i]["name"] for i in left[:12] if i in E}
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
-    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"no_height_yet": bare} if bare else {})}
+    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
     return [{**told, **(out[0] if out else {})}, *out[1:]]
 
 

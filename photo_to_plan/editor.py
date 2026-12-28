@@ -29,7 +29,7 @@ from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
 from .ground import Ground
-from .walk import outline
+from .walk import inside, near, outline
 
 PAGE = Path(__file__).with_name("editor.html")
 PILLOW = importlib.util.find_spec("PIL") is not None  # without it, images are kept as they come and nothing sets them right
@@ -69,6 +69,49 @@ def twins(site):
     return out
 
 
+def gaps(site):
+    """Two grounds whose edges run side by side with a narrow strip between them, that neither covers or that both do: they were meant to touch."""
+    s, out = {**sitefile.SETTINGS, **site.get("settings", {})}, []
+    most, box = s["gap_m"], lambda P: [f(p[k] for p in P) for f in (min, max) for k in (0, 1)]
+    close = lambda p, q: all(p[k] - most <= q[k + 2] and q[k] - most <= p[k + 2] for k in (0, 1))
+    A = [(e, P, box(P), e["does"] == "line") for e in site["elements"] if e.get("look") != "invisible" for P in [[tuple(p) for p in outline(e["shape"])]]]
+    G = [a for a in A if a[0]["does"] in ("ground", "go_around") and "thing" not in a[0] and "height_m" not in a[0]]
+    sides = lambda P, q: [(a, b, l) for a, b in zip(P, P[1:] + P[:1]) if (l := math.dist(a, b)) and close(box((a, b)), q)]
+    for i, (e, P, p, _) in enumerate(G):
+        for o, Q, q, _ in G[i + 1:]:
+            if not close(p, q):
+                continue
+            found, near_q = {True: [], False: []}, sides(Q, p)
+            for a, b, l in sides(P, q):
+                u = [(b[k] - a[k]) / l for k in (0, 1)]
+                for c, d, m in near_q:
+                    v = [(d[k] - c[k]) / m for k in (0, 1)]
+                    if abs(u[0] * v[1] - u[1] * v[0]) > .3 or not close(box((a, b)), box((c, d))):  # they do not run the same way
+                        continue
+                    t0, t1 = sorted((z[0] - a[0]) * u[0] + (z[1] - a[1]) * u[1] for z in (c, d))
+                    t0, t1 = max(0, t0), min(l, t1)
+                    n = math.ceil(max(0, min(200, (t1 - t0) / most)))  # pieces as long as the widest gap, for a strip may close, or be covered, further on; longer along a side of kilometres, drawn by mistake
+                    for j in range(n):
+                        t = t0 + (t1 - t0) * (j + .5) / n
+                        x, y = (a[k] + t * u[k] for k in (0, 1))
+                        w = (c[0] - x) * v[1] - (c[1] - y) * v[0]  # from there to the other side
+                        mid = x + w * v[1] / 2, y - w * v[0] / 2
+                        if model.SEAM < abs(w) <= most and (both := inside(P, *mid)) == inside(Q, *mid):
+                            found[both].append((abs(w), *mid, (t1 - t0) / n))
+            for both, L in found.items():
+                if both and e.get("look") == o.get("look"):  # of one material: it does not show
+                    continue
+                if not both and L:  # something else is drawn there: a border, a wall, a lawn under two paths
+                    other = [(g, R, line) for g, R, r, line in A if g is not e and g is not o and close(p, r) and close(q, r)]
+                    L = [z for z in L if not any(near(R, *z[1:3]) <= max(z[0], g.get("thickness_m", 0)) / 2 + model.SEAM if line else inside(R, *z[1:3]) for g, R, line in other)]
+                if (long := sum(z[3] for z in L)) < max(s["gap_long_m"], 2 * max((z[0] for z in L), default=0)):  # they meet at a corner only
+                    continue
+                w, x, y, _ = max(L)  # where it is the widest
+                out.append({"id": o["id"], "with": e["id"], "en": f"{o['name']} and {e['name']} {'overlap by' if both else 'leave a gap of'} {w:.2f} m at [{x:.2f}, {y:.2f}], along {long:.1f} m: if they touch there, give both the same points",
+                            "fr": f"{o['name']} et {e['name']} {'se chevauchent sur' if both else 'laissent un vide de'} {w:.2f} m en [{x:.2f}, {y:.2f}], le long de {long:.1f} m : s'ils se touchent là, leur donner les mêmes points"})
+    return out
+
+
 def check(site):
     """Everything the page draws after a change: what is wrong, where one can walk, what each camera sees."""
     errors = sitefile.errors(site)
@@ -76,7 +119,7 @@ def check(site):
         return {"errors": errors}
     g = Ground(site)
     cells = bytes(c | (4 if k in g.seen else 0) for k, c in enumerate(g.c))
-    return {"errors": [], "problems": g.problems + twins(site), "made": g.made, "settings": g.set, "grid": {"w": g.w, "h": g.h, "step_m": g.step, "cells": base64.b64encode(cells).decode()},
+    return {"errors": [], "problems": g.problems + twins(site) + gaps(site), "made": g.made, "settings": g.set, "grid": {"w": g.w, "h": g.h, "step_m": g.step, "cells": base64.b64encode(cells).decode()},
             "passages": [{k: p[k] for k in ("id", "x", "y", "angle_deg", "joins", "seen_by")} for p in g.passages], "sees": g.sees}
 
 
@@ -170,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
     who = ""  # the AI that calls, as it names itself
     quiet = None  # a list when the page asks for itself: its looks, not told to who follows
     given = None  # the last pictures given to an AI
+    holes = ()  # those last found in the ground, shown in red
     acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
     files = None  # the only folder an AI that calls from elsewhere can read
     workers = 1  # processes that share a long calculation
@@ -686,7 +730,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 after, acted, given = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0]), float(q.get("given", ["inf"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "elsewhere": self.elsewhere(), **({"trial": {k: v for k, v in self.trials[self.trial].items() if k != "state"}} if self.trial else {}), "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "checked": ai.solid_ai.checked(self, zones),
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "elsewhere": self.elsewhere(), **({"trial": {k: v for k, v in self.trials[self.trial].items() if k != "state"}} if self.trial else {}), "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "holes": self.holes, "checked": ai.solid_ai.checked(self, zones),
                                  "given": [{k: v for k, v in o.items() if k != "data"} for o in self.given if o["n"] > given]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
