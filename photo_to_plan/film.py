@@ -38,7 +38,7 @@ class Recorder:
     """Notes what an editor does, by the requests its page makes every second. Nothing is written to the editor."""
 
     def __init__(self, folder, base):
-        self.base, self.folder, self.last, self.version, self.images = base.rstrip("/"), Path(folder), 0, None, {}
+        self.base, self.folder, self.last, self.acted, self.version, self.images = base.rstrip("/"), Path(folder), 0, 0, None, {}
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)  # the photos of a place
         for name in ("states", "images"):
             (self.folder / name).mkdir(exist_ok=True)
@@ -65,22 +65,26 @@ class Recorder:
         self.note(type="image", href=href, file=name)
 
     def step(self):
-        live = json.loads(self.get(f"/api/live?after={self.last}"))
+        live = json.loads(self.get(f"/api/live?after={self.last}&acted={self.acted}"))
         for look in live["looks"]:
-            self.image(look["href"])
+            self.image(look["href"], None if look["href"].startswith("/api/photo/") else look["n"])  # a camera has a new image each time
             self.note(type="look", look=look)
             self.last = max(self.last, look["n"])
+        for act in live.get("acts", []):  # an editor before 0.7 does not tell them
+            self.note(type="act", act=act)
+            self.acted = max(self.acted, act["t"])
         if live["version"] == self.version:
-            return
+            return live
         state = {k: json.loads(self.get("/api/" + k)) for k in KEPT}
         if json.loads(self.get(f"/api/live?after={self.last}"))["version"] != live["version"]:
-            return  # written while it was read: the next step takes it whole
+            return live  # written while it was read: the next step takes it whole
         for p in state["photos"]["photos"]:
             self.image("/api/photo/" + p["id"], json.dumps([p["image"], p.get("was")]))
         name = f"{time.time():.6f}.json.gz"
         (self.folder / "states" / name).write_bytes(gzip.compress(json.dumps(state, ensure_ascii=False).encode()))
         self.version = live["version"]
         self.note(type="state", file=name)
+        return live
 
     def run(self):
         away = False

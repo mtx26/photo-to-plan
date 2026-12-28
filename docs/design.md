@@ -10,6 +10,7 @@ From photos to an exact plan of a place outdoors: what is drawn, how the photos 
 - [A fixed camera placed from its image](#a-fixed-camera-placed-from-its-image), [the plan for another program](#the-plan-for-another-program)
 - [Tools for an AI](#tools-for-an-ai-shown-live)
 - [Recording and film](#recording-and-film)
+- [Following the work](#following-the-work)
 - [How it is checked](#how-it-is-checked)
 
 ### Site file
@@ -265,7 +266,7 @@ A script can use the same requests as the page, on this machine only:
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
 | `POST /api/export` | The site sent, as another program reads it |
 | `POST /api/next` | What to do next: `doubtful` clicks, `clicks` to look for (the `most` useful), `shots` to take |
-| `GET /api/live?after=N` | The `version` of the files, the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N` |
+| `GET /api/live?after=N` | The `version` of the files, the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N`. With `acted=TIME`, also the tools it called since (`acts`: `tool`, `about`, `took_s`, `error` or what came of it); `doing`: the one at work |
 | `GET /api/pair.svg?photo=ID&mark=ID[&at=top]` | Where a mark should be in a photo, beside the same mark where it was clicked in others |
 | `POST /api/spots` | Clicks on the ground of a laid `photo` (`pixels`, `marks`) to places of the plan: `[x, y, margin]`, or null above the horizon |
 | `POST /api/heights` | Keeps a survey of the ground: `grid` (the text of the file), `origin` as for the outlines, `zero` (the height counted as 0; that of `origin.plan` by default). Without `grid`, takes it off |
@@ -294,12 +295,30 @@ flowchart LR
   P -- "film: image after image" --> V[MP4]
 ```
 
-- **A recording** is a folder: `actions.jsonl` (one action a line with its time `t`: a `look`, an `image`, a `state`), `states/` (the site, the photos and the marks after each change) and `images/` (each image once, and again when it was set right). `record` started again on the same folder goes on with it. What was done before it was started is not in it, except the last places an AI looked at. A recording holds the photos and the plan of the place.
+- **A recording** is a folder: `actions.jsonl` (one action a line with its time `t`: a `look`, an `image`, a `state`, an `act`: a tool that was called), `states/` (the site, the photos and the marks after each change) and `images/` (each image once, and again when it was set right). `record` started again on the same folder goes on with it. What was done before it was started is not in it, except the last places an AI looked at. A recording holds the photos and the plan of the place.
 - **Changes less than a second apart** are one state.
 - **The length**: each action takes the time the page needs to show it, `--speed` times faster (1.5). When that is longer than `--seconds` (90), changes are shown several at a time and some looks are left out, evenly; the finished plan always comes last. A short work gives a shorter film. The caption tells how long after the start each thing was really done, and the median margin of the marks placed so far, as the adjustment gives it: it is not a measure taken on site.
 - **On the plan**, only the views from above are laid under the drawing: dozens of photos taken on foot would hide it.
 - **`film`** drives a Chromium or Chrome found on the machine (`--chromium=PATH`) and gives the images to ffmpeg (`--ffmpeg=PATH`), at `--size=1080x1920` and `--fps=25`. `--size=1920x1080` puts the photo beside the plan. The clock of the page waits for each image to be drawn, so a slow machine makes the same film, later: a few minutes for 90 seconds. Linux and macOS only, with `bash`; the Docker image has no browser, so it can `record` and `replay` only.
 - **`replay`** answers this machine only, and refuses any change.
+
+## Following the work
+
+The editor is made to work in. `follow` serves another page, made to look at only (`photo_to_plan/follow.py`, `follow.html`): the photo the AI looks at, the same marks on the plan at that moment, and what it did, one line after the other. It has no button that changes anything, and refuses every request that would.
+
+```mermaid
+flowchart LR
+  E[Editor at work] -- "every second,<br>only reads" --> R[(Recording)]
+  R --> F["facts: one state<br>beside the next"]
+  F --> P[Page: live, or<br>a moment chosen]
+```
+
+- **It is a recording** ([above](#recording-and-film)), told while it is made: started at any time, stopped and started again without touching the editor, and `replay` or `film` read the same folder. `--stopped` shows one without an editor.
+- **Nothing is supposed.** Each line comes from what changed between two states (`follow.facts`), from a look, or from what a tool answered. Why a result was put back, or a call refused, is told in the words of the tool, and only when the tool said it. The page cannot know whether an AI thinks or has finished: it says how long nothing has happened. What was done before it was started is not known.
+- **An editor before 0.7** does not say which tool is called: only the looks, the changes and the length of the calculations are shown.
+- **The plan is drawn by the code of the editor**, taken from its page when it is served: one drawing, not two.
+- **It answers this machine only**, like the editor. To see it from a phone, put behind it a proxy that knows who asks: it shows the photos and the plan. The images of the linked cameras that the AI looked at are shown only with `--cameras`; no other image of them is ever given.
+- English or French, as the browser asks; `?lang=en` or `?lang=fr` to choose.
 
 ## How it is checked
 
