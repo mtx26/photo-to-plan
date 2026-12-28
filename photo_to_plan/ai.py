@@ -958,7 +958,7 @@ def _everywhere(h, P, marks, m):
     if "x" not in m:
         far = max((math.dist(a, b) for a in feet for b in feet), default=0)
         out["no_place_because"] = ("it is clicked in no photo" if not rows else "none of these photos has a place yet: a photo needs three marks that have one, then adjust" if not feet and not lines else
-                                   f"these photos put it up to {far:.1f} m apart: not the same thing in all of them. Click it again where off_m is large" if far > s["mark_lost_m"] else
+                                   f"these photos put it up to {far:.1f} m apart: not the same thing in all of them, or its foot is hidden and was guessed. Where off_m is large, click it again, or `at` side if its foot cannot be seen" if far > s["mark_lost_m"] else
                                    "it is seen from one side only and its foot is not clicked: click it in a photo taken from elsewhere" if not feet and not crossed else
                                    f"adjust was not run since it was clicked; or else its place would be good to more than {s['mark_lost_m']} m only: click it in one more photo, closer, from another side")
     if Image is None or not rows:
@@ -1056,10 +1056,20 @@ def _hang(h, weak):
     return {**({"hang_on": [{**_support(name, kept, *k), "holds": len(M), "marks": M[:5]} for k, M in most[:5] if len(M) > 1]} if most and len(most[0][1]) > 1 else {}), **({"only_lack_a_photo": _some(short)} if short else {})}
 
 
+def _shrunk(t, gone):
+    """What a size still says without some of its marks, or None: a fence is still as tall, or in line, without one post."""
+    left = [k for k in t["marks"] if k not in gone]
+    if t.get("photo") in gone or len(left) < len(t["marks"]) and (t["kind"] not in ("tall", "line") or len(left) < (3 if t["kind"] == "line" else 1 if "metres" in t else 2)):
+        return None
+    first = t["marks"].index(left[0])
+    whole = left == t["marks"][first:first + len(left)]  # a gap in the row: no longer evenly spaced
+    return {**{k: v for k, v in t.items() if k != "even" or whole}, "marks": left}
+
+
 def _taken_off(P, kept, gone):
     """The photos, and the marks with what ties them, without those of these identifiers."""
     clean = lambda c: {**c, **{k: [p for p in c[k] if p["mark"] not in gone] for k in ("marks", "unseen") if k in c}}
-    return [clean(c) for c in P if c["id"] not in gone], {"marks": [m for m in kept["marks"] if m["id"] not in gone], "ties": [t for t in kept["ties"] if t.get("photo") not in gone and not gone & set(t["marks"])]}
+    return [clean(c) for c in P if c["id"] not in gone], {"marks": [m for m in kept["marks"] if m["id"] not in gone], "ties": [s for t in kept["ties"] if (s := _shrunk(t, gone))]}
 
 
 def _changed(P, kept, t):
@@ -1242,11 +1252,14 @@ def _erase(h, b):
             also = [what for what, L in (("a photo", P), ("a mark", kept["marks"])) if any(e["name"].lower() == b["name"].lower() for e in L)]
             return [{"erased": o["name"], "from": "the plan", **({"still_there": f"{' and '.join(also)} of this name: call again to erase it too"} if also else {})}]
         o = next((c for c in P if c["name"].lower() == b["name"].lower()), None) or _find(kept["marks"], b["name"], "mark, photo or thing drawn named")
+        name = {m["id"]: m["name"] for m in kept["marks"]}
+        lost = [{**{k: v for k, v in t.items() if k != "photo"}, "marks": [name[i] for i in t["marks"]]} for t in kept["ties"] if not _shrunk(t, {o["id"]})]
+        lost = {"sizes_gone_with_it": lost} if lost else {}
         P, kept = _taken_off(P, kept, {o["id"]})
         photos.save(h.path_of_site, P)
         net.save(h.path_of_site, kept)
         if "image" not in o:
-            return [{"erased": o["name"], "from": "all photos"}]
+            return [{"erased": o["name"], "from": "all photos", **lost}]
         for end in ("", ".asis"):
             Path(photos.folder(h.path_of_site), o["id"] + end).unlink(missing_ok=True)
-        return [{"erased": o["name"], "from": "the photos"}]
+        return [{"erased": o["name"], "from": "the photos", **lost}]
