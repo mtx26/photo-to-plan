@@ -1127,7 +1127,7 @@ function watchIt(l) { // what the AI does waits its turn: each is given the time
 }
 const screenOf = l => l.plan ? "plan" : l.given?.tool === "beside" && !hand ? "plan" : l.camera ? "cameras" : l.given && /^(heights|raise|make_model)$/.test(l.given.tool) && !S3.wrong && (hand || l.given.tool === "make_model" || area() || !weak()) ? "solid" : hand ? "photos" : "plan";
 function stageFor(l) {
-  const on = screenOf(l), made = l.given?.tool === "make_model" && (l.given.about || []).find(k => models[k]); const alone = makes() && !made && !l.plan && on === "plan";
+  const on = screenOf(l), made = l.given?.tool === "make_model" && (l.given.about || []).find(k => models[k]); const alone = makes() && !l.plan && on === "plan"; // without 3D, the picture the AI got takes its place
   if (!hand) beforeIt(l); $("watch").hidden = !!(l.camera || l.plan && !(from && !hand)); $("watch").className = !hand && (l.given?.tool === "beside" || alone) ? "full" : ""; alone3(made || ""); const was = document.body.classList.contains("live"); document.body.classList.add("live"); if (!was || mode !== on) { sel = null; big = false; setMode(on) }
  if (made) S3.fresh = true; else if (on !== "plan" || hand) whole(); else if (l.given?.tool !== "beside") whereItIs(l.plan, about4(l)); if (made && S3.data && S3.at === version) { S3.fresh = false; whole(); whole3() } else if (on === "solid") { S3.look = thingOf(l.given.about); near3() }
   if (!hand) { tab = on === "solid" ? "solid" : on === "plan" && !l.plan ? l.given?.tool === "beside" ? "solid" : "photos" : null; lit() }
