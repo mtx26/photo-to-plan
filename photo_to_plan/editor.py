@@ -154,23 +154,43 @@ class Handler(BaseHTTPRequestHandler):
 
     def clicks(self, b):
         """Marks clicked in photos, or taken off them, or said not to be seen in them, without sending all the rest: all are kept, or
-        none. A mark is told by its id or its name; a name nobody has makes a new mark. `at`: high is a point above the ground."""
+        none. A mark is told by its id or its name; a name nobody has makes a new mark. `at`: high is a point above the ground. `is`: the
+        click stays where it is, under this other name; without `at`, all those of the mark, and `remove` takes them all off too."""
         with self.lock:
             P, kept = photos.load(self.path_of_site), net.load(self.path_of_site)
-            by, out = {c["id"]: c for c in P}, []
-            for q in b["clicks"]:
+            by, out, renamed = {c["id"]: c for c in P}, [None] * len(b["clicks"]), []
+
+            def named(name, new=None):
+                name = str(name).strip()
+                m = next((m for m in kept["marks"] if m["id"] == name), None) or next((m for m in kept["marks"] if m["name"].strip().lower() == name.lower()), None)
+                if m or new is None:
+                    return m
+                used = {o["id"] for o in kept["marks"]}
+                kept["marks"].append({"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name, **new})
+                return kept["marks"][-1]
+            # what is taken off leaves its name to a click renamed, which leaves its own to a new one
+            for n, q in sorted(enumerate(b["clicks"]), key=lambda o: 0 if o[1].get("remove") else 1 if "is" in o[1] else 2):
                 if not (c := by.get(q["photo"])):
                     raise ValueError(f"no photo {q['photo']}")
                 name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot", "high") else {}
-                m = next((m for m in kept["marks"] if m["id"] == name), None) or next((m for m in kept["marks"] if m["name"].strip().lower() == name.lower()), None)
+                m = named(name)
                 if new := m is None:
-                    if q.get("remove") or q.get("unseen") or not name:
+                    if q.get("remove") or q.get("unseen") or "is" in q or not name:
                         raise ValueError(f"no mark {name}")
-                    used = {o["id"] for o in kept["marks"]}
-                    m = {"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name}
-                    kept["marks"].append(m)
+                    m = named(name, {})
+                if "is" in q:
+                    moved = [p for p in c.get("marks", []) if p["mark"] == m["id"] and ("at" not in q or p.get("at") == at.get("at"))]
+                    if not moved:
+                        raise ValueError(f"{name} is not clicked in {c['name']}{', or was already renamed' if renamed else ''}: nothing was kept")
+                    new = named(q["is"]) is None
+                    to = named(q["is"], {"raised": True} if m.get("raised") else {})
+                    c["marks"] = [p for p in c["marks"] if p not in moved]
+                    renamed += [(c, {**p, "mark": to["id"]}, to["name"]) for p in moved]
+                    out[n] = {"mark": to["id"], "name": to["name"], "was": m["name"], **at, **({"new": True} if new else {})}
+                    continue
+                off = [p.get("at", "foot") for p in c.get("marks", []) if p["mark"] == m["id"]] if q.get("remove") and "at" not in q else []
                 # told by its side, its foot is hidden: the two clicks of one mark cannot both hold
-                foot = (None, "side") if at.get("at") in (None, "side") and not q.get("remove") and not q.get("unseen") else (at.get("at"),)
+                foot = (None, "side", "top") if q.get("remove") and "at" not in q else (None, "side") if at.get("at") in (None, "side") and not q.get("remove") and not q.get("unseen") else (at.get("at"),)
                 for k in ("marks", "unseen"):
                     c[k] = [p for p in c.get(k, []) if p["mark"] != m["id"] or p.get("at") not in foot]
                 if q.get("unseen"):
@@ -182,10 +202,17 @@ class Handler(BaseHTTPRequestHandler):
                     c["marks"].append({"mark": m["id"], "image": q["image"], **at, **({"px": q["px"]} if "px" in q else {})})
                     if not all(0 <= v <= size for v, size in zip(q["image"], c["image"])):
                         raise ValueError(f"{name}: {q['image']} is not in the image, {c['image'][0]} x {c['image'][1]}")
+                out[n] = {"mark": m["id"], "name": m["name"], **at, **({"new": True} if new else {}), **({"removed": off} if len(off) > 1 else {})}
+            for c, p, name in renamed:  # all have left their old names: two of them can change places
+                slot = lambda p: (p["mark"], p.get("at") == "top")
+                if any(slot(q) == slot(p) for q in c["marks"]):
+                    raise ValueError(f"{name} is already clicked in {c['name']}: rename or remove that click in the same call; nothing was kept")
+                c["marks"].append(p)
+                c["unseen"] = [q for q in c.get("unseen", []) if slot(q) != slot(p)]
+            for c in P:
                 for k in ("marks", "unseen"):
-                    if not c[k]:
+                    if k in c and not c[k]:
                         del c[k]
-                out.append({"mark": m["id"], "name": m["name"], **at, **({"new": True} if new else {})})
             site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else {}
             if e := photos.errors(P) or net.errors(kept, P):
                 raise ValueError("; ".join(e))
