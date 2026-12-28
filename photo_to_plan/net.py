@@ -161,10 +161,12 @@ class Net:
         for k in self.marks:
             self._new(("mark", k), at[k])
         self.held, self.rough = {k: list(at[k]) for k in self.marks}, {}
+        self.alike = {k: math.sqrt(sum(b in self.marks and "height_m" not in self.marks[b] for b in t["marks"]) or 1) for t in ties if t["kind"] == "level" for k in t["marks"]}
         seen = {}
         for c in pics:
             for k in {p["mark"] for p in c.get("marks", [])}:
                 seen.setdefault(k, []).append(c)
+        self.shown = set(seen)
         # where the ground slopes, a mark only one photo shows stands about as high as the feet of who took it, not at the plan's zero
         self.foot = {k: self.where["photo", c["id"]] + 2 for k, (c, *more) in seen.items() if not more and not _over(c) and not c.get("high") and "height_m" not in c.get("known", {})} if not s.get("heights") and s["ground_level_m"] > s["photo_height_margin_m"] else {}
         keys = list(self.where)
@@ -306,11 +308,14 @@ class Net:
                 elif g:
                     rows.append(((x[j + a] - g[a]) / sure, {j + a: 1 / sure}, ("mark", k, None)))
                 rows.append(((x[j + a] - self.held[k][a]) / 30, {j + a: 1 / 30}, None))
-            high, lie = m.get("height_m", None if m.get("raised") else 0), (0, 0)
+            # one that no photo shows stands as high as those it is said to be level with: nothing else is supposed of it
+            high, lie = m.get("height_m", None if m.get("raised") or k in self.alike and k not in self.shown else 0), (0, 0)
             if high == 0 and "height_m" not in m and s.get("heights"):  # and how the ground lies there: moved, a mark is higher or lower
                 high, *there = (height_at(s["heights"], x[j] + a, x[j + 1] + b) for a, b in ((0, 0), (.1, 0), (0, .1)))
                 lie = [(v - high) / .1 for v in there]
             w = 3 if high is None else s["mark_height_margin_m" if "height_m" in m or s.get("heights") else "ground_level_m"]
+            if "height_m" not in m and not (s.get("heights") and high is not None):
+                w *= self.alike.get(k, 1)  # as high as others: one height is supposed, not one for each
             foot = {}
             if high == 0 and "height_m" not in m and k in self.foot:
                 high, foot = x[self.foot[k]] - s["photo_height_m"], {self.foot[k]: -1 / w}
@@ -671,6 +676,18 @@ def _crossed(sights, flat=False):
     return q if all(math.dist(q[:2], (e.x, e.y)) < FAR for e, _ in sights) else None
 
 
+def _met(eye, uv, a, b):
+    """Where the sight of a pixel meets the upright plane through two places: [x, y, height], or None when it runs along it, or meets it far
+    beyond them."""
+    (dx, dy, dz), ux, uy = eye._sight(*uv), b[0] - a[0], b[1] - a[1]
+    across, long = ux * dy - uy * dx, math.hypot(ux, uy)
+    if abs(across) < .15 * long * math.hypot(dx, dy):  # less than 9 degrees
+        return None
+    t = (ux * (a[1] - eye.y) - uy * (a[0] - eye.x)) / across
+    q = [eye.x + t * dx, eye.y + t * dy, eye.height + t * dz]
+    return q if 0 < t * math.hypot(dx, dy) < FAR and max(math.dist(q[:2], a[:2]), math.dist(q[:2], b[:2])) < 2 * long else None
+
+
 def _rectangles(ties):
     """The rectangles that right angles or real sizes tell, their corners in turn: three right angles are enough."""
     size = {frozenset(t["marks"]): t["metres"] for t in ties if t["kind"] == "apart"}
@@ -722,6 +739,12 @@ def start(pics, marks, ties, s):
             for how in (None, "top", "side"):  # a corner of a roof, or a post whose foot is hidden: two photos are needed
                 if m["id"] not in at and (q := _crossed([(Camera(c), p["image"]) for c in done if not _over(c) for p in c.get("marks", []) if p["mark"] == m["id"] and p.get("at") == how], how == "side")):
                     put({**m, "top": q[2]} if how == "top" else m if how else {**m, "z": q[2]}, *q[:2])
+        for t in ties:  # on a wall whose ends are placed, one photo is enough: where its sight meets the wall
+            if t["kind"] == "line" and len(on := [k for k in t["marks"] if k in at]) > 1:
+                a, b = max(itertools.combinations(on, 2), key=lambda q: math.dist(at[q[0]][:2], at[q[1]][:2]))
+                for m in (by[k] for k in t["marks"] if k not in at):
+                    if q := next((q for c in done if not _over(c) for p in c.get("marks", []) if p["mark"] == m["id"] and p.get("at") != "top" and (q := _met(photos.eye(c), p["image"], at[a], at[b]))), None):
+                        put({**m, "z": q[2]} if m.get("raised") else m, *q[:2])
         for a, b, c, d in flat:  # the corner nobody sees
             if d in by and d not in at and {a, b, c} <= at.keys():
                 put(by[d], *(at[a][k] + at[c][k] - at[b][k] for k in (0, 1)))
