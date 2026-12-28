@@ -25,9 +25,9 @@ MOST = 40000  # cells: a larger site has larger ones
 
 class Land:
     """The ground as flat triangles between heights read every `step` metres, cut along the walls that may hold it: it can be higher on
-    one side of them. What is drawn on it is cut along these triangles, so that it lies on it."""
+    one side of them. It is cut along the shores of water too, and stays as it was: the pieces of one side can then be taken off or lowered. What is drawn on it is cut along these triangles, so that it lies on it."""
 
-    def __init__(self, ground, wide, high, walls=(), corner=(0, 0)):
+    def __init__(self, ground, wide, high, walls=(), corner=(0, 0), shores=()):
         self.corner = corner
         self.step = max(CELL, math.sqrt(wide * high / MOST), max(wide, high) / MOST)  # the last one for a long and narrow site
         self.nx, self.ny = math.ceil(wide / self.step), math.ceil(high / self.step)
@@ -39,7 +39,7 @@ class Land:
             for i in range(self.nx):
                 A, B, C, D = ((x0 + k * self.sx, y0 + l * self.sy, Z[l][k]) for k, l in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)))
                 self.cells[i, j] = [(A, B, D), (B, C, D)]
-        for a, b in walls:
+        for a, b, ground in [*((a, b, ground) for a, b in walls), *((a, b, None) for a, b in shores)]:
             l = math.dist(a, b)
             for k in self._under([a, b]) if l else ():
                 self.cells[k] = [t for T in self.cells[k] for t in _split(T, a, b, l, ground)]
@@ -130,7 +130,8 @@ def _dry(L, over):
 
 
 def _split(T, a, b, l, ground):
-    """A triangle of the ground cut by a wall: along it, each piece has the height of its own side."""
+    """A triangle of the ground cut by a wall: along it, each piece has the height of its own side. Without `ground`, both keep that of the triangle:
+    its neighbour may not be cut there, and any other height would open a slit between them."""
     n, u = (-(b[1] - a[1]) / l, (b[0] - a[0]) / l), ((b[0] - a[0]) / l, (b[1] - a[1]) / l)
     away = lambda p: (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]
     along = [(p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1] for p in T]
@@ -145,7 +146,7 @@ def _split(T, a, b, l, ground):
                 P.append(p)
             if s * t < 0:
                 x, y = (p[k] + (q[k] - p[k]) * s / (s - t) for k in (0, 1))
-                P.append((x, y, ground(x + side * n[0] * .05, y + side * n[1] * .05)))
+                P.append((x, y, ground(x + side * n[0] * .05, y + side * n[1] * .05) if ground else p[2] + (q[2] - p[2]) * s / (s - t)))
         out += [(P[0], P[k], P[k + 1]) for k in range(1, len(P) - 1)]
     return out
 
@@ -233,9 +234,22 @@ def parts(S, zone=None):
     ponds = {q["id"]: ([tuple(p) for p in known[q["id"]]], t.get("deep_m") or 0, t.get("bed_m") or S.set["water_bed_m"]) for q in s["elements"] if q["look"] == "water" and q["does"] != "line" and q["id"] in here and (q["id"] in lies or q["does"] in ("ground", "go_around") and q["id"] not in up) for t in [lies.get(q["id"], {})]}
     dug = lambda x, y: max((d for P, d, _ in ponds.values() if d and inside(P, x, y)), default=0)
     wet = lambda P: [Q for Q, *_ in ponds.values() if _gap(P, Q) < 0]
-    land = Land(S.ground, W - x0, H - y0, [*S.walls, *(w for P, *_ in ponds.values() for w in zip(P, [*P[1:], P[0]]))], (x0, y0))
-    for k in {k for P, deep, _ in ponds.values() if deep for k in land._under(P)}:  # cut along the shore, each piece is the ground or the surface of the water
-        land.cells[k] = [tuple((*p[:2], p[2] - d) for p in T) for T in land.cells[k] for d in [dug(*_mean(T))]]
+    land = Land(S.ground, W - x0, H - y0, S.walls, (x0, y0), [w for P, *_ in ponds.values() for w in zip(P, [*P[1:], P[0]])])
+    beds = {i: [[(x, y, land.at(x, y) - deep - d) for x, y, d in T] for T in bed(tuple(part), tuple(P), under)] for i, (P, deep, under) in ponds.items() if len(part := within(P, [(x0, y0), (W, y0), (W, H), (x0, H)])) > 2}
+    for k in {k for P, deep, _ in ponds.values() if deep for k in land._under(P)}:  # what is in the water goes down to its surface
+        for m, T in enumerate(land.cells[k]):
+            if not (d := dug(*_mean(T))):
+                continue
+            low = land.cells[k][m] = tuple((*p[:2], p[2] - d) for p in T)
+            i = next(i for i, (P, deep, _) in ponds.items() if deep == d and inside(P, *_mean(T)))
+            P = ponds[i][0]
+            for (p, q), (u, v) in zip(zip(T, T[1:] + T[:1]), zip(low, low[1:] + low[:1])):
+                x, y = _mean([p, q])
+                if math.dist(p, q) > 1e-6 and near([*P, P[0]], x, y) < 1e-6:  # its bank, upright, from the very edge of the ground, or of water less deep: what stands beside the water stands on the ground
+                    cx, cy = _mean(T)
+                    less = dug(x + (x - cx) * .01, y + (y - cy) * .01)
+                    p, q = (*p[:2], p[2] - less), (*q[:2], q[2] - less)
+                    beds[i] += [(u, v, q), (u, q, p)]
     out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": _dry(land.laid(zone, 0) if zone else land.whole(), [P for P, *_ in ponds.values()]), "lines": land.line([*zone, zone[0]] if zone else [(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
     E = {q["id"]: q for q in s["elements"]}
     open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
@@ -253,20 +267,7 @@ def parts(S, zone=None):
         bare = lambda L: [l for l in L if not any(inside(Q[:-1], x, y) or near(Q, x, y) < SEAM for x, y in [[(l[0][k] + l[1][k]) / 2 for k in (0, 1)]] for Q in same)]  # no edge between two grounds of one material
         over = [Q for o, Q, *_ in laid[i + 1:] if o["id"] in ponds and _gap(P, Q) < 0]  # its part under water is not seen, as on the plan: the bed is
         out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), "triangles": [] if line else _dry([f for R in rings for f in land.laid(R, lift)], over), "lines": _dry(bare(seen([b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lying)])), over), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lying else "missing"}})
-    for i, (P, deep, under) in ponds.items():
-        if len(part := within(P, [(x0, y0), (W, y0), (W, H), (x0, H)])) < 3:
-            continue
-        F = [[(x, y, S.ground(x, y) - deep - d) for x, y, d in T] for T in bed(tuple(part), tuple(P), under)]
-        for a, b in zip(part, part[1:] + part[:1]) if deep else ():  # its banks, upright: what stands beside the water stands on the ground
-            l = math.dist(a, b) or 1
-            n = math.ceil(l / land.step)
-            C = [[a[k] + (b[k] - a[k]) * m / n for k in (0, 1)] for m in range(n + 1)]
-            for p, q in zip(C, C[1:]):
-                x, y = _mean([p, q])
-                rise = deep - min(dug(x + g * (b[1] - a[1]) / l * SEAM, y - g * (b[0] - a[0]) / l * SEAM) for g in (1, -1))  # none where the plan ends, or in deeper water
-                if rise > 0:
-                    A, B = ((*c, S.ground(*c) - deep) for c in (p, q))
-                    F += [(A, B, (*q, B[2] + rise)), (A, (*q, B[2] + rise), (*p, A[2] + rise))]
+    for i, F in beds.items():
         out.append({"name": E[i]["name"] + " (bed)", "look": "earth", "fill": LOOK["earth"][0], "edge": LOOK["earth"][1], "triangles": F, "lines": [], "told": {"id": i, "does": E[i]["does"], "state": "flat"}})
     at = lambda P: S.ground if any(not all(inside(Q, *p) for p in P) for Q in wet(P)) else land.at  # what goes past the edge of water is on its bank, what lies whole on it on its surface
     grown, water = {}, [known[q["id"]] for q in s["elements"] if q["look"] == "water"]

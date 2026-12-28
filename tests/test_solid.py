@@ -570,6 +570,25 @@ class ToolsTest(unittest.TestCase):
                     self.assertTrue([T for T in o["triangles"] if min(model._shares(T, 12.05, 6.01)) >= 0 and shapes._area(T) > 1e-6])
         self.assertTrue(solid.errors([{"id": "t", "flat": True, "bed_m": 0}]))
 
+    def test_no_slit_opens_in_the_ground_around_a_pond(self):
+        def slits(L):  # the corners of a triangle that lie on the side of another one, above or below it
+            L, out = [T for T in L if shapes._area(T) > 1e-6], 0
+            for a, b in {(a, b) for T in L for a, b in zip(T, (*T[1:], T[0]))}:
+                l = math.dist(a[:2], b[:2])
+                for p in {p for T in L for p in T}:
+                    k = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l ** 2
+                    out += 0 <= k <= 1 and math.dist(p[:2], [a[i] + k * (b[i] - a[i]) for i in (0, 1)]) < 1e-6 and abs(p[2] - a[2] - k * (b[2] - a[2])) > .001
+            return out
+        known = [{"id": f"{x}-{y}", "name": "m", "x": x, "y": y, "z": .06 * x + .15 * math.sin(1.3 * y + x), "margin_m": .02} for x in range(0, 9, 2) for y in range(0, 9, 2)]
+        for n in (4, 8, 21):
+            shore = [[4 + 1.5 * math.cos(2 * math.pi * k / n), 4 + 1.2 * math.sin(2 * math.pi * k / n)] for k in range(n)]
+            pond = {**thing(shore, "go_around", "water"), "id": "pond"}
+            earth = {**thing([[1.3, 1.4], [6.7, 1.4], [6.7, 4.3], [1.3, 4.3]], "ground", "earth"), "id": "earth", "name": "earth"}
+            P = model.parts(solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 8, "height_m": 8}, "elements": [earth, pond]}, [], known, [{"id": "pond", "flat": True, "deep_m": .3}]))
+            for name in ("ground", "earth"):
+                with self.subTest(sides=n, on=name):
+                    self.assertEqual(slits(next(o for o in P if o["name"] == name)["triangles"]), 0)
+
     def test_what_lies_whole_on_deep_water_floats_on_it_and_what_goes_over_it_does_not(self):
         pond = {**thing([[2, 2], [12, 2], [12, 12], [2, 12]], "go_around", "water"), "id": "pond"}
         square = lambda x, y, r=.4: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]]
