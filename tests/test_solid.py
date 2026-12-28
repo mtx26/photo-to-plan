@@ -419,6 +419,10 @@ class ToolsTest(unittest.TestCase):
         alone, several = ((editor._checked.__wrapped__(json.dumps(s), n), model.glb(*share.run(n, ai.solid_ai._built, self.file)[:2]), ai.solid_ai._Best(s, S, n).g.c, ai._ground.__wrapped__(json.dumps(s), n).c) for n in (1, 2))
         self.assertEqual(alone, several)
         self.assertEqual(alone[1], model.glb(S))
+        share.stop()
+        for work, apart in ((ai.solid_ai._built, True), (ai.solid_ai._built, False)):  # the first work of a new process, which knows nothing yet
+            share.run(2, work, self.file, apart=apart)
+            self.assertIn(apart, share._pools)  # it was not done here for want of a process
         self.assertRaises(ValueError, share.run, 2, editor._solid, self.file, "../other", None)  # what is wrong is told all the same
 
     def test_the_3d_of_who_is_followed_holds_its_zone_only(self):
