@@ -494,11 +494,8 @@ class Net:
     def _seat(self, k, L, now):
         """The place from which the clicks `L` of a mark are best explained, the photos where they are: (cost, place)."""
         m, tall = self.marks[k], now[3] - now[2]
-
-        def cost(q):
-            return sum(self._gap(*c, q) for c in L)
         if m.get("ground"):
-            return cost(now), now
+            return sum(self._gap(*c, now) for c in L), now
         tries = [now]
         for n, (eye, p, _) in enumerate(L):
             if not p.get("at") and not m.get("raised") and (g := stands(eye, p["image"], m, self.s)):
@@ -511,7 +508,15 @@ class Net:
                     foot, top = (sorted(_rise(o, r["image"], c) for o, r, _ in L if isinstance(o, Camera) and r.get("at") == how) for how in (None, "top"))
                     h = foot[len(foot) // 2] if foot else top[len(top) // 2] - tall if top else m.get("height_m", height_at(self.s.get("heights"), *c[:2]))
                     tries.append([*c[:2], h, top[len(top) // 2] if top else h + tall])
-        return min(((cost(q), q) for q in tries), key=lambda t: t[0])
+        low, best = math.inf, now
+        for q in tries:
+            total = 0
+            for c in L:
+                if (total := total + self._gap(*c, q)) >= low:
+                    break  # already worse than another
+            else:
+                low, best = total, q
+        return low, best
 
     def _gap(self, eye, p, px, q):
         """What a click costs when its mark is at `q`."""
@@ -557,10 +562,15 @@ class Net:
             for a, p in L:
                 for b, q in L:
                     # a mark that nothing contradicts is tried only where the other is expected
-                    if a == b or a not in bad or b in bad and b < a or b not in bad and self._gap(*q, at[a]) > off:
+                    # and nothing is tried for two marks that cost less than an exchange must save
+                    if a == b or a not in bad or b in bad and b < a or cost[a] + cost[b] <= 2 * off or b not in bad and self._gap(*q, at[a]) > off:
                         continue
-                    A, B = (self._seat(k, [*(c for c in own[k] if c is not mine), other], at[k]) for k, mine, other in ((a, p, q), (b, q, p)))
-                    if (gain := cost[a] + cost[b] - A[0] - B[0]) > 2 * off and max(self._gap(*q, A[1]), self._gap(*p, B[1])) < off:
+                    seat = lambda k, mine, other: self._seat(k, [*(c for c in own[k] if c is not mine), other], at[k])
+                    A = seat(a, p, q)
+                    if cost[a] + cost[b] - A[0] <= 2 * off or self._gap(*q, A[1]) >= off:
+                        continue
+                    B = seat(b, q, p)
+                    if (gain := cost[a] + cost[b] - A[0] - B[0]) > 2 * off and self._gap(*p, B[1]) < off:
                         tries.append((gain, photo, how, (a, A[1]), (b, B[1])))
         names, used = {}, set()
         for _, photo, how, (a, qa), (b, qb) in sorted(tries, key=lambda t: -t[0]):  # one exchange for each mark at a time
@@ -572,12 +582,9 @@ class Net:
         return moved, names
 
     def disputed(self, names):
-        """The marks that one photo shows here and the others elsewhere, and two exchanged (`names`) that one other photo alone
-        shows: it may as well be the one that mixes them up. Nothing says which is right."""
-        agree, twice = {}, set()
-        for (photo, k, _), b in names.items():
-            if len({c["id"] for c in self.pics for p in c["marks"] if p["mark"] in (k, b)} - {photo}) == 1:
-                twice |= {k, b}
+        """The marks that one photo shows here and the others elsewhere, and two exchanged (`names`) in half of the
+        photos that show them: the others may as well be those that mix them up. Nothing says which is right."""
+        agree, twice = {}, {k for pair, (there, rest) in _swapped(self, names).items() if len(rest) <= len(there) for k in pair}
         for e, _, who in self.clicks(self.x, False):
             if who and "ground" not in self.marks[who[1]]:
                 L = agree.setdefault(who[1], {})
@@ -807,7 +814,34 @@ def _agreed(pics, done, at, left, aside, every, ties, s):
             n, more = m
             names = _then(names, more)
             aside.remove(k)
-    return n, left, aside, names
+    return n, left, aside, _fewest(n, names)
+
+
+def _swapped(n, names):
+    """The pairs exchanged, with the photos where they were and those that show either under the name told."""
+    out = {}
+    for (photo, k, _), b in names.items():
+        out.setdefault(tuple(sorted((k, b))), set()).add(photo)
+    return {pair: (there, {c["id"] for c in n.pics for p in c["marks"] if p["mark"] in pair} - there) for pair, there in out.items()}
+
+
+def _fewest(n, names):
+    """Two marks exchanged in more photos than not were mixed up in the others: the drawing is the same, their names are not."""
+    fixed = {k for t in n.ties for k in t["marks"]} | {k for k, m in n.marks.items() if m.get("ground") or "height_m" in m}
+    for (a, b), (there, rest) in _swapped(n, names).items():
+        if len(there) <= len(rest) or fixed & {a, b} or not {a, b} <= n.marks.keys():
+            continue
+        other, i, j = {a: b, b: a}, n.where["mark", a], n.where["mark", b]
+        n.x[i:i + 4], n.x[j:j + 4] = n.x[j:j + 4], n.x[i:i + 4]
+        n.held[a], n.held[b] = n.held[b], n.held[a]
+        told = {(c, now, how): k for (c, k, how), now in names.items()}
+        names = {q: k for q, k in names.items() if k not in other}
+        for c in n.pics:
+            for p in c["marks"]:
+                if p["mark"] in other and (k := told.get((c["id"], p["mark"], p.get("at")), p["mark"])) != other[p["mark"]]:
+                    names[c["id"], k, p.get("at")] = other[p["mark"]]
+        n.pics = [{**c, "marks": [{**p, "mark": other.get(p["mark"], p["mark"])} for p in c["marks"]]} for c in n.pics]
+    return names
 
 
 def _named(c, names):
