@@ -320,10 +320,10 @@ def folder(site_path):
     return os.path.splitext(str(site_path))[0] + ".photos"
 
 
-def new_id(site_path, P):
+def new_id(site_path, P, tag=""):
     """An identifier never given: the image of a photo taken off the list stays, and undo can bring it back."""
     used = {c["id"] for c in P}
-    return next(i for n in itertools.count(len(P) + 1) if (i := f"photo-{n}") not in used and not os.path.exists(os.path.join(folder(site_path), i)))
+    return next(i for n in itertools.count(len(P) + 1) if (i := f"{tag}photo-{n}") not in used and not os.path.exists(os.path.join(folder(site_path), i)))
 
 
 def step(P, site, pillow=True):

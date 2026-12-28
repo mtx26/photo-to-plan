@@ -17,10 +17,11 @@ import shutil
 import statistics
 import threading
 import time
+import types
 import unicodedata
 from pathlib import Path
 
-from . import lens, net, photos, things
+from . import lens, net, photos, things, trial
 from . import site as sitefile
 from .ground import Ground
 from .walk import inside, near, outline
@@ -40,7 +41,7 @@ SHEETS = 4  # sheets in one answer: a larger folder is looked at in parts
 GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
 STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
-READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside")  # these change nothing
+READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "trial")  # these change nothing of the plan
 BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -59,7 +60,7 @@ A mark is one exact point (foot of a post, corner of a slab) clicked under one n
 1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. The models are those of this plan: when none is the very object the photos show and it matters, make_model makes it; else keep its plain shape. beside shows the photos beside the 3D: what is drawn is finished once it looks like them. To model an object, its place on the plan is enough: look with `at` shows it from every side, with the scale; measure, then make_model.
 Heights and the 3D: heights, then raise, which also tells water below the ground (`deep_m`), a bare tree (part crown, look wood), a frame alone (`open`), hoops from post to post (`part` with `points`) and another season (`plan`). Do it all with the tools, never in the files: the person sees, and can take back, only what goes through them.
 When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
-Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. Each AI has a zone (zones): it changes all it wants in there, and nothing outside, so that adjust, which moves everything, needs the whole plan. The first to come has the whole plan, or the zone it says; it gives the next ones a zone as large as its own, or smaller. To go on with the work of an AI that was stopped, give its name.
+Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. Each AI has a zone (zones): it changes all it wants in there, and nothing outside, so that adjust, which moves everything, needs the whole plan. The first to come has the whole plan, or the zone it says; it gives the next ones a zone as large as its own, or smaller. To go on with the work of an AI that was stopped, give its name. To try something without touching the plan, trial.
 Pixels are those of the full photo, as the ruler of look shows them. Places are [x, y] in metres, y down the plan. Names, not identifiers. Do not guess: a wrong click harms more than a missing one."""
 
 
@@ -126,6 +127,9 @@ TOOLS = {
     "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras. Names the cameras that are not fitted."),
     "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing. It can make its own smaller too.", (),
                    set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"))),
+    "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself. Without anything: the trials, with what each changed and its report.", (),
+                   start=_with(yes, "A copy of the plan as it is now, for you"), update=_with(yes, "Your copy brought up to date: the plan as it is now, with your changes on it. `plan_stands`: what both changed, left as the plan has it. The steps before this can no longer be taken back"),
+                   report=_with(text, "What the trial showed, in short: kept with it"), end=_with(text, "The `who` of the trial to end, when its report was read: its copy is erased for good, and that AI works on the plan again. Yours, or any when your zone is the whole plan")),
     "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts plan, photos and marks as they were then; that can be taken back too.", (),
                    name=text, names=_with(texts, "Several at once, in one step to take back; when one is wrong, none is taken off"), back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, everyone=_with(yes, "With back_to: undoes what the others changed since then too. Ask the person first"), steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
 }
@@ -216,6 +220,8 @@ def answer(h, b):
         try:
             asked = _asked(p["name"], p.get("arguments") or {})
             h.who = " ".join(str(asked.pop("who", "")).split())[:24]
+            if p["name"] != "trial" and (n := _trial_of(h, h.who)):  # all it does goes into its copy
+                h.enter(n)
             out = h.timely(p["name"], {**asked, "who": h.who}, lambda: _noted(h, p["name"], asked))
             r = {"content": [{"type": "text", "text": json.dumps(o, ensure_ascii=False)} if o.get("type") != "image" else o for o in out]}
         except (ArithmeticError, AttributeError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError) as e:  # told to the AI, which can set it right
@@ -514,8 +520,8 @@ def _back_alone(h, n, steps, others):
                 now[k] = json.loads(files[k].read_text(encoding="utf-8")) if k in files else None
             now[k] = sitefile.moved(now[k], new, old, lost)
     P0, L = photos.load(h.path_of_site), now.get("site.photos/photos.json")
-    P, M = P0 if L is None else L, now.get("site.photos/marks.json") or net.load(h.path_of_site)
-    if e := photos.errors(P) or net.errors(M, P) or ("site.json" in now and sitefile.errors(now["site.json"] or sitefile.EMPTY)) or solid_ai.solid.errors(now.get("site.photos/solids.json") or []):
+    P = P0 if L is None else L
+    if e := trial.sound(h.path_of_site, now):
         raise ValueError(f"what the others did since rests on it ({'; '.join(e[:3])}): nothing was undone")
     folder, was = Path(photos.folder(h.path_of_site)), {c["id"]: c for c in P0}
     for c in P:  # its image goes with it: as it was before the first of these changes that touched it
@@ -523,20 +529,7 @@ def _back_alone(h, n, steps, others):
             for end in ("", ".asis"):
                 kept = next((p for d in steps if (p := d / "site.photos" / (c["id"] + end)).exists()), None)
                 _same(kept, folder / (c["id"] + end)) if kept else (folder / (c["id"] + end)).unlink(missing_ok=True) if end else None
-    for k, v in now.items():
-        to = Path(h.path_of_site) if k == "site.json" else folder / k.split("/", 1)[1]
-        if v is None:
-            to.unlink(missing_ok=True)
-        elif k == "site.json":
-            sitefile.save(h.path_of_site, v)
-        elif k == "site.photos/photos.json":
-            photos.save(h.path_of_site, v)
-        elif k == "site.photos/marks.json":
-            net.save(h.path_of_site, v)
-        elif k == "site.photos/solids.json":
-            solid_ai.solid.save(h.path_of_site, v)
-        else:
-            sitefile.write(str(to), json.dumps(v))
+    trial.put(h.path_of_site, now)
     for i in was:
         for end in ("", ".asis"):
             (folder / (i + end)).unlink(missing_ok=True)
@@ -788,7 +781,7 @@ def _add_photos(h, b):
             raise ValueError(f"already added: {', '.join(sorted(used))}. Leave them out, or rename the file if it is another photo; none was added")
         os.makedirs(folder, exist_ok=True)
         for name, (w, high), data, told in new:
-            c = {"id": photos.new_id(h.path_of_site, P), "name": name, "image": [w, high], "points": []}
+            c = {"id": photos.new_id(h.path_of_site, P, h.tag), "name": name, "image": [w, high], "points": []}
             if b.get("from_above"):
                 wide = _site(h)["extent"]["width_m"]
                 c.update(view="above", x=wide / 2, y=wide / 2 * high / w, metres_px=wide / w, turn_deg=0)
@@ -854,7 +847,7 @@ def _known(h, b):
                 return _find(kept["marks"], name, "mark")
             except ValueError:
                 used = {m["id"] for m in kept["marks"]}
-                kept["marks"].append({"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": str(name).strip()})
+                kept["marks"].append({"id": next(k for k in (f"{h.tag}mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": str(name).strip()})
                 return kept["marks"][-1]
         for q in b.get("marks", []):
             if q.get("remove"):
@@ -951,7 +944,7 @@ def _base(h, b):
             old = next((c for c in P if c["name"].lower() == name.lower()), None)
             if old and old["image"] != list(im.size):
                 raise ValueError(f"another photo is named {name}: rename the file of the aerial image and its world file")
-            c = {"points": [], **(old or {"id": next(f"aerial-{n}" for n in range(1, 999) if all(c["id"] != f"aerial-{n}" for c in P))}), "name": name, "image": list(im.size), **lies}
+            c = {"points": [], **(old or {"id": next(i for i in (f"{h.tag}aerial-{n}" for n in range(1, 999)) if all(c["id"] != i for c in P))}), "name": name, "image": list(im.size), **lies}
             P = [c if o is old else o for o in P] if old else [*P, c]
             if e := photos.errors(P):
                 raise ValueError("; ".join(e))
@@ -1610,7 +1603,7 @@ def _draw(h, b):
             part = "openings" if t["does"] == "opening" else "elements"
             old = _drawn(s, t["name"], (part,))
             used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]}
-            new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
+            new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
             if part == "openings":
                 if len(P) not in (1, 2):
                     raise ValueError(f"{t['name']}: an opening is told by its two sides, or by its middle; nothing was drawn")
@@ -1720,6 +1713,59 @@ def _zones(h, b):
     if b.get("set"):
         _zones_kept(h, zones)
     return [{"zones": {w: P or "the whole plan" for w, P in zones.items()}, "free": _free(h, zones)[0], "seconds_since_last_call": {a["who"]: round(time.time() - a["t"]) for a in h.acts if a.get("who")}}]
+
+
+def _trial_of(h, who):
+    return next((n for n, t in list(h.trials.items()) if who and t["who"] == who), None)
+
+
+def _trial(h, b):
+    if sum(k in b for k in ("start", "update", "report", "end")) > 1:
+        raise ValueError("one at a time: start, update, report or end; nothing was changed")
+    n = _trial_of(h, h.who)
+    if b and not h.who:
+        raise ValueError("give `who`, your short name: it tells which copy is yours")
+    if (b.get("update") or "report" in b) and not n:
+        raise ValueError(f"{h.who} has no trial: call trial with start first")
+    if b.get("start"):
+        if n:
+            raise ValueError(f"{h.who} has a trial already: update brings it up to date, end erases it")
+        with h.lock:
+            trial.start(h.path_of_site, h.trials, h.who, _files(h), _same)
+        return [{"trial_of": h.who, "then": "all you do with this `who` now goes into your copy. When done: trial with report"}]
+    if b.get("update"):
+        t = h.trials[n]
+        if t["state"]["doing"]:
+            raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
+        with h.lock, t["state"]["lock"]:
+            lost = trial.update(t, _files(h), _files(_copy(t)), _same)
+        return [{"up_to_date": h.who, "still_changed": _some(_changed_there(t), 40), **({"plan_stands": lost} if lost else {})}]
+    if "report" in b:
+        trial.report(h.trials[n], b["report"][:4000])
+        return [{"kept": True, "then": "tell the AI that asked for this trial: it reads the report with trial, then ends it"}]
+    if "end" in b:
+        n = _trial_of(h, " ".join(b["end"].split())[:24])
+        if not n:
+            raise ValueError(f"no trial of {b['end']}: call trial without anything, it lists them")
+        if h.trials[n]["who"] != h.who and _zoned(h).get(h.who, ()) is not None:
+            raise ValueError(f"this trial is not yours: {h.trials[n]['who']} ends it, or an AI whose zone is the whole plan; nothing was changed")
+        if h.trials[n]["state"]["doing"]:
+            raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
+        with h.lock:
+            trial.end(h.trials, n)
+        return [{"ended": b["end"]}]
+    when = lambda t: time.strftime("%m-%d %H:%M", time.localtime(t))
+    return [{"trials": [{"who": t["who"], "began": when(t["began"]), **({"updated": when(t["updated"])} if "updated" in t else {}), "changed": _some(_changed_there(t), 40), **({"report": t["report"]} if "report" in t else {})} for t in list(h.trials.values())]}]
+
+
+def _copy(t):
+    return types.SimpleNamespace(path_of_site=t["state"]["path_of_site"])
+
+
+def _changed_there(t):
+    """What a trial changed since the plan was last copied, by name."""
+    nowhere = [[1e9, 1e9], [1e9 + 1, 1e9], [1e9, 1e9 + 1]]  # all that changed is outside it
+    return _outside_zone(Path(t["state"]["path_of_site"]).parent / "base", _files(_copy(t)), nowhere)
 
 
 def _erase(h, b):

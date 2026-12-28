@@ -23,7 +23,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, best, fixed, lens, model, net, photos, solid, things
+from . import ai, best, fixed, lens, model, net, photos, solid, things, trial
 from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
@@ -160,6 +160,27 @@ class Handler(BaseHTTPRequestHandler):
     workers = 1  # processes that share a long calculation
     proposed = None  # the images last proposed for each camera of Frigate
     frigate = None  # its address, to take the cameras and their images from it; it is only read
+    trials = None  # the copies of the plan where an AI tries something, by number
+    trial = None  # that of this request
+    tag = ""  # before the identifiers given in a copy: the plan goes on giving its own meanwhile
+
+    def enter(self, n):
+        """This request is for a copy of the plan: its files, and what is kept in memory of it."""
+        self.trial, self.tag = n, f"t{n}-"
+        vars(self).update(self.trials[n]["state"])
+
+    def elsewhere(self):
+        """The AIs at work on the plan or in another copy than the one asked for, for who follows to go there."""
+        now, own = time.time(), {t["who"] for t in list(self.trials.values())}
+        places = [(None, {k: getattr(type(self), k) for k in ("acts", "doing")}), *((n, t["state"]) for n, t in list(self.trials.items()))]
+        out = []
+        for n, s in places:
+            if n == self.trial:
+                continue
+            last = {a.get("who", ""): a["t"] for a in s["acts"]}
+            out += [{"who": w, "trial": n, "since_s": 0 if any(a.get("who", "") == w for a in s["doing"]) else round(now - last[w]) if w in last else None}
+                    for w in ([self.trials[n]["who"]] if n else sorted({*last, *(a.get("who", "") for a in s["doing"])} - own))]
+        return out
 
     def version(self):
         """Changes when one of the files does, whoever wrote it: a page that has another one no longer shows what is kept."""
@@ -198,7 +219,7 @@ class Handler(BaseHTTPRequestHandler):
                 if m or new is None:
                     return m
                 used = {o["id"] for o in kept["marks"]}
-                kept["marks"].append({"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name, **new})
+                kept["marks"].append({"id": next(k for k in (f"{self.tag}mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name, **new})
                 return kept["marks"][-1]
             # what is taken off leaves its name to a click renamed, which leaves its own to a new one
             for n, q in sorted(enumerate(b["clicks"]), key=lambda o: 0 if o[1].get("remove") else 1 if "is" in o[1] else 2):
@@ -517,7 +538,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError(f"the camera turned between the two images, by {off:.0f} pixels: add this one as another photo" if off else "too little is seen in both images to know whether the camera turned: add this one as another photo")
                 lens.replace(folder, c, im, o["joins"])
             else:
-                c = {"id": photos.new_id(self.path_of_site, P), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
+                c = {"id": photos.new_id(self.path_of_site, P, self.tag), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
                 os.makedirs(folder, exist_ok=True)
                 path = os.path.join(folder, c["id"])
                 im.save(path + ".new", "JPEG", quality=95)
@@ -637,13 +658,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
-        if self.path == "/":
+        if m := re.search(r"[?&]trial=(\d{1,9})(?=&|$)", self.path):  # after the path: a proxy that closes one closes it for the copies too
+            if self.path.startswith("/api/") and m[1] not in self.trials:
+                return self.reply(404, {"errors": ["this trial is over"], "gone": True})
+            if m[1] in self.trials:
+                self.enter(m[1])
+            rest = (self.path[:m.start()] + "&" + self.path[m.end() + 1:]).strip("&")
+            self.path = rest if "?" in rest else rest.replace("&", "?", 1)
+        if urllib.parse.urlsplit(self.path).path == "/":
             self.reply(200, page().encode(), "text/html")
         elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 after, acted, given = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0]), float(q.get("given", ["inf"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "checked": ai.solid_ai.checked(self, zones),
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "elsewhere": self.elsewhere(), **({"trial": {k: v for k, v in self.trials[self.trial].items() if k != "state"}} if self.trial else {}), "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "checked": ai.solid_ai.checked(self, zones),
                                  "given": [{k: v for k, v in o.items() if k != "data"} for o in self.given if o["n"] > given]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
@@ -946,7 +974,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "shown": {}, "making": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {**trial.state(path), "frigate": frigate, "workers": workers, "trials": trial.found(path)}))
 
 
 def remote(local, host, port, tokens, files, within=50, cameras=False):
