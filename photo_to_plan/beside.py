@@ -1,9 +1,11 @@
 """The 3D as a photo should show it: the same place, the same lens, the same frame, to be put beside that photo. Each pixel tells which
 thing it is of, so that what an AI says it has checked is what it had before its eyes."""
+import functools
 import itertools
 import math
 import pickle
 import threading
+from collections import Counter
 
 from . import photos, share
 
@@ -30,7 +32,7 @@ def _seen(path, mark, data, without, c, box):
         parts = pickle.loads(data)
         for o in parts:  # only what is painted is kept, not what it was made of: each process has its own
             _ready(o)
-            for k in ("painted", "triangles"):
+            for k in ("painted", "triangles", "lines"):
                 o.pop(k, None)
         _keep(_held, path, (mark, parts))
     return seen([o for o in _held[path][1] if o["told"].get("id") not in without], photos.eye(c), box)
@@ -44,7 +46,7 @@ def painter(path, parts, workers=1, without=()):
         return lambda c, box: lambda: here(c, box)
     with _lock:
         if _packed.get(path, (None,))[0] is not parts:
-            _keep(_packed, path, (parts, next(_marks), pickle.dumps([{k: o[k] for k in ("told", "painted", "fill", "thin", "triangles") if k in o} for o in parts])))
+            _keep(_packed, path, (parts, next(_marks), pickle.dumps([{k: o[k] for k in ("told", "painted", "look", "fill", "edge", "thin", "triangles", "lines") if k in o} for o in parts])))
         kept = _packed[path]
     return lambda c, box: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, here=lambda: here(c, box))
 
@@ -70,13 +72,245 @@ def _sides(eye, box):
 
 
 def _ready(o):
-    """The faces of a thing by colour, and the corners of the box that holds them: worked out once, it does not change."""
+    """The corners of a thing, its faces and its lines by what they are made of, and the corners of the box that holds them: worked out
+    once, it does not change."""
     if "ready" not in o:
-        P = {}  # each corner once, however many faces meet there
-        faces = [([int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1), [[P.setdefault(p, p) for p in map(tuple, tri)] for tri in q["triangles"]]) for q in o.get("painted", [o])]
+        P, rgb = {}, lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))  # each corner once, however many faces meet there
+        at = lambda L: [tuple([P.setdefault(tuple(p), len(P)) for p in ps]) for ps in L]
+        told = o["told"]
+        kind = "land" if told.get("does") == "land" else told.get("state")
+        faces = [((q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind), at(q["triangles"]), tuple(v * .92 for v in rgb(q.get("edge", q["fill"]))), at(q.get("lines", ()))) for q in o.get("painted", [o])]
         ends = [(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)] if P else []
-        o["ready"] = faces, [(x, y, z) for x in ends[0] for y in ends[1] for z in ends[2]] if P else []
+        o["ready"] = list(P), faces, [(x, y, z) for x in ends[0] for y in ends[1] for z in ends[2]] if P else []
     return o["ready"]
+
+
+# What each thing is made of is hinted by the strokes of the page: FACES in editor.html, where each has the same name and numbers. The two
+# are changed together. `px` is the size of a pixel there, in metres: what is smaller fades out.
+SUN = tuple(v / math.hypot(-.09, .6, .795) for v in (-.09, .6, .795))
+
+
+def _hash(x, y):
+    x, y = x * .1031 % 1, y * .1030 % 1
+    d = x * (y + 33.33) + y * (x + 33.33)
+    x, y = x + d, y + d
+    return (x + y) * x * y * 7 % 1
+
+
+@functools.lru_cache(1 << 14)
+def _cell(i, j):
+    return _hash(i, j), _hash(i + 1, j), _hash(i, j + 1), _hash(i + 1, j + 1)
+
+
+@functools.lru_cache(1 << 12)
+def _stones(i, j):
+    return [(p + .2 + .6 * _hash(p, q), q + .2 + .6 * _hash(p + 5, q + 5), _hash(p + 3, q + 3)) for p in (i - 1, i, i + 1) for q in (j - 1, j, j + 1)]
+
+
+def _step(a, b, x):
+    x = 0 if x <= a else 1 if x >= b else (x - a) / (b - a)
+    return x * x * (3 - 2 * x)
+
+
+def _fade(size, px):
+    return 1 - _step(.2, .6, px / size)
+
+
+def _soft(x, y, px):
+    """Told in cells, and so is the pixel: past one cell for a pixel it would be noise, where the page has more pixels."""
+    if px >= .6:
+        return .5
+    i, j = math.floor(x), math.floor(y)
+    a, b, c, d = _cell(i, j)
+    x, y = x - i, y - j
+    x, y = x * x * (3 - 2 * x), y * y * (3 - 2 * y)
+    a += (b - a) * x
+    t = a + (c + (d - c) * x - a) * y
+    return t if px <= .2 else .5 + (t - .5) * _fade(1, px)
+
+
+def _rule(x, step, wide, px):
+    if px >= .6 * step or (d := abs((x / step + .5) % 1 - .5) * step) >= wide + px:
+        return 0
+    return (1 - _step(wide, wide + px, d)) * _fade(step, px)
+
+
+def _dots(x, y, step, r, px):
+    if px >= .6 * step:
+        return 0
+    x, y = x / step, y / step
+    i, j = math.floor(x), math.floor(y)
+    d = math.hypot(x - i - .5 - (_cell(i, j)[0] - .5) * .5, y - j - .5 - (_cell(i + 7, j + 7)[0] - .5) * .5)
+    return (1 - _step(r - px / step, r + px / step, d)) * _fade(step, px)
+
+
+def _grain(x, y, size, px):
+    return (_soft(x / size, y / size, 0) - .5) * _fade(size * 1.5, px) if px < .9 * size else 0
+
+
+def _made(look, c, a, at, g, n, px):
+    """The colour of a place, and how much it hides: `g` is its place along its face, `n` the way that faces."""
+    (r, s, b), (x, y, z), (u, v), k, white = c, at, g, 1, 0
+    up, wall = n[2] > .97, abs(n[2]) < .3
+    if look == "frame":  # a coat of paint: the only one without strokes
+        return r, s, b, a
+    if look == "grass":
+        k = .93 + .17 * (_soft(x * .45, y * .45, px * .45) * .5 + _soft(x * 1.7, y * 1.7, px * 1.7) * .3)
+        w = _grain(x, y * .6, .045, px) + .6 * _grain(x, y, .16, px)
+        r, s, b = r * (1 + .17 * w), s * (1 + .12 * w), b * (1 + .2 * w)
+    elif look in ("gravel", "gravel_dark"):
+        if up or wall:
+            k = (.95 + .1 * _soft(x * 1.3, y * 1.3, px * 1.3)) * (1 + .3 * _grain(x, y, .1, px))
+            if px < .024:
+                i = math.floor(y / .04)
+                x += .04 * _hash(i, 1)
+                k *= 1 + (.8 * _hash(math.floor(x / .04), i) - .38) * _dots(x, y, .04, .42, px)
+        elif px < .18:
+            i = math.floor(v / .3)
+            k = (.95 + .1 * _hash(i, math.floor(u / .35 + i % 2 * .5))) * (1 - .2 * _rule(v, .3, .012, px) - .1 * _rule(u + i % 2 * .175, .35, .006, px))
+    elif look == "wood":
+        w = v if wall else u
+        k = (.95 + .1 * _hash(math.floor(w / .16 + .5), 3)) * (1 - .22 * _rule(w, .16, .008, px)) if px < .1 else 1
+    elif look == "bark":
+        k = .88 + .24 * _soft(math.atan2(n[1], n[0]) * 5, z * 1.3, px * 1.3)
+    elif look == "leaves":
+        x, y, z, px = x * 3.2, y * 3.2, z * 3.2, px * 3.2
+        k = .84 + .32 * (_soft(x * 1.8 + z * 1.3, y * 1.8 + z * 1.3, px * 1.8) * .6 + _soft(y * 3.1 + x, z * 3.1 + x, px * 3.1) * .4)
+    elif look == "water":
+        w = y + .12 * math.sin(x * 2.6) + .1 * _soft(x * 1.4, y * 1.4, px * 1.4)
+        white = _rule(w, .55, .018, px) * _step(.5, .85, _soft(x * 1.1, y * 2.3, px * 2.3)) * .55
+        k = .96 + .08 * _soft(x * .8, y * .8, px * .8)
+    elif look in ("earth", "crops"):
+        k = (.93 + .14 * _soft(x * 1.6, y * 1.6, px * 1.6)) * (1 + .35 * _grain(x, y, .05, px) + .25 * _grain(x, y, .18, px))
+        if look == "crops" and (w := _dots(x + .1, y + .1, .4, .26, px)):
+            r, s, b, k = r * k * (1 - w) + 115 * w, s * k * (1 - w) + 166 * w, b * k * (1 - w) + 89 * w, 1
+    elif look in ("paving", "concrete"):
+        w = .8 if look == "paving" else 2.5
+        k = 1 - .05 * max(_rule(u, w, .012, px), _rule(v, w, .012, px))
+    elif look == "setts" and px < .14:
+        i = math.floor(v / .18)
+        k = (.93 + .14 * _hash(i, math.floor(u / .24 + i % 2 * .5))) * (1 - .15 * max(_rule(v, .18, .01, px), _rule(u + i % 2 * .12, .24, .01, px)))
+    elif look in ("stone", "steps") and px < .2:
+        u, v, f = u / .34, v / .34, _fade(.34, px)
+        (d, h), (e, _) = sorted([(math.hypot(p - u, q - v), h) for p, q, h in _stones(math.floor(u), math.floor(v))])[:2]
+        k = (1 + f * (.2 * h - .1)) * (1 - .25 * f * (1 - _step(.04, .12 + px / .34, e - d)))
+    elif look == "logs" and wall and px < .1:
+        j, f = math.floor(v / .17), _fade(.17, px)
+        u = u / .17 + j % 2 * .5
+        i = math.floor(u)
+        d = math.hypot(u - i - .5, v / .17 - j - .5)
+        w = 1 - _step(.4, .47, d)
+        k = (1 - f + f * (.55 * (1 - w) + (1.05 + .25 * _hash(i, j)) * w)) * (1 - .18 * f * (1 - _step(.03, .06 + px / .17, abs(d - .22))))
+    elif look == "logs":
+        k = 1 - .18 * _rule(u, .17, .01, px)
+    elif look == "mesh":
+        w, f = max(_rule(u + v, .22, .008, px), _rule(u - v, .22, .008, px)), _fade(.22, px)
+        k, a = 1 - .38 * w * f, a + (.12 + .83 * w - a) * f
+    elif look == "glass":
+        w = u + v * .9
+        w = _rule(w, 2.7, .16, px) * .5 + _rule(w + .45, 2.7, .05, px) * .5
+        white, a = w * .5, a + w * .12
+    elif look == "panel":
+        w = .6 * max(_rule(u, .5, .012, px), _rule(v, .5, .012, px))
+        r, s, b = r + (191 - r) * w, s + (217 - s) * w, b + (242 - b) * w
+    elif look == "metal" and wall:
+        k = 1 - .1 * _rule(u, .2, .015, px)
+    elif look == "building":
+        k = .985 + .03 * _soft(u * 1.3, v * 1.3, px * 1.3)
+    elif look == "tarp":
+        k = .96 + .08 * _soft(u * 2.2, v * 2.2, px * 2.2)
+    elif look == "asphalt":
+        k = .97 + .06 * _soft(x * 6, y * 6, px * 6)
+    elif look == "paper":
+        w = .03 * _soft(x * 3, y * 3, px * 3)
+        r, s, b = r * (.915 + w), s * (.93 + w), b * (.915 + w)
+    elif look == "pane":
+        w = u + v * .9
+        white = (_rule(w, 1.3, .09, px) + _rule(w + .24, 1.3, .03, px)) * .35
+    elif look == "brick" and wall and px < .15:
+        i = math.floor(v / .09)
+        k = .93 + .14 * _hash(i, math.floor(u / .25 + i % 2 * .5))
+        w = .7 * max(_rule(v, .09, .006, px), _rule(u + i % 2 * .125, .25, .006, px))
+        r, s, b = r * (1 + .16 * w), s * (1 + .2 * w), b * (1 + .22 * w)
+    elif look == "slats" and wall:
+        k = 1 - .3 * _rule(v, .14, .014, px)
+    elif look == "timber":
+        k = .93 + .14 * _soft(u * 28, v * 1.6, px * 28)
+    k *= 1 - white
+    white *= 255
+    return r * k + white, s * k + white, b * k + white, a
+
+
+def _light(n, side, thin, kind):
+    """What the light leaves of each colour, on what faces `n` in a face turned to `side`. No shadow is cast here, as some are on the page."""
+    sun = 1 if side[0] * SUN[0] + side[1] * SUN[1] + side[2] * SUN[2] > 0 else .6 if thin < 1 else 0
+    sun = sun and sun * _step(-.1, .75, n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2])
+    up = .03 * max(n[2], 0)
+    L = .66 + .36 * sun + up, .7 + .3 * sun + up, .78 + .17 * sun + up
+    return tuple(v + (1 - v) * .35 for v in L) if kind == "land" else L
+
+
+def _coloured(eye, box, shown, plain, glass):
+    """The pixels: each thing seen in one is worked out there once, not at each of the places tested in it."""
+    left, top, wide, high = box
+    (far, whose), (near, over) = plain, glass
+    W, side, F, faces = FINE * WIDE, wide / WIDE, eye.focal * WIDE / wide, {}
+
+    def turned(f, ray):
+        """What is the same all over a face: made of, turned to, lit."""
+        _, (look, c, thin, kind), corners, t, _ = shown[f]
+        a, b, c3 = (corners[i] for i in t)
+        (p, q, r), (l, m, o) = ([j - i for i, j in zip(a, e)] for e in (b, c3))
+        n = q * o - r * m, r * l - p * o, p * m - q * l
+        size = math.hypot(*n) or 1
+        if n[0] * ray[0] + n[1] * ray[1] + n[2] * ray[2] > 0:  # a face has no back
+            size = -size
+        n = n[0] / size, n[1] / size, n[2] / size
+        flat = math.hypot(n[0], n[1]) or 1
+        faces[f] = got = look, c, thin, {"missing": .55, "doubtful": .22}.get(kind, 0), n, (-n[1] / flat, n[0] / flat, 1 / max(.2, flat)), _light(n, n, thin, kind)  # paler when its height is not known, or not sure
+        return got
+
+    def shade(f, ray, z):
+        got = faces.get(f) or (turned(f, ray) if shown[f][1] else None)
+        if not got:
+            return shown[f][2]
+        look, c, thin, pale, n, along, light = got
+        (p, q, r), (l, m, o) = ray, n
+        x, y, up = eye.x + p / z, eye.y + q / z, eye.height + r / z
+        # a pixel covers more of what is seen along it: between its two sides, or the ground would have no strokes but at one's feet
+        px = 1 / (z * F * math.sqrt(max(.02, abs(p * l + q * m + r * o) / math.sqrt(p * p + q * q + r * r))))
+        if look == "leaves" and px < .18:  # tufts, that take the light each its own way
+            X, Y, Z, s = 3.2 * x, 3.2 * y, 3.2 * up, 1.1 * _fade(.3, px)
+            l, m, o = l + s * (_soft(X + Z * .7, Y + Z * .7, 0) - .5), m + s * (_soft(Y + X * .7 + 9, Z + X * .7 + 9, 0) - .5), o + s * (_soft(Z + Y * .7 + 17, X + Y * .7 + 17, 0) - .5)
+            s = math.sqrt(l * l + m * m + o * o) or 1
+            light = _light((l / s, m / s, o / s), n, thin, None)
+        r, s, b, a = _made(look, c, thin, (x, y, up), (x, y) if n[2] > .97 else (x * along[0] + y * along[1], up * along[2]), n, px)
+        if pale:
+            r, s, b = r + (255 - r) * pale, s + (255 - s) * pale, b + (255 - b) * pale
+        return min(255, r * light[0]), min(255, s * light[1]), min(255, b * light[2]), a
+
+    out, step = bytearray(), WIDE // 16
+    for y in range(len(far) // W // FINE):
+        # the way of each pixel, between those of a few: a lens bends little from one to the next
+        K = [[v / eye.focal for v in eye._sight(left + side * (16 * x + .5), top + side * (y + .5))] for x in range(step + 1)]
+        rays = [(a + (d - a) * k, b + (e - b) * k, c + (f - c) * k) for (a, b, c), (d, e, f) in zip(K, K[1:]) for k in (v / 16 for v in range(16))]
+        i = y * FINE * W
+        for ray, a, b, c, d, p, q, r, s in zip(rays, whose[i:i + W:2], whose[i + 1:i + W:2], whose[i + W:i + 2 * W:2], whose[i + W + 1:i + 2 * W:2], over[i:i + W:2], over[i + 1:i + W:2], over[i + W:i + 2 * W:2], over[i + W + 1:i + 2 * W:2]):
+            if a == b == c == d and not (p or q or r or s):
+                C = shade(a, ray, (far[i] + far[i + W + 1]) / 2)
+                out += bytes((int(C[0]), int(C[1]), int(C[2])))
+            else:
+                had, sums = {}, [0, 0, 0]
+                for j, f, g in ((i, a, p), (i + 1, b, q), (i + W, c, r), (i + W + 1, d, s)):
+                    C = had.get(f) or had.setdefault(f, shade(f, ray, far[j]))
+                    if g:
+                        *G, k = had.get(g) or had.setdefault(g, shade(g, ray, near[j]))
+                        C = [u * k + v * (1 - k) for u, v in zip(G, C)]
+                    for k in 0, 1, 2:
+                        sums[k] += C[k]
+                out += bytes([int(v / 4) for v in sums])
+            i += FINE
+    return (WIDE, len(out) // 3 // WIDE), bytes(out)
 
 
 def seen(parts, eye, box):
@@ -84,89 +318,125 @@ def seen(parts, eye, box):
     left, top, wide, high = box
     W, H = FINE * WIDE, FINE * max(1, round(WIDE * high / wide))
     k = W / wide
-    # what is seen through is kept apart, the nearest of it: what it leaves of what is behind is worked out at the end
-    plain, glass = (([0.0] * (W * H), [SKY] * (W * H), [None] * (W * H)) for _ in range(2))
-    known, sides = {}, _sides(eye, box)
+    # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
+    # end, for what is left to see. What is seen through is kept apart, the nearest of it.
+    plain, glass = (([0.0] * (W * H), [0] * (W * H)) for _ in range(2))
+    shown, strokes, sides, ceil = [(None, None, SKY, None, 0)], [], _sides(eye, box), math.ceil
 
     def on(p):  # its place in the picture, the inverse of how far it is, which goes evenly across a face, and how far
         far = eye._ahead(*p)[0]
         uv = eye.project(*p)
-        known[p] = q = ((uv[0] - left) * k, (uv[1] - top) * k, 1 / far, far) if uv else (None, None, None, far)
-        return q
+        return ((uv[0] - left) * k, (uv[1] - top) * k, 1 / far, far) if uv else (None, None, None, far)
+
+    def cut(P, Q):  # what is before the lens, and that it can show
+        P = _cut(P, [q[3] for q in Q], CLOSE)
+        if any(on(p)[0] is None for p in P):  # a corner that the lens cannot show, as of a roof overhead: only what is in the photo is kept
+            for inside in sides:
+                P = _cut(P, [inside(p) for p in P])
+        Q = [on(p) for p in P]
+        return [] if any(q[0] is None for q in Q) else Q
     for o in parts:
-        faces, ends = _ready(o)
+        corners, faces, ends = _ready(o)
         B = [on(p) for p in ends]
         if all(p[3] < CLOSE for p in B):
             continue
         # surely out of this part of the photo, as most things are: with a frame to spare on each side, for a lens bends what is straight
         if all(p[0] is not None for p in B) and (max(p[0] for p in B) < -W or min(p[0] for p in B) > 2 * W or max(p[1] for p in B) < -H or min(p[1] for p in B) > 2 * H):
             continue
-        id = o["told"].get("id")
-        for fill, thin, T in faces:
-            depth, colour, whose = glass if thin < 1 else plain
-            for P in T:
-                Q = [known.get(p) or on(p) for p in P]
-                ahead = [q[3] for q in Q]
-                if max(ahead) < CLOSE:
-                    continue
-                if min(ahead) < CLOSE or any(q[0] is None for q in Q):
-                    P2 = _cut(P, ahead, CLOSE)
-                    if any(on(p)[0] is None for p in P2):  # a corner that the lens cannot show, as of a roof overhead: only what is in the photo is kept
-                        for inside in sides:
-                            P2 = _cut(P2, [inside(p) for p in P2])
-                    Q = [on(p) for p in P2]
-                X, Y = [q[0] for q in Q], [q[1] for q in Q]
-                if len(Q) < 3 or None in X:
-                    continue
-                x0, x1, y0, y1 = min(X), max(X), min(Y), max(Y)
-                if x1 < 0 or x0 > W or y1 < 0 or y0 > H or math.ceil(y0 - .5) == math.ceil(y1 - .5) or math.ceil(x0 - .5) == math.ceil(x1 - .5):  # outside, or so small that it is on the middle of no pixel
-                    continue
-                u, v = ([b - a for a, b in zip(P[0], P[i])] for i in (1, 2))
-                n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
-                size = math.hypot(*n) or 1
-                lit = .62 + .38 * abs(.35 * n[0] + .5 * n[1] + .8 * n[2]) / size
-                shade = (*(min(255, int(c * lit)) for c in fill), thin)
-                for a, b, c in ((Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)):
-                    area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
-                    if abs(area) < 1e-9:
+        id, C = o["told"].get("id"), [on(p) for p in corners]
+        whole = all(q[0] is not None and q[3] >= CLOSE for q in C)
+        for paint, T, edge, lines in faces:
+            depth, whose = glass if paint[2] < 1 else plain
+            strokes += [(edge, paint[3], [corners[i] for i in l], [C[i] for i in l], whole) for l in lines]
+            for t in T:
+                a, b, c = C[t[0]], C[t[1]], C[t[2]]
+                fan = ((a, b, c),)
+                if not whole and (a[0] is None or b[0] is None or c[0] is None or a[3] < CLOSE or b[3] < CLOSE or c[3] < CLOSE):
+                    if max(a[3], b[3], c[3]) < CLOSE:
                         continue
-                    across = ((b[2] - a[2]) * (c[1] - a[1]) - (c[2] - a[2]) * (b[1] - a[1])) / area
-                    down = ((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / area
-                    for y in range(max(0, math.ceil(min(a[1], b[1], c[1]) - .5)), min(H, math.ceil(max(a[1], b[1], c[1]) - .5))):
+                    Q = cut([corners[i] for i in t], (a, b, c))
+                    fan = [(Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)]
+                for a, b, c in fan:
+                    if a[1] > b[1]:
+                        a, b = b, a
+                    if b[1] > c[1]:
+                        b, c = c, b
+                        if a[1] > b[1]:
+                            a, b = b, a
+                    (ax, ay, az, _), (bx, by, bz, _), (cx, cy, cz, _) = a, b, c
+                    if cy < 0 or ay > H:
+                        continue
+                    y0, y1 = ceil(ay - .5), ceil(cy - .5)
+                    if y0 == y1 or ax < 0 and bx < 0 and cx < 0 or ax > W and bx > W and cx > W:  # outside, or so small that it is on the middle of no pixel
+                        continue
+                    area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+                    if -1e-9 < area < 1e-9:
+                        continue
+                    across = ((bz - az) * (cy - ay) - (cz - az) * (by - ay)) / area
+                    down = ((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / area
+                    long, first, last = (cx - ax) / (cy - ay), (bx - ax) / (by - ay) if by > ay else 0, (cx - bx) / (cy - by) if cy > by else 0
+                    f = 0
+                    for y in range(y0 if y0 > 0 else 0, y1 if y1 < H else H):
                         at = y + .5
-                        X = [p[0] + (at - p[1]) / (q[1] - p[1]) * (q[0] - p[0]) for p, q in ((a, b), (b, c), (c, a)) if (p[1] <= at) != (q[1] <= at)]
-                        if len(X) < 2:
+                        l, r = ax + (at - ay) * long, ax + (at - ay) * first if at < by else bx + (at - by) * last
+                        x0, x1 = (ceil(l - .5), ceil(r - .5)) if l < r else (ceil(r - .5), ceil(l - .5))
+                        if x0 < 0:
+                            x0 = 0
+                        if x1 > W:
+                            x1 = W
+                        if x0 >= x1:
                             continue
-                        x0, x1 = max(0, math.ceil(min(X) - .5)), min(W, math.ceil(max(X) - .5))
-                        near = a[2] + across * (x0 + .5 - a[0]) + down * (at - a[1])
-                        for i in range(y * W + x0, y * W + x1):
+                        if not f:
+                            f = len(shown)
+                            shown.append((id, paint, corners, t, abs(across) + abs(down)))
+                        near, i, j = az + across * (x0 + .5 - ax) + down * (at - ay), y * W + x0, y * W + x1
+                        if j - i > 12:  # a long row is all before or all behind what is there, nearly always
+                            end = near + across * (j - i - 1)
+                            there = depth[i:j]
+                            if max(there) < min(near, end):
+                                depth[i:j] = itertools.islice(itertools.count(near, across), j - i)
+                                whose[i:j] = [f] * (j - i)
+                                continue
+                            if min(there) >= max(near, end):
+                                continue
+                        for i in range(i, j):
                             if near > depth[i]:
-                                depth[i], colour[i], whose[i] = near, shade, id
+                                depth[i], whose[i] = near, f
                             near += across
-    count = {}
-    (far, colour, whose), (near, tint, over) = plain, glass
-    for i, id in enumerate(over):
-        if id is not None and near[i] <= far[i]:
-            over[i] = None
-
-    def edge(L, i):  # where one thing ends and the next begins
-        return i % W and L[i - 1] != L[i] or i >= W and L[i - W] != L[i]
-
-    out = []
-    for i, id in enumerate(whose):
-        c = colour[i][:3]
-        if id is not None:
-            count[id] = count.get(id, 0) + 1
-        if edge(whose, i):
-            c = [v * 6 // 10 for v in c]
-        if over[i] is not None:
-            count[over[i]] = count.get(over[i], 0) + 1
-            *g, thin = tint[i]
-            c = [int(thin * a + (1 - thin) * b) for a, b in zip(g, c)]
-        if edge(over, i):
-            c = [v * 6 // 10 for v in c]
-        out.append(c)
-    w, h, n = W // FINE, H // FINE, FINE * FINE
-    square = [y * W + x for y in range(FINE) for x in range(FINE)]
-    data = bytes(sum(out[y * FINE * W + x * FINE + d][k] for d in square) // n for y in range(h) for x in range(w) for k in range(3))
-    return (w, h), data, {i: max(1, v // n) for i, v in count.items()}
+    (far, whose), (near, over) = plain, glass
+    for i, f in enumerate(over):
+        if f and near[i] <= far[i]:
+            over[i] = 0
+    count = Counter()
+    for L in (whose, over):  # before the lines: they are of no thing
+        for f, n in Counter(L).items():
+            if f and shown[f][0] is not None:
+                count[shown[f][0]] += n
+    for edge, kind, P, Q, whole in strokes:
+        if not whole and any(q[0] is None or q[3] < CLOSE for q in Q):
+            if max(q[3] for q in Q) < CLOSE or len(Q := cut(P, Q)) < 2:
+                continue
+        (ax, ay, az, _), (bx, by, bz, _) = Q[:2]
+        flat = abs(bx - ax) > abs(by - ay)
+        if not flat:
+            ax, ay, bx, by = ay, ax, by, bx
+        if ax > bx:
+            ax, ay, az, bx, by, bz = bx, by, bz, ax, ay, az
+        (long, high), (one, next) = ((W, H), (1, W)) if flat else ((H, W), (W, 1))
+        x0, x1 = max(0, ceil(ax - .5)), min(long, ceil(bx - .5))
+        if x0 >= x1 or max(ay, by) < 0 or min(ay, by) > high:
+            continue
+        slope, deep = (by - ay) / (bx - ax), (bz - az) / (bx - ax)
+        shown.append((None, None, edge, None, 0))
+        f = len(shown) - 1
+        for x in range(x0, x1):
+            if kind == "doubtful" and (x - x0) % 5 > 2:
+                continue
+            d = x + .5 - ax
+            y, z = ceil(ay + slope * d) - 1, az + deep * d
+            if 0 <= y < high:
+                i = x * one + y * next
+                # a line is on the faces it ends: they are held back by how much they go away in a pixel, or they would hide it
+                if z + shown[whose[i]][4] >= far[i]:
+                    far[i], whose[i] = max(z, far[i]), f
+    return *_coloured(eye, box, shown, plain, glass), {i: max(1, n // FINE ** 2) for i, n in count.items()}

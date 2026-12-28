@@ -1395,7 +1395,7 @@ precision highp float;uniform vec4 turn,view;uniform vec2 size;uniform float on;
 vec3 seen(vec3 p){vec2 d=p.xy-view.xy;vec2 q=vec2(d.x*turn.x+d.y*turn.y,-d.x*turn.y+d.y*turn.x);float z=p.z-view.w;
 return vec3(q.x*2./view.z,-(q.y*turn.w-z*turn.z)*2.*size.x/(view.z*size.y),-(q.y*turn.z+z*turn.w)/1000.);}`;
 const SUN = [-.09, .6, .795], SOFT = 2048; // where the light comes from; the side of the picture of shadows, in pixels
-// What each thing is made of is hinted by a few strokes, never by a picture. They fade out where they would be smaller than a pixel.
+// What each thing is made of is hinted by a few strokes, never by a picture. They fade out where they would be smaller than a pixel. beside.py draws the same ones for the AIs: change both.
 const FACES = [SHADE + `layout(location=0)in vec3 p;layout(location=1)in vec3 c;layout(location=2)in vec2 k;out vec3 at,ink;flat out vec2 kind;
 void main(){gl_Position=vec4(seen(p),1);at=p;ink=c;kind=k;}`, `#version 300 es
 precision highp float;precision highp sampler2DShadow;in vec3 at,ink;flat in vec2 kind;uniform float on,plain;uniform vec4 turn,view,lit[6];uniform vec2 size;uniform sampler2DShadow sun,sky;out vec4 o;float px;
@@ -1486,6 +1486,48 @@ function start3() {
   };
   return g;
 }
+function soft3() { // the same faces and edges painted by the processor, for a computer whose graphics card has no WebGL 2: flat colours, without strokes nor shadows
+  const to = eye3.getContext("2d"); if (!to) return null; S3.light = Math.max(S3.light, 2);
+  const mix = (a, b, k) => a + (b - a) * k, byte = v => Math.max(0, Math.min(255, Math.round(255 * v))), rgb = (r, g, b) => (255 << 24 | byte(b) << 16 | byte(g) << 8 | byte(r)) >>> 0;
+  let inks, sides, edges, order, picture, far, W, H;
+  return { fill(d) { // the colour of each face by the way it looks, one for each of its two sides: it does not change when one turns around
+    const { T, E } = d, n = T.length / 24; inks = new Uint32Array(2 * n); sides = new Float32Array(3 * n); const full = [], thin = [];
+    for (let i = 0; i < n; i++) {
+      const o = 24 * i, u = [0, 1, 2].map(k => T[o + 8 + k] - T[o + k]), v = [0, 1, 2].map(k => T[o + 16 + k] - T[o + k]), N = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...N) || 1, s = T[o + 6] % 10;
+      for (let k = 0; k < 3; k++) sides[3 * i + k] = N[k] / l;
+      for (const j of [0, 1]) {
+        const way = (j ? -1 : 1) / l, a = Math.max(0, Math.min(1, ((N[0] * SUN[0] + N[1] * SUN[1] + N[2] * SUN[2]) * way + .1) / .85)), light = a * a * (3 - 2 * a);
+        inks[2 * i + j] = rgb(...[[.66, 1.02], [.7, 1], [.78, .95]].map(([dark, lit], k) => { let c = T[o + 3 + k]; c = s === 2 ? mix(c, 1, .55) : s === 3 ? mix(c, 1, .22) : c; const w = (mix(dark, lit, light) + .03 * Math.max(0, N[2] * way)) * .974; return c * (s === 1 ? mix(w, 1, .35) : w) }));
+      }
+      (T[o + 6] % 100 > 9 ? thin : full).push(i);
+    }
+    order = Uint32Array.from(full.concat(thin)); order.full = full.length;
+    edges = new Uint32Array(E.length / 16); for (let i = 0; i < edges.length; i++) edges[i] = rgb(...[3, 4, 5].map(k => E[16 * i + k] * .92));
+  }, draw({ T, E }, [c, s, k, n], [X, Y, w, z0], on) {
+    if (W !== eye3.width || H !== eye3.height || !picture) { W = eye3.width; H = eye3.height; picture = to.createImageData(W, H); far = new Float32Array(W * H) }
+    const out = new Uint32Array(picture.data.buffer), u = W / w, P = new Float64Array(9), pink = [230, 0, 122]; out.fill(0); far.fill(-1e9);
+    const put = (L, o, j) => { const x = L[o] - X, y = L[o + 1] - Y, z = L[o + 2] - z0, b = y * c - x * s; P[j] = W / 2 + (x * c + y * s) * u; P[j + 1] = H / 2 + (b * n - z * k) * u; P[j + 2] = b * k + z * n };
+    const over = (i, c, a) => { const d = out[i]; if (!(d >>> 24)) { out[i] = (Math.round(255 * a) << 24 | c & 0xffffff) >>> 0; return } let e = 0; for (const h of [0, 8, 16]) e |= Math.round(mix(d >>> h & 255, c >>> h & 255, a)) << h; out[i] = (d & 0xff000000 | e) >>> 0 };
+    for (let q = 0; q < order.length; q++) {
+      const i = order[q], o = 24 * i; put(T, o, 0); put(T, o + 8, 3); put(T, o + 16, 6);
+      const x0 = Math.max(0, Math.ceil(Math.min(P[0], P[3], P[6]) - .5)), x1 = Math.min(W, Math.ceil(Math.max(P[0], P[3], P[6]) - .5)), y0 = Math.max(0, Math.ceil(Math.min(P[1], P[4], P[7]) - .5)), y1 = Math.min(H, Math.ceil(Math.max(P[1], P[4], P[7]) - .5)); if (x0 >= x1 || y0 >= y1) continue;
+      const area = (P[3] - P[0]) * (P[7] - P[1]) - (P[6] - P[0]) * (P[4] - P[1]); if (Math.abs(area) < 1e-9) continue;
+      const dx = ((P[5] - P[2]) * (P[7] - P[1]) - (P[8] - P[2]) * (P[4] - P[1])) / area, dy = ((P[3] - P[0]) * (P[8] - P[2]) - (P[6] - P[0]) * (P[5] - P[2])) / area, back = -s * k * sides[3 * i] + c * k * sides[3 * i + 1] + n * sides[3 * i + 2] < 0, a = q < order.full ? 1 : Math.floor(T[o + 6] % 100 / 10) / 10;
+      let ink = inks[2 * i + back]; if (T[o + 7] === on) ink = rgb(...[0, 8, 16].map((h, j) => mix((ink >>> h & 255), pink[j], .25) / 255));
+      for (let y = y0; y < y1; y++) {
+        let l = x1, r = x0; const at = y + .5;
+        for (let e = 0; e < 9; e += 3) { const f = (e + 3) % 9; if (P[e + 1] <= at === P[f + 1] <= at) continue; const x = P[e] + (at - P[e + 1]) / (P[f + 1] - P[e + 1]) * (P[f] - P[e]); if (x < l) l = x; if (x > r) r = x }
+        l = Math.max(x0, Math.ceil(l - .5)); r = Math.min(x1, Math.ceil(r - .5)); let z = P[2] + dx * (l + .5 - P[0]) + dy * (at - P[1]);
+        for (let j = y * W + l, end = y * W + r; j < end; j++, z += dx) if (z > far[j]) if (a === 1) { far[j] = z; out[j] = ink } else over(j, ink, a);
+      }
+    }
+    for (let i = 0, up = .01 + 1.5 / u; i < edges.length; i++) { // a little before the faces they are the edges of
+      put(E, 16 * i, 0); put(E, 16 * i + 8, 3); const l = Math.ceil(Math.max(Math.abs(P[3] - P[0]), Math.abs(P[4] - P[1]), 1)); if (l > 4 * (W + H) || Math.max(P[0], P[3]) < 0 || Math.min(P[0], P[3]) > W || Math.max(P[1], P[4]) < 0 || Math.min(P[1], P[4]) > H) continue;
+      for (let j = 0; j <= l; j++) { const g = j / l, x = Math.floor(mix(P[0], P[3], g)), y = Math.floor(mix(P[1], P[4], g)), p = y * W + x; if (x >= 0 && x < W && y >= 0 && y < H && mix(P[2], P[5], g) + up > far[p]) out[p] = edges[i] }
+    }
+    to.putImageData(picture, 0, 0);
+  } };
+}
 const turn3 = () => [Math.cos(S3.yaw), Math.sin(S3.yaw), Math.cos(S3.tilt), Math.sin(S3.tilt)];
 function where3() { return [view.x + view.w / 2, view.y + view.w * plan.clientHeight / plan.clientWidth / 2, view.w, S3.z0] } // the middle of the view, as on the plan
 function seen3() { // gives where a place is on the screen, in pixels, and how close it is
@@ -1500,11 +1542,11 @@ const LIGHT = [1.25, 1, .7, .5]; // while it moves: how many pixels are drawn fo
 const move3 = () => { S3.turning = true; rest3(); draw3() };
 const rest3 = () => { clearTimeout(S3.fine); S3.fine = setTimeout(() => { if (S3.busy) return; S3.turning = false; draw() }, S3.light ? 400 : 160) }; // sharp once it stops
 const draw3 = () => { for (const e of [said3, eye3]) e.toggleAttribute("hidden", mode !== "solid"); /* at once: its size is asked for before it is painted */ if (S3.busy) S3.again = true; else if (!due3) { due3 = true; requestAnimationFrame(() => { due3 = false; paint3() }) } };
-function wait3(turning) { // no picture is asked for before the last one is done: they would pile up behind the finger
-  const { gl } = S3.g, done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), from = performance.now(); gl.flush(); S3.busy = true;
+function wait3(turning, from) { // no picture is asked for before the last one is done: they would pile up behind the finger
+  const { gl } = S3.g, done = gl?.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl?.flush(); S3.busy = true;
   const look = () => {
     if (done && !gl.isContextLost() && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED) return requestAnimationFrame(look);
-    const ms = performance.now() - from; gl.deleteSync(done); S3.busy = false; S3.slow = turning && ms > 50 ? (S3.slow || 0) + (ms > 200 ? 2 : 1) : 0; // two in a row: one alone may be chance
+    const ms = performance.now() - from; if (done) gl.deleteSync(done); S3.busy = false; S3.slow = turning && ms > 50 ? (S3.slow || 0) + (ms > 200 ? 2 : 1) : 0; // two in a row: one alone may be chance
     if (S3.slow > 1 && S3.light < LIGHT.length - 1) { S3.light++; S3.slow = 0 } if (turning) rest3(); if (S3.again) { S3.again = false; draw3() }
   }; requestAnimationFrame(look);
 }
@@ -1515,7 +1557,7 @@ function paint3() {
   if (!S3.shown && W && H) { S3.shown = true; whole3() } else if (W && H && !turning && !held3.size) { if (!lost3()) S3.sought = null; else if (S3.sought !== S3.data) { S3.sought = S3.data; fit3() } } // only once on screen: before, it has no size
   if (!S3.moving && $("top3")) $("top3").setAttribute("aria-pressed", isTop());
   eye3.style.opacity = isTop() ? 0 : 1; if (isTop()) { said3.innerHTML = ""; if (unpainted) draw(); return } // the plan itself, under it
-  S3.g.draw(S3.data, turn3(), where3(), S3.on ?? -1, dpr, plain); wait3(turning); if (plain) { said3.innerHTML = ""; return } // the names come back when it stops
+  const from = performance.now(); S3.g.draw(S3.data, turn3(), where3(), S3.on ?? -1, dpr, plain); wait3(turning, from); if (plain) { said3.innerHTML = ""; return } // the names come back when it stops
   const on3 = seen3(), F = frames3(on3), taken = [], named = new Set(), label = (o, s, size) => { // no name over another one, nor for what is behind something else
     const mid = [(o.box[0] + o.box[2]) / 2, (o.box[1] + o.box[3]) / 2], [x, y] = on3(...mid, o.top), w = s.length * size * .3 + 4; if (taken.some(([a, b, c]) => Math.abs(a - x) < c + w && Math.abs(b - y) < size + 3)) return "";
     if (o.state === "missing") { const p = on3(...mid, o.low), k = pick3(p[0], p[1], true, on3, F); if (k != null && S3.data.things[k].id !== o.id) return "" }
@@ -1558,7 +1600,7 @@ async function load3() { // one at a time: a plan that changes all the time is a
 function show3(got, v, what) {
   const id = S3.data?.things[S3.on]; S3.data = readGlb(got); S3.wrong = null; S3.at = v; S3.file = what; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
   const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
-  try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (S3.g?.gl.isContextLost()) { S3.g = null; S3.wrong = t("lost3") } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
+  try { S3.g ||= start3() || soft3() } catch (e) { S3.wrong = e.message } if (S3.g?.gl?.isContextLost()) { S3.g = null; S3.wrong = t("lost3") } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
   if (S3.g && mode === "solid" && (S3.fresh || S3.thing && led())) fit3(); draw3(); near3();
 }
 function tell3() { // nothing to see yet, or no more: what is waited for, or what went wrong
