@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 from tests.test_net import ground
-from photo_to_plan import editor, photos
+from photo_to_plan import ai, editor, photos
 from photo_to_plan import site as sitefile
 from photo_to_plan.editor import server, twins
 from photo_to_plan.film import BROWSERS, Browser
@@ -91,6 +91,10 @@ class EditorTest(unittest.TestCase):
             if hand:
                 b.run("$('hand').click()")
             yield b, until
+
+    def test_the_page_has_words_for_every_tool_of_an_ai(self):
+        said = re.search(r"const TOOL = \{(.*?)\};", editor.page(), re.S)[1]
+        self.assertEqual(set(re.findall(r"(\w+): \[\"", said)), set(ai.TOOLS))
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_the_page_watches_an_ai_without_a_button_and_shows_what_it_does_on_the_plan(self):
