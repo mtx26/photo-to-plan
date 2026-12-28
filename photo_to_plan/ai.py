@@ -454,7 +454,8 @@ def _some(L, n=10):
 def _said(m):
     """All there is to know of a mark, in a few words."""
     place = lambda p: f"{p[0]:.2f}, {p[1]:.2f}"
-    return ", ".join([f"at {place((m['x'], m['y']))} +-{m.get('margin_m', 0):.2f} m{' sure' if m.get('sure') else ''} beside the other marks{f", +-{m['ground_margin_m']:.2f} m on the ground" if 'ground_margin_m' in m else ''}, {m.get('views', 0)} photos" if "x" in m else "no place", *([f"{m['z']:.2f} m high"] if "x" in m and m.get("raised") else [f"ground at {m['z']:.2f} m"] if "x" in m and abs(m.get("z", 0)) >= .05 else []), *([f"{'to check' if m.get('check') else 'known'} at {place(m['ground'])}"] if "ground" in m else []), *([f"off by {m['off_m']} m"] if "off_m" in m else [])])
+    ground = f", +-{m['ground_margin_m']:.2f} m on the ground" if "ground_margin_m" in m else ""
+    return ", ".join([f"at {place((m['x'], m['y']))} +-{m.get('margin_m', 0):.2f} m{' sure' if m.get('sure') else ''} beside the other marks{ground}, {m.get('views', 0)} photos" if "x" in m else "no place", *([f"{m['z']:.2f} m high"] if "x" in m and m.get("raised") else [f"ground at {m['z']:.2f} m"] if "x" in m and abs(m.get("z", 0)) >= .05 else []), *([f"{'to check' if m.get('check') else 'known'} at {place(m['ground'])}"] if "ground" in m else []), *([f"off by {m['off_m']} m"] if "off_m" in m else [])])
 
 
 def _status(h, b):
