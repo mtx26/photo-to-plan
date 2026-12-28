@@ -768,6 +768,7 @@ class AiTest(unittest.TestCase):
         self.assertIn("as large as yours", give("hollow", "x", zone=[[1, 8], [8, 8], [8, 1], [1, 1]])[1])  # its corners are in, not its sides
         self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": box(3, 3)}]))  # drawn by another, but in its zone
         self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1}])
+        self.assertIn("outside the zone", self.tool("raise", who="trees", things=[{"thing": "Near", "part": "hoops", "height_m": 1, "points": [[1, 1], [12, 1], [12, 2]]}])[1])  # what it carries counts too
         self.assertIn("erased", self.tool("erase", who="chief", name="Far"))
         self.assertEqual(json.loads(self.call("GET", "/api/live")[1])["free"], [])
         self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])

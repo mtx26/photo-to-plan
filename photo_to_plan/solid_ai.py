@@ -31,7 +31,8 @@ TOOLS = {
     "heights": _tool("For the plan in 3D, once it is drawn: which things have a height, which are doubtful and why, which have none, and pictures of the most useful ones to do now: each thing in the two placed photos that tell its height best, already framed, in one picture with a `view` number. Orange: its outline on the ground, and a gauge in metres. Then click with raise in these pictures. With `things`, shows those, with the 3D found drawn over the photos (pink).", (),
                      things=_with(texts, "Names of things drawn; without it, the most useful to do"), photos=_with(texts, "With things: the photos to look in, instead of the best two")),
     "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
-                   things=_list("", ["thing"], thing=text, part=_with(text, "Only for something carried by the thing drawn: crown, the leaves of a tree drawn by its trunk (form round)"),
+                   things=_list("", ["thing"], thing=text, part=_with(text, "Only for something carried by the thing drawn: crown, the leaves of a tree drawn by its trunk (form round; look wood when it is bare); or a word of yours for something else, such as the hoops from a post to the next, with its points"),
+                                wide_m=_with(number, "With part: how wide it is, round the middle of the thing, when measured rather than clicked by its sides"), points=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 60}, "With part: its outline on the plan, [x, y] in metres in turn, when it is not that of the thing"),
                                 form={"type": "string", "enum": list(solid.FORMS), "description": "Of its top. flat (default): wall, fence, hedge, box, flat roof. lean: one slope. gable: two slopes, a triangle of wall at each end. hip: four slopes. round: a crown. A house that is not a rectangle is split into wings by itself"},
                                 clicks=_list("", ["what", "image"], what={"type": "string", "enum": list(solid.WHAT), "description": "top: the top edge of something flat, on the side turned to the photo; under a roof that sticks out, where the wall meets it, best at a corner. low: where the wall meets a sloping roof on its low side (the eaves), at a corner or along it. high: the ridge, anywhere along the line where the roof meets the sky; for lean, the high edge, and low is the opposite edge: look at the slope from the side to know which is which. Beware of the shadow of a roof on the wall under it: it draws a false edge. under: the underside of what is carried (roof on posts, leaves), on its low side when it slopes; give it for anything open below, whatever the plan calls it (the place of cars under a roof), or it is drawn full down to the ground. sides: of a crown, its left and right edges. window, door, gate (of a garage), skylight (a window in a roof): two opposite corners of it, [[x, y], [x, y]], in the one photo that shows it squarest; they are added to the thing whose wall or roof they are on, and those given replace all those it had. foot: where it meets the ground, when the orange outline is not there (a wall that holds the ground: its lower side)"},
                                              view=_with({"type": "integer"}, "Number of the picture clicked in: image is then in pixels of that picture"), photo=_with(text, "Without view: image is in pixels of the full photo"), image={"type": "array", "items": {}, "description": "[x, y]; for sides and openings, [[x, y], [x, y]]"},
@@ -503,9 +504,15 @@ def _raise(h, b):
                     kept.append({"id": e["id"], "form": "flat", "reads": []})
                 continue
             was = {} if q.get("only") else old or {}
+            shape = old.get("shape") if old else None
+            if {"wide_m", "points"} & set(q):
+                if not part:
+                    raise ValueError(f"{who}: wide_m and points are of something carried: give its part; draw changes the thing itself; nothing was kept")
+                x, y = (sum(v) / len(v) for v in zip(*solid.outline(e["shape"])))
+                shape = {"form": "points", "points": q["points"]} if "points" in q else {"form": "ellipse", "x": x, "y": y, "length_m": q["wide_m"], "width_m": q["wide_m"], "angle_deg": 0}
             reads = [_in_tile(h, c, P, who) for c in q.get("clicks", [])]
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
-            if not reads and not q.get("flat") and not (was and {"ridge", "form", *solid.FLAGS, *solid.LOOKS} & set(q)):
+            if not reads and not q.get("flat") and not (was and {"ridge", "form", "wide_m", "points", *solid.FLAGS, *solid.LOOKS} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
             if q.get("add"):  # what its marks already told counts as read
                 reads = (old.get("reads", []) if old else [] if part else _scene(h, []).of_marks(e)) + reads
@@ -519,7 +526,7 @@ def _raise(h, b):
             need = {"flat": {"top"}, "round": {"top", "high", "under", "sides"}}.get(form, {"low", "high"})
             if {r["what"] for r in reads} - {"foot", *solid.OPENINGS} and not need & {r["what"] for r in reads} and form != "flat":
                 raise ValueError(f"{who}: {form} is told by {' and '.join(sorted(need))}; nothing was kept")
-            kept.append({"id": e["id"], **({"part": part} if part else {}), **({"plan": plan} if plan else {}), **{k: v for k in solid.LOOKS if (v := q.get(k, was.get(k))) is not None}, **({"shape": old["shape"]} if old and "shape" in old else {}), **{k: True for k in solid.FLAGS if q.get(k, k in was and (q.get("add") or not reads))}, **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or was.get("ridge")) else {}), "reads": reads or was.get("reads", [])})})
+            kept.append({"id": e["id"], **({"part": part} if part else {}), **({"plan": plan} if plan else {}), **{k: v for k in solid.LOOKS if (v := q.get(k, was.get(k))) is not None}, **({"shape": shape} if shape else {}), **{k: True for k in solid.FLAGS if q.get(k, k in was and (q.get("add") or not reads))}, **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or was.get("ridge")) else {}), "reads": reads or was.get("reads", [])})})
         if e := solid.errors(kept):
             raise ValueError("; ".join(e))
         S = _scene(h, kept)  # first: what cannot be worked out is not kept
