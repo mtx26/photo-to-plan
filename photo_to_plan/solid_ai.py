@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, WIDE, Image, _cross, _drawn, _find, _in_photo, _list, _open, _part, _picture, _site, _some, _tool, _with, _write, number, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, WIDE, Image, _cross, _drawn, _each, _find, _in_photo, _list, _open, _part, _past, _picture, _site, _some, _tool, _with, _write, _zoned, number, text, texts, two, yes
 from .ground import Ground
 from .walk import inside, near, outline
 
@@ -521,26 +521,31 @@ def checked(h, zones):
     return _told[h.path_of_site][1]
 
 
-def _built(path):
-    S = solid.scene(path)
+def _built(path, plan=""):
+    S = solid.scene(path, plan=plan)
     tall = {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
     return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), model.parts(S), tall  # what `model.glb` asks of a scene, which does not go from one process to another
 
 
-def built(h):
+def _key(path, plan):
+    return f"{path}?{plan}" if plan else path
+
+
+def built(h, plan=""):
     """The 3D: what its file needs, its parts, and how tall each thing is. Some seconds after a change, then kept."""
-    survey = Path(photos.folder(h.path_of_site), "heights.json")
+    survey, key, of = Path(photos.folder(h.path_of_site), "heights.json"), _key(h.path_of_site, plan), solid.plans(h.path_of_site).get(plan)
     with h.making:
-        if _made.get(h.path_of_site, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns)):
-            _made.pop(h.path_of_site, None)  # before the new one is there: never both
-            beside._keep(_made, h.path_of_site, (now, *share.run(h.workers, _built, h.path_of_site, apart=True)))
-        return _made[h.path_of_site][1:]
+        if _made.get(key, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns, of and os.stat(of).st_mtime_ns)):
+            _made.pop(key, None)  # before the new one is there: never both
+            beside._keep(_made, key, (now, *share.run(h.workers, _built, h.path_of_site, plan, apart=True)))
+        return _made[key][1:]
 
 
 def forget(path):
     """What is kept in memory of a plan that is no more."""
     for kept in (_made, _told, beside._packed):
-        kept.pop(path, None)
+        for k in [k for k in kept if k == path or k.startswith(path + "?")]:
+            del kept[k]
 
 
 def known(h, i):
@@ -555,27 +560,38 @@ def _beside(h, b):
     from . import ai
     if Image is None:
         raise ValueError(PILLOW)
-    s, prints = _site(h), _prints(h)
+    if plan := b.get("plan", ""):
+        if plan not in (others := solid.plans(h.path_of_site)):
+            raise ValueError(f"no other plan is called {plan}: there is {', '.join(others) or 'none'}")
+        if b.get("alike") or not (b.get("things") or b.get("photo")):
+            raise ValueError("another plan is looked at only: give things or photo; alike is said of the plan itself")
+        s = sitefile.load(others[plan])
+        prints = {e["id"]: "" for e in s["elements"] if e["look"] != "invisible"}
+    else:
+        s, prints = _site(h), _prints(h)
     E, zones, keep = {e["id"]: e for e in s["elements"]}, ai._zoned(h), {}
     zone = zones.get(h.who)
     if b.get("alike") and zones and h.who not in zones:
         raise ValueError("only an AI that has a zone says what looks like its photo: give `who`, or ask for a zone (zones); nothing was kept")
     mine = lambda e: _within(zone, e)
-    for e in [_which(s, n) for n in b.get("alike", [])]:
+
+    def like(name):
+        e = _which(s, name)
         if not mine(e):
-            raise ValueError(f"{e['name']} is outside the zone of {h.who}; nothing was kept")
+            raise ValueError(f"{e['name']}: {_past(h, zone, e) or 'not all in the zone of ' + h.who}; nothing was kept")
         if h.shown.get(e["id"]) != prints.get(e["id"]):
             raise ValueError(f"{e['name']}: no picture has shown it since it was last changed: look at it with beside first; nothing was kept")
         keep[e["id"]] = {}
-    out, bare, asked, was, P = [], [], [_which(s, n) for n in b.get("things", [])], _alike(h), photos.load(h.path_of_site)
+    refused = _each(b.get("alike", []), str, like, "nothing was kept")
+    out, bare, asked, was, P = [], [], [_which(s, n) for n in b.get("things", [])], {} if plan else _alike(h), photos.load(h.path_of_site)
     done = {*keep}.union(*_state(h))
     if not asked and not b.get("photo") and not keep:
         asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
     if asked or b.get("photo"):
-        _, parts, tall = built(h)
+        _, parts, tall = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")} - left_out
-        paint = beside.painter(h.path_of_site, parts, h.workers, left_out)
+        paint = beside.painter(_key(h.path_of_site, plan), parts, h.workers, left_out)
 
         def drawn(name, uv, w):
             """The 3D from where a photo was taken, asked for."""
@@ -599,7 +615,8 @@ def _beside(h, b):
             both.paste(Image.frombytes("RGB", size, data).resize((k, both.height)), (k, 0))
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
-            h.shown.update({i: prints[i] for i in shows})
+            if not plan:  # what is said of the plan itself is of its own pictures
+                h.shown.update({i: prints[i] for i in shows})
             for i in shows:  # told to be in no photo, for lack of one that frames it: this one shows it all the same
                 if "no_photo" in was.get(i, {}):
                     keep.setdefault(i, {"in": [name, list(uv), w]})
@@ -624,7 +641,7 @@ def _beside(h, b):
                 n += show(*o, e["id"], had)
                 if n == enough:
                     break
-            if not n and not left_out:
+            if not n and not left_out and not plan:
                 keep[e["id"]] = {"no_photo": _laid(h)}
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
@@ -637,7 +654,9 @@ def _beside(h, b):
             sitefile.write(path, json.dumps(kept))
     (alike, none), L = _state(h), [e for e in s["elements"] if e["id"] in prints and mine(e)]
     left = [e["name"] for e in L if e["id"] not in alike | none]
-    told = {"drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"no_height_yet": bare} if bare else {})}
+    if plan:
+        return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
+    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"no_height_yet": bare} if bare else {})}
     return [{**told, **(out[0] if out else {})}, *out[1:]]
 
 
@@ -661,11 +680,27 @@ def placed(h, ids):
 def _raise(h, b):
     s, P, told = _site(h), photos.load(h.path_of_site), []
     with h.lock:
-        kept = solid.load(h.path_of_site)
-        for q in b["things"]:
+        kept, zone = solid.load(h.path_of_site), _zoned(h).get(h.who)
+
+        def one(q):
+            nonlocal kept
+            before, n = kept, len(told)
+            try:
+                put(q)
+                if e := solid.errors(kept):
+                    raise ValueError("; ".join(e))
+            except ValueError:
+                kept = before
+                del told[n:]
+                raise
+
+        def put(q):
+            nonlocal kept
             e = _which(s, q["thing"])
             if e["does"] not in solid.STANDS:
                 raise ValueError(f"{e['name']} is a ground: it lies as the ground does; nothing was kept")
+            if far := _past(h, zone, e):
+                raise ValueError(f"{e['name']}: {far}; nothing was kept")
             who, part, plan = e["name"], q.get("part", ""), q.get("plan")
             old = next((o for o in kept if o["id"] == e["id"] and o.get("part", "") == part and o.get("plan") == plan), None)
             kept = [o for o in kept if o is not old]
@@ -673,7 +708,7 @@ def _raise(h, b):
             if q.get("remove"):
                 if not part and _scene(h, []).of_marks(e):  # or else what its marks tell would come back
                     kept.append({"id": e["id"], "form": "flat", "reads": []})
-                continue
+                return
             was = {} if q.get("only") else old or {}
             shape = old.get("shape") if old else None
             if {"wide_m", "points"} & set(q):
@@ -698,14 +733,13 @@ def _raise(h, b):
             if {r["what"] for r in reads} - {"foot", *solid.OPENINGS} and not need & {r["what"] for r in reads} and form != "flat":
                 raise ValueError(f"{who}: {form} is told by {' and '.join(sorted(need))}; nothing was kept")
             kept.append({"id": e["id"], **({"part": part} if part else {}), **({"plan": plan} if plan else {}), **{k: v for k in solid.LOOKS if (v := q.get(k, was.get(k))) is not None}, **({"shape": shape} if shape else {}), **{k: True for k in solid.FLAGS if q.get(k, k in was and (q.get("add") or not reads))}, **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or was.get("ridge")) else {}), "reads": reads or was.get("reads", [])})})
-        if e := solid.errors(kept):
-            raise ValueError("; ".join(e))
+        refused = _each(b["things"], lambda q: q["thing"], one, "nothing was kept")
         S = _scene(h, kept)  # first: what cannot be worked out is not kept
         solid.save(h.path_of_site, kept)
-    return lambda: _raised(h, s, S, told)
+    return lambda: _raised(h, s, S, told, refused)
 
 
-def _raised(h, s, S, told):
+def _raised(h, s, S, told, refused):
     """What `raise` answers, once the heights are written and the plan given back to the others."""
     pictures, out, bare = [], [], []
     drawn = _over(h, s, S)
@@ -719,4 +753,4 @@ def _raised(h, s, S, told):
             continue
         pictures += drawn(same)
     left = _todo(S)
-    return [{"things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), **({"not_pictured": bare} if bare else {}), "then": "compare the pink lines with the photos, the last one of each picture was not clicked in; then heights shows what is left"}, *pictures]
+    return [{**refused, "things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), **({"not_pictured": bare} if bare else {}), "then": "compare the pink lines with the photos, the last one of each picture was not clicked in; then heights shows what is left"}, *pictures]
