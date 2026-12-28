@@ -891,7 +891,7 @@ class AiTest(unittest.TestCase):
         photo = r["photo"]
         self.assertNotIn("Near", self.tool("beside", who="chief", photo=photo, without=["Near"])["shows"])
         self.assertIn("Near", self.tool("beside", who="chief", photo=photo, without=["Far"])["shows"])
-        self.assertIn("chief can do it", self.tool("beside", who="trees", alike=["Far"])[1])
+        self.assertRegex(self.tool("beside", who="trees", alike=["Far"])[1], r"Far: outside the zone of trees: \[.*\] by [\d.]+ m.*chief can do it")
         self.assertIn("has a zone", self.tool("beside", who="nobody", alike=["Near"])[1])
         self.assertEqual(count()["alike"], 0)  # nothing was kept
         r = self.tool("beside", who="trees", alike=["Far", "Near"])

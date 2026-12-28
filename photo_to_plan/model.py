@@ -243,7 +243,7 @@ def _coloured(F, look, colour):
 
 def _lift(n):
     """How far above the ground lies what covers n others."""
-    return .012 + .004 * min(n, 20)
+    return .012 + .004 * min(n, 20) + .001 * max(0, n - 20)
 
 
 def _gap(P, Q):
