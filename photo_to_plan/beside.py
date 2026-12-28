@@ -367,6 +367,11 @@ def seen(parts, eye, box, only=None):
                     (ax, ay, az, _), (bx, by, bz, _), (cx, cy, cz, _) = a, b, c
                     if cy < 0 or ay > H:
                         continue
+                    if not only and paint[2] == 1 and paint[3] not in ("land", "flat"):  # thinner than a pixel, as a wire or a twig: it would be on the middle of a few only, and is drawn as a line too
+                        p, q = max(((a, c), (a, b), (b, c)), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
+                        size = abs(p[0] - q[0]) + abs(p[1] - q[1])
+                        if size > 2 and abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) < .7 * size:
+                            strokes.append((tuple(v * .85 for v in paint[1]), None, (), (p, q), True))
                     y0, y1 = ceil(ay - .5), ceil(cy - .5)
                     if y0 == y1 or ax < 0 and bx < 0 and cx < 0 or ax > W and bx > W and cx > W:  # outside, or so small that it is on the middle of no pixel
                         continue
