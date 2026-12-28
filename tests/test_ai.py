@@ -58,7 +58,7 @@ class AiTest(unittest.TestCase):
         said = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize"})[1])["result"]["instructions"]
         for name in ("status", "base", "add_photos", "look", "click", "adjust", "next", "draw", "erase"):
             self.assertIn(name, said)
-        for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, image"),
+        for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
                                  ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
                                  ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "photo and image together"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
                                  ("known", {"marks": "p1"}, "marks: array expected"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
@@ -162,6 +162,7 @@ class AiTest(unittest.TestCase):
             got = {}
             for name, args in ask.items():
                 said = self.tool(name, **args)
+                said.pop("view", None)  # a number of its own for each picture
                 self.assertTrue(self.pictures, (name, said))
                 got[name] = said, self.pictures[0].convert("RGB")
             return got
@@ -179,7 +180,7 @@ class AiTest(unittest.TestCase):
         self.scene()
         how = lambda: sorted(p.get("at", "foot") for p in photos.load(self.file)[0]["marks"] if p["mark"] == "p1")
         self.assertEqual(how(), ["foot", "top"])
-        self.tool("click", photo="south", clicks=[{"mark": "p1", "image": [500, 900], "at": "side"}])
+        self.assertIn("foot", self.tool("click", photo="south", clicks=[{"mark": "p1", "image": [500, 900], "at": "side"}])["clicks"][0]["replaces"])
         self.assertEqual(how(), ["side", "top"])
         self.tool("click", photo="south", clicks=[{"mark": "p1", "image": [500, 900]}])
         self.assertEqual(how(), ["foot", "top"])
@@ -458,6 +459,100 @@ class AiTest(unittest.TestCase):
         self.assertEqual(photos.load(self.file), [])
         self.assertIn("files", self.tool("look")[1])
 
+    def test_a_point_above_the_ground_is_clicked_high(self):
+        self.scene()
+        P = ground(off=0)[0]
+        top = {c["id"]: next((p["image"] for p in c["marks"] if (p["mark"], p.get("at")) == ("p2", "top")), None) for c in P}
+        r = self.tool("click", clicks=[{"photo": k, "mark": "Window", "image": q, "at": "high"} for k, q in top.items() if q])
+        self.assertGreater(len(r["clicks"]), 1)
+        self.assertTrue(next(m for m in net.load(self.file)["marks"] if m["name"] == "Window")["raised"])
+        self.tool("adjust")
+        m = next(m for m in net.load(self.file)["marks"] if m["name"] == "Window")
+        self.assertLess(math.dist((m["x"], m["y"], m["z"]), (*POSTS["p2"], 1.8)), .15)
+        self.assertRegex(self.tool("status", list=["marks"])["marks"]["Window"], r"1\.[78]\d m high")
+        k, (x, y, yaw) = next(iter(FROM.items()))
+        sill = [round(v) for v in Camera({"x": x, "y": y, "height_m": 1.6, "yaw_deg": yaw, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]}).project(*TRUE["s5"], .4)]
+        self.tool("click", photo=k, clicks=[{"mark": "Sill", "image": sill, "at": "high"}])  # one photo, and its height
+        self.assertIn("no place", self.tool("compare", mark="Sill")["place"])
+        self.tool("known", marks=[{"mark": "Sill", "height_m": .4}])
+        self.assertEqual(self.tool("known")["heights"], {"Sill": .4})
+        self.tool("adjust")
+        m = next(m for m in net.load(self.file)["marks"] if m["name"] == "Sill")
+        self.assertLess(math.dist((m["x"], m["y"]), TRUE["s5"]), .3)
+        self.tool("click", photo=k, clicks=[{"mark": "Sill", "image": sill, "at": "foot"}])
+        self.assertNotIn("raised", next(m for m in net.load(self.file)["marks"] if m["name"] == "Sill"))
+
+    def test_a_name_is_known_by_its_words_and_a_top_is_not_doubted_before_it_is_measured(self):
+        self.scene()
+        kept, all_photos = net.load(self.file), photos.load(self.file)
+        next(m for m in kept["marks"] if m["id"] == "p2")["name"] = "Post, 2"
+        top = {c["id"]: p["image"] for c in all_photos for p in c["marks"] if (p["mark"], p.get("at")) == ("p2", "top")}
+        for c in all_photos:
+            c["marks"] = [p for p in c["marks"] if p.get("at") != "top"]
+        net.save(self.file, {**kept, "ties": []})
+        photos.save(self.file, all_photos)
+        self.tool("adjust")
+        self.tool("known", sizes=[{"kind": "tall", "marks": ["post-2"], "metres": 1.8}])
+        k = next(iter(top))
+        o = self.tool("click", photo=k, clicks=[{"mark": "post-2", "image": top[k], "at": "top"}])["clicks"][0]
+        self.assertEqual((o["mark"], "new" in o, "doubt" in o, "cm" in o), ("Post, 2", False, False, False))
+        self.assertIn("adjust", o["not_compared"])
+        self.tool("adjust")
+        o = self.tool("click", photo=k, clicks=[{"mark": "Post 2", "image": top[k], "at": "top"}])["clicks"][0]
+        self.assertLess(o["cm"], 5)
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_several_photos_are_seen_and_clicked_in_one_call(self):
+        self.scene()
+        f = lambda: [photos.load(self.file), net.load(self.file)]
+        self.tool("look", views=[{"photo": "south"}, {"photo": "west", "centre": [1000, 700], "wide": 300}])
+        self.assertEqual([im.width for im in self.pictures], [ai.WIDE] * 2)
+        n = self.srv.RequestHandlerClass.looks[-1]["n"]
+        r = self.tool("click", clicks=[{"mark": "Lamp", "view": n, "image": [600, 450]}, {"mark": "Lamp", "photo": "south", "image": [900, 800]}, {"mark": "Pot", "view": n, "sides": [[400, 100], [800, 100]]}])
+        self.assertEqual([(o["photo"], o["mark"]) for o in r["clicks"]], [("south", "Lamp"), ("west", "Lamp"), ("west", "Pot")])
+        self.assertEqual(len(self.pictures), 2)
+        west = next(c for c in photos.load(self.file) if c["id"] == "west")["marks"]
+        self.assertEqual([p["image"] for p in west[-2:]], [[1000, 700], [1000, 612.5]])
+        before = f()
+        for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark")):
+            self.assertIn(said, self.tool("click", clicks=[{"mark": "Lamp", "photo": "south", "image": [100, 100]}, wrong])[1])
+            self.assertEqual(f(), before)  # none is kept
+
+    def test_what_is_known_can_be_left_out_of_a_try_and_what_makes_marks_less_sure_is_told(self):
+        self.scene()
+        self.tool("adjust")
+        r = self.tool("adjust", tries=[{"without_known": [["c1"], ["p1", "p2", "p3", "p4"]]}, {"without_known": [["s1"]]}])["tries"]
+        self.assertIn("gaps", r[1])
+        self.assertIn("nothing is known of s1", r[2]["failed"])
+        kept = net.load(self.file)
+        m = next(m for m in kept["marks"] if m["id"] == "p1")
+        before = {"p1": m["margin_m"]}
+        m.update(margin_m=.9, by=["tie", 0])
+        net.save(self.file, kept)
+        r = ai._worse(type("H", (), {"path_of_site": self.file}), before)["margins_worse"]
+        self.assertEqual(r[0]["moves_most_without"]["size"]["kind"], "tall")
+        self.assertIn("p1 ", r[0]["marks"][0])
+
+    def test_a_click_nothing_checks_is_not_given_a_figure(self):
+        self.scene()
+        L = [{"photo": "south", "mark": "p1", "px": 0, "alone_cm": 16266, "unchecked": True}, {"photo": "west", "mark": "p2", "px": 9, "alone_cm": 40, "unchecked": False}]
+        h = type("H", (), {"path_of_site": self.file})
+        self.assertEqual([g["mark"] for g in ai._worst(h, L)], ["p2"])
+        self.assertEqual(ai._alone(h, L)["checked_by_nothing"], ["p1 in south"])
+
+    def test_going_back_tells_what_someone_else_loses(self):
+        self.scene()
+        self.tool("known", marks=[{"mark": "s1", "plan": [7, 12]}])
+        self.tool("known", marks=[{"mark": "s2", "plan": [8, 9]}])
+        self.assertNotIn("also_undone", self.tool("erase", back_to=1))
+        self.tool("erase", back_to=3)
+        site = json.loads(self.call("GET", "/api/site")[1])["site"]
+        self.call("PUT", "/api/site", {**site, "spaces": [{"id": "yard", "name": "Yard", "x": 3, "y": 3}]})  # the person, on the page
+        self.tool("known", marks=[{"mark": "s3", "plan": [16, 9.5]}])
+        said = self.tool("erase", back_to=2)["also_undone"]
+        self.assertIn("the plan", said)
+        self.assertNotIn("marks", said)
+
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]
         cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}
@@ -469,6 +564,9 @@ class AiTest(unittest.TestCase):
         o, = json.loads(self.call("GET", "/api/site")[1])["site"]["openings"]
         self.assertEqual((o["x"], o["y"], o["width_m"]), (2.5, 4, 1))
         r = self.tool("draw", things=[{"name": "Fence", "does": "line", "points": at([8, 8], [12, 8])}])
+        self.assertNotIn("outside_the_plan", r)
+        self.assertIn("1 of these", self.tool("measure", a={"plan": [1, 1]}, b={"plan": [1, 300]})["outside_the_plan"])
+        self.assertIn("40 x 30", self.tool("draw", things=[{"name": "Far", "does": "line", "points": at([1, 1], [90, 1])}])["outside_the_plan"])
         self.assertEqual((r["problems"], r["problems_elsewhere"]), ([], 1))  # the door joins no named space: told once, when it was drawn
 
     def test_several_things_of_one_name_are_told_apart(self):
