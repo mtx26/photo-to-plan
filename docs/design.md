@@ -165,6 +165,7 @@ flowchart LR
 - **The last result is a start, not a support**: when what comes out does not hold together, the photos in doubt are placed again from nothing (all of them when they are half, or when a known place has moved) and the better result is kept: more photos placed, then smaller gaps on the marks that both place.
 - **Accepting** moves what was drawn on a mark with it: the points of a free shape, the middle of a rectangle or an ellipse. A shape let go near a mark stands on it; its panel says which marks it stands on, and what they are worth.
 - **On the ground of a photo**: once a photo is laid, the edge of a road or of a pond is drawn by clicking along it in the photo.
+- **Holes** (`holes.py`, the tool `holes`): the plan is painted in points of 2 cm (more on a wide one) with all that lies on the ground, and what is left bare is told, from 3 cm wide on: its middle, its size, what is beside it. A roof on posts or a car does not count, since one sees under it. `slits` are triangles of one ground that meet at different heights where nothing holds the ground: a fault of the program. Nothing is filled: only the photos tell what is there.
 - **Drawn twice**: two outlines nowhere farther apart than `twin_m` are told, such as an official outline and the same thing measured again. Marks and ties are kept in `SITE.photos/marks.json`.
 
 **What to do next** (`POST /api/next`, a button on the page, a tool of the AI) is worked out from the last result accepted, without leaving anything out again:
@@ -325,6 +326,7 @@ flowchart LR
   | `draw`, `base`, `adjust`, `erase` | The plan: what is new, the marks going to their new place with their margin that shrinks, what was taken away fading in red. The last photo stays beside when it shows that place |
   | `known`, `measure`, `next` | On the plan, the marks it is about, and lines with their metres (`on` in `acts`, `ai._shown_on_plan`) |
   | `beside` | The photo and the 3D from the same place, side by side, on the whole screen |
+  | `holes` | The picture the AI got, then the holes in red on the plan and in 3D, each gone once something is drawn there |
   | `camera` | The plan with the camera |
   | `heights`, `raise` | The picture the AI got, and the thing in 3D, lit |
   | `models` | The catalogue, as the AI sees it |

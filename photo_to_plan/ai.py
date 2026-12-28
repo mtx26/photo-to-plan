@@ -21,7 +21,7 @@ import types
 import unicodedata
 from pathlib import Path
 
-from . import lens, net, photos, share, things, trial
+from . import holes, lens, net, photos, share, things, trial
 from . import site as sitefile
 from .ground import Ground
 from .walk import inside, near, outline
@@ -38,10 +38,11 @@ PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255,
 PILLOW = "pictures need Pillow: ask the person to run pip install pillow, then to start the editor again"
 SHEET = 36  # images on one sheet
 SHEETS = 4  # sheets in one answer: a larger folder is looked at in parts
+HOLES = 40  # told at once, the largest first
 GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
 STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
-READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "trial")  # these change nothing of the plan
+READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "holes", "trial")  # these change nothing of the plan
 BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -112,6 +113,8 @@ TOOLS = {
                                 lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides.", ["a"], a=airy, b=airy),
+    "holes": _tool("Finds the holes in the ground of your zone: places where nothing is drawn and the void is seen in 3D, from a strip of 3 cm between two grounds to a corner nobody drew, each with its middle, its size and what is beside it, numbered in red on a picture; and `slits`, where the ground itself comes apart (a fault of the program: tell the person). The person sees them in red. Look at the photos for what is there, then draw it, or move the edges that should touch: do not lay a ground just to hide the void. Call it when the grounds are drawn, and before you say that the zone is done", (),
+                   everywhere=_with(yes, "On the whole plan, not in your zone only")),
     "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
                     things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn"), plan=_with(text, "Another plan of the same place, in summer for instance, to look at only: a wrong name tells which there are")),
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
@@ -193,7 +196,7 @@ def _advised(e):
     return "; ".join([said, *(do for words, do in ADVICE.items() if words in said)])
 
 
-SHOWS = ("models", "look", "above", "compare", "measure", "heights", "beside")  # what the page asks to see what an AI would: they change nothing, and read no file
+SHOWS = ("models", "look", "above", "compare", "measure", "heights", "beside", "holes")  # what the page asks to see what an AI would: they change nothing, and read no file
 DOES = ("raise", "erase")  # what the person does on the page with the tool of the AI
 
 
@@ -1882,6 +1885,34 @@ def _erase(h, b):
         for end in ("", ".asis"):
             Path(photos.folder(h.path_of_site), o["id"] + end).unlink(missing_ok=True)
         return [{"erased": o["name"], "from": "the photos", **lost}]
+
+
+def _holes(h, b):
+    if Image is None:
+        raise ValueError(PILLOW)
+    s, zone = _site(h), None if b.get("everywhere") else _zoned(h).get(h.who) or None
+    L, parts = holes.empty(s, zone), solid_ai.built(h)[1]
+    slits = [o for o in holes.slits(s, parts) if not zone or inside(zone, *o["place"])]
+    land = parts[0]["triangles"]
+    for o in L[:HOLES]:
+        o["z"] = round(next((solid_ai.model._on(T, *o["place"]) for T in land if min(solid_ai.model._shares(T, *o["place"])) >= 0), 0), 2)
+    with h.lock:
+        h.holes[:] = [{"who": h.who, **{k: o[k] for k in ("place", "z", "d")}} for o in L[:HOLES]] + [o for o in h.holes if zone and not inside(zone, *o["place"])]
+    (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*(zone or [(0, 0), (s["extent"]["width_m"], s["extent"]["height_m"])])))
+    k = 1000 / max(x1 - x0, y1 - y0)
+    im = Image.new("RGB", (max(200, round((x1 - x0) * k)), max(200, round((y1 - y0) * k))), (245, 246, 243))
+    d, on = ImageDraw.Draw(im), lambda p: ((p[0] - x0) * k, (p[1] - y0) * k)
+    for e in sorted(s["elements"], key=lambda e: e["does"] != "ground"):
+        P = [on(p) for p in outline(e["shape"])]
+        d.line(P if e["does"] == "line" else [*P, P[0]], fill=(120, 130, 115))
+    for o in L[:HOLES]:
+        for a, b_, c, e in re.findall(r"M(\S+) (\S+?)H(\S+?)V(\S+?)H", o["d"]):
+            d.rectangle((*on((float(a), float(b_))), *on((float(c), float(e)))), fill=(214, 40, 40))
+    for n, o in enumerate(L[:HOLES], 1):
+        _write(d, on(o["place"]), str(n), (255, 255, 255), 15)
+    told = [{"n": n, **{k: o[k] for k in ("place", "area_m2", "wide_m", "long_m", "beside")}} for n, o in enumerate(L[:HOLES], 1)]
+    return [{"holes": told, **({"smaller_ones": len(L) - HOLES} if len(L) > HOLES else {}), "in": "your zone" if zone else "the whole plan", **({"slits": slits[:HOLES]} if slits else {}),
+             "then": "look at each place in the photos (look, at), draw what is there, then call holes again" if L else "no hole left: every place has a ground or a thing"}, _picture(im)]
 
 
 from . import solid_ai  # noqa: E402  last: it is made of what is above

@@ -170,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
     who = ""  # the AI that calls, as it names itself
     quiet = None  # a list when the page asks for itself: its looks, not told to who follows
     given = None  # the last pictures given to an AI
+    holes = ()  # those last found in the ground, shown in red
     acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
     files = None  # the only folder an AI that calls from elsewhere can read
     workers = 1  # processes that share a long calculation
@@ -686,7 +687,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 after, acted, given = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0]), float(q.get("given", ["inf"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "elsewhere": self.elsewhere(), **({"trial": {k: v for k, v in self.trials[self.trial].items() if k != "state"}} if self.trial else {}), "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "checked": ai.solid_ai.checked(self, zones),
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "elsewhere": self.elsewhere(), **({"trial": {k: v for k, v in self.trials[self.trial].items() if k != "state"}} if self.trial else {}), "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "holes": self.holes, "checked": ai.solid_ai.checked(self, zones),
                                  "given": [{k: v for k, v in o.items() if k != "data"} for o in self.given if o["n"] > given]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
