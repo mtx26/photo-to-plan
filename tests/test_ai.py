@@ -89,7 +89,7 @@ class AiTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/photos")[1], before)
         self.assertIn("Nobody", self.tool("erase", names=["Lamp", "Nobody"])[1])
         self.assertEqual(self.call("GET", "/api/photos")[1], before)  # one is wrong: none is taken off
-        self.assertEqual([o["erased"] for o in self.tool("erase", names=["Lamp", "Lamp"])["erased"]], ["Lamp"])
+        self.assertEqual([o["erased"] for o in self.tool("erase", names=["Lamp", lamp, "lamp"])["erased"]], ["Lamp"])
         self.assertNotIn(lamp, [p["mark"] for p in photos.load(self.file)[0]["marks"]])
 
     def test_adjusted_then_told_what_to_do_next(self):
@@ -773,6 +773,21 @@ class AiTest(unittest.TestCase):
         self.assertEqual(json.loads(self.call("GET", "/api/live")[1])["free"], [])
         self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])
         self.assertIn("sure", self.tool("adjust", who="trees"))
+
+    def test_a_tool_that_fails_halfway_leaves_all_as_it_was(self):
+        self.scene()
+        self.tool("draw", who="chief", things=[{"name": k, "does": "closed", "points": [{"plan": p} for p in ([x, 1], [x + 1, 1], [x + 1, 2])]} for k, x in (("Near", 1), ("Far", 15))])
+        self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
+        was, real, n = Path(self.file).read_bytes(), ai._drawn, []
+
+        def fails(*a, **k):  # once both were found, and the first is gone
+            n.append(1)
+            if len(n) == 4:
+                raise ValueError("no more")
+            return real(*a, **k)
+        with unittest.mock.patch.object(ai, "_drawn", fails):
+            self.assertIn("no more", self.tool("erase", who="trees", names=["Far", "Near"])[1])
+        self.assertEqual(Path(self.file).read_bytes(), was)
 
     def test_an_ai_takes_the_place_of_one_that_was_stopped(self):
         self.scene()

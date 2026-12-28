@@ -331,12 +331,20 @@ def _kept(h, name, b):
         (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k)), *b.get("names", [])[:3]]), "when": began, "who": h.who}), encoding="utf-8")
         before = stamp()
         mine, others = sitefile.WATCH[threading.get_ident()] = set(), set()
+
+    def put_back():  # nobody wrote meanwhile: these tools hold the plan
+        for k in {k for k in {*before, *_files(h)} if k.endswith(".json") or k not in _files(h)}:
+            path = Path(h.path_of_site) if k == "site.json" else Path(photos.folder(h.path_of_site), k.split("/", 1)[1])
+            _same(to / k, path) if (to / k).exists() else path.unlink(missing_ok=True)
     try:
-        out = globals()["_" + name](h, b)
+        try:
+            out = globals()["_" + name](h, b)
+        except Exception:
+            if name in BRIEF and "back_to" not in b and mine:  # stopped halfway: nothing of it stays
+                put_back()
+            raise
         if (zone := _zoned(h).get(h.who)) and name in BRIEF and (far := _outside_zone(to, _files(h), zone)):
-            for k in {k for k in {*before, *_files(h)} if k.endswith(".json") or k not in _files(h)}:  # all as it was: nobody wrote meanwhile
-                path = Path(h.path_of_site) if k == "site.json" else Path(photos.folder(h.path_of_site), k.split("/", 1)[1])
-                _same(to / k, path) if (to / k).exists() else path.unlink(missing_ok=True)
+            put_back()
             raise ValueError(f"outside the zone of {h.who}: {', '.join(far[:8])}. Nothing was changed; ask an AI whose zone holds it")
     finally:
         with h.lock:
@@ -1653,9 +1661,11 @@ def _erase(h, b):
     if "names" in b:
         with h.lock:
             s, marks, P = _site(h), net.load(h.path_of_site)["marks"], photos.load(h.path_of_site)
-            for name in (names := list(dict.fromkeys([*([b["name"]] if "name" in b else []), *b["names"]]))):  # all of them are there, before any goes
-                _drawn(s, name) or any(c["name"].lower() == name.lower() for c in P) or _find(marks, name, "mark, photo or thing drawn named")
-            return [{"erased": [_erase(h, {"name": name})[0] for name in names]}]
+            found = {}  # all of them are there, each once whatever it is called, before any goes
+            for name in [*([b["name"]] if "name" in b else []), *b["names"]]:
+                o = _drawn(s, name) or next((c for c in P if c["name"].lower() == name.lower()), None) or _find(marks, name, "mark, photo or thing drawn named")
+                found.setdefault(o["id"], name)
+            return [{"erased": [_erase(h, {"name": name})[0] for name in found.values()]}]
     with h.lock:
         s, kept, P = _site(h), net.load(h.path_of_site), photos.load(h.path_of_site)
         if o := _drawn(s, b["name"]):
