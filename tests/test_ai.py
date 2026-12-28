@@ -846,6 +846,22 @@ class AiTest(unittest.TestCase):
         self.assertEqual(holes.slits({"elements": [wall]}, parts), [])
 
 
+    def test_what_the_page_shows_paler_is_told_and_things_of_one_name_have_their_identifier(self):
+        from photo_to_plan import solid
+        self.scene()
+        self.tool("adjust")
+        box = lambda x, y: [{"plan": p} for p in ([x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1])]
+        self.tool("draw", things=[{"name": n, "does": "closed", "points": box(x, 8)} for n, x in (("Pile", 8), ("Heap", 11))])
+        s = site.load(self.file)
+        a, b = (e["id"] for e in s["elements"])
+        site.save(self.file, {**s, "elements": [{**e, "name": "Pile"} for e in s["elements"]]})
+        solid.save(self.file, [{"id": a, "form": "flat", "reads": [{"what": "top", "metres": 1}]}, {"id": b, "form": "flat", "reads": [{"what": "top", "metres": 1, "sure_m": .9}]}])
+        r = self.tool("beside", things=[b])
+        self.assertEqual((r["paler_in_the_page"], r["next"], r["next_of_one_name"]), (["Pile"], [a, b], {a: "Pile", b: "Pile"}))
+        self.assertNotIn("paler_in_the_page", self.tool("beside", things=[a], without=[b]))
+        self.assertEqual(ai._find([{"id": "1", "name": "2026-05-01_pond-and-shed"}, {"id": "2", "name": "2026-05-01_pond"}], "pond-and-shed", "photo")["id"], "1")
+        self.assertRaises(ValueError, ai._find, [{"id": "1", "name": "2026-05-01_pond-and-shed"}, {"id": "2", "name": "2026-05-01_ponds"}], "2026-05", "photo")
+
     def test_a_thing_is_checked_once_seen_beside_its_photo_and_until_it_changes(self):
         self.scene()
         self.tool("adjust")

@@ -616,6 +616,7 @@ def _beside(h, b):
     if asked or b.get("photo"):
         _, parts = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
+        unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")} - left_out
 
         def drawn(name, uv, w, out):
@@ -645,7 +646,8 @@ def _beside(h, b):
                 if "unseen" in was.get(i, {}):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
+            paler = [E[i]["name"] for i in shows if i in unsure]
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
         enough, L, g = 3 if len(asked) < 3 else 2, [], _Best(s, solid.scene(h.path_of_site, plan=plan), h.workers).g if asked else None
         for e in asked:
@@ -678,10 +680,12 @@ def _beside(h, b):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             sitefile.write(path, json.dumps(kept))
     (alike, none), L = _state(h), [e for e in s["elements"] if e["id"] in prints and mine(e)]
-    left = [e["name"] for e in L if e["id"] not in alike | none]
+    names = [e["name"].strip().lower() for e in s["elements"]]
+    left = [e["id"] if names.count(e["name"].strip().lower()) > 1 else e["name"] for e in L if e["id"] not in alike | none]
+    shared = {i: E[i]["name"] for i in left[:12] if i in E}
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
-    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"no_height_yet": bare} if bare else {})}
+    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
     return [{**told, **(out[0] if out else {})}, *out[1:]]
 
 
