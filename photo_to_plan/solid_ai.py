@@ -1,9 +1,10 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
+import json
 import math
 import re
 
-from . import model, photos, shapes, solid
+from . import model, photos, shapes, solid, things
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, WIDE, Image, _cross, _drawn, _find, _in_photo, _list, _open, _part, _picture, _site, _some, _tool, _with, _write, number, text, texts, two, yes
 from .ground import Ground
@@ -12,6 +13,7 @@ if Image:
     from PIL import ImageDraw
 
 FAINT = (190, 120, 160)  # what is behind
+OWN = 200  # models a plan can have of its own
 SHOWN = 6  # things shown at once
 # How tall a thing of each kind may be, only to choose and frame the photo its height is looked for in. Never kept as a height.
 LOOKED = {"covered": 3, "closed": 2.2, "line": 1.6, "go_around": 1.1, "movable": 1.6}
@@ -19,6 +21,13 @@ SLENDER = 5  # a trunk, with its leaves, or a tall post
 ORDER = ("enclosed", "covered", "line", "closed", "go_around", "movable")
 
 TOOLS = {
+    "models": _tool("The catalogue of the objects drawn as what they are (bench, statue, barbecue...), pictured by the 3D of the plan itself: what each is, its usual size, which side is its front. Look before drawing an object, then give its name to draw as `thing`; when none fits, a plain shape is right. With `names`: these alone, seen from four sides, with their parts. None fits: make_model makes one.", (), names=_with(texts, "Names of the catalogue")),
+    "make_model": _tool("Makes a 3D model of one precise object, when the catalogue has none like it, or changes one: it joins the catalogue of this plan, for draw to use as `thing`, and what is already drawn with it changes too. Answers with the object from four sides, beside its photo when you say where it is seen: compare, and call again with `change`, `add` or `drop` until it looks like it. A few well placed shapes are enough. In metres: x to its right, y to its front, z up, the foot at 0. Parts are numbered from 1. It is stretched to the outline and the height the plan tells: only its proportions count.", ["name"],
+                        name=_with(text, "One word, letters, digits and _: stone_frog. A name the catalogue has changes it, for this plan only"), like=_with(text, "Starts from a copy of this model"), about=_with(text, "What it is and what is its front, for who chooses in the catalogue"), en=_with(text, "Its name in English"), fr=_with(text, "Its name in French"),
+                        look=_with(text, f"What it is mostly made of: {', '.join(sitefile.MADE)}"),
+                        parts=_with({"type": "array", "items": {"type": "object"}, "maxItems": 64}, "All its parts, in place of those it had. Each holds one of: " + "; ".join(f"{k}: {v}" for k, v in things.SHAPES.items()) + ". And can hold: at [x, y, z], the middle of its foot; turn [around x, around y, around z] in degrees; look, a material or a colour as #c04040; sides, of what is round; repeat {n, step [x, y, z], turn, about [x, y], size}; mirror x, y or xy, the same on the other side; above false, left out of the plan seen from above"),
+                        change=_list("Some of its parts only: what is given replaces what the part held, null takes it off", ["part", "to"], part={"type": "integer", "minimum": 1}, to={"type": "object"}), add={"type": "array", "items": {"type": "object"}, "description": "Parts to add at the end"}, drop={"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the parts to take off, as they were before this call"},
+                        photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it out of the catalogue of this plan")),
     "heights": _tool("For the plan in 3D, once it is drawn: which things have a height, which are doubtful and why, which have none, and pictures of the most useful ones to do now: each thing in the two placed photos that tell its height best, already framed, in one picture with a `view` number. Orange: its outline on the ground, and a gauge in metres. Then click with raise in these pictures. With `things`, shows those, with the 3D found drawn over the photos (pink).", (),
                      things=_with(texts, "Names of things drawn; without it, the most useful to do"), photos=_with(texts, "With things: the photos to look in, instead of the best two")),
     "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
@@ -320,6 +329,162 @@ def _heights(h, b):
     return [{k: v for k, v in out.items() if v != []}, *pictures]
 
 
+def _over(h, s, S):
+    """What pictures the 3D of a thing over the photos it was read in, and over one more."""
+    best = _Best(s, S)
+
+    def drawn(same):
+        used = list(dict.fromkeys(r["photo"] for t in same for r in t["reads"] if "photo" in r))
+        tall = max(best.tall(t) for t in same)
+        look = [(k, (best.seen(same[0], k) or (0, same[0]["points"][0]))[1]) for k in used[:2]]
+        look += best.photos(same[0], 1, used) if len(look) < 3 else []  # one that was not clicked in: the honest check
+        return [_tiles(h, S, [(same, k, at, tall) for k, at in look])[1]] if look else []
+    return drawn
+
+
+SEEN_FROM = (("front", 0, 12), ("its right", 90, 12), ("back", 180, 12), ("above", 0, 80))  # around it, then how high
+
+
+def _seen(F, size, turn, tilt):
+    """Faces in the colours of the 3D, far ones first, as seen from `turn` degrees around and `tilt` above. At turn 0, one looks up the plan (y down)."""
+    a, b = math.radians(turn), math.radians(tilt)
+    eye = [math.sin(a) * math.cos(b), math.cos(a) * math.cos(b), math.sin(b)]
+    right, up = [math.cos(a), -math.sin(a), 0], [-math.sin(a) * math.sin(b), -math.cos(a) * math.sin(b), math.cos(b)]
+    dot = lambda p, q: sum(i * j for i, j in zip(p, q))
+    L = sorted(((dot([sum(v) / len(f) for v in zip(*f)], eye), [(dot(p, right), -dot(p, up)) for p in f], n if dot(n, eye) > 0 else [-v for v in n], look, kind) for kind, f, look in F for n in [shapes.normal(f)]), key=lambda q: q[0])
+    X, Y = zip(*(p for q in L for p in q[1]))
+    k = 2 * .86 * size / max(max(X) - min(X), max(Y) - min(Y), .01)
+    on = lambda p: (size + k * (p[0] - (min(X) + max(X)) / 2), size + k * (p[1] - (min(Y) + max(Y)) / 2))
+    im = Image.new("RGB", (2 * size, 2 * size), model.PAPER)
+    d = ImageDraw.Draw(im)
+    for _, P, n, look, kind in L:
+        fill, edge = model.LOOK.get(look) or (look, look)
+        lit = .72 + .28 * max(0, .35 * n[0] + .5 * n[1] + .8 * n[2])
+        d.polygon([on(p) for p in P], fill=tuple(int(int(fill[i:i + 2], 16) * lit) for i in (1, 3, 5)), outline=edge if kind != "curve" else None)
+    return im.resize((size, size), Image.LANCZOS)
+
+
+def _sheet(L, size=200, across=6):
+    """Pictures with their names, on one sheet."""
+    across = min(across, len(L))
+    sheet = Image.new("RGB", (across * size, -(-len(L) // across) * (size + 22)), "white")
+    for i, (said, im) in enumerate(L):
+        at = i % across * size, i // across * (size + 22)
+        sheet.paste(im, (at[0], at[1] + 22))
+        _write(ImageDraw.Draw(sheet), (at[0] + 6, at[1] + 2), said, (255, 255, 255), 14)
+    return _picture(sheet)
+
+
+def usual(m):
+    """[length, width, height] of a thing of the catalogue, in metres."""
+    return m.get("size") or [round(v, 2) for v in things.size(things.built(m))]
+
+
+def alone(site, name):
+    """A thing of the catalogue on a plan of its own, just larger than it, at its usual size, its front down the plan."""
+    m = {**things.THINGS, **site.get("things", {})}[name]
+    (l, w, high), leafy = usual(m), name in ("conifer", "fruit_tree")
+    across = round(1.3 * max(l, w), 2)
+    e = {"id": "t", "name": m.get("en", name), "does": "closed", "look": m.get("look", "leaves" if leafy else "wood"), "thing": name, "height_m": high, "front_deg": 90,
+         "shape": {"form": "ellipse" if leafy else "rectangle", "x": across / 2, "y": across / 2, "length_m": l, "width_m": w, "angle_deg": 0}}
+    crown = [{"id": "t", "part": "crown", "form": "round", "shape": e["shape"], "reads": [{"what": "top", "metres": high}, {"what": "under", "metres": high / 3}]}] if name == "fruit_tree" else []
+    if crown:  # its outline is that of its trunk
+        e.update(height_m=high / 3, crown=e["shape"], shape={**e["shape"], "length_m": .15, "width_m": .15})
+    return solid.Scene({**sitefile.EMPTY, "extent": {"width_m": across, "height_m": across}, "elements": [e], "things": site.get("things", {})}, [], [], crown)
+
+
+def catalogued(site, name):
+    """Its faces, as the 3D of a plan draws them."""
+    S = alone(site, name)
+    return [f for t in S.things for f in shapes.dressed(S, t)]
+
+
+def _models(h, b):
+    s = _site(h)
+    L = {**things.THINGS, **s.get("things", {})}
+    if wrong := [n for n in b.get("names", []) if n not in L]:
+        raise ValueError(f"no model is called {', '.join(wrong)}; there is {', '.join(L)}")
+    names = b.get("names") or list(L)
+    if len(names) > 12 and b.get("names"):
+        raise ValueError("twelve names at most in one call, or none for the whole catalogue")
+    told = [{"name": n, "is": L[n].get("about") or L[n].get("en", n), "usual_size_m": usual(L[n]), **({"of_this_plan": True} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
+    out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around, its outline as large as the object; then raise its height: without one it shows on the plan, not in 3D"}
+    if Image is None:
+        return [{**out, "pictures": PILLOW}]
+    if not b.get("names"):
+        return [out, _sheet([(n, _seen(catalogued(s, n), 200, 30, 25)) for n in names])]
+    return [out, *(_sides(s, n) for n in names)]
+
+
+def _sides(s, n):
+    F = catalogued(s, n)
+    return _sheet([(f"{n}: {said}", _seen(F, 300, *way)) for said, *way in SEEN_FROM], 300, 4)
+
+
+def _make_model(h, b):
+    from . import ai
+    name = b["name"].strip()
+    with h.lock:
+        s = json.loads(json.dumps(_site(h)))
+        own = s.setdefault("things", {})
+        users = [e for e in s["elements"] if e.get("thing") == name]
+        if b.get("remove"):
+            if name not in own:
+                raise ValueError(f"{name} is not a model of this plan; it has {', '.join(own) or 'none of its own'}")
+            if users and name not in things.THINGS:
+                raise ValueError(f"{', '.join(e['name'] for e in users)}: drawn with this model. Give them another thing, or none, first; nothing was removed")
+            del own[name]
+            sitefile.save(h.path_of_site, s if own else {k: v for k, v in s.items() if k != "things"})
+            return [{"removed": name, "models_of_this_plan": list(own)}]
+        known = {**things.THINGS, **own}
+        if b.get("like") and b["like"] not in known:
+            raise ValueError(f"no model is called {b['like']}; there is {', '.join(known)}")
+        was = known.get(b.get("like") or name) or {}
+        if "parts" not in b and "parts" not in was:
+            raise ValueError(f"{b.get('like') or name}: " + ("it is drawn by the program and has no parts to start from" if was else "a new model needs its parts, or `like`, a model to start from") + "; nothing was kept")
+        parts = json.loads(json.dumps(b["parts"] if "parts" in b else was["parts"]))
+        if wrong := [n for n in [*(c["part"] for c in b.get("change", [])), *b.get("drop", [])] if not 1 <= n <= len(parts)]:
+            raise ValueError(f"no part {wrong[0]}: it has {len(parts)}; nothing was kept")
+        for c in b.get("change", []):
+            kind = next((k for k in things.SHAPES if k in c["to"]), None)  # another shape takes the place of the one it was
+            old = {k: v for k, v in parts[c["part"] - 1].items() if not kind or kind in parts[c["part"] - 1] or k in things.COMMON}
+            parts[c["part"] - 1] = {k: v for k, v in {**old, **c["to"]}.items() if v is not None}
+        parts = [p for i, p in enumerate(parts, 1) if i not in b.get("drop", [])] + b.get("add", [])
+        m = {"en": name.replace("_", " ").capitalize(), "fr": name.replace("_", " ").capitalize(), **{k: v for k, v in was.items() if k != "size" and (not b.get("like") or k == "look")}, **{k: b[k] for k in ("en", "fr", "about", "look") if k in b}, "parts": parts}
+        if e := things.errors(m, sitefile.MADE):
+            raise ValueError("; ".join([*e[:8], "nothing was kept"]))
+        if name not in own and len(own) >= OWN:
+            raise ValueError(f"this plan has {OWN} models of its own already: remove one first")
+        own[name] = m
+        if e := sitefile.errors(s):
+            raise ValueError("; ".join([*e[:5], "nothing was kept"]))
+        sitefile.save(h.path_of_site, s)
+    out = {"model": name, "usual_size_m": usual(m), "parts": len(parts), "triangles": things.count(m), "of": things.MOST, **({"drawn_with_it": [e["name"] for e in users]} if users else {}),
+           "then": "compare with the photo, then make_model again with change, add or drop; once it looks like it, draw with thing " + name}
+    if Image is None:
+        return [{**out, "pictures": PILLOW}]
+    beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") else []
+    stood, over = placed(h, [e["id"] for e in users][:3])
+    return [{**out, **{k: v for k, v in stood.items() if k != "then"}}, _sides(s, name), *beside, *over]
+
+
+def placed(h, ids):
+    """What an AI is shown of the objects it just gave a model: each in 3D, and over the photos. What has no height yet is said."""
+    if not ids or Image is None:
+        return {}, []
+    s, S = _site(h), _scene(h)
+    drawn, seen, pictures, low = _over(h, s, S) if S.photos else None, [], [], []
+    for i in ids:
+        same = [t for t in S.things if t["id"] == i]
+        F = [f for t in same for f in shapes.dressed(S, t)]
+        if not F:
+            low.append(next(e["name"] for e in s["elements"] if e["id"] == i))
+            continue
+        seen.append((same[0]["name"], _seen(F, 300, 30, 25)))
+        pictures += drawn(same) if drawn and len(pictures) < SHOWN else []
+    return {**({"no_height_yet": low, "then": "raise tells how tall they are: they stand in 3D from then on"} if low else {})}, ([_sheet(seen[:12], 300, 4)] if seen else []) + pictures
+
+
 def _raise(h, b):
     s, P, told = _site(h), photos.load(h.path_of_site), []
     with h.lock:
@@ -358,20 +523,16 @@ def _raise(h, b):
             raise ValueError("; ".join(e))
         S = _scene(h, kept)  # first: what cannot be worked out is not kept
         solid.save(h.path_of_site, kept)
-    best, pictures, out, bare = _Best(s, S), [], [], []
+    pictures, out, bare = [], [], []
+    drawn = _over(h, s, S)
     for i in dict.fromkeys(k for k, _ in told):
         same = [t for t in S.things if t["id"] == i]
-        used = list(dict.fromkeys(r["photo"] for t in same for r in t["reads"] if "photo" in r))
         out += [_said(S, t) for t in same]
         if Image is None or not any(S.faces(t) for t in same):
             continue
         if len(pictures) >= 10:
             bare.append(same[0]["name"])
             continue
-        tall = max(best.tall(t) for t in same)
-        look = [(k, (best.seen(same[0], k) or (0, same[0]["points"][0]))[1]) for k in used[:2]]
-        look += best.photos(same[0], 1, used) if len(look) < 3 else []  # one that was not clicked in: the honest check
-        if look:
-            pictures.append(_tiles(h, S, [(same, k, at, tall) for k, at in look])[1])
+        pictures += drawn(same)
     left = _todo(S)
     return [{"things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), **({"not_pictured": bare} if bare else {}), "then": "compare the pink lines with the photos, the last one of each picture was not clicked in; then heights shows what is left"}, *pictures]

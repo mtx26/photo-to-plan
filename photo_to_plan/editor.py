@@ -650,7 +650,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"errors": [str(e)]})
         elif (url := urllib.parse.urlsplit(self.path)).path == "/api/solid.glb":  # the plan in 3D, as it was last saved
             try:
-                plan = dict(urllib.parse.parse_qsl(url.query)).get("plan", "")
+                asked = dict(urllib.parse.parse_qsl(url.query))
+                if name := asked.get("thing"):  # one object of the catalogue, alone
+                    return self.reply(200, model.glb(ai.solid_ai.alone(ai._site(self), name)), "model/gltf-binary")
+                plan = asked.get("plan", "")
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
                 now = self.version(), plan, *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
                 made = self.model.get(now)
@@ -693,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/site":
             p = self.path_of_site
             try:
-                self.reply(200, {"file": os.path.basename(p), "site": sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY})
+                self.reply(200, {"file": os.path.basename(p), "site": (s := sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY), "models": {k: {"view": things.view(m), "name": [m.get("en") or k, m.get("fr") or k], "size": ai.solid_ai.usual(m), "parts": len(m["parts"])} for k, m in s.get("things", {}).items()}})
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         else:

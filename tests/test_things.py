@@ -3,12 +3,15 @@ import json
 import math
 import re
 import unittest
+from pathlib import Path
 
 from photo_to_plan import model, solid, things
 from photo_to_plan import site as sitefile
+from photo_to_plan.ai import solid_ai
 from photo_to_plan.shapes import dressed
 from photo_to_plan.walk import inside
 
+DRAWING = Path(things.__file__).with_name("drawing.js").read_text(encoding="utf-8")
 MODELS = {k: m for k, m in things.THINGS.items() if "parts" in m}
 STOOL = {"parts": [{"lathe": [[.2, .4], [.2, .45]]}, {"bar": [[.1, .1, 0], [.1, .1, .4]], "mirror": "xy"}]}
 
@@ -30,6 +33,14 @@ class ThingsTest(unittest.TestCase):
                 if "parts" in m:
                     self.assertEqual(things.errors(m, sitefile.MADE), [])
                     self.assertEqual(things.count(m), sum(len(f) - 2 for *_, f in things.built(m)))
+
+    def test_every_name_of_the_catalogue_is_seen_in_3d_and_on_the_plan(self):
+        for name in things.THINGS:
+            with self.subTest(name):
+                F = solid_ai.catalogued(sitefile.EMPTY, name)
+                for got, usual in zip(things.size([(k, look, f) for k, f, look in F]), solid_ai.usual(things.THINGS[name])):
+                    self.assertAlmostEqual(got, usual, delta=.12 * usual + .1)
+                self.assertRegex(DRAWING, rf"\b{name}\b") if name not in MODELS else self.assertTrue(things.views()[name]["seen"])
 
     def test_a_model_stays_in_its_outline_and_its_height_and_is_the_same_each_time(self):
         shapes = ({"form": "rectangle", "x": 9, "y": 8, "length_m": 1.6, "width_m": .7, "angle_deg": 30}, {"form": "ellipse", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0},
