@@ -243,7 +243,7 @@ A model is written in metres, at the usual size of the thing: `x` to its right, 
 | `box` | `[length, width, height]`; `top` `[length, width]` when it gets narrower or wider: a hood, a roof |
 | `ball` | `[length, width, height]`; `sides` |
 | `lathe` | `[[radius, z], ...]`, a profile turned around: a pot, a cone, a pillar, a trunk; `sides` |
-| `bar` | `[[x, y, z], ...]`, along these places; `r` one radius or one for each; `sides`, 2 for a ribbon as a blade of grass |
+| `bar` | `[[x, y, z], ...]`, along these places; `r` one radius or one for each; `sides`, 2 for a ribbon as a blade of grass, drawn without a line around it |
 | `plate` | `[[x, y], ...]`, a form cut in a sheet as thick as `thick`; it lies flat until it is turned |
 
 | And can hold | |

@@ -160,14 +160,14 @@ def triangles(P):
 
 
 def edges(faces):
-    """The lines to draw: where two faces meet at an angle, or where one ends. Not where a face was only cut in two, nor along what is round."""
+    """The lines to draw: where two faces meet at an angle, or where one ends. Not where a face was only cut in two, nor along what is round or a ribbon."""
     at, seen = lambda p: tuple(round(v, 3) for v in p), {}
     for kind, F in faces:
         n = normal(F)
         for a, b in zip(F, F[1:] + F[:1]):
             if at(a) != at(b):
                 seen.setdefault(frozenset((at(a), at(b))), []).append((kind, n, a, b))
-    return [(L[0][2], L[0][3]) for L in seen.values() if len(L) == 1 or not all(k == "curve" for k, *_ in L) and abs(sum(u * v for u, v in zip(L[0][1], L[1][1]))) < .97]
+    return [(L[0][2], L[0][3]) for L in seen.values() if not all(k == "curve" for k, *_ in L) and (len(L) == 1 or abs(sum(u * v for u, v in zip(L[0][1], L[1][1]))) < .97)]
 
 
 _painted = {}  # {(thing, part): (its faces, what they are drawn with)}: a change of the plan is seldom one of more than a few things
