@@ -16,6 +16,7 @@ BRACE_M = .7  # how far down its post, and along the roof, a brace goes
 RAFTER_M = .8  # between two beams of an open roof, not counted either
 SEAT_M = .45  # height of any seat
 MANY = 1000  # pieces put in one thing without counting them, at most: those of a very large one lie further apart
+BAR_M = .3  # how far from a wall of glass a bar told on the plan may be, to be one of its own
 BAY_M = 1.  # between two bars of a wall of glass, at most: they are not counted in the photos
 
 
@@ -44,7 +45,7 @@ def _dressed(S, t):
         cover = t["cover"] or roof.get("cover")
         wall, top, patch = "glass" if t["glass"] or cover == "glass" else look, COVER.get(cover, look), "over" in roof and not S._over(t)
         G = [(k, f, wall if patch or k in ("wall", "curve") else top) for k, f in F]
-        return G + (_laid(F, roof["over"], top) if patch else []) + _panels(F, roof.get("panels", [])) + _glazing([f for _, f, look in G if look == "glass"])
+        return G + (_laid(F, roof["over"], top) if patch else []) + _panels(F, roof.get("panels", [])) + (_glazing(glass, [o[0][1] for o in (_opening(S, t, o) for o in t["openings"]) if o], t["bars"] or []) if (glass := [f for _, f, look in G if look == "glass"]) else [])
     if t["glass"]:
         look = "glass"
     if hooped(e, t) or t["round_top"] and t["open"] and len(t["points"]) == 4:
@@ -96,8 +97,33 @@ def _bar(p, q, r=.025):
     return [A, B] + [[A[i], A[i - 3], B[i - 3], B[i]] for i in range(4)]
 
 
-def _glazing(F):
-    """What holds the glass of a wall or of a roof: bars along its edges, upright ones between, and a rail where one of its sides ends lower."""
+def _beside(p, q, O):
+    """What is left of a bar once the openings of its wall are cut out of it."""
+    left = [(0, 1)]
+    for o in O:
+        n = normal(o)
+        off = lambda s: sum(a * (b - c) for a, b, c in zip(n, s, o[0]))
+        if max(abs(off(p)), abs(off(q))) > .1:  # of another wall
+            continue
+        a, b = 0, 1
+        for i in range(4):
+            e = [o[i - 3][k] - o[i][k] for k in range(3)]
+            m = [n[1] * e[2] - n[2] * e[1], n[2] * e[0] - n[0] * e[2], n[0] * e[1] - n[1] * e[0]]  # towards the middle
+            u, v = (sum(x * (y - z) for x, y, z in zip(m, s, o[i])) - .01 * math.hypot(*m) for s in (p, q))  # along its edge is not across it
+            if u <= 0 and v <= 0:
+                b = 0
+            elif u < 0:
+                a = max(a, u / (u - v))
+            elif v < 0:
+                b = min(b, u / (u - v))
+        if a < b:
+            left = [(c, d) for x, y in left for c, d in ((x, min(y, a)), (max(x, b), y)) if c < d]
+    return [[[s + (e - s) * k for s, e in zip(p, q)] for k in part] for part in left]
+
+
+def _glazing(F, O=(), at=()):
+    """What holds the glass of a wall or of a roof: bars along its edges, upright ones between, and a rail where one of its sides ends lower.
+    None crosses an opening. The upright ones of a wall stand where they were told (`at`, on the plan), or else are spread."""
     L = {}
     for f in F:
         for p, q in zip(f, f[1:] + f[:1]):
@@ -108,11 +134,12 @@ def _glazing(F):
         across = lambda s: (s[0] - p[0]) * u[0] + (s[1] - p[1]) * u[1]
         cut = lambda way, at: [[a + (b - a) * (at - way(s)) / (way(e) - way(s)) for a, b in zip(s, e)] for s, e in zip(f, f[1:] + f[:1]) if (way(s) < at) != (way(e) < at)]
         n = min(MANY, math.ceil(l / BAY_M - .05))
-        bars = [cut(across, i * l / n) for i in range(1, n)]
+        told = [a for x, y in at if abs((x - p[0]) * u[1] - (y - p[1]) * u[0]) < BAR_M and 0 < (a := across((x, y))) < l] if abs(normal(f)[2]) < .1 else []
+        bars = [cut(across, a) for a in told or [i * l / n for i in range(1, n)]]
         top = [s[2] for s in f if s[2] > max(p[2], q[2]) + .3]
         if abs(normal(f)[2]) < .1 and top and max(top) - min(top) > .3:
             bars.append(cut(lambda s: s[2], min(top) - .01))
-        L.update({(id(f), i): b for i, b in enumerate(bars) if len(b) == 2})
+        L.update({(id(f), i, j): c for i, b in enumerate(bars) if len(b) == 2 for j, c in enumerate(_beside(*b, O))})
     return [("wall", g, "frame") for p, q in L.values() if math.dist(p, q) > .05 for g in _bar(p, q)]
 
 
