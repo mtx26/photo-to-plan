@@ -22,6 +22,9 @@ POSE = ("x", "y", "height_m", "yaw_deg", "pitch_deg", "roll_deg")
 KINDS = ("apart", "tall", "level", "line", "square", "camera")
 AT = ("top", "side")  # a click on the top of a mark, or one that only tells left from right: its foot is hidden
 MANY = 10  # photos: fewer are adjusted before other processes have started
+LEFT = 1e-4  # of its weight is left to a thing left out: what it alone holds, the place of a photo, then stays where it is
+HARDLY_M = .02  # a tie that moves nothing by more when it is left out: told from the slopes
+SLOPES_M = .2  # farther than that the slopes foresee nothing good to start from
 CLOSE = 2  # margins: past this a gap counts for its size, no longer for its square
 TWO_WAYS = 1.73  # from how far off a place is on average, both ways together, to what it stays under 19 times out of 20
 FAR = 60  # metres: a mark first seen farther than this is not placed from one photo
@@ -445,6 +448,19 @@ class Net:
                 d, sure = max(math.hypot(*shift), math.dist(self.x[j:j + 2], [v + w for v, w in zip(g, shift)])), m.get("sure_m", s["plan_error_m"])
                 far[what] = max(far.get(what, (0, 0)), (d, sure))
         return {k: v for k, v in far.items() if v[0] > s["base_moved_times"] * v[1]}
+
+    def contradicted(self):
+        """The ties that all the rest does not follow: what was told of them is probably a mistake."""
+        out = []
+        for n, t in enumerate(self.ties):
+            off = [abs(e) for e, d in self.tie(t, self.x)]
+            if off and max(off) > self.wrong:
+                far = {"off_m": round(max(off) * t.get("sure_m", self.s["tie_error_m"]), 2)}
+                if t["kind"] == "apart":
+                    a, b = (self.where["mark", k] for k in t["marks"])
+                    far["found_m"] = round(math.dist(self.x[a:a + 2], self.x[b:b + 2]), 2)
+                out.append({**{k: t[k] for k in ("kind", "marks", "metres", "photo") if k in t}, **far})
+        return sorted(out, key=lambda t: -t["off_m"])
 
     def pictures(self):
         out = []
@@ -948,11 +964,36 @@ def _joined(n, c, every, ties, s):
 
 
 def _rest(what, done, every, ties, at, s):
-    """All adjusted again without one photo or one support; None when what is left does not hold."""
+    """All adjusted again without one photo or one support, from where the slopes foresee it (`what` is with it); None when what
+    is left does not hold."""
+    what, first = what
     try:
-        return Net(*_without(what, done, every, ties), at, s, s["click_wrong_margins"]).run(CLOSE, 8)
+        n = Net(*_without(what, done, every, ties), at, s, s["click_wrong_margins"])
+        near = [v for k, i in n.where.items() for v in first[k]] if first else n.x
+        if n.cost(near, CLOSE) < n.cost(n.x, CLOSE):
+            n.x = near
+        return n.run(CLOSE, 8)
     except ValueError:
         return None
+
+
+def left_out(R, C, pose):
+    """What becomes of an adjustment when these rows are left out: how far the unknowns `pose` move, and the gaps of the rows
+    themselves, which then no longer hold anything. Worked out from the slopes, without adjusting again."""
+    CJ = [{k: sum(v * C[i][k] for i, v in d.items()) for k in {*pose, *(k for _, q, _ in R for k in q)}} for _, d, _ in R]
+    M = [[(i == j) * (1 + LEFT) / w - sum(v * CJ[j][k] for k, v in d.items()) for j in range(len(R))] for i, (_, d, w) in enumerate(R)]
+    y = photos._solve(M, [e for e, *_ in R])
+    return [sum(q[k] * v for q, v in zip(CJ, y)) for k in pose], [v / w for v, (*_, w) in zip(y, R)]
+
+
+def _foreseen(n, C):
+    """Where the slopes say all goes without each photo and each support: {(kind, id): how far each unknown moves}."""
+    of, every = {}, range(len(n.x))
+    for e, d, who in n.clicks(n.x) + n.known(n.x):
+        if who and d:
+            what = who[:2] if who[0] == "tie" else _held(n.marks[who[1]]) if who[0] == "mark" else ("photo", who[0])
+            of.setdefault(what, []).append((e, d, n.weight(e, who)))
+    return {what: left_out(R, C, every)[0] for what, R in of.items()}
 
 
 def _share(*work):  # in a process of its own: told once, not again for each
@@ -1024,10 +1065,18 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     least = {k: d for k, (d, _) in n.strayed().items()}
     if control:
         whats = [("photo", c["id"]) for c in done if len(done) > 1] + _supports([m for m in every if m["id"] in at], ties)
-        for what, rest in zip(whats, _each(whats, workers, done, every, ties, at, s)):
+        near, first, places = _foreseen(n, C), {}, {}
+        for what, d in near.items():
+            x, far = [v + w for v, w in zip(n.x, d)], max(abs(d[n.where["mark", k] + a]) for k in at for a in (0, 1))
+            if what[0] == "tie" and far < HARDLY_M:
+                places[what] = {k: x[(j := n.where["mark", k]):j + 2] for k in at}
+            elif far < SLOPES_M:
+                first[what] = {k: x[j:e] for (k, j), e in zip(n.where.items(), [*list(n.where.values())[1:], len(x)])}
+        whats = [what for what in whats if what not in places]
+        for what, rest in itertools.chain(zip(whats, _each([(what, first.get(what)) for what in whats], workers, done, every, ties, at, s)), places.items()):
             if not rest:
                 continue
-            there = rest.places()
+            there = places.get(what) or rest.places()
             if what[0] == "photo":
                 alike[what[1]] = rest.low
                 still = rest.strayed()
@@ -1075,7 +1124,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     aside = [{"photo": k, "names": misnamed(c, n, every, s), "worst": _worst(c, at, s)} for k in aside for c in pics if c["id"] == k]
     gone = {a["photo"] for a in aside}
     placed = [{a: v for a, v in c.items() if a not in photos.FOUND} if c["id"] in gone else c for c in placed]
-    return {"photos": placed, "marks": out, "whole_m": round(max((whole[m["id"]] for m in out if "x" in m), default=0), 2), "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
+    return {"photos": placed, "marks": out, "whole_m": round(max((whole[m["id"]] for m in out if "x" in m), default=0), 2), "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "contradicted": n.contradicted(), "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
 
 
 def _in_line(P):
@@ -1161,7 +1210,7 @@ def gaps(c, at, s, judged=None):
     return out
 
 
-def held(P, marks, ties, settings=None):
+def held(P, marks, ties, settings=None, spread=True):
     """The adjustment as it was accepted: its marks, their places, how each may be off with the others, and the settings."""
     s = {**sitefile.SETTINGS, **(settings or {})}
     pics, every = _pointed([c for c in P if photos.laid(c) and c.get("marks")], _free(marks))
@@ -1171,7 +1220,7 @@ def held(P, marks, ties, settings=None):
         raise ValueError("adjust the photos and accept the result first")
     n = Net(pics, every, ties, at, s, s["click_wrong_margins"])
     _high(n, s)
-    return n, at, n.spread(), marks, s
+    return n, at, spread and n.spread(), marks, s
 
 
 def doubts(kept):

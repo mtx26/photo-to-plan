@@ -5,19 +5,20 @@ import copy
 import json
 import math
 import os
+import statistics
 
 from . import lens, net, photos
 from . import site as sitefile
-from .photos import _solve
 
 ANGLES = ("yaw_deg", "pitch_deg", "roll_deg")
-LEFT = 1e-4  # of its weight is left to a thing left out: what it alone holds, the place of a photo, then stays where it is
+KINDS = ("ordinary", "cylinder", "fisheye")
+TELLS = 10  # clicks: with fewer, any lens explains them
 THIRDS = (("left", "middle", "right"), ("top", "centre", "bottom"))
 
 
-def as_taken(P, c):
+def as_taken(P, c, kind=None):
     """The photos with the images of this device as the camera gave them: one redrawn to set it right is no longer what the
-    camera shows. The clicks go back with them, and the lens is that of the camera."""
+    camera shows. The clicks go back with them, and the lens is that of the camera, or of the `kind` asked."""
     out = []
     for o in P:
         if "was" in o and (o is c or c.get("device") and o.get("device") == c["device"]):
@@ -28,6 +29,12 @@ def as_taken(P, c):
                  **({"lens": "cylinder" if was[1] > 0 else "fisheye"} if was[1] else {}), "distortion": was[0],
                  **({"focal_px": o["focal_px"] / k} if "focal_px" in o else {}),
                  **({"known": {a: [n / k for n in v] if a == "focal_px" else v for a, v in o["known"].items()}} if "known" in o else {})}
+            if kind and kind != o.get("lens", "ordinary"):
+                o.pop("lens", None)
+                if was[1]:  # this length came from the kind of lens it was taken for
+                    o["known"] = {a: v for a, v in o.get("known", {}).items() if a != "focal_px"}
+                if kind != "ordinary":
+                    o.update(lens=kind, distortion=0)
         out.append(o)
     return out
 
@@ -51,13 +58,34 @@ def converted(c, image, part=None):
     return out, way
 
 
-def _without(R, C, pose):
-    """What becomes of an adjustment when these rows are left out: how far the unknowns `pose` move, and the gaps of the rows
-    themselves, which then no longer hold anything. Worked out from the slopes, without adjusting again."""
-    CJ = [{k: sum(v * C[i][k] for i, v in d.items()) for k in {*pose, *(k for _, q, _ in R for k in q)}} for _, d, _ in R]
-    M = [[(i == j) * (1 + LEFT) / w - sum(v * CJ[j][k] for k, v in d.items()) for j in range(len(R))] for i, (_, d, w) in enumerate(R)]
-    y = _solve(M, [e for e, *_ in R])
-    return [sum(q[k] * v for q, v in zip(CJ, y)) for k in pose], [v / w for v, (*_, w) in zip(y, R)]
+def best(P, kept, s, c):
+    """The kind of lens that explains best what was clicked in an image set right, and in those of its device: the straight things
+    it was set right from may be too few to tell a fisheye from an ordinary wide lens. Returns the kind, the adjustment with
+    each, and the photos as this lens takes them."""
+    found = {}
+    for kind in KINDS:
+        Q = as_taken(P, c, kind)
+        try:
+            n = net.held(Q, kept["marks"], kept["ties"], s, False)[0].run(rounds=15)
+        except ValueError:
+            continue
+        found[kind] = n.low, n, Q
+    if not found:
+        raise ValueError(f"no lens explains the clicks of {c['name']}")
+    told = c["was"].get("lens", "ordinary")
+    return min(found, key=lambda k: found[k][0] * (.8 if k == told else 1)), found  # hardly better is no reason to change
+
+
+def mistaken(r, ties, s):
+    """After an adjustment `r` that does not agree with itself: the photo with the largest gaps, when it was set right for a kind of
+    lens that its clicks contradict: {"photo", "kind": the one they tell}, or None."""
+    off = lambda c: statistics.median(g.get("px", math.inf) for g in r["clicks"][c["id"]]) / max(c["image"])
+    L = [c for c in r["photos"] if len(r["clicks"].get(c["id"], [])) >= TELLS and not net._over(c)]
+    c = max(L, key=off, default=None)
+    if not c or "was" not in c or r["misfit"] < 2 * sum(map(len, r["clicks"].values())):
+        return None
+    kind, found = best(r["photos"], {"marks": r["marks"], "ties": ties}, s, c)
+    return {"photo": c["id"], "kind": kind} if kind != c["was"].get("lens", "ordinary") and found[kind][0] < .8 * r["misfit"] else None
 
 
 def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c, x, y, z: False):
@@ -68,7 +96,12 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
         raise ValueError(f"{c['name']} is a view from above, not the image of a camera")
     if not photos.laid(c):
         raise ValueError(f"{c['name']} is not placed yet: adjust first")
-    n, at, _, marks, s = net.held(as_taken(P, c), kept["marks"], kept["ties"], {**site.get("settings", {}), "heights": heights})
+    s = {**site.get("settings", {}), "heights": heights}
+    taken, kind = as_taken(P, c), c.get("was", {}).get("lens", "ordinary")
+    if "was" in c and len(c.get("marks", [])) >= TELLS:
+        kind, found = best(P, kept, s, c)
+        taken = found[kind][2]
+    n, at, _, marks, s = net.held(taken, kept["marks"], kept["ties"], s)
     n.run()
     at, C = n.places(), n.spread()
     judged, own = n.judged(C), next(p for p in n.pictures() if p["id"] == photo)
@@ -86,13 +119,15 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
     far, held_by, alone = [math.sqrt(max(0, C[k][k])) for k in pose], [None] * len(pose), {}
     worth = {(p["mark"], p.get("at")): p.get("px", net._worth(own, s)) for p in own["marks"]}
     for what, R in groups.items():
-        moved, gaps = _without(R, C, pose)
+        moved, gaps = net.left_out(R, C, pose)
         for j, d in enumerate(moved):
             if abs(d) > far[j]:
                 far[j], held_by[j] = abs(d), what
         if what[0] == "click":
             alone[what[1]] = math.hypot(*gaps) * min(v for (m, _), v in worth.items() if m == what[1])
     if any(abs(math.remainder(own[k] - c[k], 360)) > max(.05, 2 * v) for k, v in zip(net.POSE, far)):  # metres or degrees, beyond its margin
+        if kind != c.get("was", {}).get("lens", "ordinary"):
+            raise ValueError(f"{c['name']} was set right for another lens than its clicks tell ({kind}): use lens with this kind and confirm, then adjust")
         raise ValueError(f"the clicks changed since the last adjustment, and {c['name']} would move: adjust first")
     # Clicked in two other photos or more, the camera has a place of its own: without the tie, does its image agree?
     outside = None
@@ -100,7 +135,7 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
         if t["kind"] == "camera" and t["photo"] == photo and ("tie", k) in groups:
             j, by_photos = n.where["mark", t["marks"][0]], sorted({p["id"] for p in n.pics for q in p["marks"] if q["mark"] == t["marks"][0]})
             if len(by_photos) > 1:
-                moved, _ = _without(groups["tie", k], C, [i, i + 1, i + 2, j, j + 1, j + 3])
+                moved, _ = net.left_out(groups["tie", k], C, [i, i + 1, i + 2, j, j + 1, j + 3])
                 apart = [n.x[i + a] + moved[a] - n.x[j + b] - moved[3 + a] for a, b in ((0, 0), (1, 1), (2, 3))]
                 outside = {"photos": by_photos, "apart_m": round(math.hypot(*apart[:2]), 2), "height_apart_m": round(abs(apart[2]), 2)}
     camera, way = converted(own, image or own["image"], part)

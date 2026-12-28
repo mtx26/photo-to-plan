@@ -257,6 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("keep works on what is saved: save first, and send neither photos, marks nor site")
         r = net.adjust(P, kept["marks"], kept["ties"], site.get("settings"), b.get("control", True), net.heights(self.path_of_site), self.workers)
         r["elements"] = net.follow(site["elements"], kept["marks"], r["marks"])
+        r["lens_looks"] = fixed.mistaken(r, kept["ties"], {**site.get("settings", {}), "heights": net.heights(self.path_of_site)}) if b.get("control", True) else None
         M = [m for m in r["marks"] if "x" in m]
         weak = sorted((m for m in M if not m.get("sure")), key=lambda m: -m["margin_m"])
         if not b.get("keep") or (r["odd"] or r["strayed"]) and b.get("keep") != "anyway":  # a result that one photo spoils would mislead what comes next
@@ -271,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
             if r["elements"] != site["elements"]:
                 sitefile.save(self.path_of_site, {**site, "elements": r["elements"]})
         return {"sure": len(M) - len(weak), "to_confirm": [{k: m[k] for k in ("id", "name", "margin_m", "views", "by") if k in m} for m in weak], "not_placed": [m["id"] for m in r["marks"] if "x" not in m],
-                "photos_not_placed": r["left"], "whole_m": r["whole_m"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
+                "photos_not_placed": r["left"], "whole_m": r["whole_m"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "contradicted": r["contradicted"], "lens_looks": r["lens_looks"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
                 "doubtful": [{"photo": k, **g} for k, G in r["clicks"].items() for g in G if g["doubt"]], "version": self.version()}
 
     def following(self, b):

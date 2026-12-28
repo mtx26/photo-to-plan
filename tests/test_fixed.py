@@ -99,7 +99,7 @@ class PlaceTest(unittest.TestCase):
         C, at, i = n.spread(), n.places(), n.where["photo", "cam"]
         for photo, mark in (("east", None), ("cam", "s4")):
             R = [(e, d, 1 if abs(e) < 2 else 2 / abs(e)) for e, d, who in n.clicks(n.x) if who and d and who[0] == photo and mark in (None, who[1])]
-            moved, gaps = fixed._without(R, C, [*range(i, i + 6)])
+            moved, gaps = net.left_out(R, C, [*range(i, i + 6)])
             pics = [{**c, "marks": [p for p in c["marks"] if c["id"] != photo or mark and p["mark"] != mark]} for c in n.pictures()]
             again = net.Net([c for c in pics if c["marks"]], marks, kept["ties"], at, s).run(2)
             j = again.where["photo", "cam"]
@@ -130,6 +130,20 @@ class PlaceTest(unittest.TestCase):
             fixed.place(P, kept, SITE, None, "cam")
         with self.assertRaisesRegex(ValueError, "not placed"):
             fixed.place([{k: v for k, v in c.items() if k != "x"} for c in P], kept, SITE, None, "cam")
+
+    def test_the_clicks_tell_the_kind_of_lens_an_image_was_wrongly_set_right_for(self):
+        P, kept = watched()  # drawn on a cylinder, and taken for a fisheye
+        c, was = P[-1], {"image": [1920, 1080], "lens": "fisheye", "focal_px": 1300}
+        size, to, _, k = lens.right([1920, 1080], (0, -1300))
+        c.pop("lens")
+        c.update(image=list(size), was=was, focal_px=1300 * k, distortion=0, known={"focal_px": [1300 * k, 65 * k]}, marks=[{**p, "image": to(p["image"])} for p in c["marks"]])
+        r = net.adjust(P, kept["marks"], kept["ties"], control=False)
+        self.assertIsNone(fixed.mistaken(r, kept["ties"], {}))  # this ground is small: all still agrees, and nothing is looked for
+        bad = {**r, "misfit": 9999, "clicks": {**r["clicks"], "cam": [{**g, "px": 99} for g in r["clicks"]["cam"]]}}
+        self.assertEqual(fixed.mistaken(bad, kept["ties"], {}), {"photo": "cam", "kind": "cylinder"})
+        got = fixed.place(r["photos"], {**kept, "marks": r["marks"]}, SITE, None, "cam")["camera"]
+        self.assertEqual(got["lens"], "cylinder")
+        self.assertLess(math.dist((got["x"], got["y"]), (EYE["x"], EYE["y"])), .15)
 
     def test_an_image_set_right_gives_the_camera_as_it_films(self):
         eye = {**{k: v for k, v in EYE.items() if k != "lens"}, "distortion": -.12}
