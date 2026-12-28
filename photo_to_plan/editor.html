@@ -1562,7 +1562,7 @@ $("side").addEventListener("change", ev => {
   $("form").innerHTML = FORMS.map(f => `<option value="${f}">${t(f)}</option>`).join(""); $("form").setAttribute("aria-label", t("form")); $("form").value = "rectangle";
   $("modes").innerHTML = [...Object.keys(MODES), "object"].map(m => `<button data-m="${m}">${t(m)}</button>`).join(" ");
   frigate = (await api("GET", "/api/frigate")).cameras || [];
-  lookOnly = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => r.status === 403, () => false); handShown(); try { hand = !lookOnly && innerWidth > 800 && !!localStorage.getItem("hand") } catch { /* watch */ }
+  lookOnly = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(async r => { await r.text(); /* or it stays open */ return r.status === 403 }, () => false); handShown(); try { hand = !lookOnly && innerWidth > 800 && !!localStorage.getItem("hand") } catch { /* watch */ }
   follow = !hand; document.body.classList.toggle("hand", hand); $("hand").textContent = t(hand ? "justWatch" : "byHand");
   const wrong = await read().catch(e => status(e.message, true)); if (!wrong) return;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first
