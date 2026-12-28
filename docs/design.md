@@ -64,7 +64,7 @@ flowchart LR
 
 ## Site editor
 
-A local tool to draw a site and calibrate its cameras, whose product is the site file. Four screens, in the order of the work:
+A local tool to draw a site and calibrate its cameras, whose product is the site file. Five screens, in the order of the work:
 
 | Screen | What the person does | What the editor does |
 |---|---|---|
@@ -72,6 +72,7 @@ A local tool to draw a site and calibrate its cameras, whose product is the site
 | 2 Plan | Draws the site as it is, over the photos: enclosed spaces, lines, areas, grounds; puts the openings and names the outdoor spaces | Draws a readable plan; snaps points to existing ones; exports the plan as SVG |
 | 3 Walking | Looks at what the plan became; clicks an element to see why; corrects it if needed; tries a way between two points | Shows where a person can walk, what is stepped over, the openings and what each camera sees, as the program computes them; lists the corrections and what is wrong |
 | 4 Cameras | Places each camera Frigate knows, takes one of its images from Frigate (the latest, or one of a moment when nothing is in the way), clicks straight things in the image, then the same ground points on the image and on the plan | Measures the bend of the lens from the straight things, fits the camera, shows the error of each point in metres and the ground it sees, and draws the plan over the image as the camera should see it: fitted right, the lines of the plan lie on the things of the image |
+| 5 3D | Turns the plan in 3D, clicks a thing to know its height | Draws it in the colours of the plan ([below](#the-plan-in-3d)); seen from above, it is the plan itself; lists the heights that are not known or to be confirmed |
 
 The magnifier over an image shows what was clicked and drawn there too, see-through. Holding Shift over an image or the plan slows the mouse down five times: a cross takes the place of the pointer, and clicks, drags and the wheel act where the cross is.
 
@@ -227,6 +228,33 @@ A program that reads the plan, such as [footprint-map](https://github.com/mtx26/
 
 A test loads an export with the real code of footprint-map and compares where both draw the same points. It runs when a copy is there: `FOOTPRINT_MAP=../footprint-map python -m unittest tests.test_fixed`. A camera with a `centre` or a `fisheye` lens needs a version of footprint-map that knows them.
 
+### The plan in 3D
+
+The plan drawn on screen 2, standing up: plain shapes in its own colours, never a photo. Photos only serve to read heights.
+
+```mermaid
+flowchart LR
+  P[Placed photos] -- "the best ones for each thing,<br>framed (heights)" --> A[AI]
+  A -- "clicks on a top, a ridge,<br>an underside (raise)" --> K[(solids.json:<br>what was clicked)]
+  K --> S["solid: heights, margins, shapes"]
+  P --> S
+  D[(Plan)] --> S
+  S -- "its lines over the photos" --> A
+  S --> G["model: one GLB file"]
+  G --> E[Screen 5]
+  G --> O[Other programs]
+```
+
+- **One way to tell the height of anything**: an outline of the plan, from the ground or from an underside, up to a top that is `flat`, has one slope (`lean`), two (`gable`), four (`hip`), or is `round` (leaves). A covered area is a roof alone: posts are drawn at its corners only once they are said to be seen (`posts`), for nothing invented is drawn. A roof that goes beyond the walls of a building (`roof.over`, written by `draw` with `roof_to`) is one with it: the same slopes, further, and no post. A house that is not a rectangle is split into wings whose roofs meet.
+- **A thing looks like what the plan says it is** (`shapes.py`): its `thing` (a table has legs, a tunnel is round, a swing seat hangs in its frame, a conifer is a cone), its look (wire mesh and glass are seen through, water stays in its rim) and its roof (cover, solar panels). A bed whose `thing` is a tunnel is one under bare hoops: its height is that of the hoops, and how many there are is not counted. What the plan does not tell stays a plain box: a chair, whose back may be on any side. With `raise`, `glass` says walls of glass and `round_top` a top rounded along its length.
+- **Drawn, never photographed.** Each surface of the GLB names what it is made of, and the shader of the page hints at it with a few strokes worked out on the spot (boards, tiles, stones, leaves, ripples): no image is loaded, and strokes too small for the screen fade out. One light throws soft shadows, a second one from straight above darkens what is hemmed in; both are drawn once, when the plan is read, since nothing moves. What stands is drawn before the ground under it, and the picture is coarser while it turns, so that a phone follows the finger. Places, sizes and heights are those of the plan; only the side of a crown is made uneven, inwards.
+- **The photos are not placed again.** The sight of a click is followed until it passes over the outline of the thing: its height there is the answer. Several clicks of one height are averaged, each for what it is worth; when two photos disagree by more than that, the middle is taken and the thing is doubtful.
+- **A margin counts** the click, the margin of the place on the plan, how well the photo itself is held by its marks, how soft the edge is (leaves), and how well the ground under the thing is known: as far from its known places as those are off when told by their neighbours alone, and less where its corners differ. Photos are not taken as independent, since they rest on the same marks: a height is never better than its best reading. Marks may be badly known along the plan while the photos agree on heights: once eight heights were read a second time, how far these readings really are apart corrects what the marks say of the photos, never below `plan_error_m`. A thing is `done` when its heights are read in two photos and good to `height_sure_m`; else `doubtful`, with the reason, or `missing`. An unknown height is never filled in: the outline stays on the ground, dashed, with a question mark.
+- **Heights are told above the middle of the ground under a thing.** The ground is a survey when there is one, else it goes through the marks that stand on it. A mark far off all its neighbours is left out, and what is known beyond a stone wall counts little, since a wall may hold the ground.
+- **What is kept is what was clicked**, in `site.photos/solids.json`: when the photos are adjusted again, the heights follow. The site file, and what footprint-map reads, do not change.
+- **One file for all** (`model.glb`): the page draws the very GLB it lets one download, so that both show the same. In metres, `y` up; each thing is a node with its name, and its height, margin and state in `extras`.
+- **No 3D library.** The page needs flat shapes, their edges and no perspective: about a hundred lines of WebGL 2. three.js (MIT, well kept, about one release a month or two) would add several hundred kilobytes to a page that is one file, and updates to follow, for what is not used here. To be weighed again if shadows, textures or a loader of others' files are ever needed.
+
 ### Tools for an AI, shown live
 
 An AI is good at recognising things and poor at geometry and at reading a pixel. The editor gives it tools over the [Model Context Protocol](https://modelcontextprotocol.io) at `http://127.0.0.1:PORT/mcp`; each describes itself. Pictures need Pillow (`pip install pillow`), which nothing else needs. An AI that has never seen the program works from three things only: the order of the work, told once when it connects (`ai.START`), the description of each tool, and the answers.
@@ -250,7 +278,8 @@ flowchart LR
 - **A mistake is told with what to do**: an argument a tool does not know, a missing one or one of the wrong kind is refused with what is expected, never passed in silence; a name that differs only by commas, dashes or spaces is the same one; a wrong name is answered with the closest ones; when several things drawn have one name, `draw` and `erase` ask which one. One thing given alone where several may be is taken as a list of one.
 - **The person sees the work, without the AI doing anything for it**: the page shows the part of the photo the AI looks at, its clicks as they come, the marks going to their new place on the plan with their margin that shrinks, and what was just drawn. The eye button stops following.
 - **An AI on another machine** (`--mcp=HOST:PORT --token=FILE --files=FOLDER`): a second address gives the tools and nothing else, to callers that hold a token. It reads only the files of that folder, which `status` lists, and sees no image of the linked cameras unless `--mcp-cameras` is said; the page stays on this machine. It speaks plain HTTP: behind a proxy or a gateway that encrypts. A calculation longer than `--within` seconds goes on, and the same call made again gives its answer. The AI's own service receives the pictures it looks at.
-- **Every change of an AI can be taken back**: before each one, the site, the photos and the marks are kept in `site.photos/steps/`, the last 100 (`ai.STEPS`), and the answer says how to go back (`undo`). `erase` with `steps` lists them with the state just before each (photos and marks placed, sure ones, median margin, checks), and `back_to` puts everything back, images included; that is a change too, so it can be taken back. A size common to several marks (as tall, in line) stays for the others when one of them is erased; those that go with it are told. What someone else changed since the AI's steps goes back too: the answer says so (`also_undone`). An image takes no more room: a step holds a second name of the same file, which is replaced and never written over. A photo erased is therefore still on the disk until its step is dropped: delete `steps/` to be rid of it.
+- **Heights**: `heights` says what has none or is doubtful, and shows each in the photos that tell it best, already framed, under a gauge in metres; `raise` takes the clicks and draws the result over the photos, one of them not clicked in: the honest check.
+- **Every change of an AI can be taken back**: before each one, the site, the photos, the marks and the heights are kept in `site.photos/steps/`, the last 100 (`ai.STEPS`), and the answer says how to go back (`undo`). `erase` with `steps` lists them with the state just before each (photos and marks placed, sure ones, median margin, checks), and `back_to` puts everything back, images included; that is a change too, so it can be taken back. A size common to several marks (as tall, in line) stays for the others when one of them is erased; those that go with it are told. What someone else changed since the AI's steps goes back too: the answer says so (`also_undone`). An image takes no more room: a step holds a second name of the same file, which is replaced and never written over. A photo erased is therefore still on the disk until its step is dropped: delete `steps/` to be rid of it.
 - **Nobody's work is overwritten**: `GET /api/live` gives the `version` of the files; a `PUT` with `If-Match: VERSION` is refused (412) when someone else wrote meanwhile. The page then asks which one to keep.
 
 A script can use the same requests as the page, on this machine only:
@@ -268,6 +297,7 @@ A script can use the same requests as the page, on this machine only:
 | `GET /api/best/CAMERA/N` | Image N of those just proposed |
 | `POST /api/camera` | Places the `camera` (its name) from a placed `photo`, for an `image` size, a `part` of it, a `range_m`. Writes nothing, unless `keep`. `undo`: puts it back where it was |
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
+| `GET /api/solid.glb` | The plan in 3D, as it was last saved |
 | `POST /api/export` | The site sent, as another program reads it |
 | `POST /api/next` | What to do next: `doubtful` clicks, `clicks` to look for (the `most` useful), `shots` to take |
 | `GET /api/live?after=N` | The `version` of the files, the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N`. With `acted=TIME`, also the tools it called since (`acts`: `tool`, `about`, `took_s`, `error` or what came of it); `doing`: the one at work |

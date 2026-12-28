@@ -22,7 +22,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, best, fixed, lens, net, photos
+from . import ai, best, fixed, lens, model, net, photos, solid
 from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
@@ -138,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
     def version(self):
         """Changes when one of the files does, whoever wrote it: a page that has another one no longer shows what is kept."""
         folder, seen = photos.folder(self.path_of_site), []
-        for path in (self.path_of_site, os.path.join(folder, "photos.json"), os.path.join(folder, "marks.json")):
+        for path in (self.path_of_site, os.path.join(folder, "photos.json"), os.path.join(folder, "marks.json"), solid.path(self.path_of_site)):
             try:
                 st = os.stat(path)
                 seen.append((st.st_ino, st.st_mtime_ns, st.st_size))  # two saves in one tick of the clock: another file each time
@@ -633,6 +633,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, net.load(self.path_of_site))
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
+        elif self.path == "/api/solid.glb":  # the plan in 3D, as it was last saved
+            try:
+                survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
+                now = self.version(), os.path.exists(survey) and os.stat(survey).st_mtime_ns
+                made = self.model.get(now)
+                if made is None:  # some seconds of work for a large plan: once for all who look at it
+                    made = model.glb(solid.scene(self.path_of_site))
+                    self.model.clear()
+                    self.model[now] = made
+                self.reply(200, made, "model/gltf-binary")
+            except (ArithmeticError, LookupError, OSError, ValueError) as e:
+                self.reply(400, {"errors": [str(e) or type(e).__name__]})
         elif self.path.startswith("/api/photo/"):
             self.photo()
         elif m := re.fullmatch(r"/api/best/([\w.-]+)/(\d{1,3})(\?\d+)?", self.path):  # an image proposed, not taken yet
@@ -852,7 +864,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "model": {}, "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
 def remote(local, host, port, tokens, files, within=60, cameras=False):

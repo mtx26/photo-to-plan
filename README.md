@@ -9,6 +9,7 @@ An AI can do the work with the same tools, while you watch it live on the page.
 - **Each photo is set right first**: the bend of its lens is measured and taken off. Phones, wide cameras, panoramas and fisheyes can be mixed.
 - **It grows from what is certain**: official outlines (GeoJSON), an aerial image with its world file, a survey of the heights (ESRI ASCII), known sizes. Sloping ground is taken into account.
 - **It names its mistakes**: a click, a photo or a support that disagrees with the others is told, and a place that cannot be known is left empty.
+- **The same plan in 3D**, drawn like the plan: heights are read in the photos already placed, and one that is not known says so. Seen on the page, or exported (GLB).
 - **It says what to do next**: the clicks to look at again, and the photos to take.
 - **Everything stays on your machine.** No account, no outside service. If an AI does the work, its provider receives the pictures it looks at.
 
@@ -49,7 +50,8 @@ Then, always in this order; the page and the tools say which step is missing:
 1. **The lens.** Each photo is set right when it is added. When too few straight things settle its lens, show it one to three long ones. Do it before clicking: what is clicked in a bent photo is read wrong.
 2. **The place.** Name things that several photos show (a post, the corner of a slab), a *mark*, and click each in every photo that shows it. Give the sizes you know. Then adjust all the photos together, look at what it doubts, and accept the result.
 3. **The drawing.** Draw over the photos; what stands on a mark takes its place. Export the plan as SVG, or read the site file: it is plain JSON.
-4. **Walking and cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`): the best image of each is then looked for first, with nobody on it and as little in front as can be. One whose image is placed like a photo takes its position, direction, height and focal length from it, with how far each may be off.
+4. **The heights**, for the plan in 3D: an AI reads them with `heights` and `raise`; the page shows them on its last screen. `photo-to-plan glb my-place.json plan.glb` writes the 3D for another program.
+5. **Walking and cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`): the best image of each is then looked for first, with nobody on it and as little in front as can be. One whose image is placed like a photo takes its position, direction, height and focal length from it, with how far each may be off.
 
 `photo-to-plan check my-place.json` says what is wrong with a plan. `photo-to-plan export my-place.json plan.json` writes the plan alone, for a program that reads it such as [footprint-map](https://github.com/mtx26/footprint-map). The rules and the file are described in the [design](docs/design.md).
 

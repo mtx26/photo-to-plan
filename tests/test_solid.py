@@ -1,0 +1,356 @@
+import json
+import math
+import os
+import shutil
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from photo_to_plan import ai, model, net, photos, shapes, solid
+from photo_to_plan import site as sitefile
+from photo_to_plan.__main__ import main
+from photo_to_plan.camera import Camera
+from tests import test_ai
+
+SIZE = [2000, 1500]
+EYES = {"south": (10, 26, 0, 3), "north": (11, -6, 180, 3), "west": (-7, 9, 90, 3), "east": (27, 10, 270, 3)}
+BOX = [[7, 7], [13, 7], [13, 11], [7, 11]]
+
+
+def eye(k, slope=lambda x, y: 0):
+    x, y, yaw, up = EYES[k]
+    return {"id": k, "name": k, "image": SIZE, "points": [], "x": x, "y": y, "height_m": up + slope(x, y), "yaw_deg": yaw, "pitch_deg": 2, "roll_deg": 1, "focal_px": 1300, "distortion": 0}
+
+
+def seen(k, x, y, z, slope=lambda x, y: 0):
+    return [round(v, 1) for v in Camera(eye(k, slope)).project(x, y, z)]
+
+
+def marks(slope=lambda x, y: 0):
+    return [{"id": f"m{i}-{j}", "name": f"m{i}-{j}", "x": i, "y": j, "z": slope(i, j), "margin_m": .02} for i in range(1, 20, 3) for j in range(1, 20, 3)]
+
+
+def thing(P=BOX, does="enclosed", look="building", **more):
+    return {"id": "t", "name": "thing", "does": does, "look": look, "shape": {"form": "points", "points": P}, **more}
+
+
+def told(clicks, form="flat", e=None, slope=lambda x, y: 0, **more):
+    """The things of a plan of one thing, once these places were clicked: (what, photo, x, y, z)."""
+    P = [{**eye(k, slope), "marks": [{"mark": m["id"], "image": [0, 0]} for m in marks()[:12]]} for k in EYES]
+    reads = [{"what": w, "photo": k, "image": seen(k, x, y, z, slope)} for w, k, x, y, z in clicks]
+    s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e or thing()]}
+    return solid.Scene(s, P, marks(slope), [{"id": "t", "form": form, "reads": reads, **more}])
+
+
+class HeightTest(unittest.TestCase):
+    def test_a_flat_top_is_read_from_two_sides_and_then_sure(self):
+        t, = told([("top", "south", 7, 11, 2.5), ("top", "south", 13, 11, 2.5), ("top", "west", 7, 7, 2.5)]).things
+        self.assertAlmostEqual(t["low_m"], 2.5, delta=.02)
+        self.assertEqual(t["state"], "done")
+        self.assertEqual(told([("top", "south", 7, 11, 2.5)]).things[0]["state"], "doubtful")
+
+    def test_a_height_nobody_read_stays_unknown(self):
+        S = told([])
+        self.assertEqual((S.things[0]["state"], S.things[0]["low_m"], S.faces(S.things[0])), ("missing", None, []))
+
+    def test_photos_that_disagree_give_the_middle_and_a_doubt(self):
+        t, = told([("top", "south", 7, 11, 3.6), ("top", "south", 13, 11, 3.6), ("top", "north", 10, 7, 2.6)]).things
+        self.assertAlmostEqual(t["low_m"], 3.1, delta=.03)
+        self.assertEqual(t["state"], "doubtful")
+        self.assertGreater(t["margins_m"]["low"], .45)
+
+    def test_which_way_a_roof_slopes_and_its_ridge_goes_is_told_by_the_clicks(self):
+        t, = told([("low", "south", 8, 11, 2), ("low", "south", 12, 11, 2), ("high", "north", 8, 7, 3), ("high", "north", 12, 7, 3), ("high", "west", 7, 7, 3), ("low", "west", 7, 11, 2)], "lean").things
+        self.assertEqual([round(v) for v in t["up"]], [0, -1])
+        self.assertEqual([round(t[k], 1) for k in ("low_m", "high_m")], [2, 3])
+        for ends in (((7, 9), (13, 9)), ((10, 7), (10, 11))):  # along the long side, then the short one
+            low = [("low", "south", 7, 11, 3), ("low", "south", 13, 11, 3)]
+            high = [("high", k, *p, 5) for k, p in zip(("west", "east") if ends[0][0] == 7 else ("north", "south"), ends)]
+            if ends[0][0] == 10:  # seen along it only, it could go either way: this is said
+                self.assertIn("say ridge long or short", told(low + high, "gable").things[0]["why"])
+                high += [("high", "west", 10, 8, 5), ("high", "east", 10, 10, 5)]
+            t, = told(low + high, "gable").things
+            self.assertEqual({tuple(round(v) for v in p) for p in t["ridge"]}, set(ends))
+            self.assertAlmostEqual(t["high_m"], 5, delta=.1)
+
+    def test_a_house_in_l_has_two_wings(self):
+        L = [[4, 4], [16, 4], [16, 9], [9, 9], [9, 16], [4, 16]]
+        self.assertEqual(sorted(tuple(map(tuple, sorted(w))) for w in solid.wings(L)), [((4, 4), (4, 9), (16, 4), (16, 9)), ((4, 4), (4, 16), (9, 4), (9, 16))])
+        self.assertEqual(len(solid.wings([[10 + 5 * math.cos(k), 10 + 5 * math.sin(k)] for k in (i * math.pi / 40 for i in range(80))])), 1)
+
+    def test_a_hedge_follows_the_ground_and_a_foot_on_a_slope_is_its_ground(self):
+        slope = lambda x, y: .1 * x
+        S = told([("top", "south", x, 11, 1.5 + slope(x, 11)) for x in (7, 13)] + [("top", "west", 7, 9, 2.2)], e=thing(look="leaves", does="closed"), slope=slope)
+        t, = S.things
+        self.assertTrue(t["follows"])
+        self.assertAlmostEqual(t["low_m"] - t["ground_m"], 1.5, delta=.08)
+        self.assertAlmostEqual(S.ground(13, 7) - S.ground(7, 7), .6, delta=.12)
+
+    def test_a_tree_stands_up_to_its_leaves(self):
+        trunk = {"id": "t", "name": "tree", "does": "go_around", "look": "logs", "shape": {"form": "ellipse", "x": 10, "y": 9, "length_m": .3, "width_m": .3, "angle_deg": 0}}
+        left, right = seen("south", 8, 9, 3), seen("south", 12, 9, 3)
+        S = told([("top", "south", 10, 9, 5), ("under", "south", 10, 9, 2)], "round", trunk, part="crown")
+        S.kept[0]["reads"].append({"what": "sides", "photo": "south", "image": [left, right]})
+        foot, crown = S._thing(trunk)
+        self.assertEqual([round(v, 1) for v in (foot["low_m"], crown["under_m"], crown["high_m"])], [2, 2, 5])
+        self.assertAlmostEqual(max(p[0] for p in crown["points"]) - 10, 2, delta=.1)
+
+    def test_photos_placed_loosely_are_believed_once_they_agree_on_many_things(self):
+        def scene(n):
+            M = [{**m, "margin_m": .8} for m in marks()]
+            P = [{**eye(k), "marks": [{"mark": m["id"], "image": [0, 0]} for m in M[:12]]} for k in EYES]
+            at = [(5 + 3 * (i % 4), 5 + 3 * (i // 4)) for i in range(n)]
+            s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**thing([[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], "closed", "wood"), "id": f"t{i}"} for i, (x, y) in enumerate(at)]}
+            return solid.Scene(s, P, M, [{"id": f"t{i}", "form": "flat", "reads": [{"what": "top", "photo": k, "image": seen(k, x + .5, y + d, 1)} for k, d in (("south", 1), ("north", 0))]} for i, (x, y) in enumerate(at)])
+        self.assertIn("its photos agree", scene(2).things[0]["why"])  # two may agree by luck
+        self.assertEqual({t["state"] for t in scene(12).things}, {"done"})
+
+    def test_a_height_is_no_surer_than_the_ground_it_is_counted_from(self):
+        clicks = [("top", "south", 7, 11, 6), ("top", "south", 13, 11, 6), ("top", "west", 7, 7, 6)]
+        self.assertEqual(told(clicks).things[0]["state"], "done")
+        t = told(clicks, slope=lambda x, y: .3 * x).things[0]  # its corners stand 1.8 m apart in height
+        self.assertEqual(t["state"], "doubtful")
+        self.assertIn("Click its foot", t["why"])
+
+    def test_a_height_the_plan_gives_is_taken_and_a_foot_too_high_is_doubted(self):
+        post = [[9.8, 9.8], [10.2, 9.8], [10.2, 10.2], [9.8, 10.2]]
+        t = told([], e=thing(post, "closed", "wood", height_m=1.8)).things[0]
+        self.assertAlmostEqual(t["low_m"] - t["ground_m"], 1.8, delta=.01)
+        top = [("top", "south", 10, 10, 2), ("top", "west", 10, 10, 2)]
+        self.assertEqual(told([*top, ("foot", "south", 10, 10, 0)], e=thing(post, "closed", "wood")).things[0]["state"], "done")
+        self.assertIn("its foot", told([*top, ("foot", "south", 10, 10, 0), ("foot", "west", 10, 10, 1)], e=thing(post, "closed", "wood")).things[0]["why"])
+
+    def test_leaves_whose_width_nobody_clicked_are_doubtful(self):
+        e = thing([[9.9, 9.9], [10.1, 9.9], [10.1, 10.1], [9.9, 10.1]], "go_around", "wood")
+        t = told([(w, k, 10, 10, z) for k in ("south", "west") for w, z in (("top", 5), ("under", 2))], "round", e, part="crown").things[-1]
+        self.assertIn("give its sides", t["why"])
+        S = told([(w, k, 10, 10, z) for k in ("south", "west") for w, z in (("top", 5), ("under", 2))], "round", e, part="crown")
+        S.kept[0]["reads"].append({"what": "sides", "photo": "south", "image": [seen("south", x, 10, 3) for x in (8.5, 11.5)]})
+        t = S._thing(e)[-1]
+        self.assertNotIn("sides", t.get("why", ""))
+        self.assertAlmostEqual(max(p[0] for p in t["points"]) - min(p[0] for p in t["points"]), 3, delta=.1)
+
+    def test_a_top_taken_for_a_foot_does_not_lift_the_ground(self):
+        P = [[x, y, 0] for x in range(5) for y in range(5)]
+        self.assertAlmostEqual(solid.ground([*P, [2.2, 2.2, 2.1]])(2.2, 2.2), 0)
+
+    def test_a_wall_holds_the_ground(self):
+        P = [[x, y, 1 if y < 5 else 0] for x in range(10) for y in (3, 4, 6, 7)]
+        g = solid.ground(P, [((0, 5), (10, 5))])
+        self.assertEqual([round(g(5, y), 1) for y in (4.8, 5.2)], [1, 0])
+
+    def test_what_is_kept_is_checked(self):
+        ok = {"id": "a", "reads": [{"what": "top", "metres": 2}]}
+        self.assertEqual(solid.errors([ok]), [])
+        for bad in ({"reads": []}, {**ok, "form": "dome"}, {"id": "a", "reads": [{"what": "top", "metres": 1e9}]}, {"id": "a", "reads": [{"what": "top", "photo": "p"}]}, {**ok, "more": 1}):
+            self.assertTrue(solid.errors([bad]), bad)
+
+
+class ModelTest(unittest.TestCase):
+    def test_a_ring_is_cut_in_triangles_that_cover_it(self):
+        area = lambda P: abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1]))) / 2
+        for P in ([(0, 0), (6, 0), (6, 2), (2, 2), (2, 5), (0, 5)], [(0, 0), (2, 0), (4, 0), (4, 3)], BOX):
+            T = model.triangles(P)
+            self.assertEqual(len(T), len(P) - 2)
+            self.assertAlmostEqual(sum(area([P[k] for k in t]) for t in T), area(P))
+
+    def test_what_is_laid_on_the_ground_keeps_its_area_and_lies_on_it(self):
+        land = model.Land(lambda x, y: .2 * x + math.sin(y), 20, 20)
+        T = land.laid([(1, 1), (6.3, 1), (6.3, 4), (3, 4), (3, 8), (1, 8)], .01)
+        self.assertAlmostEqual(sum(abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2 for a, b, c in T), 5.3 * 3 + 2 * 4, places=5)
+        self.assertTrue(all(abs(p[2] - land.at(p[0], p[1]) - .01) < 1e-9 for t in T for p in t))
+
+    def test_the_ground_is_cut_along_a_wall_that_holds_it(self):
+        land = model.Land(lambda x, y: 1 if y < 5.2 else 0, 10, 10, [((0, 5.2), (10, 5.2))])
+        self.assertEqual([round(land.at(5.1, y), 3) for y in (5.19, 5.21)], [1, 0])
+        self.assertAlmostEqual(sum(abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2 for a, b, c in land.whole()), 100)
+
+    def test_the_file_is_a_glb_without_an_image_that_says_what_is_not_known(self):
+        b = model.glb(told([]))
+        self.assertEqual(struct.unpack("<4sII", b[:12]), (b"glTF", 2, len(b)))
+        n = struct.unpack("<I", b[12:16])[0]
+        j = json.loads(b[20:20 + n])
+        self.assertNotIn("images", j)
+        self.assertEqual([o["name"] for o in j["nodes"]], ["ground", "thing (height unknown)"])
+        self.assertEqual(j["buffers"][0]["byteLength"], len(b) - 28 - n)
+        for a in j["accessors"]:
+            v = j["bufferViews"][a["bufferView"]]
+            self.assertEqual(v["byteLength"], a["count"] * 4 * (3 if a["type"] == "VEC3" else 1))
+        up = json.loads((b := model.glb(told([("top", "south", 7, 11, 2.5), ("top", "west", 7, 7, 2.5)])))[20:20 + struct.unpack("<I", b[12:16])[0]])
+        self.assertAlmostEqual(up["accessors"][up["meshes"][1]["primitives"][0]["attributes"]["POSITION"]]["max"][1], 2.5, delta=.05)
+
+    def test_every_surface_says_what_it_is_made_of_and_the_page_knows_it(self):
+        page = (Path(model.__file__).parent / "editor.html").read_text(encoding="utf-8")
+        made = json.loads(page.split("const MADE = ")[1].split(";")[0])
+        self.assertEqual(set(model.LOOK) - {"invisible"} - set(made), set())
+        self.assertLess(len(made), 24)  # the shader tells each by its place
+        for look, names in (("leaves", {"paper", "leaves", "bark"}), ("mesh", {"paper", "mesh"})):
+            clicks = [(w, k, 10, 9, z) for w, z in (("top", 4), ("under", 1.5)) for k in ("south", "west")]
+            b = model.glb(told(clicks, "round" if look == "leaves" else "flat", thing(BOX, "closed", look)))
+            j = json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])
+            self.assertEqual({m["name"] for m in j["materials"]} - {"line"}, names)
+            self.assertTrue(names <= set(made))
+
+    def test_a_crown_is_never_wider_nor_taller_than_what_was_read(self):
+        clicks = [(w, k, 10, 9, z) for w, z in (("top", 4), ("under", 1.5)) for k in ("south", "west")]
+        S = told(clicks, "round", thing(BOX, "closed", "leaves"))
+        F, D = S.faces(S.things[0]), [f for _, f, k in shapes.dressed(S, S.things[0]) if k == "leaves"]
+        wide = lambda G: max(math.dist(p[:2], (10, 9)) for f in G for p in f)
+        self.assertLessEqual(wide(D), wide([f for _, f in F]) + 1e-6)
+        self.assertGreater(wide(D), .9 * wide([f for _, f in F]))
+        self.assertAlmostEqual(max(p[2] for f in D for p in f), S.things[0]["low_m"], places=6)
+
+    def test_the_command_writes_it_for_any_plan_and_leaves_the_plan_alone(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        site = os.path.join(d, "site.json")
+        shutil.copy(Path(__file__).parent.parent / "examples" / "site.json", site)
+        was = Path(site).read_bytes()
+        self.assertEqual(main(["glb", site, os.path.join(d, "o.glb")]), 0)
+        self.assertEqual(Path(os.path.join(d, "o.glb")).read_bytes()[:4], b"glTF")
+        self.assertEqual(Path(site).read_bytes(), was)
+
+
+class ToolsTest(unittest.TestCase):
+    """`heights` and `raise`, on the invented ground."""
+    setUp, call, tool, scene = test_ai.AiTest.setUp, test_ai.AiTest.call, test_ai.AiTest.tool, test_ai.AiTest.scene
+
+    def plan(self):
+        self.scene()
+        self.tool("adjust")
+        P = photos.load(self.file)
+        eyes = {c["id"]: photos.eye(c) for c in P if photos.laid(c)}
+        kept = {m["id"]: m for m in net.load(self.file)["marks"] if "x" in m}
+        s = sitefile.load(self.file)
+        m = next(m for m in kept.values() if sum(bool((q := e.project(m["x"], m["y"], 1.2)) and 0 < q[0] < 2000 and 0 < q[1] < 1500) for e in eyes.values()) > 1)
+        s["elements"] = [{"id": "p", "name": "post", "does": "go_around", "look": "stone", "shape": {"form": "rectangle", "x": m["x"], "y": m["y"], "length_m": .3, "width_m": .3, "angle_deg": 0}}]
+        sitefile.save(self.file, s)
+        return m, {k: [round(v, 1) for v in q] for k, e in eyes.items() if (q := e.project(m["x"], m["y"], m.get("z", 0) + 1.2)) and 0 < q[0] < 2000 and 0 < q[1] < 1500}
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_an_ai_is_shown_what_has_no_height_clicks_it_and_takes_it_back(self):
+        _, at = self.plan()
+        was = Path(self.file).read_bytes()
+        r = self.tool("heights")
+        self.assertEqual((r["no_height"], r["shown"][0]["thing"]), (["post"], "post"))
+        self.assertEqual(len(self.pictures), 1)
+        two = list(at.items())[:2]
+        r = self.tool("raise", things=[{"thing": "post", "clicks": [{"what": "top", "photo": k, "image": q} for k, q in two]}])
+        t, = solid.scene(self.file).things
+        self.assertAlmostEqual(t["low_m"] - t["ground_m"], 1.2, delta=.15)
+        self.assertTrue(self.pictures)
+        self.assertEqual(Path(self.file).read_bytes(), was)  # the plan does not change
+        self.assertFalse(self.tool("raise", things=[{"thing": "post", "form": "gable", "clicks": [{"what": "top", "photo": two[0][0], "image": two[0][1]}]}])[0])
+        self.assertEqual(len(solid.load(self.file)), 1)  # what is refused changes nothing
+        self.tool("raise", things=[{"thing": "post", "remove": True}])
+        self.assertEqual(solid.load(self.file), [])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_a_low_thing_whose_height_is_not_known_hides_no_house(self):
+        crate = thing([[7, 15], [13, 15], [13, 16], [7, 16]], "closed", "wood", **{"id": "c"})
+        s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [thing(), crate]}
+        S = solid.Scene(s, [{**eye("south"), "marks": []}], marks(), [])
+        self.assertEqual([k for k, _ in ai.solid_ai._Best(s, S).photos(S.things[0])], ["south"])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_two_things_of_one_name_are_told_apart(self):
+        m, at = self.plan()
+        s = sitefile.load(self.file)
+        s["elements"].append({**s["elements"][0], "id": "p2", "shape": {**s["elements"][0]["shape"], "x": m["x"] + .5}})
+        sitefile.save(self.file, s)
+        self.assertEqual(sorted(self.tool("heights")["no_height"]), ["post (p)", "post (p2)"])
+        self.tool("raise", things=[{"thing": "post (p2)", "height_m": 1}])
+        self.assertEqual([o["id"] for o in solid.load(self.file)], ["p2"])
+
+    def test_a_click_added_leaves_what_the_marks_told(self):
+        m, at = self.plan()
+        k, q = next(iter(at.items()))
+        s = sitefile.load(self.file)
+        s["elements"][0]["shape"] = {"form": "ellipse", "x": m["x"], "y": m["y"], "length_m": .3, "width_m": .3, "angle_deg": 0}
+        sitefile.save(self.file, s)
+        self.tool("known", sizes=[{"kind": "tall", "marks": [m["name"]], "metres": 1.2}])
+        self.assertEqual(len(solid.scene(self.file).things[0]["reads"]), 1)
+        self.tool("raise", things=[{"thing": "post", "add": True, "clicks": [{"what": "top", "photo": k, "image": q}]}])
+        self.assertEqual([("metres" in r, "photo" in r) for r in solid.load(self.file)[0]["reads"]], [(True, False), (False, True)])
+
+    def test_a_height_taken_from_a_mark_can_be_taken_off_and_is_that_of_the_taller_thing(self):
+        m, at = self.plan()
+        s = sitefile.load(self.file)
+        s["elements"][0].update(does="line", look="wood", shape={"form": "points", "points": [[m["x"], m["y"]], [m["x"] + 2, m["y"]]]})
+        s["elements"].append({"id": "b", "name": "bed", "does": "go_around", "look": "earth", "shape": {"form": "points", "points": [[m["x"], m["y"]], [m["x"] + 2, m["y"]], [m["x"], m["y"] + 2]]}})
+        sitefile.save(self.file, s)
+        self.tool("known", sizes=[{"kind": "tall", "marks": [m["name"]], "metres": 1.2}])
+        self.assertEqual({t["name"]: t["state"] for t in solid.scene(self.file).things}, {"post": "done", "bed": "missing"})
+        self.tool("raise", things=[{"thing": "post", "remove": True}])
+        self.assertEqual({t["state"] for t in solid.scene(self.file).things}, {"missing"})
+
+    def test_one_roof_goes_beyond_the_walls_at_the_same_slope(self):
+        for form, turn in (("gable", 0), ("gable", 90), ("lean", 0), ("hip", 0)):
+            walls = thing([[8, 9], [12, 9], [12, 11], [8, 11]], "enclosed", "wood")
+            over = {"form": "rectangle", "x": 9.5, "y": 10, "length_m": 5, "width_m": 3, "angle_deg": 0} if not turn else {"form": "rectangle", "x": 9.5, "y": 10, "length_m": 3, "width_m": 5, "angle_deg": 90}
+            S = told([("low", "south", 10, 11, 2), ("high", "south", 10, 10 if form != "lean" else 9, 3)], form=form, e={**walls, "roof": {"form": form, "over": over}})
+            t, F = S.things[0], S.faces(S.things[0])
+            top = [p for k, f in F if k == "top" for p in f]
+            self.assertEqual([round(f(p[k] for p in top), 2) for k in (0, 1) for f in (min, max)], [7, 12, 8.5, 11.5])
+            self.assertAlmostEqual(min(p[2] for p in top), t["low_m"] - .5 * (t["high_m"] - t["low_m"]) / (1 if form != "lean" else 2), delta=.02)
+            self.assertNotIn("post", {k for k, _ in F})
+            self.assertAlmostEqual(max(p[0] for k, f in F if k == "wall" for p in f), 12, delta=.01)
+
+    def shaped(self, top=2, does="closed", P=BOX, form="flat", **more):
+        """The faces of a thing whose height is told, as they are drawn."""
+        e = thing(P, does, height_m=top, **{k: v for k, v in more.items() if k in ("look", "thing", "roof")})
+        S = told([], form, e, **{k: v for k, v in more.items() if k in solid.FLAGS})
+        return shapes.dressed(S, S.things[0])
+
+    def test_a_thing_told_apart_is_drawn_as_what_it_is(self):
+        box = len(self.shaped())
+        for more in ({"thing": "table"}, {"thing": "swing_seat"}, {"thing": "tunnel"}, {"round_top": True}, {"look": "water"}, {"thing": "tunnel", "does": "go_around", "look": "crops"}):
+            F = self.shaped(**more)
+            self.assertGreater(len(F), box, more)
+            self.assertAlmostEqual(max(p[2] for _, f, _ in F for p in f), 2, delta=.03, msg=str(more))
+            self.assertTrue(all(6.9 < x < 13.1 and 6.9 < y < 11.1 for _, f, _ in F for x, y, _ in f), more)
+        self.assertEqual(len(self.shaped(thing="chair")), box)  # which side its back is on is not known
+
+    def test_water_stays_in_what_holds_it_and_a_bed_under_hoops_is_open(self):
+        F = self.shaped(look="water", thing="hot_tub")
+        self.assertEqual({k for _, _, k in F}, {"water", "wood"})
+        self.assertLess(max(p[2] for _, f, k in F if k == "water" for p in f), 2)
+        self.assertEqual({k for _, _, k in self.shaped(does="go_around", look="crops", thing="tunnel")}, {"metal"})
+        S = told([], "flat", thing(BOX, "go_around", "crops", thing="tunnel", height_m=2))
+        self.assertIn(model.LOOK["crops"][0], [o["fill"] for o in model.parts(S) if o.get("told", {}).get("id") == "t" and o.get("triangles")])
+
+    def test_a_conifer_is_a_cone_and_a_crown_stands_on_a_trunk(self):
+        F = self.shaped(4, look="leaves", thing="conifer")
+        self.assertEqual(len({(round(x, 3), round(y, 3)) for _, f, _ in F for x, y, z in f if z > 3.9}), 1)
+        self.assertEqual({k for *_, k in F}, {"leaves"})
+        clicks = [(w, k, 10, 9, z) for w, z in (("top", 4), ("under", 1.5)) for k in ("south", "west")]
+        S = told(clicks, "round", thing(BOX, "closed", "leaves"))
+        self.assertEqual({k for *_, k in shapes.dressed(S, S.things[0])}, {"leaves", "wood"})
+
+    def test_glass_and_wire_mesh_are_seen_through(self):
+        for more, thin in (({"glass": True}, shapes.THIN["glass"]), ({"look": "mesh"}, shapes.THIN["mesh"]), ({}, None)):
+            S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], "flat", thing(BOX, "closed", more.get("look", "building"), height_m=2.5), **{k: v for k, v in more.items() if k == "glass"})
+            self.assertEqual(min((shapes.THIN.get(k) for _, _, k in shapes.dressed(S, S.things[0])), key=str), thin)
+
+    def test_no_post_is_drawn_that_was_not_seen(self):
+        clicks, roof = [("top", "south", 10, 11, 2), ("under", "south", 10, 11, 1.8)], thing([[9, 9], [11, 9], [11, 11], [9, 11]], "covered", "wood")
+        kinds = lambda S: {k for k, _ in S.faces(S.things[0])}
+        self.assertNotIn("post", kinds(told(clicks, e=roof)))
+        self.assertIn("post", kinds(told(clicks, e=roof, posts=True)))
+
+    def test_what_is_carried_is_open_below_and_as_thick_everywhere(self):
+        S = told([("low", "south", 10, 11, 2), ("high", "north", 10, 9, 3), ("under", "south", 10, 11, 1.8)], form="lean", e=thing([[9, 9], [11, 9], [11, 11], [9, 11]], "movable", "paving"))
+        self.assertEqual({round(max(z) - min(z), 1) for x, y in S.things[0]["points"] if (z := [p[2] for _, f in S.faces(S.things[0]) for p in f if math.dist(p[:2], (x, y)) < .01])}, {.2})
+
+    def test_the_page_gets_the_model_and_sees_that_heights_changed(self):
+        self.plan()
+        before = json.loads(self.call("GET", "/api/live")[1])["version"]
+        solid.save(self.file, [{"id": "p", "form": "flat", "reads": [{"what": "top", "metres": 1.2}]}])
+        self.assertNotEqual(json.loads(self.call("GET", "/api/live")[1])["version"], before)
+        code, body = self.call("GET", "/api/solid.glb")[:2]
+        self.assertEqual((code, body[:4]), (200, b"glTF" if isinstance(body, bytes) else "glTF"))
+
+
+if __name__ == "__main__":
+    unittest.main()
