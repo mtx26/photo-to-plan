@@ -38,6 +38,7 @@ SETTINGS = {
     "photo_doubt_m": 0.3,       # a point farther than this from where the others put it,
     "photo_doubt_times": 2.5,   # and than this many times its margin, is named as doubtful
     "crop_share": 0.25,         # how far the middle of the lens may be from that of a cropped image, in shares of its longer side
+    "click_wrong_margins": 4,   # once all is placed, a click off by more than this many margins is taken for a mistake: the farther, the less it counts
     "aside_margins": 10,        # a photo whose clicks are off by this many times their margin more than those of the others, is put aside
     "base_moved_times": 3,      # a result that moves what is known on the plan by more than this many times its margin is not kept unless it is confirmed
     "odd_photo_share": 0.5,     # a photo without which all gaps together fall under this share is the one to look at

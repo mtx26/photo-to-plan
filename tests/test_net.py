@@ -127,6 +127,46 @@ class AdjustTest(unittest.TestCase):
         self.assertTrue(g["doubt"])
         self.assertGreater(g["alone_cm"], 2 * g["cm"])
 
+    def test_two_marks_taken_for_one_another_in_a_photo_are_named_and_mislead_nothing(self):
+        for n, a, b in ((1, "p2", "p3"), (2, "c1", "c2")):  # two posts, and two corners known on the plan
+            P, marks, ties = ground()
+            M = {p["mark"]: p for p in P[n]["marks"] if "at" not in p}
+            M[a]["image"], M[b]["image"] = M[b]["image"], M[a]["image"]
+            r = net.adjust(P, marks, ties, control=False)
+            self.assertEqual({(k, g["mark"], g.get("at"), g["is"], g["doubt"]) for k, G in r["clicks"].items() for g in G if "is" in g}, {(P[n]["id"], a, None, b, True), (P[n]["id"], b, None, a, True)})
+            self.assertEqual(r["aside"], [])
+            self.assertEqual([p["mark"] for p in r["photos"][n]["marks"]], [p["mark"] for p in P[n]["marks"]])  # the names stay those told
+            self.assertLess(max(off(r).values()), .15)
+
+    def test_names_set_right_twice_are_told_once(self):
+        first = {("a", "p1", None): "p2", ("a", "p2", None): "p1"}
+        self.assertEqual(net._then(first, {("a", "p1", None): "p3", ("a", "p3", None): "p1"}), {("a", "p1", None): "p2", ("a", "p2", None): "p3", ("a", "p3", None): "p1"})
+        self.assertEqual(net._then(first, first), {})
+
+    def test_a_mark_no_slope_leads_back_goes_where_its_photos_see_it(self):
+        P, marks, ties = ground()
+        r = net.adjust(P, marks, ties, control=False)
+        n, *_ = net.held(r["photos"], r["marks"], ties)
+        j = n.where["mark", "s2"]
+        n.x[j:j + 2] = [40, 60]  # behind some of them
+        self.assertEqual(n.mend(), (True, {}))
+        self.assertLess(math.dist(n.x[j:j + 2], TRUE["s2"]), .3)
+
+    def test_a_photo_put_aside_comes_back_once_the_others_agree(self):
+        P, marks, ties = ground()
+        s = {**net.sitefile.SETTINGS, "heights": None}
+        n, *_ = net._settled(P[:3], marks, ties, s)
+        m, names = net._joined(n, P[3], marks, ties, s)
+        self.assertEqual((len(m.pics), names), (4, {}))
+        self.assertLess(math.dist([m.pictures()[3][k] for k in "xy"], FROM["east"][:2]), .3)
+        names = [p["mark"] for p in P[3]["marks"]]
+        random.Random(2).shuffle(names)
+        self.assertIsNone(net._joined(n, {**P[3], "marks": [{**p, "mark": k} for p, k in zip(P[3]["marks"], names)]}, marks, ties, s))
+
+    def test_clicks_that_do_not_agree_as_well_as_they_say_widen_the_margins(self):
+        wide = lambda px: sorted(m["margin_m"] for m in net.adjust(*ground(off=px), control=False)["marks"] if "x" in m)[7]
+        self.assertGreater(wide(12), 2 * wide(1.5))
+
     def test_a_click_that_nothing_else_checks_says_so(self):
         P, marks, ties = ground()
         marks.append({"id": "once", "name": "once"})

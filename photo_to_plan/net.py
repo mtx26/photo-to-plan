@@ -21,6 +21,7 @@ POSE = ("x", "y", "height_m", "yaw_deg", "pitch_deg", "roll_deg")
 KINDS = ("apart", "tall", "line", "square", "camera")
 AT = ("top", "side")  # a click on the top of a mark, or one that only tells left from right: its foot is hidden
 MANY = 10  # photos: fewer are adjusted before other processes have started
+CLOSE = 2  # margins: past this a gap counts for its size, no longer for its square
 FAR = 60  # metres: a mark first seen farther than this is not placed from one photo
 
 
@@ -137,10 +138,11 @@ def _worth(c, s):
 
 
 class Net:
-    """One adjustment. `pics` are photos with a first place, `at` the first place of each mark: [x, y, height, top]."""
+    """One adjustment. `pics` are photos with a first place, `at` the first place of each mark: [x, y, height, top].
+    Past `wrong` margins a click is taken for a mistake: the farther it is, the less it pulls. Not before all have a place."""
 
-    def __init__(self, pics, marks, ties, at, s):
-        self.pics, self.s, self.ties = pics, s, ties
+    def __init__(self, pics, marks, ties, at, s, wrong=math.inf):
+        self.pics, self.s, self.ties, self.wrong = pics, s, ties, wrong
         self.marks = {m["id"]: m for m in marks if m["id"] in at}
         self.x, self.where = [], {}
         for c in pics:
@@ -180,8 +182,8 @@ class Net:
     def _table(self, rows, cut):
         """The normal equations of these rows, in the order of `self.rank`: the table right of its diagonal, and its right side."""
         A, g = [[0.0] * len(self.x) for _ in self.x], [0.0] * len(self.x)
-        for e, d, _w in rows:
-            w = 1 if abs(e) < cut else cut / abs(e)
+        for e, d, who in rows:
+            w = self.weight(e, who, cut)
             cells = sorted([(self.rank[i], a) for i, a in d.items()])
             for n, (i, a) in enumerate(cells):
                 row, a = A[i], w * a
@@ -351,14 +353,27 @@ class Net:
             rows.append(((x[j] - x[a]) * nx + (x[j + 1] - x[a + 1]) * ny, {j: nx, j + 1: ny, a: (f - 1) * nx, a + 1: (f - 1) * ny, b: -f * nx, b + 1: -f * ny}))
         return [(e, d) for e, d in rows]
 
+    def weight(self, e, who=("click",), cut=CLOSE):
+        """How much of its pull a gap of `e` margins keeps: only a click or a size told can be a mistake."""
+        e = abs(e)
+        return 1 if e < cut else cut / e * (1 if e < self.wrong or not who or who[0] == "mark" else self.wrong / e)
+
+    def loss(self, e, who=("click",), cut=CLOSE):
+        """What that gap costs: `weight` is its slope."""
+        e = abs(e)
+        if e < cut:
+            return e * e
+        far = e if e < self.wrong or not who or who[0] == "mark" else self.wrong * (1 + math.log(e / self.wrong))
+        return 2 * cut * far - cut * cut
+
     def cost(self, x, cut):
-        return sum(e * e if abs(e) < cut else 2 * cut * abs(e) - cut * cut for e, *_ in self.clicks(x, False) + self.known(x))
+        return sum(self.loss(e, who, cut) for e, _, who in self.clicks(x, False) + self.known(x))
 
     def gaps_with(self, other):
         """All gaps but those of the marks `other` has no place for: with fewer marks placed, gaps are smaller for nothing."""
         return sum(e * e if abs(e) < 2 else 4 * abs(e) - 4 for e, _, who in self.clicks(self.x, False) + self.known(self.x) if not who or who[0] == "tie" or who[1] in other.marks)
 
-    def run(self, cut=2, rounds=40):
+    def run(self, cut=CLOSE, rounds=40):
         """Least squares by slopes (Levenberg-Marquardt). Past `cut` margins a gap counts for its size, no longer for
         its square: a wrong click, or a wrong support, does not carry the rest."""
         x, damp = self.x, 1e-3
@@ -395,7 +410,8 @@ class Net:
             if g := m.get("ground"):
                 what, o = _held(m), self.where.get(("outline", m.get("outline")))
                 j = self.where["mark", k]
-                d, sure = math.hypot(*self.x[o:o + 2]) if o is not None else math.dist(self.x[j:j + 2], g), m.get("sure_m", s["plan_error_m"])
+                shift = self.x[o:o + 2] if o is not None else (0, 0)  # of the whole outline; and it may have lost its shape
+                d, sure = max(math.hypot(*shift), math.dist(self.x[j:j + 2], [v + w for v, w in zip(g, shift)])), m.get("sure_m", s["plan_error_m"])
                 far[what] = max(far.get(what, (0, 0)), (d, sure))
         return {k: v for k, v in far.items() if v[0] > s["base_moved_times"] * v[1]}
 
@@ -415,13 +431,88 @@ class Net:
 
     def spread(self):
         """What the clicks and the supports promise: how each unknown may be off with each other (their covariance)."""
-        A, _g = self._table(self.clicks(self.x) + self.known(self.x), 2)
+        A, _g = self._table(self.clicks(self.x) + self.known(self.x), CLOSE)
         Z = _inverse(_factor(A, self.steps))
         return [[row[j] for j in self.rank] for row in (Z[i] for i in self.rank)]
 
     def margins(self, C):
-        """For each mark, in metres: too hopeful, see `adjust`."""
-        return {k: math.sqrt(max(C[j][j], C[j + 1][j + 1])) for k in self.marks for j in [self.where["mark", k]]}
+        """For each mark, in metres: too hopeful, see `adjust`. When the gaps are larger than the clicks are said to be good
+        to, so are the margins: a plan that does not agree with itself is not sure of anything."""
+        gaps = [self.loss(e, who) for e, _, who in self.clicks(self.x, False) + self.known(self.x)]
+        wide = math.sqrt(max(1, sum(gaps) / max(1, len(gaps) - len(self.x))))
+        return {k: wide * math.sqrt(max(C[j][j], C[j + 1][j + 1])) for k in self.marks for j in [self.where["mark", k]]}
+
+    def _seat(self, k, L, now):
+        """The place from which the clicks `L` of a mark are best explained, the photos where they are: (cost, place)."""
+        m, tall = self.marks[k], now[3] - now[2]
+
+        def cost(q):
+            return sum(self._gap(*c, q) for c in L)
+        if m.get("ground"):
+            return cost(now), now
+        z, tries = m.get("height_m", 0), [now]
+        for n, (eye, p, _) in enumerate(L):
+            if not p.get("at") and not m.get("raised") and (g := eye.ground(*p["image"], z)) and g[2] < FAR:
+                tries.append([*g[:2], z, z + tall])
+            for e, q, _ in L[:n]:
+                flat = "side" in (p.get("at"), q.get("at"))
+                if e is eye or not all(isinstance(o, Camera) for o in (e, eye)) or not flat and p.get("at") != q.get("at"):
+                    continue
+                if c := _crossed([(eye, p["image"]), (e, q["image"])], flat):
+                    h = z if flat else c[2] - tall if p.get("at") else c[2]
+                    tries.append([*c[:2], h, h + tall])
+        return min(((cost(q), q) for q in tries), key=lambda t: t[0])
+
+    def _gap(self, eye, p, px, q):
+        """What a click costs when its mark is at `q`."""
+        how = p.get("at")
+        uv = eye.upright(*p["image"], *q[:2]) if how == "side" else eye.project(*q[:2], q[3 if how == "top" else 2])
+        return self.loss(50) if uv is None else sum(self.loss((a - b) / px) for a, b in [*zip(uv, p["image"])][:1 if how == "side" else 2])
+
+    def mend(self):
+        """Sets right what no slope leads out of, the photos where they are: a mark that one of its clicks sent elsewhere goes
+        where the others see it, and two marks of a photo that each explain the click of the other were taken for one another.
+        Returns whether marks were moved, and the names to exchange: {(photo, mark, at): mark}."""
+        at, own, shown = self.places(), {}, {}
+        for k, m in self.marks.items():
+            if g := m.get("ground"):  # what is known is where it is said to be, however the clicks have pulled it
+                o = self.where.get(("outline", m.get("outline")))
+                at[k][:2] = [v + (0 if o is None else self.x[o + a]) for a, v in enumerate(g)]
+        for c in self.pictures():
+            eye, share = photos.eye(c), _worth(c, self.s)
+            for p in c["marks"]:
+                if p["mark"] in at and not (_over(c) and p.get("at")):
+                    own.setdefault(p["mark"], []).append(q := (eye, p, p.get("px", share)))
+                    shown.setdefault((c["id"], p.get("at")), []).append((p["mark"], q))
+        off = 2 * self.loss(self.wrong)  # what a click costs from which it is taken for a mistake
+        cost, moved = {k: sum(self._gap(*c, at[k]) for c in L) for k, L in own.items()}, False
+
+        def go(k, q):
+            j = self.where["mark", k]
+            self.x[j:j + 4] = at[k] = self.held[k] = list(q)
+        for k in [k for k in own if cost[k] > off]:
+            c, q = self._seat(k, own[k], at[k])
+            if c < .7 * cost[k] and math.dist(q[:2], at[k][:2]) > .01:
+                cost[k], moved = c, True
+                go(k, q)
+        bad, tries = {k for k in own if cost[k] > off}, []
+        for (photo, how), L in shown.items():
+            for a, p in L:
+                for b, q in L:
+                    # a mark that nothing contradicts is tried only where the other is expected
+                    if a == b or a not in bad or b in bad and b < a or b not in bad and self._gap(*q, at[a]) > off:
+                        continue
+                    A, B = (self._seat(k, [*(c for c in own[k] if c is not mine), other], at[k]) for k, mine, other in ((a, p, q), (b, q, p)))
+                    if (gain := cost[a] + cost[b] - A[0] - B[0]) > 2 * off and max(self._gap(*q, A[1]), self._gap(*p, B[1])) < off:
+                        tries.append((gain, photo, how, (a, A[1]), (b, B[1])))
+        names, used = {}, set()
+        for _, photo, how, (a, qa), (b, qb) in sorted(tries, key=lambda t: -t[0]):  # one exchange for each mark at a time
+            if used.isdisjoint((a, b)):
+                used |= {a, b}
+                names.update({(photo, a, how): b, (photo, b, how): a})
+                go(a, qa)
+                go(b, qb)
+        return moved, names
 
     def judged(self, C):
         """Each click judged by the others: where they put it without it, {(photo, mark, at): (gap in pixels, how many times
@@ -430,7 +521,7 @@ class Net:
         of, clicks = {}, {}
         for e, d, who in self.clicks(self.x):
             if who and d:
-                of.setdefault(who, []).append((e, d, 1 if abs(e) < 2 else 2 / abs(e)))
+                of.setdefault(who, []).append((e, d, self.weight(e, who)))
         worth = {(c["id"], p["mark"], p.get("at")): p.get("px", _worth(c, self.s)) for c in self.pics for p in c.get("marks", [])}
         for who, R in of.items():
             # the part of the gap the click has not taken to itself; its inverse gives the gap without the click
@@ -594,17 +685,89 @@ def _settled(pics, every, ties, s):
             done, at, left, aside = trial[0], trial[1], trial[2], trial[3] + first
     if not done:
         raise ValueError("no photo can be placed: three marks known on the plan are needed in one of them")
-    n = Net(done, every, ties, at, s)
-    n.run(6)
+    got = _agreed(pics, done, at, left, aside, every, ties, s)
+    if got[0].strayed() and len(done) > 2:  # the first photo laid may have misled all the others: once more, and it comes last
+        t = start([c for c in pics if c["id"] != done[0]["id"]], every, ties, s)
+        try:
+            other = _agreed(pics, *t[:3], [*t[3], done[0]["id"]], every, ties, s) if t[0] else got
+            if len(other[1]) + len(other[2]) <= len(got[1]) + len(got[2]) + 1:  # that photo at most is lost for it
+                got = min(got, other, key=lambda g: (bool(g[0].strayed()), len(g[1]) + len(g[2]), g[0].low))
+        except ValueError:
+            pass
+    return got
+
+
+def _agreed(pics, done, at, left, aside, every, ties, s):
+    """All adjusted from there, what contradicts the rest set right, and the photos put aside tried again."""
+    n = Net(done, every, ties, at, s).run(6)
     _high(n, s)
-    n.run(2)
-    return n, left, aside
+    n.wrong = s["click_wrong_margins"]
+    n, names = _mended(n.run(), every, ties, s)
+    for k in list(aside):  # it may have been judged by marks that were not in their place yet
+        if m := _joined(n, next(c for c in pics if c["id"] == k), every, ties, s):
+            n, more = m
+            names = _then(names, more)
+            aside.remove(k)
+    return n, left, aside, names
+
+
+def _named(c, names):
+    return {**c, "marks": [{**p, "mark": names.get((c["id"], p["mark"], p.get("at")), p["mark"])} for p in c["marks"]]}
+
+
+def _mended(n, every, ties, s):
+    """`Net.mend` until there is nothing left to set right. Returns the adjustment and the marks taken for one another."""
+    names = {}
+    for _ in range(5):
+        moved, found = n.mend()
+        if not moved and not found:
+            break
+        n = Net([_named(c, found) for c in n.pictures()], every, ties, n.places(), s, n.wrong).run()
+        names = _then(names, found)
+    return n, names
+
+
+def _then(names, more):
+    """Names set right, then set right once more: {(photo, the mark told, at): the mark it is}."""
+    now = {(c, b, how) for (c, _, how), b in names.items()}
+    both = {**{(c, k, how): more.get((c, b, how), b) for (c, k, how), b in names.items()}, **{k: b for k, b in more.items() if k not in now}}
+    return {k: b for k, b in both.items() if b != k[1]}
+
+
+def _joined(n, c, every, ties, s):
+    """A photo put aside, once the others agree: laid on the marks they are sure of, with the names it seems to mix up set
+    right. None when it still contradicts them."""
+    sd = n.margins(n.spread())
+    sure = {k: q for k, q in n.places().items() if sd[k] < s["camera_point_m"]}
+
+    def laid(names):
+        d, at = _named(c, names), n.places()
+        P = [{"image": p["image"], "ground": [*at[p["mark"]][:2], at[p["mark"]][3 if p.get("at") == "top" else 2]]} for p in d["marks"] if p["mark"] in sure and p.get("at") != "side"]
+        if _over(c) or len(P) < 4:
+            return None
+        try:
+            d = photos.place({k: v for k, v in d.items() if k not in photos.FOUND}, P, s)
+            tall, eye = _tall(every, ties), photos.eye(d)
+            for p in d["marks"]:  # what it alone shows
+                if p["mark"] not in at and not p.get("at") and (g := eye.ground(*p["image"])) and g[2] < FAR:
+                    at[p["mark"]] = [*g[:2], 0, tall[p["mark"]]]
+            m, more = _mended(Net([*n.pictures(), d], every, ties, at, s, n.wrong).run(), every, ties, s)
+            m.spread()
+        except ValueError:
+            return None
+        # half of its clicks may be mistakes, no more
+        return (m, _then(names, more)) if m.low - n.low < len(c["marks"]) * m.loss(m.wrong) else None
+    if done := laid({}):
+        return done
+    found = {(q["mark"], q.get("at")): q["is"] for q in misnamed(c, n, every, s, sure)}
+    names = {(c["id"], *k): b for k, b in found.items() if found.get((b, k[1])) == k[0]}
+    return laid(names) if names else None
 
 
 def _rest(what, done, every, ties, at, s):
     """All adjusted again without one photo or one support; None when what is left does not hold."""
     try:
-        return Net(*_without(what, done, every, ties), at, s).run(2, 8)
+        return Net(*_without(what, done, every, ties), at, s, s["click_wrong_margins"]).run(CLOSE, 8)
     except ValueError:
         return None
 
@@ -647,7 +810,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     pics, every = _pointed([c for c in P if c.get("marks") or c.get("points") and not _over(c)], marks)
     n = fault = None
     try:
-        n, left, aside = _settled(pics, every, ties, s)
+        n, left, aside, names = _settled(pics, every, ties, s)
     except ValueError as e:
         fault = e
     odd = {c["id"] for c in pics} if not n or n.strayed() else {*aside, *(c["id"] for c in n.pictures() if any(g["doubt"] for g in gaps(c, n.places(), s)))}
@@ -656,13 +819,13 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
             odd = {c["id"] for c in pics}
         # what holds together stays where it is: only the photos in doubt, and the marks no other shows, are placed again from nothing
         by, at = ({c["id"]: c for c in n.pictures()}, n.places()) if n else ({}, {})
-        bare = [c if _over(c) else {k: v for k, v in c.items() if k not in photos.FOUND} if c["id"] in odd else by.get(c["id"], c) for c in pics]
+        bare = [c if _over(c) else {k: v for k, v in c.items() if k not in photos.FOUND} if c["id"] in odd else {**by[c["id"]], "marks": c["marks"]} if c["id"] in by else c for c in pics]
         firm = {p["mark"] for c in pics if c["id"] not in odd and c["id"] in by for p in c["marks"]}
         again = [{**{k: v for k, v in m.items() if k not in ("x", "y", "z", "top")}, **(dict(zip(("x", "y", "z", "top"), at[m["id"]])) if m["id"] in firm and m["id"] in at else {})} for m in every]
         try:
             again = _settled(bare, again, ties, s)
             if not n or (len(again[1]) + len(again[2]), again[0].gaps_with(n)) < (len(left) + len(aside), n.gaps_with(again[0])):
-                n, left, aside = again
+                n, left, aside, names = again
         except ValueError:  # what was laid by hand, or before, is all there is to start from
             pass
     if not n:
@@ -707,10 +870,14 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     middle = lambda c: {"centre": c["centre"]} if c.get("cropped") and "centre" in c else {}
     placed = [{**c, **{k: round(v, 7 if k == "metres_px" else 5) for k, v in by[c["id"]].items() if k in keep}, **middle(by[c["id"]])} if c["id"] in by else c for c in P]
     clicks = {c["id"]: gaps(c, at, s, judged) for c in done}
+    for (photo, k, how), b in names.items():  # under the name it was given, and named
+        for g in clicks.get(photo, []):
+            if g["mark"] == b and g.get("at") == how and "is" not in g:
+                g.update({"mark": k, "is": b, "doubt": True})
     odd = min(alike, key=alike.get, default=None)
     if odd and alike[odd] < s["odd_photo_share"] * n.low and sum(g["doubt"] for g in clicks[odd]) > 1 and len(done) > 2:
         rest = Net(*_without(("photo", odd), done, every, ties), at, s)
-        for cut in (6, 2):
+        for cut in (6, CLOSE):
             rest.run(cut)
         odd = {"photo": odd, "names": misnamed(next(c for c in done if c["id"] == odd), rest, every, s)}
     else:
@@ -739,11 +906,11 @@ def _worst(c, at, s):
     return [{k: g[k] for k in ("mark", "at", "px", "cm") if k in g} for g in sorted(G, key=lambda g: -g.get("px", math.inf))[:3]]
 
 
-def misnamed(c, n, marks, s):
+def misnamed(c, n, marks, s, at=None):
     """In a photo that does not agree with all the others, the marks taken for one another: a post for its neighbour. `n` are
-    the others, adjusted without it; it is laid on a few of its clicks at a time, and the laying that explains the most of
+    the others, adjusted without it, `at` the marks to go by when not all; it is laid on a few of its clicks at a time, and the laying that explains the most of
     them, under their own name or another, is kept. Returns [{"mark", "at", "is": the mark it looks to be}]."""
-    at, seen = n.places(), {p["mark"] for d in n.pics for p in d["marks"]}
+    at, seen = at or n.places(), {p["mark"] for d in n.pics for p in d["marks"]}
     if _over(c):
         return []
     sure = {m["id"] for m in marks if m.get("ground")} | seen
@@ -812,7 +979,7 @@ def held(P, marks, ties, settings=None):
     at.update({m["id"]: [*m["ground"], 0, 0] for m in every if "/" in m["id"]})
     if not at or not any(not _over(c) for c in pics):
         raise ValueError("adjust the photos and accept the result first")
-    n = Net(pics, every, ties, at, s)
+    n = Net(pics, every, ties, at, s, s["click_wrong_margins"])
     _high(n, s)
     return n, at, n.spread(), marks, s
 
