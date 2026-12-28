@@ -269,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
             if r["elements"] != site["elements"]:
                 sitefile.save(self.path_of_site, {**site, "elements": r["elements"]})
         return {"sure": len(M) - len(weak), "to_confirm": [{k: m[k] for k in ("id", "name", "margin_m", "views", "by") if k in m} for m in weak], "not_placed": [m["id"] for m in r["marks"] if "x" not in m],
-                "photos_not_placed": r["left"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
+                "photos_not_placed": r["left"], "whole_m": r["whole_m"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
                 "doubtful": [{"photo": k, **g} for k, G in r["clicks"].items() for g in G if g["doubt"]], "version": self.version()}
 
     def following(self, b):
