@@ -18,7 +18,7 @@ from tests.test_net import ground
 
 from photo_to_plan import ai, editor, photos
 from photo_to_plan import site as sitefile
-from photo_to_plan.editor import server, twins
+from photo_to_plan.editor import gaps, server, twins
 from photo_to_plan.film import BROWSERS, Browser
 
 try:
@@ -551,6 +551,31 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(twins(SITE), [])
         post = {"form": "rectangle", "y": 5, "length_m": .2, "width_m": .2, "angle_deg": 0}
         self.assertEqual(twins({"elements": [box(i, 0, shape={**post, "x": x}) for i, x in (("a", 5), ("b", 5.25))]}), [])
+
+    def test_a_narrow_gap_or_overlap_between_two_grounds_is_told_with_its_place(self):
+        def told(P, *others, look="grass", **settings):
+            area = lambda i, look, P: {"id": i, "name": i, "does": "ground", "look": look, "shape": {"form": "points", "points": P}}
+            return gaps({"elements": [area("lawn", look, [[0, 0], [5, 0], [5, 4], [0, 4]]), area("path", "gravel", P), *others], "settings": settings})
+        beside = lambda x, y=0: [[x, y], [x + 2, y], [x + 2, y + 4], [x, y + 4]]
+        for x, said in ((5.08, "leave a gap of 0.08 m at [5.04, "), (4.9, "overlap by 0.10 m at [4.95, ")):
+            p, = told(beside(x))
+            self.assertIn(f"path and lawn {said}", p["en"])
+            self.assertEqual((p["id"], p["with"], "along 4.0 m" in p["en"], "le long de 4.0 m" in p["fr"]), ("path", "lawn", True, True))
+        self.assertEqual(len(told([[5, 0], [7, 0], [7, 4], [5.1, 4]])), 1)  # they touch at one end only
+        for P in (beside(5), beside(5.01), beside(5.3), beside(5.08, 4.05), beside(4.95, 3.9), beside(2.9)):  # touching, apart on purpose, at a corner, one on the other
+            self.assertEqual(told(P), [], P)
+        self.assertEqual(told(beside(5.08), gap_m=.05), [])
+        self.assertEqual(told(beside(4.9), look="gravel"), [])  # it does not show
+        fence = {"id": "f", "name": "f", "does": "line", "look": "wood", "shape": {"form": "points", "points": [[5.04, 0], [5.04, 4]]}}
+        self.assertEqual(told(beside(5.08), fence), [])
+        start = time.monotonic()
+        far = [{"id": i, "name": i, "does": "ground", "look": i, "shape": {"form": "points", "points": [[0, y], [9e4, y], [9e4, y + 5], [0, y + 5]]}} for i, y in (("grass", 0), ("gravel", 5.1))]
+        self.assertEqual(len(gaps({"elements": far})), 1)  # a point kilometres away by mistake
+        for least in (1e-9, 5e-324):
+            self.assertEqual(sitefile.errors({**SITE, "settings": {"gap_m": least}}), [])
+            self.assertEqual(told(beside(5), gap_m=least), [])
+        self.assertTrue(sitefile.errors({**SITE, "settings": {"gap_m": 0}}))
+        self.assertLess(time.monotonic() - start, 2)
 
     def test_what_is_clicked_in_a_laid_photo_is_found_on_the_plan(self):
         c = {"id": "p", "name": "p", "image": [2000, 1500], "points": [], "x": 5, "y": 9, "height_m": 1.6, "yaw_deg": 0, "pitch_deg": 20, "roll_deg": 0, "focal_px": 1450, "distortion": 0}
