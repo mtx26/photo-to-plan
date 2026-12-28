@@ -80,6 +80,13 @@ class HeightTest(unittest.TestCase):
             self.assertEqual({tuple(round(v) for v in p) for p in t["ridge"]}, set(ends))
             self.assertAlmostEqual(t["high_m"], 5, delta=.1)
 
+    def test_a_click_far_beside_a_thing_is_not_believed(self):
+        beside = lambda by, **more: told([("top", "south", 13 + by, 11, 2.5), ("top", "north", 13 + by, 7, 2.5)], **more).things[0]
+        self.assertEqual([beside(by)["state"] for by in (0, .4, 2)], ["done", "done", "doubtful"])
+        self.assertIn("m beside it in south", beside(2)["why"])
+        clicks = [{"what": "top", "photo": k, "image": seen(k, 15, y, 2.5), "at": [15, y]} for k, y in (("south", 11), ("north", 7))]
+        self.assertEqual(told([], reads=clicks).things[0]["state"], "done")  # its place was said
+
     def test_a_house_in_l_has_two_wings(self):
         L = [[4, 4], [16, 4], [16, 9], [9, 9], [9, 16], [4, 16]]
         self.assertEqual(sorted(tuple(map(tuple, sorted(w))) for w in solid.wings(L)), [((4, 4), (4, 9), (16, 4), (16, 9)), ((4, 4), (4, 16), (9, 4), (9, 16))])
@@ -258,6 +265,69 @@ class ToolsTest(unittest.TestCase):
         s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [thing(), crate]}
         S = solid.Scene(s, [{**eye("south"), "marks": []}], marks(), [])
         self.assertEqual([k for k, _ in ai.solid_ai._Best(s, S).photos(S.things[0])], ["south"])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_no_photo_is_chosen_for_its_side_when_it_cuts_or_hides_the_top(self):
+        wall, screen = thing([[10, 10], [13, 10], [13, 13], [10, 13]], "closed", "stone"), thing([[14.5, 8], [15, 8], [15, 12.5], [14.5, 12.5]], "closed", "stone", **{"id": "s"})
+        south = {**eye("south"), "marks": [], "height_m": 1.7, "pitch_deg": 0, "roll_deg": 0}
+        P = [south, {**south, "id": "again", "x": 11.5}]
+        kept = [{"id": k, "form": "flat", "reads": [{"what": "top", "metres": 3}]} for k in "ts"]
+
+        def chosen(E, **more):
+            s = {**sitefile.EMPTY, "extent": {"width_m": 30, "height_m": 30}, "elements": E}
+            S = solid.Scene(s, [*P, {**south, "id": "side", "x": 18, "y": 11.5, "yaw_deg": 270, **more}], marks(), kept)
+            return {k for k, _ in ai.solid_ai._Best(s, S).photos(S.things[0])}
+        self.assertIn("side", chosen([wall]))
+        self.assertEqual(chosen([wall], x=17, pitch_deg=20), {"south", "again"})  # it stops below the top
+        self.assertEqual(chosen([wall, screen], x=19), {"south", "again"})
+
+    def lay(self, things, *P):
+        """A plan of these things, [(name, outline, height, more)], in these photos."""
+        self.scene()
+        images = photos.folder(self.file)
+        one = Path(images, photos.load(self.file)[0]["id"]).read_bytes()
+        P = [{**eye("south"), "marks": [], "height_m": 1.7, "pitch_deg": 0, "roll_deg": 0, "id": c["name"], **c} for c in P]
+        for c in P:
+            Path(images, c["id"]).write_bytes(one)
+        photos.save(self.file, P)
+        sitefile.save(self.file, {**sitefile.load(self.file), "elements": [{**thing(p, "closed", "stone"), "id": n, "name": n, **more} for n, p, _, more in things]})
+        self.tool("raise", things=[{"thing": n, "height_m": z} for n, _, z, _ in things if z])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_what_a_photo_shows_is_the_same_whoever_asks(self):
+        long, trunk = [[2, 8], [20, 8], [20, 9], [2, 9]], [[10.9, 14], [11.1, 14], [11.1, 14.2], [10.9, 14.2]]
+        self.lay([("hedge", long, 2, {"look": "leaves"})], {"name": "end", "x": 3, "y": 16})  # its middle is out of the photo
+        self.assertEqual((self.tool("beside", things=["hedge"])["shows"], self.tool("beside", photo="end")["shows"]), (["hedge"], ["hedge"]))
+        self.lay([("shed", [[9.5, 8], [12.5, 8], [12.5, 9], [9.5, 9]], 2, {}), ("tree", trunk, 0, {"look": "wood"})], {"name": "front", "x": 11, "y": 20})
+        self.tool("raise", things=[{"thing": "tree", "part": "crown", "form": "round", "height_m": 4, "under_m": 1.6, "wide_m": 2.4}])  # over its middle, before it
+        r = self.tool("beside", things=["shed"])
+        self.assertEqual((r["in_no_photo"], r["left_to_check"]), ([], 2))
+        self.assertIn("shed", r["shows"])
+        self.assertIn("shed", self.tool("beside", photo="front")["shows"])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_a_thing_found_behind_another_does_not_leave_the_count_again(self):
+        self.lay([("wall", [[11, 8], [12, 8], [12, 9], [11, 9]], 1.5, {}), ("pane", [[10, 18], [13, 18], [13, 18.1], [10, 18.1]], 3, {})], {"name": "front", "x": 11.5, "y": 20})
+        self.assertEqual(self.tool("beside", things=["wall"])["in_no_photo"], ["wall"])
+        self.tool("beside", photo="front", without=["pane"])
+        r = self.tool("beside", things=["wall"])  # shown the same way
+        self.assertEqual((r["shows"], r["without"], r["in_no_photo"]), (["wall"], ["pane"], []))
+        self.assertEqual(self.tool("beside", alike=["wall"])["like_their_photo"], 1)
+        self.assertEqual(self.tool("beside", things=["wall"])["like_their_photo"], 1)
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_a_photo_that_shows_a_thing_whole_comes_before_a_closer_one_that_cuts_it(self):
+        self.lay([("wall", [[10, 8], [13, 8], [13, 9], [10, 9]], 4, {})], {"name": "close", "x": 11.5, "y": 11}, {"name": "whole", "x": 11.5, "y": 22})
+        self.assertEqual(self.tool("beside", things=["wall"])["photo"], "whole")
+
+    def test_what_holds_once_a_height_is_taken_off_is_told(self):
+        m, at = self.plan()
+        s = sitefile.load(self.file)
+        s["elements"][0]["height_m"] = 3
+        sitefile.save(self.file, s)
+        self.assertNotIn("told_by", self.tool("raise", things=[{"thing": "post", "height_m": 1}])["things"][0])
+        t, = self.tool("raise", things=[{"thing": "post", "remove": True}])["things"]
+        self.assertEqual((t["above_the_ground"][:10], t["told_by"]), ("top 3.00 m", "the plan"))
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_two_things_of_one_name_are_told_apart(self):

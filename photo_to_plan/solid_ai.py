@@ -1,11 +1,11 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
 import hashlib
-import itertools
 import json
 import math
 import os
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -44,7 +44,7 @@ TOOLS = {
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Its height is no longer known"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
 }
 
 
@@ -105,9 +105,10 @@ class _Best:
                 continue
             rise = (g + tall - eye.height) / far
             worth = math.hypot(3 * far * (1 + rise * rise) / eye.focal, rise * .1, S.loose[k]) + (0 if shows(eye.project(x, y, g)) else .05)
-            out.append((worth * (tall / up) ** 2 * (3 if self.leafy(k, x, y, g + up * .9) else 1), (x, y)))
+            # a top out of the photo cannot be clicked there: no other side is worth that (`photos` takes one up to four times worse)
+            out.append((worth * (4 * (tall / up) ** 2 if up < .9 * tall else 1) * (3 if self.leafy(k, x, y, g + up * .9) else 1), (x, y)))
         out.sort()
-        return (out[0][0] / (len(out) / len(places)), out[0][1]) if out else None
+        return (out[0][0] / (len(out) / len(places)) ** 2, out[0][1]) if out else None
 
     def photos(self, t, count=2, but=()):
         """The best ones, the second from another side when there is one."""
@@ -248,7 +249,8 @@ def _said(S, t):
     up = lambda k: f"{t[k + '_m'] - t['ground_m']:.2f} m +-{t['margins_m'].get(k, 0):.2f}"
     parts = [f"{k} {up(k)}" for k in ("low", "high", "under") if t.get(k + "_m") is not None and not (k == "high" and t["form"] in ("flat", "round"))]
     reads = [f"{r['what']} in {S.photos[r['photo']]['name'] if r['photo'] in S.photos else '?'}: {r['above'] if t.get('follows') else r['z'] - t['ground_m']:.2f}" for r in t["reads"] if "photo" in r and r.get("z") is not None]
-    return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"posts": "none drawn: say posts if one is seen at each corner"} if t["does"] == "covered" and not t["posts"] else {}), **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
+    told_by = list(dict.fromkeys(r["from"] for r in t["reads"] if "from" in r))
+    return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"told_by": ", ".join(told_by)} if told_by else {}), **({"posts": "none drawn: say posts if one is seen at each corner"} if t["does"] == "covered" and not t["posts"] else {}), **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
 
 
 TREE = "a tree: part crown, form round, with top, under and sides (its trunk then goes up to it); a mere post: top"
@@ -503,7 +505,8 @@ def _state(h):
     """What was seen beside a photo as it is now, and what none of the photos placed shows: two sets of identifiers."""
     prints, n = _prints(h), _laid(h)
     L = [(i, o) for i, o in _alike(h).items() if prints.get(i) == o["print"]]
-    return {i for i, o in L if not {"no_photo", "in"} & o.keys()}, {i for i, o in L if o.get("no_photo") == n}  # one more photo may show it
+    # one more photo may show it. `no_photo` is what 0.19 wrote without having looked in every photo: such a thing is to be checked
+    return {i for i, o in L if not {"unseen", "no_photo", "in"} & o.keys()}, {i for i, o in L if o.get("unseen") == n}
 
 
 def checked(h, zones):
@@ -523,8 +526,7 @@ def checked(h, zones):
 
 def _built(path, plan=""):
     S = solid.scene(path, plan=plan)
-    tall = {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
-    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), model.parts(S), tall  # what `model.glb` asks of a scene, which does not go from one process to another
+    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), model.parts(S)  # what `model.glb` asks of a scene, which does not go from one process to another
 
 
 def _key(path, plan):
@@ -532,7 +534,7 @@ def _key(path, plan):
 
 
 def built(h, plan=""):
-    """The 3D: what its file needs, its parts, and how tall each thing is. Some seconds after a change, then kept."""
+    """The 3D: what its file needs, and its parts. Some seconds after a change, then kept."""
     survey, key, of = Path(photos.folder(h.path_of_site), "heights.json"), _key(h.path_of_site, plan), solid.plans(h.path_of_site).get(plan)
     with h.making:
         if _made.get(key, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns, of and os.stat(of).st_mtime_ns)):
@@ -554,6 +556,30 @@ def known(h, i):
         raise ValueError("no such thing")
     alike, none = _state(h)
     return {**next((o["told"] for o in built(h)[1] if o["told"].get("id") == i), {}), "checked": "alike" if i in alike else "no_photo" if i in none else "left"}
+
+
+def _framed(P, g, ends):
+    """A thing, told by the corners of the box that holds what is drawn of it, in every photo where some of it may be, those that show it
+    whole and unhidden first, one of each side before the others: [(photo, the middle of the part that holds it, how wide that is)]."""
+    out = []
+    for c in P:
+        if not photos.laid(c) or c.get("view") == "above":
+            continue
+        eye, (W, H) = photos.eye(c), c["image"]
+        if all(eye._ahead(*p)[0] < .05 for p in ends):
+            continue
+        L = [eye.project(*p) for p in ends]
+        (x0, x1), (y0, y1) = ((0, W), (0, H)) if None in L else ((min(v), max(v)) for v in zip(*L))  # a part of it behind the lens: it may be anywhere
+        if x1 <= 0 or y1 <= 0 or x0 >= W or y0 >= H:
+            continue
+        x0, x1, y0, y1 = max(0, x0), min(W, x1), max(0, y0), min(H, y1)
+        whole = sum(bool(q) and 0 < q[0] < W and 0 < q[1] < H and not g.hides(c, *p) for p, q in zip(ends, L))
+        x, y = (sum(v) / len(v) for v in list(zip(*ends))[:2])
+        out.append((whole ** 2 * min(max(x1 - x0, y1 - y0), WIDE / 2), math.atan2(c["y"] - y, c["x"] - x) // (math.pi / 4),  # half of the picture is the photo: closer tells no more
+                    (c["name"], ((x0 + x1) / 2, (y0 + y1) / 2), max(1.2 * (x1 - x0), 1.2 * (y1 - y0) * W / H, W / 12))))
+    out.sort(key=lambda q: -q[0])
+    sides = [q[1] for q in out]
+    return [out[i][2] for i in sorted(range(len(out)), key=lambda i: (out[i][0] < out[0][0] / 4, sides[:i].count(sides[i]), i))]
 
 
 def _beside(h, b):
@@ -588,25 +614,23 @@ def _beside(h, b):
     if not asked and not b.get("photo") and not keep:
         asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
     if asked or b.get("photo"):
-        _, parts, tall = built(h, plan)
+        _, parts = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")} - left_out
-        paint = beside.painter(_key(h.path_of_site, plan), parts, h.workers, left_out)
 
-        def drawn(name, uv, w):
-            """The 3D from where a photo was taken, asked for."""
+        def drawn(name, uv, w, out):
+            """The 3D from where a photo was taken, asked for: without the things `out`."""
             c = ai._find(P, name, "photo")
             if not photos.laid(c) or c.get("view") == "above":
                 raise ValueError(f"{name} is not a placed photo taken from the ground")
             (u, v), (W, H) = uv, c["image"]
             w = max(40, min(W, w))
             box = max(0, min(W - w, u - w / 2)), max(0, min(H - w * H / W, v - w * H / W / 2)), w, w * H / W
-            return c, box, paint(c, box)
+            return c, box, out, beside.painter(_key(h.path_of_site, plan), parts, h.workers, set(out))(c, box)
 
-        def show(name, uv, w, of=None, got=None):
+        def show(c, box, without, wait, of=None):
             """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
-            c, box, wait = got or drawn(name, uv, w)
-            size, data, count = wait()
+            name, (size, data, count) = c["name"], wait()
             shows = [i for i, n in sorted(count.items(), key=lambda q: -q[1]) if n >= PLAIN and i in prints]
             if of and of not in shows:
                 return False
@@ -617,35 +641,36 @@ def _beside(h, b):
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
                 h.shown.update({i: prints[i] for i in shows})
-            for i in shows:  # told to be in no photo, for lack of one that frames it: this one shows it all the same
-                if "no_photo" in was.get(i, {}):
-                    keep.setdefault(i, {"in": [name, list(uv), w]})
+            for i in shows:  # told to be in no photo, for what hides it: without that, or closer, this one shows it all the same
+                if "unseen" in was.get(i, {}):
+                    keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows]}, _picture(both)])
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
-        enough, L = 3 if len(asked) < 3 else 2, []
+        enough, L, g = 3 if len(asked) < 3 else 2, [], _Best(s, solid.scene(h.path_of_site, plan=plan), h.workers).g if asked else None
         for e in asked:
             if e["id"] not in solid_there:
                 bare.append(e["name"])
                 continue
-            (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*outline(e["shape"])))
-            up = max(0, tall.get(e["id"], 0))
-            wide = 1.5 * max(x1 - x0, y1 - y0, 1.3 * up, .4)
-            sides = [(name, uv, wide * k) for k, _, uv, name in ai._sides(h, (x0 + x1) / 2, (y0 + y1) / 2, up / 2, math.dist((x0, y0), (x1, y1)) / 2)[:8]]
+            sides = [(*o, left_out) for o in _framed(P, g, [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[2]])]
             if (o := was.get(e["id"], {})).get("print") == prints.get(e["id"]) and "in" in o and any(c["name"] == o["in"][0] for c in P):
-                sides.append(o["in"])
-            L.append((e, sides, [drawn(*o) for o in sides[:enough]] if h.workers > 1 else []))  # drawn together, by all the processes there are
+                sides.insert(0, (*o["in"][:3], left_out.union(*o["in"][3:])))
+            L.append((e, sides, [drawn(*o) for o in sides[:enough]]))  # drawn together, by all the processes there are
+        late = time.monotonic() + 40
         for e, sides, got in L:
             n = 0
-            for o, had in itertools.zip_longest(sides, got):
-                n += show(*o, e["id"], had)
-                if n == enough:
-                    break
-            if not n and not left_out and not plan:
-                keep[e["id"]] = {"no_photo": _laid(h)}
+            for i in range(len(sides)):
+                if n == enough or i >= 8 and (n or e is not L[0][0] and time.monotonic() > late):
+                    break  # all of them are looked at before a thing is said to be in none: when that takes long, one thing for each call
+                if i == len(got):
+                    got += [drawn(*o) for o in sides[i:i + enough]]
+                n += show(*got[i], e["id"])
+            else:
+                if not n and not left_out and not plan and e["id"] not in done:  # what was found alike stays so
+                    keep[e["id"]] = {"unseen": _laid(h)}
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
-            show(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]))
+            show(*drawn(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]), left_out))
     if keep:
         with h.lock:
             kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}
