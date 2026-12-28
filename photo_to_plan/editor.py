@@ -129,7 +129,7 @@ def _when(t):
 class Handler(BaseHTTPRequestHandler):
     path_of_site = None
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
-    quiet = False  # the page asks for itself: not told to who follows
+    quiet = None  # a list when the page asks for itself: its looks, not told to who follows
     given = None  # the last pictures given to an AI
     acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
     files = None  # the only folder an AI that calls from elsewhere can read
@@ -152,7 +152,9 @@ class Handler(BaseHTTPRequestHandler):
         """A script or an AI looks at a part of an image, [left, top, width]: who follows on the page sees the same, and the
         AI has nothing to do for it. What the page itself asks is not told: its look has no number."""
         look = {"id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more}
-        if not self.quiet and self.headers.get("X-From") != "page":
+        if self.quiet is not None:
+            self.quiet.append(look)
+        elif self.headers.get("X-From") != "page":
             look["n"] = self.looks[-1]["n"] + 1 if self.looks else int(time.time())
             self.looks.append(look)
             del self.looks[:-LOOKS]
@@ -662,8 +664,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(404, {"errors": ["this picture is no longer kept"]})
         elif self.path.startswith("/api/see?"):  # the pictures an AI would get, asked by the page: ?tool=NAME&with=JSON
             try:
-                self.quiet, q = True, dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
-                self.reply(200, ai.shown(self, q.get("tool"), json.loads(q.get("with", "{}"))))
+                q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                r = ai.shown(self, q.get("tool"), json.loads(q.get("with", "{}")))
+                if q.get("tool") == "heights":  # as they are kept, for the page to change them
+                    r["kept"] = solid.load(self.path_of_site)
+                self.reply(200, r)
             except (ArithmeticError, AttributeError, LookupError, OSError, StopIteration, TypeError, ValueError) as e:
                 self.reply(400, {"errors": [ai._advised(e)]})
         elif m := re.fullmatch(r"/api/best/([\w.-]+)/(\d{1,3})(\?\d+)?", self.path):  # an image proposed, not taken yet
@@ -724,6 +729,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, self.long(self.placed, b))
             elif self.path == "/api/best":
                 self.reply(200, self.long(self.taken, b))
+            elif self.path == "/api/do":  # a tool of the AI, used by the person; asked nothing, it tells that this page may change things
+                self.reply(200, ai.shown(self, b["tool"], b.get("with", {}), ai.DOES) if b else {})
             elif self.path == "/api/sharper":
                 self.reply(200, {"sharper": self.sharper(b) if PILLOW else None})
             elif self.path == "/api/export":
