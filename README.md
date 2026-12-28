@@ -49,7 +49,7 @@ Then, always in this order; the page and the tools say which step is missing:
 
 1. **The lens.** Each photo is set right when it is added. When too few straight things settle its lens, show it one to three long ones. Do it before clicking: what is clicked in a bent photo is read wrong.
 2. **The place.** Name things that several photos show (a post, the corner of a slab), a *mark*, and click each in every photo that shows it. Give the sizes you know. Then adjust all the photos together, look at what it doubts, and accept the result.
-3. **The drawing.** Draw over the photos; what stands on a mark takes its place. An object of the catalogue (bench, barbecue, statue...) is drawn as what it is: `thing` on the page, `models` and `draw` for an AI. Export the plan as SVG, or read the site file: it is plain JSON.
+3. **The drawing.** Draw over the photos; what stands on a mark takes its place. An object (bench, barbecue, statue...) that an AI has modelled from the photos is drawn as what it is: `thing` on the page, `models` and `draw` for an AI. Export the plan as SVG, or read the site file: it is plain JSON.
 4. **The heights**, for the plan in 3D: an AI reads them with `heights` and `raise`; the page shows them on its last screen. `photo-to-plan glb my-place.json plan.glb` writes the 3D for another program.
 5. **Walking and cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`): the best image of each is then looked for first, with nobody on it and as little in front as can be. One whose image is placed like a photo takes its position, direction, height and focal length from it, with how far each may be off.
 
