@@ -160,6 +160,11 @@ class ThingsTest(unittest.TestCase):
         self.assertTrue(re.fullmatch("#[0-9a-f]{6}", q["edge"]))
         json.dumps(things.views(S.site))
 
+    def test_a_ribbon_has_no_line_around_it_and_a_box_does(self):
+        lines = lambda p: model.edges([(k, f) for k, _, f in things.built({"parts": [p]})])
+        self.assertEqual(lines({"bar": [[0, 0, 0], [0, .1, .3], [0, .3, .4]], "r": .02, "sides": 2}), [])
+        self.assertEqual(len(lines({"box": [1, 1, 1]})), 12)
+
 
 if __name__ == "__main__":
     unittest.main()
