@@ -442,6 +442,15 @@ class OtherDataTest(unittest.TestCase):
         self.assertLess(known, .25)  # a click is worth 0.2 m that far away
         self.assertGreater(flat, 3 * known)
 
+    def test_a_survey_that_smooths_a_step_does_no_worse_than_none(self):
+        step = lambda x, y: .8 * (y > 14.5) + .8 * (x > 15)  # a terrace a metre and a half from the cabin, a wall a metre from it
+        P, marks, ties = ground(slope=step)
+        o = {"place": [5000, 7000], "plan": [0, 0]}
+        smooth = lambda x, y: sum(step(x + a / 2, y + b / 2) for a in (-1, 0, 1) for b in (-1, 0, 1)) / 9
+        g = net.survey(self.grid(smooth, o), o, {"width_m": 26, "height_m": 26}, zero=100)
+        without, known = (sum(off(net.adjust(P, marks, ties, s, control=False, heights=h)).values()) for h, s in ((None, {"ground_level_m": .5}), (g, None)))
+        self.assertLess(known, without)
+
 
 class NextTest(unittest.TestCase):
     """What to do next, from a result that was accepted."""

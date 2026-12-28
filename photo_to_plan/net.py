@@ -158,7 +158,7 @@ class Net:
                 self._new(("outline", m["outline"]), [0, 0])
         for k in self.marks:
             self._new(("mark", k), at[k])
-        self.held = {k: list(at[k]) for k in self.marks}
+        self.held, self.rough = {k: list(at[k]) for k in self.marks}, {}
         seen = {}
         for c in pics:
             for k in {p["mark"] for p in c.get("marks", [])}:
@@ -284,7 +284,7 @@ class Net:
                 rows.append(((e + 180) % 360 - 180 if k == "yaw_deg" else e, f, j, margin))
             if "height_m" not in own:  # an upstairs window is far from it, and then this no longer holds
                 ground = height_at(s["heights"], x[i], x[i + 1]) if s.get("heights") else 0
-                rows.append((x[i + 2] - ground - s["photo_height_m"], 1, i + 2, s["photo_high_m" if c.get("high") else "photo_height_margin_m"]))
+                rows.append((x[i + 2] - ground - s["photo_height_m"], 1, i + 2, self._uneven(s["photo_high_m" if c.get("high") else "photo_height_margin_m"], x[i], x[i + 1])))
             if "roll_deg" not in own:
                 rows.append((x[i + 5], 1, i + 5, 5))
             if (o := self.where.get(("centre", c["id"]))) is not None:
@@ -312,6 +312,8 @@ class Net:
             foot = {}
             if high == 0 and "height_m" not in m and k in self.foot:
                 high, foot = x[self.foot[k]] - s["photo_height_m"], {self.foot[k]: -1 / w}
+            if "height_m" not in m and high is not None:
+                w = self._uneven(w, x[j], x[j + 1])
             rows.append(((x[j + 2] - (self.held[k][2] if high is None else high)) / w, {j + 2: 1 / w, **foot, **{j + a: -v / w for a, v in enumerate(lie) if v}}, None))
             rows.append(((x[j + 3] - self.held[k][3]) / 3, {j + 3: 1 / 3}, None))
         for (kind, k), o in self.where.items():
@@ -321,6 +323,17 @@ class Net:
         for n, t in enumerate(self.ties):
             rows += [(e, d, ("tie", n, None)) for e, d in self.tie(t, x)]
         return rows
+
+    def _uneven(self, w, x, y):
+        """The margin `w` of a height read in the survey, wider where the ground is not even: near a step or a wall, a survey
+        tells neither the top nor the foot."""
+        g = self.s.get("heights")
+        if not g:
+            return w
+        k = tuple(math.floor(v) for v in _cell(g, x, y))
+        if k not in self.rough:
+            self.rough[k] = uneven(g, *k)
+        return math.hypot(w, self.rough[k])
 
     def tie(self, t, x):
         row = [self.where.get(("mark", k)) for k in t["marks"]]
@@ -459,17 +472,17 @@ class Net:
             return sum(self._gap(*c, q) for c in L)
         if m.get("ground"):
             return cost(now), now
-        z, tries = m.get("height_m", 0), [now]
+        tries = [now]
         for n, (eye, p, _) in enumerate(L):
-            if not p.get("at") and not m.get("raised") and (g := eye.ground(*p["image"], z)) and g[2] < FAR:
-                tries.append([*g[:2], z, z + tall])
+            if not p.get("at") and not m.get("raised") and (g := stands(eye, p["image"], m, self.s)):
+                tries.append([*g, g[2] + tall])
             for e, q, _ in L[:n]:
                 flat = "side" in (p.get("at"), q.get("at"))
                 if e is eye or not all(isinstance(o, Camera) for o in (e, eye)) or not flat and p.get("at") != q.get("at"):
                     continue
                 if c := _crossed([(eye, p["image"]), (e, q["image"])], flat):
                     foot, top = (sorted(_rise(o, r["image"], c) for o, r, _ in L if isinstance(o, Camera) and r.get("at") == how) for how in (None, "top"))
-                    h = foot[len(foot) // 2] if foot else top[len(top) // 2] - tall if top else z
+                    h = foot[len(foot) // 2] if foot else top[len(top) // 2] - tall if top else m.get("height_m", height_at(self.s.get("heights"), *c[:2]))
                     tries.append([*c[:2], h, top[len(top) // 2] if top else h + tall])
         return min(((cost(q), q) for q in tries), key=lambda t: t[0])
 
@@ -630,7 +643,7 @@ def start(pics, marks, ties, s):
                 m = by[p["mark"]]
                 if m["id"] in at or p.get("at") or m.get("raised") and "height_m" not in m:
                     continue
-                if (g := eye.ground(*p["image"], m.get("height_m", 0))) and g[2] < FAR:
+                if g := stands(eye, p["image"], m, s):
                     put(m, *g[:2])
         for m in marks:
             for how in (None, "top", "side"):  # a corner of a roof, or a post whose foot is hidden: two photos are needed
@@ -785,8 +798,8 @@ def _joined(n, c, every, ties, s):
             d = photos.place({k: v for k, v in d.items() if k not in photos.FOUND}, P, s)
             tall, eye = _tall(every, ties), photos.eye(d)
             for p in d["marks"]:  # what it alone shows
-                if p["mark"] not in at and not p.get("at") and (g := eye.ground(*p["image"])) and g[2] < FAR:
-                    at[p["mark"]] = [*g[:2], 0, tall[p["mark"]]]
+                if p["mark"] not in at and not p.get("at") and (g := stands(eye, p["image"], {}, s)):
+                    at[p["mark"]] = [*g, g[2] + tall[p["mark"]]]
             m, more = _mended(Net([*n.pictures(), d], every, ties, at, s, n.wrong).run(), every, ties, s)
             m.spread()
         except ValueError:
@@ -1291,6 +1304,26 @@ def height_at(g, x, y):
     i, j = int(u), int(v)
     u, v = u - i, v - j
     return (R[j][i] * (1 - u) + R[j][i + 1] * u) * (1 - v) + (R[j + 1][i] * (1 - u) + R[j + 1][i + 1] * u) * v - g["zero"]
+
+
+def uneven(g, i, j):
+    """How far off the survey may be in a cell, in metres: three times what the heights around it are from one slope. Across a
+    step this comes to a little more than half of it, which is what a survey that smooths it is wrong by."""
+    R = g["rows"]
+    near = [(u, v, R[max(0, min(j + v, len(R) - 1))][max(0, min(i + u, len(R[0]) - 1))]) for u in (-1, 0, 1, 2) for v in (-1, 0, 1, 2)]
+    mean = sum(h for *_, h in near) / 16
+    a, b = (sum((n[k] - .5) * n[2] for n in near) / 20 for k in (0, 1))  # 20: the sum of the squares of -1.5, -.5, .5 and 1.5, four times
+    return 3 * math.sqrt(sum((h - mean - a * (u - .5) - b * (v - .5)) ** 2 for u, v, h in near) / 16)
+
+
+def stands(eye, uv, m, s):
+    """Where on the ground a mark clicked in a photo stands: [x, y, height], or None when it is too far or in the sky."""
+    z = m.get("height_m", 0)
+    for _ in range(8 if s.get("heights") and "height_m" not in m else 1):  # the ground is as high as where the sight meets it
+        if not (g := eye.ground(*uv, z)) or g[2] >= FAR:
+            return None
+        q, z = [*g[:2], z], height_at(s.get("heights"), *g[:2])
+    return q
 
 
 def heights(site_path):
