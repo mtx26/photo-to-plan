@@ -852,7 +852,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Remote(Handler):
     """The tools of an AI for a caller on another machine: a token, one folder of files, and no page."""
-    tokens, within, timeout = (), 60, 60  # an answer is given within this many seconds: what stands between often cuts a longer one
+    tokens, within, timeout = (), 50, 60  # an answer is given within this many seconds: what stands between often cuts at 60
     jobs, pool, at_once = None, None, 4  # calculations a caller can have running
 
     def local(self):
@@ -912,7 +912,7 @@ def server(path, port=8377, frigate=None, workers=1):
     return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "making": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
-def remote(local, host, port, tokens, files, within=60, cameras=False):
+def remote(local, host, port, tokens, files, within=50, cameras=False):
     """Beside the editor `local`, the same work given to an AI elsewhere. It gets no image of the linked cameras unless `cameras`."""
     if not tokens or not all(len(t) >= 20 for t in tokens):
         raise ValueError("a token of 20 characters or more is needed for each caller")
