@@ -106,6 +106,11 @@ class HeightTest(unittest.TestCase):
         self.assertIn("its photos agree", scene(2).things[0]["why"])  # two may agree by luck
         self.assertEqual({t["state"] for t in scene(12).things}, {"done"})
 
+    def test_leaves_whose_width_nobody_clicked_are_doubtful(self):
+        e = thing([[9.9, 9.9], [10.1, 9.9], [10.1, 10.1], [9.9, 10.1]], "go_around", "wood")
+        t = told([(w, k, 10, 10, z) for k in ("south", "west") for w, z in (("top", 5), ("under", 2))], "round", e, part="crown").things[-1]
+        self.assertIn("give its sides", t["why"])
+
     def test_a_top_taken_for_a_foot_does_not_lift_the_ground(self):
         P = [[x, y, 0] for x in range(5) for y in range(5)]
         self.assertAlmostEqual(solid.ground([*P, [2.2, 2.2, 2.1]])(2.2, 2.2), 0)
@@ -206,6 +211,17 @@ class ToolsTest(unittest.TestCase):
         s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [thing(), crate]}
         S = solid.Scene(s, [{**eye("south"), "marks": []}], marks(), [])
         self.assertEqual([k for k, _ in ai.solid_ai._Best(s, S).photos(S.things[0])], ["south"])
+
+    def test_a_click_added_leaves_what_the_marks_told(self):
+        m, at = self.plan()
+        k, q = next(iter(at.items()))
+        s = sitefile.load(self.file)
+        s["elements"][0]["shape"] = {"form": "ellipse", "x": m["x"], "y": m["y"], "length_m": .3, "width_m": .3, "angle_deg": 0}
+        sitefile.save(self.file, s)
+        self.tool("known", sizes=[{"kind": "tall", "marks": [m["name"]], "metres": 1.2}])
+        self.assertEqual(len(solid.scene(self.file).things[0]["reads"]), 1)
+        self.tool("raise", things=[{"thing": "post", "add": True, "clicks": [{"what": "top", "photo": k, "image": q}]}])
+        self.assertEqual([("metres" in r, "photo" in r) for r in solid.load(self.file)[0]["reads"]], [(True, False), (False, True)])
 
     def test_the_page_gets_the_model_and_sees_that_heights_changed(self):
         self.plan()

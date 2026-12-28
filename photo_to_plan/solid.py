@@ -277,6 +277,10 @@ class Scene:
         off = max(abs(r[key] - z) for r in R)
         return z, max(1 / math.sqrt(sum(W)), off, min([self.set["mark_height_margin_m"], *(r["margin_m"] for r in R)])), max(R, key=lambda r: abs(r[key] - z)) if len(R) > 1 else None
 
+    def of_marks(self, e):
+        """The same, as clicks to keep."""
+        return [{k: v for k, v in r.items() if k != "from"} for r in self._of_marks(e, outline(e["shape"]))]
+
     def _of_marks(self, e, P):
         """What the marks of a thing already tell of its top: a known height, or their top clicked in photos."""
         out, ids = [], {m["id"]: m for m in self.marks if "x" in m and not m.get("raised")}
@@ -484,9 +488,9 @@ class Scene:
                 seen.setdefault({"top": "low"}.get(r["what"], r["what"]), set()).add(r["photo"])
         single = [k for k, L in seen.items() if len(L) < 2]
         wide = max(M.values(), default=0)
-        why = f"{' and '.join(need)} not read yet" if need else t.get("unsure") or (
+        why = f"{' and '.join(need)} not read yet" if need else t.get("unsure") or ("how wide it is was clicked in no photo: give its sides" if t["form"] == "round" and t["part"] and not any(r["what"] == "sides" for r in t["reads"]) else None) or (
             f"its readings disagree: {worst['what']} in {self.photos[worst['photo']]['name']} is the farthest from the others" + (". Keep them all if its top looks level (rows of bricks, windows): the ground slopes there more than the marks tell, and the middle is the best there is. Only if one photo shows one side of the top lower is it a lean" if t["form"] == "flat" and t["does"] in ("enclosed", "covered") else "") if worst and "photo" in worst and wide > s and self._apart(t, worst["what"]) > s else f"good to {wide:.2f} m only: " + ("its photos agree, but the marks place them no better than that" if any(self.loose.get(r.get("photo"), 0) > s for r in t["reads"]) else "a closer photo is needed") if wide > s else
-            f"{' and '.join(single)} read in one photo only: nothing checks it" + (". Each wing has its own ridge: click it in two photos" if single == ["high"] and t["part"] else "") if single else None)
+            f"{' and '.join('top' if k == 'low' and t['form'] in ('flat', 'round') else k for k in single)} read in one photo only: nothing checks it" + (". Each wing has its own ridge: click it in two photos" if single == ["high"] and t["part"] else "") if single else None)
         return {**t, "state": "missing" if t.get("low_m") is None or t.get("high_m") is None else "doubtful" if why else "done", **({"why": why} if why else {})}
 
     # its faces, for the drawing

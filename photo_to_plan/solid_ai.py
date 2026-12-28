@@ -325,8 +325,8 @@ def _raise(h, b):
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
             if not reads and not q.get("flat") and not (old and {"ridge", "form"} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
-            if q.get("add") and old:
-                reads = old.get("reads", []) + reads
+            if q.get("add"):  # what its marks already told counts as read
+                reads = (old.get("reads", []) if old else [] if part else _scene(h, []).of_marks(e)) + reads
             had, sloping = (old or {}).get("form"), bool({"low", "high"} & {r["what"] for r in reads})
             form = q.get("form") or (had if had and (not reads or sloping == (had not in ("flat", "round"))) else "round" if part == "crown" else "flat")
             if sloping and form == "flat":
@@ -339,12 +339,15 @@ def _raise(h, b):
             raise ValueError("; ".join(e))
         S = _scene(h, kept)  # first: what cannot be worked out is not kept
         solid.save(h.path_of_site, kept)
-    best, pictures, out = _Best(s, S), [], []
+    best, pictures, out, bare = _Best(s, S), [], [], []
     for i in dict.fromkeys(k for k, _ in told):
         same = [t for t in S.things if t["id"] == i]
         used = list(dict.fromkeys(r["photo"] for t in same for r in t["reads"] if "photo" in r))
         out += [_said(S, t) for t in same]
-        if Image is None or len(pictures) >= 10 or not any(S.faces(t) for t in same):
+        if Image is None or not any(S.faces(t) for t in same):
+            continue
+        if len(pictures) >= 10:
+            bare.append(same[0]["name"])
             continue
         tall = max(best.tall(t) for t in same)
         look = [(k, (best.seen(same[0], k) or (0, same[0]["points"][0]))[1]) for k in used[:2]]
@@ -352,4 +355,4 @@ def _raise(h, b):
         if look:
             pictures.append(_tiles(h, S, [(same, k, at, tall) for k, at in look])[1])
     left = _todo(S)
-    return [{"things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), "then": "compare the pink lines with the photos, the last one of each picture was not clicked in; then heights shows what is left"}, *pictures]
+    return [{"things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), **({"not_pictured": bare} if bare else {}), "then": "compare the pink lines with the photos, the last one of each picture was not clicked in; then heights shows what is left"}, *pictures]
