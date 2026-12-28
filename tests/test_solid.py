@@ -117,6 +117,11 @@ class HeightTest(unittest.TestCase):
         e = thing([[9.9, 9.9], [10.1, 9.9], [10.1, 10.1], [9.9, 10.1]], "go_around", "wood")
         t = told([(w, k, 10, 10, z) for k in ("south", "west") for w, z in (("top", 5), ("under", 2))], "round", e, part="crown").things[-1]
         self.assertIn("give its sides", t["why"])
+        S = told([(w, k, 10, 10, z) for k in ("south", "west") for w, z in (("top", 5), ("under", 2))], "round", e, part="crown")
+        S.kept[0]["reads"].append({"what": "sides", "photo": "south", "image": [seen("south", x, 10, 3) for x in (8.5, 11.5)]})
+        t = S._thing(e)[-1]
+        self.assertNotIn("sides", t.get("why", ""))
+        self.assertAlmostEqual(max(p[0] for p in t["points"]) - min(p[0] for p in t["points"]), 3, delta=.1)
 
     def test_a_top_taken_for_a_foot_does_not_lift_the_ground(self):
         P = [[x, y, 0] for x in range(5) for y in range(5)]
