@@ -11,7 +11,7 @@ from pathlib import Path
 from photo_to_plan import ai, editor, net, photos
 from photo_to_plan.camera import Camera, bent
 from tests import test_editor, test_lens
-from tests.test_net import FROM, POSTS, TRUE, ground
+from tests.test_net import FROM, POSTS, TRUE, adjusted, ground
 
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageStat
@@ -102,7 +102,6 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[dict(name="fence", does="line", points=[{"mark": "p1"}, {"mark": "p3"}])])
         self.assertEqual(len(json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]), 1)
 
-    @unittest.skipUnless(Image, "pictures need Pillow")
     def test_what_many_unsure_marks_hang_on_is_told_first(self):
         kept = {"marks": [{"id": k, "name": k.upper()} for k in ("a", "b", "c", "d", "e")], "ties": [{"kind": "apart", "marks": ["a", "b"], "metres": 2}]}
         net.save(self.file, kept)
@@ -115,6 +114,7 @@ class AiTest(unittest.TestCase):
         self.assertEqual(r["hang_on"][0]["size"], {"kind": "apart", "marks": ["A", "B"], "metres": 2})
         self.assertEqual(ai._hang(h, []), {})
 
+    @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_picture_shows_the_exact_pixel(self):
         im = Image.new("RGB", (3000, 2000))
         im.paste((255, 255, 255), (1501, 901, 1503, 903))  # its middle is 1502, 902
@@ -268,10 +268,12 @@ class AiTest(unittest.TestCase):
         photos.save(self.file, P)
         site = json.loads(self.call("GET", "/api/site")[1])["site"]
         self.call("PUT", "/api/site", {**site, "settings": {"aside_margins": 1000}})  # one that would be put aside, let in
-        r = self.tool("adjust")
+        with unittest.mock.patch.object(net, "adjust", adjusted):  # asked twice, worked out once
+            r = self.tool("adjust")
         self.assertEqual((r["kept"], r["photo"], {q["clicked_as"]: q["is"] for q in r["looks_like"]}), (False, "north", {v: k for k, v in wrong.items()}))
         self.assertEqual(photos.load(self.file), P)
-        self.assertIn("odd", self.tool("adjust", anyway=True))
+        with unittest.mock.patch.object(net, "adjust", adjusted):
+            self.assertIn("odd", self.tool("adjust", anyway=True))
         self.assertTrue(photos.laid(photos.load(self.file)[2]))
         self.call("PUT", "/api/site", site)
         photos.save(self.file, P)
@@ -494,10 +496,6 @@ class AiTest(unittest.TestCase):
         self.assertEqual(self.call("PUT", "/api/marks", mine, {"If-Match": version})[0], 200)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RemoteTest(unittest.TestCase):
     """The tools given to an AI on another machine."""
     setUp, call = test_editor.EditorTest.setUp, test_editor.EditorTest.call
@@ -563,3 +561,7 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual(len(self.srv.RequestHandlerClass.jobs), 4)
             free.set()
             self.assertEqual(json.loads(self.tool("measure", a={}, b={})[1]), {"metres": 3})
+
+
+if __name__ == "__main__":
+    unittest.main()
