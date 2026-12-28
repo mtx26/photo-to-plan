@@ -58,6 +58,36 @@ class ThingsTest(unittest.TestCase):
                     self.assertEqual(F, standing(name, shape)[1])
                     self.assertLessEqual(sum(len(q["triangles"]) for o in model.parts(S) for q in o.get("painted", [])), things.MOST)
 
+    def test_a_thing_read_as_round_is_drawn_by_its_model_too(self):
+        e = {"id": "t", "name": "t", "does": "closed", "look": "stone", "thing": "rock_flat", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": .4, "width_m": .3, "angle_deg": 0}}
+        F = [dressed(S, S.things[0]) for form in ("flat", "round") for S in [solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e]}, [], [], [{"id": "t", "form": form, "reads": [{"what": "top", "metres": .2}]}])]]
+        self.assertEqual(*F)
+        self.assertIn("#686c69", {look for *_, look in F[0]})
+
+    def test_what_is_round_is_of_its_own_material_and_nothing_grows_over_a_model(self):
+        e = {"id": "t", "name": "t", "does": "go_around", "look": "stone", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0}}
+        scene = lambda form, **more: solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**e, **more}]}, [], [], [{"id": "t", "form": form, "reads": [{"what": "top", "metres": .5}]}])
+        S = scene("round")
+        self.assertEqual({look for *_, look in dressed(S, S.things[0])}, {"stone"})
+        triangles = lambda S: sum(len(q["triangles"]) for o in model.parts(S) for q in o.get("painted", []))
+        S = scene("flat", thing="rock_flat")
+        self.assertEqual(triangles(S), things.count(MODELS["rock_flat"]))
+
+    def test_a_trunk_leans_to_its_crown_and_ivy_hides_it(self):
+        crown = {"form": "ellipse", "x": 10, "y": 8, "length_m": 4, "width_m": 4, "angle_deg": 0}
+        e = {"id": "t", "name": "t", "does": "closed", "look": "leaves", "crown": crown, "shape": {**crown, "x": 9, "length_m": .4, "width_m": .4}}
+        kept = [{"id": "t", "part": "crown", "form": "round", "shape": crown, "reads": [{"what": "top", "metres": 7}, {"what": "under", "metres": 3}]}]
+        wide = {}
+        for thing in ("fruit_tree", "ivy_tree"):
+            S = solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**e, "thing": thing}]}, [], [], kept)
+            F = [f for _, f, _ in dressed(S, next(t for t in S.things if not t["part"]))]
+            foot, head = ([p for f in F for p in f if (p[2] < .01) == low] for low in (True, False))
+            self.assertAlmostEqual(sum(p[0] for p in foot) / len(foot), 9, delta=.1)
+            self.assertAlmostEqual(sum(p[0] for p in head) / len(head), 10, delta=.1)
+            self.assertGreater(min(p[2] for p in head), 3)  # hidden in the leaves
+            wide[thing] = max(p[0] for p in foot) - min(p[0] for p in foot)
+        self.assertGreater(wide["ivy_tree"], 1.2 * wide["fruit_tree"])
+
     def test_the_outside_of_every_shape_is_outside(self):
         for p in ({"box": [1, 2, 3], "top": [.5, .5]}, {"ball": [1, 1, 1]}, {"lathe": [[.5, 0], [.2, 1]]}, {"bar": [[0, 0, 0], [0, .3, 1], [1, 1, 1]], "r": .1}, {"plate": [[0, 0], [0, 1], [1, 0]]}):
             for more in ({}, {"mirror": "x"}, {"mirror": "xy", "turn": [20, 30, 40], "repeat": {"n": 2, "step": [9, 0, 0], "turn": 20}}):
