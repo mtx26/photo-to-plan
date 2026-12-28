@@ -724,6 +724,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, self.long(self.placed, b))
             elif self.path == "/api/best":
                 self.reply(200, self.long(self.taken, b))
+            elif self.path == "/api/edit":  # may this page change anything? A proxy that lets nothing be written refuses it
+                self.reply(200, {})
             elif self.path == "/api/sharper":
                 self.reply(200, {"sharper": self.sharper(b) if PILLOW else None})
             elif self.path == "/api/export":

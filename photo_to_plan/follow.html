@@ -33,8 +33,6 @@ const snap = v => Math.round(v * 20) / 20, pts = P => P.map(p => p.join(",")).jo
 let site = null, view = null;
 /* DRAWING */
 
-const q = s => say(`“${s}”`, `«\u00a0${s}\u00a0»`), many = (n, en, fr) => `${n} ${FR ? fr.replace(/\((\w+)\)/g, n > 1 ? "$1" : "") : en.replace(/\((\w+)\)/g, n === 1 ? "" : "$1")}`;
-const list = (L, n = L.length, most = 3) => L.slice(0, most).map(o => o.name ?? o).map(q).join(", ") + (n > most ? say(` and ${n - most} more`, ` et ${n - most} autre${n - most > 1 ? "s" : ""}`) : "");
 const cm = m => m >= 1 ? `${m.toFixed(1).replace(".", FR ? "," : ".")} m` : `${Math.round(m * 100)} cm`, lasted = s => s < 60 ? `${Math.max(0, Math.round(s))} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`;
 const KIND = { apart: ["distance", "distance"], tall: ["height", "hauteur"], level: ["as high as each other", "à la même hauteur"], line: ["in line", "alignés"], square: ["right angle", "angle droit"], camera: ["place of a camera", "place d'une caméra"] };
 const known = o => `${KIND[o.kind]?.[+FR] ?? o.kind} ${o.marks.slice(0, 4).join(" – ")}${o.marks.length > 4 ? "…" : ""}${o.metres != null ? ` = ${String(o.metres).replace(".", FR ? "," : ".")} m` : ""}`;
@@ -58,28 +56,11 @@ const FACT = { // each says what the files show, no more
   drawn: f => [many(f.n, "thing(s) drawn", "élément(s) dessiné(s)"), list(f.what, f.n)], drawn_again: f => [many(f.n, "drawing(s) changed", "dessin(s) modifié(s)"), list(f.what, f.n)], erased: f => [many(f.n, "drawing(s) erased", "dessin(s) effacé(s)"), list(f.what, f.n)],
   camera_placed: f => [many(f.n, "fixed camera(s) placed", "caméra(s) fixe(s) placée(s)"), list(f.what, f.n)],
 };
-const TOOL = { status: ["Takes stock", "Fait le point"], base: ["Lays the official ground", "Pose le fond officiel"], add_photos: ["Adds photos", "Ajoute des photos"], look: ["Looks at photos", "Regarde des photos"], lens: ["Straightens a photo", "Redresse une photo"], click: ["Clicks marks", "Clique des repères"], compare: ["Compares a mark between photos", "Compare un repère entre les photos"], known: ["Gives what is known", "Indique ce qui est connu"],
-  adjust: ["Works out all the places", "Recalcule toutes les places"], next: ["Looks for what to do next", "Cherche quoi faire ensuite"], measure: ["Measures", "Mesure une distance"], draw: ["Draws", "Dessine"], camera: ["Places a fixed camera", "Place une caméra fixe"], camera_image: ["Looks for the image of a camera", "Cherche l'image d'une caméra"], above: ["Looks from right above", "Regarde vu du dessus"], export: ["Gives the plan", "Donne le plan"], erase: ["Takes something off, or goes back", "Retire quelque chose, ou revient en arrière"], heights: ["Reads heights in the photos", "Lit des hauteurs dans les photos"], raise: ["Gives heights to the 3D", "Donne des hauteurs à la 3D"] };
-const tool = k => TOOL[k]?.[+FR] ?? k;
-function act(e) { // a tool: only what the photos and the plan do not already show
-  const why = [], about = e.about?.length ? `${say(":", " :")} ${list(e.about, e.about.length, 2)}` : "", b = c => c.metres != null ? say(`${c.marks.join(" – ")}: ${c.metres} m told, ${c.found_m} m found`, `${c.marks.join(" – ")} : ${String(c.metres).replace(".", ",")} m indiqués, ${String(c.found_m).replace(".", ",")} m trouvés`) : c.marks.join(" – ");
-  if (e.error) return [`${tool(e.tool)}${about}${say(": refused", " : refusé")}`, e.error, "bad"];
-  if (e.known_contradicted?.length) why.push(say("the photos contradict what was told: ", "les photos contredisent ce qui était indiqué : ") + e.known_contradicted.slice(0, 2).map(b).join(" ; "));
-  if (e.lens_looks) why.push(say(`the lens of ${q(e.lens_looks.photo)} is not of the kind told`, `l'objectif de ${q(e.lens_looks.photo)} n'est pas du type indiqué`));
-  if (e.known_moved?.length) why.push(say("the clicks move what is certain: ", "les clics déplacent ce qui est certain : ") + list(e.known_moved));
-  if (e.odd?.photo || e.kept === false && e.photo) why.push(say(`${q(e.odd?.photo || e.photo)} does not agree with the others`, `${q(e.odd?.photo || e.photo)} ne s'accorde pas avec les autres`));
-  if (e.put_aside?.length) why.push(say("put aside, they contradict the others: ", "mises de côté, elles contredisent les autres : ") + list(e.put_aside.map(o => o.photo)));
-  if (!e.tool) return [say(`Calculation done in ${lasted(e.took_s)}`, `Calcul terminé en ${lasted(e.took_s)}`), ""];
-  if (e.tries) return [say(`Tried ${e.tries} other choice${e.tries > 1 ? "s" : ""}, keeping none`, `${e.tries} hypothèse${e.tries > 1 ? "s" : ""} essayée${e.tries > 1 ? "s" : ""}, sans rien garder`), why.join(" ; ")];
-  if (e.kept === false) return [`${tool(e.tool)}${about}${say(": result not kept", " : résultat non gardé")}`, why.join(" ; "), "bad"];
-  if (e.tool === "adjust") return [say(`All places worked out in ${lasted(e.took_s)}`, `Toutes les places recalculées en ${lasted(e.took_s)}`), why.join(" ; ")];
-  return ["compare", "measure", "next", "above", "status", "export", "camera_image", "heights", "raise"].includes(e.tool) ? [tool(e.tool) + about, ""] : null;
-}
 function words(e) { // [what happened, details, bad]
   if (e.type === "look") { const o = (e.with || [e]).filter(l => l.type === "look").map(l => nameOf(l.photo, l)), L = [...new Set(o)]; return [L.length === 1 ? (e.close ? say("Looks closely at ", "Regarde de près ") : say("Looks at ", "Regarde ")) + q(L[0]) : say(`Looks at ${L.length} photos`, `Regarde ${L.length} photos`), L.length > 1 ? list(L.reverse(), L.length) : ""] }
   if (e.type === "start") return [say("The work as it was when the following began", "Le travail tel qu'il était au début du suivi"), many(e.counts.marks_placed, "mark(s) placed", "repère(s) placé(s)") + ", " + many(e.counts.drawn, "thing(s) drawn", "élément(s) dessiné(s)")];
-  if (e.type === "act") return act(e);
-  if (e.type === "given") return [`${tool(e.tool)}${e.about.length ? `${say(":", " :")} ${list(e.about, e.about.length, 2)}` : ""}`, say("what it was given to see", "ce qui lui a été montré")];
+  if (e.type === "act") return actSaid(e);
+  if (e.type === "given") return [`${toolSaid(e.tool)}${e.about.length ? `${say(":", " :")} ${list(e.about, e.about.length, 2)}` : ""}`, say("what it was given to see", "ce qui lui a été montré")];
   const F = e.facts.map(f => FACT[f.does]?.(f)).filter(Boolean); if (!F.length) return null;
   return [F[0][0], [F[0][1], ...F.slice(1, 5).map(f => f[0])].filter(Boolean).join(" · "), F.some(f => f[2]) && F[0][2]];
 }
@@ -201,7 +182,7 @@ function state() { // what goes on now, and since when
   if (!told) [k, s] = ["away", say("The following does not answer", "Le suivi ne répond pas")];
   else if (!told.live) s = say("A recording: choose a moment", "Un enregistrement : choisis un moment");
   else if (told.away_since) [k, s] = ["away", say(`The editor has not answered for ${lasted(now - told.away_since)}`, `L'éditeur ne répond plus depuis ${lasted(now - told.away_since)}`)];
-  else if (d && now - d.since > 2) [k, s] = ["busy", `${tool(d.tool)}${say(", for ", ", depuis ")}${lasted(now - d.since)}`];
+  else if (d && now - d.since > 2) [k, s] = ["busy", `${toolSaid(d.tool)}${say(", for ", ", depuis ")}${lasted(now - d.since)}`];
   else if (told.busy_since) [k, s] = ["busy", say(`Calculating for ${lasted(now - told.busy_since)}`, `Calcule depuis ${lasted(now - told.busy_since)}`)];
   else if (e && since < 20) [k, s] = ["now", say("At work", "Au travail")];
   else if (e) s = say(`Nothing new for ${lasted(since)}\nIt is thinking, or has finished`, `Rien depuis ${lasted(since)}\nElle réfléchit, ou a fini`);

@@ -206,8 +206,8 @@ class Follower(Recorder):
 def page():
     """The page, with the plan drawn as the editor draws it: the same lines of code, taken from its page."""
     own, his = Path(__file__).with_name("follow.html").read_text(encoding="utf-8"), PAGE.read_text(encoding="utf-8")
-    lines = [re.search(rf"^const {k} = .*$", his, re.M)[0] for k in ("LOOK", "RANK", "SAW")]
-    return own.replace("/* DRAWING */", "\n".join([*lines, *(re.search(rf"^function {k}\(.*?^}}$", his, re.M | re.S)[0] for k in ("corners", "planSvg", "marksSvg"))]), 1)
+    lines = [re.search(rf"^const {k} = .*$", his, re.M)[0] for k in ("LOOK", "RANK", "SAW", "q", "list", "TOOL", "toolSaid")]
+    return own.replace("/* DRAWING */", "\n".join([*lines, *(re.search(rf"^function {k}\(.*?^}}$", his, re.M | re.S)[0] for k in ("corners", "planSvg", "marksSvg", "actSaid"))]), 1)
 
 
 class Follow(Handler):
