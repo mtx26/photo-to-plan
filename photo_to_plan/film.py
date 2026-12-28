@@ -204,7 +204,7 @@ class Recording:
 
 # Put in the page before its own code: its clock, its caption, and the plan alone at the end. `filmTick` moves the clock on and
 # returns once everything it started is drawn, so that a slow machine makes the same film; the cookie tells the server the time.
-SCRIPT = """<style>header,aside,#follow{display:none!important}.dot{animation:none!important}
+SCRIPT = """<style>header,aside,#live button{display:none!important}.dot{animation:none!important}
 #film{position:absolute;left:10px;top:10px;padding:4px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-variant-numeric:tabular-nums}</style><script>
 { const film = FILM, began = Date.now(), real = performance.now.bind(performance), later = setTimeout.bind(window), frame = requestAnimationFrame.bind(window), ask = fetch.bind(window), Picture = Image, blob = HTMLCanvasElement.prototype.toBlob;
   const timers = new Map(), drawn = new WeakSet(); let now = 0, pending = 0, n = 0, frames = [], ended = false, last = "";
@@ -225,7 +225,7 @@ SCRIPT = """<style>header,aside,#follow{display:none!important}.dot{animation:no
   };
   let ready = null;
   window.filmTick = async ms => {
-    await (ready ||= settled()); // the page has read how the work began: a first step taken before would be missed
+    await (ready ||= settled().then(() => { hand = follow = true; document.body.classList.add("hand") })); // the whole screen, without the cards of who watches an AI; the page has read how the work began: a first step taken before would be missed
     now += ms; tell(); for (const [id, [t, f]] of [...timers]) if (t <= now) { timers.delete(id); f() }
     const F = frames; frames = []; for (const f of F) f(now); caption();
     if (!ended && now / 1000 >= film.end - film.close) { ended = true; scenes = []; $("watch").hidden = true; site.photos.forEach(p => p.hidden = true); setMode("plan"); whole() }

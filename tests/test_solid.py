@@ -464,6 +464,7 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(high(-3, 6), -1, delta=.01)
         self.assertAlmostEqual(high(10, 9), 0, delta=.01)
         self.assertTrue(solid.errors([{"id": "t", "flat": True, "deep_m": 0}]))
+        self.assertTrue(solid.errors([{"id": "t", "flat": True, "look": "invisible"}]))  # the 3D has no colour for it
 
     def test_what_lies_whole_on_deep_water_floats_on_it_and_what_goes_over_it_does_not(self):
         pond = {**thing([[2, 2], [12, 2], [12, 12], [2, 12]], "go_around", "water"), "id": "pond"}

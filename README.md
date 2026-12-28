@@ -63,7 +63,7 @@ The editor speaks the [Model Context Protocol](https://modelcontextprotocol.io) 
 claude mcp add --transport http photo-to-plan http://127.0.0.1:8377/mcp
 ```
 
-Give it your photos and what you know for certain, and keep the page open: it shows all the AI does as it does it, with nothing else on it: each photo before and after it is set right, what is looked at and clicked, the plan and the 3D as they change. On a computer, "Edit by hand" gives you the tools.
+Give it your photos and what you know for certain, and keep the page open: choose an AI to follow, and what it does fills the screen: each photo before and after it is set right, what is looked at and clicked beside the place it was taken from, the photo beside the 3D, the plan as it changes. Leave it with one button to look around by yourself. On a computer, "Edit by hand", under "More", gives you the tools.
 
 To follow the work without a hand on it, on a phone for example, `photo-to-plan follow my-place-work` serves a page to look at only, at `http://127.0.0.1:8379`: the very pictures the AI gets, what it clicks, places, corrects and gives up, live or gone back to. See [following the work](docs/design.md#following-the-work).
 
