@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import re
@@ -170,6 +171,27 @@ class FollowTest(unittest.TestCase):
         self.follower.step()
         kept = [p.read_bytes() for p in (self.follower.folder / "images").iterdir()]
         self.assertTrue({b"first", b"second"} <= set(kept))
+
+    def test_a_recording_of_someone_else_writes_nothing_into_the_page(self):
+        self.work()
+        log = os.path.join(self.out, "actions.jsonl")
+        with open(log, encoding="utf-8") as f:
+            good = f.read()
+        for bad in ({"type": "image", "href": "/api/photo/p1", "file": "../../secret"}, {"type": "look", "look": {"n": 1, "id": "p1", "href": "/api/photo/p1", "box": ["<b>", 0, 1]}}, {"type": "act", "act": {"t": "<b>", "tool": "look"}}):
+            with open(log, "w", encoding="utf-8") as f:
+                f.write(good + json.dumps({"t": 1, **bad}) + "\n")
+            with self.assertRaises(ValueError):
+                Follower(self.out, None)
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(good + json.dumps({"t": 1, "type": "act", "act": {"t": 2, "n": "<b>", "type": "<b>", "state": "<b>", "tool": "look"}}) + "\n")
+        e = Follower(self.out, None).events[-1]
+        self.assertEqual((e["n"], e["type"], e["tool"]), (3, "act", "look"))
+        name = next(e["state"] for e in Follower(self.out, None).events)
+        wrong = state(site={**SITE, "extent": {"width_m": "<b>", "height_m": 3}})
+        with open(os.path.join(self.out, "states", name), "wb") as f:
+            f.write(gzip.compress(json.dumps(wrong).encode()))
+        with self.assertRaises(ValueError):
+            Follower(self.out, None)
 
     def test_a_recording_must_hold_something(self):
         with self.assertRaises(ValueError):

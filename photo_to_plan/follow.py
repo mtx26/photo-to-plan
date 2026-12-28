@@ -17,7 +17,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from .editor import PAGE, PICTURES, Handler
-from .film import Recorder
+from .film import Recorder, action, checked, numbers
 
 MOVED_M = .02  # a mark that moves less has not moved
 MOST = 30  # things named in one fact; `n` says how many there are
@@ -119,7 +119,7 @@ class Follower(Recorder):
         log = self.folder / "actions.jsonl"
         for line in log.read_text(encoding="utf-8").splitlines(keepends=True) if log.exists() else ():
             if line.endswith("\n"):
-                self.heard(json.loads(line))
+                self.heard(action(line))
         self.last = max((e["look"] for e in self.events if e["type"] == "look"), default=0)
         self.acted = max((e["t"] for e in self.events if e["type"] == "act"), default=0)
 
@@ -129,7 +129,7 @@ class Follower(Recorder):
 
     @functools.lru_cache(8)
     def state(self, name):
-        return json.loads(gzip.decompress((self.folder / "states" / name).read_bytes()))
+        return checked(name, json.loads(gzip.decompress((self.folder / "states" / name).read_bytes())))
 
     def file(self, href, t):
         """The image as it was then."""
@@ -150,7 +150,9 @@ class Follower(Recorder):
                     return  # one started again reads the last looks again
                 self._add(e["t"], type="look", look=k["n"], photo=k["id"], href=k["href"], box=k["box"])
             elif e["type"] == "act":
-                self._add(e["act"]["t"], type="act", **{k: v for k, v in e["act"].items() if k != "t"})
+                if not numbers(e["act"]["t"]):
+                    raise ValueError(f"not a time: {e['act']['t']}")
+                self._add(e["act"]["t"], **{**e["act"], "type": "act"})
             elif e["type"] == "worked":
                 self._add(e["t"], type="act", took_s=e["took_s"])
             elif e["type"] == "state":
@@ -166,8 +168,8 @@ class Follower(Recorder):
                 elif F := facts(self.state(old), new):
                     self._add(e["t"], type="change", facts=F, counts=counts(new))
 
-    def _add(self, t, **k):
-        self.events.append({"n": len(self.events), "t": t, "state": self.state_now, **k})
+    def _add(self, t, /, **k):
+        self.events.append({**k, "n": len(self.events), "t": t, "state": self.state_now})
 
     def step(self):
         try:

@@ -108,6 +108,26 @@ def numbers(v):
     return all(map(numbers, v)) if isinstance(v, list) else isinstance(v, (int, float))
 
 
+def action(line):
+    """A line of a recording, which may come from someone else. The pages write it into themselves: nothing unknown gets in."""
+    e = json.loads(line)
+    if "file" in e and not re.fullmatch(r"\w[\w.-]*", e["file"]):
+        raise ValueError(f"not the name of a file of a recording: {e['file']}")
+    if e["type"] == "look":
+        look = e["look"] = {k: v for k, v in e["look"].items() if k in ("n", "id", "href", "box", "lines")}
+        if not look["href"].startswith("/api/") or not numbers([look["n"], look["box"], *(L["points"] for L in look.get("lines", []))]):
+            raise ValueError(f"not a look of a recording: {look}")
+    return e
+
+
+def checked(name, s):
+    """A state of a recording, refused when the editor would not have written it."""
+    P, kept = s["photos"]["photos"], {k: s["marks"].get(k, []) for k in ("marks", "ties")}
+    if e := sitefile.errors(s["site"]["site"]) or photos.errors(P) or net.errors(kept, P):
+        raise ValueError(f"{name}: " + "; ".join(e))
+    return s
+
+
 class Recording:
     """A recording, and when each of its actions is shown in a film of `seconds` played `speed` times faster than the page."""
 
@@ -118,13 +138,7 @@ class Recording:
         for line in (self.folder / "actions.jsonl").read_text(encoding="utf-8").splitlines(keepends=True):
             if not line.endswith("\n"):
                 break  # still being written
-            e = json.loads(line)
-            if "file" in e and not re.fullmatch(r"\w[\w.-]*", e["file"]):
-                raise ValueError(f"not the name of a file of a recording: {e['file']}")
-            if e["type"] == "look":  # the page writes it into itself
-                look = e["look"] = {k: v for k, v in e["look"].items() if k in ("n", "id", "href", "box", "lines")}
-                if not look["href"].startswith("/api/") or not numbers([look["n"], look["box"], *(L["points"] for L in look.get("lines", []))]):
-                    raise ValueError(f"not a look of a recording: {look}")
+            e = action(line)
             if e["type"] == "image":
                 self.images.setdefault(e["href"], []).append((e["t"], e["file"]))
             elif e["type"] == "state" or e["type"] == "look" and e["look"]["n"] not in seen:  # one started again reads the last looks again
@@ -156,11 +170,9 @@ class Recording:
         return json.loads(gzip.decompress((self.folder / "states" / name).read_bytes()))
 
     def read(self, name):
-        """What the page shows of a state. It writes a state into itself: nothing unknown gets in."""
-        s = self.state(name)
+        """What the page shows of a state."""
+        s = checked(name, self.state(name))
         site, P, kept = s["site"]["site"], s["photos"]["photos"], {k: s["marks"].get(k, []) for k in ("marks", "ties")}
-        if e := sitefile.errors(site) or photos.errors(P) or net.errors(kept, P):
-            raise ValueError(f"{name}: " + "; ".join(e))
         margins = [m["margin_m"] for m in kept["marks"] if "x" in m and m.get("margin_m") is not None]
         return {"clicks": {(c["id"], p["mark"], p.get("at"), *p["image"]) for c in P for p in c.get("marks", [])},
                 "shapes": {(e["id"], json.dumps(e["shape"])) for e in site["elements"]},
