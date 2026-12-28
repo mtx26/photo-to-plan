@@ -180,6 +180,27 @@ class ModelTest(unittest.TestCase):
         up = json.loads((b := model.glb(told([("top", "south", 7, 11, 2.5), ("top", "west", 7, 7, 2.5)])))[20:20 + struct.unpack("<I", b[12:16])[0]])
         self.assertAlmostEqual(up["accessors"][up["meshes"][1]["primitives"][0]["attributes"]["POSITION"]]["max"][1], 2.5, delta=.05)
 
+    def test_every_surface_says_what_it_is_made_of_and_the_page_knows_it(self):
+        page = (Path(model.__file__).parent / "editor.html").read_text(encoding="utf-8")
+        made = json.loads(page.split("const MADE = ")[1].split(";")[0])
+        self.assertEqual(set(model.LOOK) - {"invisible"} - set(made), set())
+        self.assertLess(len(made), 24)  # the shader tells each by its place
+        for look, names in (("leaves", {"paper", "leaves", "bark"}), ("mesh", {"paper", "mesh"})):
+            clicks = [(w, k, 10, 9, z) for w, z in (("top", 4), ("under", 1.5)) for k in ("south", "west")]
+            b = model.glb(told(clicks, "round" if look == "leaves" else "flat", thing(BOX, "closed", look)))
+            j = json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])
+            self.assertEqual({m["name"] for m in j["materials"]} - {"line"}, names)
+            self.assertTrue(names <= set(made))
+
+    def test_a_crown_is_never_wider_nor_taller_than_what_was_read(self):
+        clicks = [(w, k, 10, 9, z) for w, z in (("top", 4), ("under", 1.5)) for k in ("south", "west")]
+        S = told(clicks, "round", thing(BOX, "closed", "leaves"))
+        F, D = S.faces(S.things[0]), [f for _, f, k in shapes.dressed(S, S.things[0]) if k == "leaves"]
+        wide = lambda G: max(math.dist(p[:2], (10, 9)) for f in G for p in f)
+        self.assertLessEqual(wide(D), wide([f for _, f in F]) + 1e-6)
+        self.assertGreater(wide(D), .9 * wide([f for _, f in F]))
+        self.assertAlmostEqual(max(p[2] for f in D for p in f), S.things[0]["low_m"], places=6)
+
     def test_the_command_writes_it_for_any_plan_and_leaves_the_plan_alone(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d)

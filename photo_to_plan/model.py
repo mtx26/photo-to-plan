@@ -180,7 +180,7 @@ def parts(S):
     e = s["extent"]
     land = Land(S.ground, e["width_m"], e["height_m"], S.walls)
     W, H = e["width_m"], e["height_m"]
-    out = [{"name": "ground", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(0, 0), (W, 0), (W, H), (0, H), (0, 0)], .01), "told": {"does": "land"}}]
+    out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(0, 0), (W, 0), (W, H), (0, H), (0, 0)], .01), "told": {"does": "land"}}]
     up = {t["id"] for t in S.things if "lies" not in t and S.faces(t)}
     E = {q["id"]: q for q in s["elements"]}
     open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
@@ -189,14 +189,14 @@ def parts(S):
         P, (fill, edge) = [tuple(p) for p in outline(q["shape"])], LOOK[q["look"]]
         lift, line = .012 + .004 * min(n, 20), q["does"] == "line"
         lies = q["does"] == "ground" or any(t["id"] == q["id"] and "lies" in t for t in S.things)
-        out.append({"name": q["name"], "fill": fill, "edge": edge, "triangles": [] if line else land.laid(P, lift), "lines": land.line(P if line else [*P, P[0]], lift + .004, not lies), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
+        out.append({"name": q["name"], "look": q["look"], "fill": fill, "edge": edge, "triangles": [] if line else land.laid(P, lift), "lines": land.line(P if line else [*P, P[0]], lift + .004, not lies), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
     for t in S.things:
         if t["id"] not in up:
             continue
         F, painted = dressed(S, t), []
-        for look in dict.fromkeys(k for *_, k in F):
-            L = [(k, f) for k, f, l in F if l == look]
-            painted.append({"fill": LOOK[look][0], "edge": LOOK[look][1], "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+        for look, bark in dict.fromkeys((l, l == "wood" and k == "curve") for k, _, l in F):
+            L = [(k, f) for k, f, l in F if (l, l == "wood" and k == "curve") == (look, bark)]
+            painted.append({"look": "bark" if bark else look, "fill": LOOK[look][0], "edge": LOOK[look][1], "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
         out.append({"name": f"{t['name']} {t['part']}".strip(), "painted": painted, "told": told})
@@ -212,13 +212,13 @@ def glb(S):
     """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan."""
     data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
 
-    def material(colour, thin):
-        m = {"name": colour, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {})}
+    def material(colour, thin, name):
+        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {})}
         if m not in materials:
             materials.append(m)
         return materials.index(m)
 
-    def primitive(L, mode, colour, thin=1):
+    def primitive(L, mode, colour, thin=1, look="line"):
         known, index = {}, []
         for p in (p for one in L for p in one):
             index.append(known.setdefault((round(p[0], 3), round(p[2], 3), round(p[1], 3)), len(known)))
@@ -228,9 +228,9 @@ def glb(S):
             accessors.append({"bufferView": len(views) - 1, "componentType": 5126 if code == "f" else 5125, "count": len(known) if code == "f" else len(index), "type": kind})
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
-        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin)}
+        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look)}
     for o in parts(S):
-        P = [primitive(q[k], mode, q[c], q.get("thin", 1) if mode == 4 else 1) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
+        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"]) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})

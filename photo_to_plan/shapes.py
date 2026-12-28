@@ -133,8 +133,18 @@ def _tree(S, t, F, thing):
         r = sum(math.dist(p, c) for p in P) / len(P)
         ring = [[c[0] + r * math.cos(2 * math.pi * k / 12), c[1] + r * math.sin(2 * math.pi * k / 12), under] for k in range(12)]
         F = [("curve", [p, q, [*c, t["low_m"]]]) for p, q in zip(ring, ring[1:] + ring[:1])] + [("curve", ring)]
+    else:
+        F = [(k, [_leafy(c, p) for p in f]) for k, f in S._ball(t, under, 24, 12)]
     stem = _bar([*c, S.ground(*c)], [*c, under + .1 * (t["low_m"] - under)], .06) if not t["part"] and under - t["ground_m"] > .05 else []
     return [("curve", f, "leaves") for _, f in F] + [("curve", f, "wood") for f in stem]
+
+
+def _leafy(c, p):
+    """The side of a crown is uneven, and never wider than what was read."""
+    dx, dy = p[0] - c[0], p[1] - c[1]
+    a = math.atan2(dy, dx)
+    k = 1 - .05 * (1 + math.sin(5 * a + 2.1 * p[2]) * math.cos(1.7 * p[2] + a))
+    return [c[0] + dx * k, c[1] + dy * k, p[2]]
 
 
 def _panels(F, panels):
