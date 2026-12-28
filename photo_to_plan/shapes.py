@@ -6,6 +6,7 @@ from . import things
 from .walk import inside, near, outline
 
 THIN = {"mesh": .3, "glass": .5}  # seen through: how much of its colour stays, in tenths
+BARK = "#8a837a"  # of a trunk under its crown
 COVER = {"slate": "gravel_dark", "shingle": "gravel_dark", "glass": "glass", "sheet": "metal", "tarp": "tarp"}  # of a roof, in the colours of the plan
 RIM_M = {"go_around": .35, "closed": .08}  # what holds the water of a pond, of a pool
 HOOP_M = 1.2  # between two hoops: they are not counted in the photos
@@ -30,13 +31,13 @@ def _dressed(S, t):
     e = next(e for e in S.site["elements"] if e["id"] == t["id"])
     back = e["front_deg"] + 180 if "front_deg" in e else t["back_deg"]
     look, thing, roof = t["own_look"] or t["look"], e.get("thing"), e.get("roof", {})
-    crowned = any(o["id"] == t["id"] and o["form"] == "round" for o in S.things)
-    if F and t["form"] == "flat" and not t["part"] and t["under_m"] is None and not crowned and (model := things.of(S.site, thing)):
+    crowned = next((o for o in S.things if o["id"] == t["id"] and o["part"] and o["form"] == "round"), None)
+    if F and t["form"] in ("flat", "round") and not t["part"] and t["under_m"] is None and not crowned and (model := things.of(S.site, thing)):
         return things.stood(model, e["shape"], t["points"], t["ground_m"], t["low_m"], S.ground, look, None if back is None else back - 180)
     if F and (t["form"] == "round" or thing == "conifer" and not crowned):  # the height of a conifer is enough for its cone
-        return _tree(S, t, F, thing)
-    if look == "leaves" and crowned:
-        look = "wood"  # the trunk under its leaves
+        return _tree(S, t, F, thing, look)
+    if F and look == "leaves" and crowned and t["form"] == "flat":
+        return _trunk(S, t, crowned) + (_ivy(S, t, crowned) if thing == "ivy_tree" else [])
     if t["does"] == "enclosed" and not t["part"]:
         cover = t["cover"] or roof.get("cover")
         wall, top, patch = "glass" if t["glass"] or cover == "glass" else look, COVER.get(cover, look), "over" in roof and not S._over(t)
@@ -365,7 +366,7 @@ def _opening(S, t, o):
     return R + [("wall", f, "frame") for x, y, z, w in X for f in _bar(put(x, y, off), put(z, w, off), rim / 2)]
 
 
-def _tree(S, t, F, thing):
+def _tree(S, t, F, thing, look):
     """A crown that no trunk was drawn for stands on one; that of a conifer is a cone."""
     P, under = t["points"], t["under_m"] if t["under_m"] is not None else t["ground_m"]
     c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
@@ -374,11 +375,31 @@ def _tree(S, t, F, thing):
         ring = [[c[0] + r * math.cos(2 * math.pi * k / 12), c[1] + r * math.sin(2 * math.pi * k / 12), under] for k in range(12)]
         F = [("curve", [p, q, [*c, t["low_m"]]]) for p, q in zip(ring, ring[1:] + ring[:1])] + [("curve", ring)]
     elif t["own_look"] == "wood":  # its leaves are down
-        return [("curve", f, "wood") for f in _bare(c, P, under if t["part"] else t["ground_m"], t["low_m"])]
+        return [("curve", f, BARK) for f in _bare(c, P, under if t["part"] else t["ground_m"], t["low_m"])]
     else:
-        F = [(k, [_leafy(c, p) for p in f]) for k, f in S._ball(t, under, *((24, 12) if math.dist(P[0], c) > 1 else (12, 6)))]
+        F = [(k, [(_shaggy if thing == "ivy_tree" else _leafy)(c, p) for p in f]) for k, f in S._ball(t, under, *((24, 12) if math.dist(P[0], c) > 1 else (12, 6)))]
     stem = _bar([*c, S.ground(*c)], [*c, under + .1 * (t["low_m"] - under)], .06) if not t["part"] and under - t["ground_m"] > .05 else []
-    return [("curve", f, "leaves") for _, f in F] + [("curve", f, "wood") for f in stem]
+    skin = "leaves" if t["part"] or look == "wood" else look  # a ball of stone is of stone; wood is the trunk of a tree
+    return [("curve", f, skin) for _, f in F] + [("curve", f, "wood") for f in stem]
+
+
+def _stem(S, t, crown, low, high):
+    """The skin of a trunk, from its foot to under the middle of its crown, `low` and `high` times as wide as it is on the plan."""
+    foot, head = ([sum(p[k] for p in P) / len(P) for k in (0, 1)] for P in (t["points"], crown["points"]))
+    r, z = math.sqrt(_area(t["points"]) / math.pi), crown["under_m"] if crown["under_m"] is not None else t["low_m"]
+    up = z + .15 * (crown["low_m"] - z) if crown["low_m"] and crown["own_look"] != "wood" else z  # its head is hidden in the leaves
+    A, B = ([[c[0] + r * k * u * math.cos(a), c[1] + r * k * u * math.sin(a)] for i in range(9) for a in [2 * math.pi * i / 9] for u in [.88 + .12 * math.sin(5 * i)]] for c, k in ((foot, low), (head, high)))
+    A, B = [[*p, S.ground(*p)] for p in A], [[*p, max(up, t["ground_m"] + .1)] for p in B]
+    return [[A[i - 1], A[i], B[i], B[i - 1]] for i in range(9)] + [B]
+
+
+def _trunk(S, t, crown):
+    return [("curve", f, BARK) for f in _stem(S, t, crown, 1, .75)]
+
+
+def _ivy(S, t, crown):
+    """Ivy goes up a trunk and hides it."""
+    return [("curve", f, "leaves") for f in _stem(S, t, crown, 1.25, 1.9)]
 
 
 def _leafy(c, p):
@@ -386,6 +407,13 @@ def _leafy(c, p):
     dx, dy = p[0] - c[0], p[1] - c[1]
     a = math.atan2(dy, dx)
     k = 1 - .07 * (1 + math.sin(5 * a + 2.1 * p[2]) * math.cos(1.7 * p[2] + a)) - .05 * (1 + math.sin(11 * a - 3.7 * p[2]) * math.sin(4.3 * p[2] + 7 * a))
+    return [c[0] + dx * k, c[1] + dy * k, p[2]]
+
+
+def _shaggy(c, p):
+    """Ivy hangs in heaps: its side goes in and out more than that of a tree."""
+    dx, dy = p[0] - c[0], p[1] - c[1]
+    k = 1 - .1 * (1 + math.sin(3 * math.atan2(dy, dx) + 1.3 * p[2])) - .05 * (1 + math.cos(8 * math.atan2(dy, dx) - 2.9 * p[2]))
     return [c[0] + dx * k, c[1] + dy * k, p[2]]
 
 

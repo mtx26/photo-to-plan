@@ -6,6 +6,7 @@ import re
 import struct
 from pathlib import Path
 
+from . import things
 from .shapes import THIN, boulders, dressed, growing, hooped, normal, stones, within
 from .walk import inside, near, outline
 
@@ -194,7 +195,7 @@ def parts(S):
     top = lambda k: lambda x, y: next(t["low_m"] for t in S.things if t["id"] == k)  # what grows in a raised bed
     free = lambda x, y: not any(inside(P, x, y) for P in water)
     for q in s["elements"]:
-        F = [("curve", f, "stone") for f in boulders(known[q["id"]], land.at)] if q["look"] == "water" and q["does"] == "go_around" else growing(known[q["id"]], q["look"], land.at if q["id"] not in up or q["id"] in open_below else top(q["id"]), free) if q["does"] == "go_around" else []
+        F = [] if things.of(s, q.get("thing")) else [("curve", f, "stone") for f in boulders(known[q["id"]], land.at)] if q["look"] == "water" and q["does"] == "go_around" else growing(known[q["id"]], q["look"], land.at if q["id"] not in up or q["id"] in open_below else top(q["id"]), free) if q["does"] == "go_around" else []
         if F:
             grown[q["id"]] = {"id": q["id"], "name": q["name"], "part": "", "does": q["does"], "form": "flat", "state": "flat", "margins_m": {}, "ground_m": 0}, F
     for t, F in [*((t, dressed(S, t)) for t in S.things if t["id"] in up), *grown.values()]:

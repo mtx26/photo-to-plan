@@ -385,11 +385,11 @@ def usual(m):
 def alone(site, name):
     """A thing of the catalogue on a plan of its own, just larger than it, at its usual size, its front down the plan."""
     m = {**things.THINGS, **site.get("things", {})}[name]
-    (l, w, high), leafy = usual(m), name in ("conifer", "fruit_tree")
+    (l, w, high), leafy = usual(m), name in ("conifer", "fruit_tree", "ivy_tree")
     across = round(1.3 * max(l, w), 2)
     e = {"id": "t", "name": m.get("en", name), "does": "closed", "look": m.get("look", "leaves" if leafy else "wood"), "thing": name, "height_m": high, "front_deg": 90,
          "shape": {"form": "ellipse" if leafy else "rectangle", "x": across / 2, "y": across / 2, "length_m": l, "width_m": w, "angle_deg": 0}}
-    crown = [{"id": "t", "part": "crown", "form": "round", "shape": e["shape"], "reads": [{"what": "top", "metres": high}, {"what": "under", "metres": high / 3}]}] if name == "fruit_tree" else []
+    crown = [{"id": "t", "part": "crown", "form": "round", "shape": e["shape"], "reads": [{"what": "top", "metres": high}, {"what": "under", "metres": high / 3}]}] if name in ("fruit_tree", "ivy_tree") else []
     if crown:  # its outline is that of its trunk
         e.update(height_m=high / 3, crown=e["shape"], shape={**e["shape"], "length_m": .15, "width_m": .15})
     return solid.Scene({**sitefile.EMPTY, "extent": {"width_m": across, "height_m": across}, "elements": [e], "things": site.get("things", {})}, [], [], crown)

@@ -517,7 +517,7 @@ class ToolsTest(unittest.TestCase):
     def test_a_crown_without_leaves_is_branches_inside_what_was_read(self):
         S = told([], "round", {**thing(BOX, "closed", "leaves"), "shape": {"form": "ellipse", "x": 10, "y": 9, "length_m": 4, "width_m": 4, "angle_deg": 0}, "height_m": 6}, look="wood")
         F = shapes.dressed(S, S.things[0])
-        self.assertEqual({k for *_, k in F}, {"wood"})
+        self.assertEqual({k for *_, k in F}, {shapes.BARK})
         self.assertTrue(all(math.dist(p[:2], (10, 9)) < 2.1 and p[2] <= 6.001 for _, f, _ in F for p in f))
 
     def test_the_pane_of_a_door_is_in_front_of_it(self):
