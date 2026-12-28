@@ -23,7 +23,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, best, fixed, lens, model, net, photos, solid, things
+from . import ai, best, fixed, lens, model, net, photos, share, solid, things, trial
 from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
@@ -79,14 +79,18 @@ def check(site):
             "passages": [{k: p[k] for k in ("id", "x", "y", "angle_deg", "joins", "seen_by")} for p in g.passages], "sees": g.sees}
 
 
-@functools.lru_cache(maxsize=2)
-def _checked(site):
+def _check(site):
     return check(json.loads(site))
 
 
-def checked(site):
+@functools.lru_cache(maxsize=2)
+def _checked(site, workers):
+    return share.run(workers, _check, site)
+
+
+def checked(site, workers=1):
     """`check`, worked out again only when the plan changes: the page asks for it after each click. Only to be read."""
-    return _checked(json.dumps(site))
+    return _checked(json.dumps(site), workers)
 
 
 @functools.lru_cache(maxsize=2)
@@ -149,6 +153,10 @@ def _light(path, tag, wide):  # `tag`: made again when the photo changes
     return f.getvalue()
 
 
+def _solid(path, plan, zone):
+    return model.glb(solid.scene(path, plan=plan), None, zone)
+
+
 class Handler(BaseHTTPRequestHandler):
     path_of_site = None
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
@@ -160,6 +168,27 @@ class Handler(BaseHTTPRequestHandler):
     workers = 1  # processes that share a long calculation
     proposed = None  # the images last proposed for each camera of Frigate
     frigate = None  # its address, to take the cameras and their images from it; it is only read
+    trials = None  # the copies of the plan where an AI tries something, by number
+    trial = None  # that of this request
+    tag = ""  # before the identifiers given in a copy: the plan goes on giving its own meanwhile
+
+    def enter(self, n):
+        """This request is for a copy of the plan: its files, and what is kept in memory of it."""
+        self.trial, self.tag = n, f"t{n}-"
+        vars(self).update(self.trials[n]["state"])
+
+    def elsewhere(self):
+        """The AIs at work on the plan or in another copy than the one asked for, for who follows to go there."""
+        now, own = time.time(), {t["who"] for t in list(self.trials.values())}
+        places = [(None, {k: getattr(type(self), k) for k in ("acts", "doing")}), *((n, t["state"]) for n, t in list(self.trials.items()))]
+        out = []
+        for n, s in places:
+            if n == self.trial:
+                continue
+            last = {a.get("who", ""): a["t"] for a in s["acts"]}
+            out += [{"who": w, "trial": n, "since_s": 0 if any(a.get("who", "") == w for a in s["doing"]) else round(now - last[w]) if w in last else None}
+                    for w in ([self.trials[n]["who"]] if n else sorted({*last, *(a.get("who", "") for a in s["doing"])} - own))]
+        return out
 
     def version(self):
         """Changes when one of the files does, whoever wrote it: a page that has another one no longer shows what is kept."""
@@ -198,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
                 if m or new is None:
                     return m
                 used = {o["id"] for o in kept["marks"]}
-                kept["marks"].append({"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name, **new})
+                kept["marks"].append({"id": next(k for k in (f"{self.tag}mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name, **new})
                 return kept["marks"][-1]
             # what is taken off leaves its name to a click renamed, which leaves its own to a new one
             for n, q in sorted(enumerate(b["clicks"]), key=lambda o: 0 if o[1].get("remove") else 1 if "is" in o[1] else 2):
@@ -517,7 +546,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError(f"the camera turned between the two images, by {off:.0f} pixels: add this one as another photo" if off else "too little is seen in both images to know whether the camera turned: add this one as another photo")
                 lens.replace(folder, c, im, o["joins"])
             else:
-                c = {"id": photos.new_id(self.path_of_site, P), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
+                c = {"id": photos.new_id(self.path_of_site, P, self.tag), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
                 os.makedirs(folder, exist_ok=True)
                 path = os.path.join(folder, c["id"])
                 im.save(path + ".new", "JPEG", quality=95)
@@ -637,13 +666,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
-        if self.path == "/":
+        if m := re.search(r"[?&]trial=(\d{1,9})(?=&|$)", self.path):  # after the path: a proxy that closes one closes it for the copies too
+            if self.path.startswith("/api/") and m[1] not in self.trials:
+                return self.reply(404, {"errors": ["this trial is over"], "gone": True})
+            if m[1] in self.trials:
+                self.enter(m[1])
+            rest = (self.path[:m.start()] + "&" + self.path[m.end() + 1:]).strip("&")
+            self.path = rest if "?" in rest else rest.replace("&", "?", 1)
+        if urllib.parse.urlsplit(self.path).path == "/":
             self.reply(200, page().encode(), "text/html")
         elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 after, acted, given = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0]), float(q.get("given", ["inf"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "checked": ai.solid_ai.checked(self, zones),
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "elsewhere": self.elsewhere(), **({"trial": {k: v for k, v in self.trials[self.trial].items() if k != "state"}} if self.trial else {}), "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "checked": ai.solid_ai.checked(self, zones),
                                  "given": [{k: v for k, v in o.items() if k != "data"} for o in self.given if o["n"] > given]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
@@ -679,11 +715,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, model.glb(ai.solid_ai.alone(ai._site(self), name)), "model/gltf-binary")
                 plan, zone = asked.get("plan", ""), ai._zoned(self).get(asked.get("zone"))  # of the AI that is followed: only what is in it
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
+                whole = None if plan or zone else ai.solid_ai.built(self)[:2]
                 now = self.version(), (plan, json.dumps(zone)), *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
                 with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
                     made = self.model.get(now)
                     if made is None:
-                        made = model.glb(solid.scene(self.path_of_site, plan=plan), zone)
+                        made = share.run(self.workers, *((model.glb, *whole) if whole else (_solid, self.path_of_site, plan, zone)))
                         for old in [k for k in self.model if k[0] != now[0] or k[1] == now[1]]:
                             del self.model[old]
                         self.model[now] = made
@@ -736,7 +773,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/site":
             p = self.path_of_site
             try:
-                self.reply(200, {"file": os.path.basename(p), "site": (s := sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY), "models": {k: {"view": things.view(m), "name": [m.get("en") or k, m.get("fr") or k], "size": ai.solid_ai.usual(m), "parts": len(m["parts"])} for k, m in s.get("things", {}).items()}})
+                self.reply(200, {"file": os.path.basename(p), "site": (s := sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY), "models": {k: {"view": things.view(m), "name": [m.get("en") or k, m.get("fr") or k], "size": things.usual(m), "parts": len(m["parts"])} for k, m in s.get("things", {}).items()}})
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         else:
@@ -751,7 +788,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/check":
                 P = b.pop("photos", None) if isinstance(b, dict) else None  # with them, what comes first is told before anything is saved
-                told = checked(b)
+                told = checked(b, self.workers)
                 self.reply(200, {**told, **({} if P is None or told["errors"] or photos.errors(P) else {"step": photos.step(P, b, PILLOW)})})
             elif self.path == "/api/fit":
                 seen = []
@@ -890,7 +927,7 @@ class Handler(BaseHTTPRequestHandler):
 class Remote(Handler):
     """The tools of an AI for a caller on another machine: a token, one folder of files, and no page."""
     tokens, within, timeout = (), 50, 60  # an answer is given within this many seconds: what stands between often cuts at 60
-    jobs, pool, at_once = None, None, 4  # calculations a caller can have running
+    jobs, pool, waiting, counting = None, None, 32, None  # calculations a caller can have asked for and not come back for, on the plan and in its copies together
 
     def local(self):
         return bool(self.reply(404, {"errors": ["not found"]}))
@@ -924,13 +961,13 @@ class Remote(Handler):
         def told(r):
             out, version = r
             return out if version == self.version() else [{**out[0], "out_of_date": f"the photos, the marks or the plan changed since this was worked out: call {name} again for them to count"}, *out[1:]]
-        key = self.caller, name, json.dumps(asked, sort_keys=True)
-        with self.lock:
+        key = self.caller, self.trial, name, json.dumps(asked, sort_keys=True)
+        with self.counting:
             if not (job := self.jobs.get(key)):
                 mine = [k for k in self.jobs if k[0] == self.caller]
-                if sum(not self.jobs[k].done() for k in mine) >= self.at_once:
-                    raise ValueError(f"{self.at_once} calculations are still running: call one of them again for its answer first")
-                for k in [k for k in mine if self.jobs[k].done()][:-self.at_once]:  # answers nobody came back for
+                if sum(not self.jobs[k].done() for k in mine) >= self.waiting:
+                    raise ValueError(f"{self.waiting} calculations are still running or waiting: call one of them again for its answer first")
+                for k in [k for k in mine if self.jobs[k].done()][:-self.waiting]:  # answers nobody came back for
                     del self.jobs[k]
                 job = self.jobs[key] = self.pool.submit(run)
         try:
@@ -940,19 +977,20 @@ class Remote(Handler):
                 return told(job.result())
             return [{"running": True, "then": f"still calculating: call {name} again, the same way, for its answer"}]
         finally:
-            with self.lock:
+            with self.counting:
                 if job.done() and self.jobs.get(key) is job:
                     del self.jobs[key]
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "shown": {}, "making": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {**trial.state(path), "frigate": frigate, "workers": workers, "trials": trial.found(path)}))
 
 
-def remote(local, host, port, tokens, files, within=50, cameras=False):
-    """Beside the editor `local`, the same work given to an AI elsewhere. It gets no image of the linked cameras unless `cameras`."""
+def remote(local, host, port, tokens, files, within=50, cameras=False, calls=8):
+    """Beside the editor `local`, the same work given to an AI elsewhere. It gets no image of the linked cameras unless `cameras`.
+    `calls` of its tools work at the same time, the next ones wait for their turn."""
     if not tokens or not all(len(t) >= 20 for t in tokens):
         raise ValueError("a token of 20 characters or more is needed for each caller")
     if not files or not os.path.isdir(files):
         raise ValueError("the folder of the files the AI can read is needed (--files)")
-    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "pool": concurrent.futures.ThreadPoolExecutor(Remote.at_once)}))
+    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "counting": threading.Lock(), "pool": concurrent.futures.ThreadPoolExecutor(calls)}))
