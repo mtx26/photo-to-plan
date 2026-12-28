@@ -20,7 +20,7 @@ An AI can do the work with the same tools, while you watch it live on the page.
 Python 3.11 or later:
 
 ```sh
-pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.12.0"
+pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.13.0"
 photo-to-plan edit my-place.json       # then open http://127.0.0.1:8377
 ```
 
@@ -28,7 +28,7 @@ Or with Docker, on Linux. The page answers its own machine only, hence the host 
 
 ```sh
 docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/plan:/data" \
-  ghcr.io/mtx26/photo-to-plan:0.12.0 edit /data/my-place.json
+  ghcr.io/mtx26/photo-to-plan:0.13.0 edit /data/my-place.json
 ```
 
 To look around first, open a copy of the invented example, [`examples/site.json`](examples/site.json).
