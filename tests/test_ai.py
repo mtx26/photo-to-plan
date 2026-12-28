@@ -215,6 +215,11 @@ class AiTest(unittest.TestCase):
             self.tool("erase", name="p4")
         self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
 
+    def test_a_place_that_no_photo_shows_is_told_to_rest_on_what_was_said(self):
+        r = self.tool("known", marks=[{"mark": "supposed", "plan": [3, 4]}, {"mark": "corner", "plan": [5, 6], "outline": "house"}])
+        self.assertEqual(r["no_photo_shows"]["marks"], ["supposed"])
+        self.assertNotIn("no_photo_shows", self.tool("known", marks=[{"mark": "supposed", "remove": True}]))
+
     def test_what_is_known_is_listed_and_taken_back(self):
         self.scene()
         r = self.tool("known")

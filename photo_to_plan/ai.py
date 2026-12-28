@@ -440,6 +440,12 @@ def _outside(h, P):
 
 # --- the tools
 
+def _told_only(M):
+    """The marks that have a place because someone said so, and that no photo shows: nothing checks them."""
+    shown = [m["name"] for m in M if "ground" in m and "outline" not in m and not m.get("views")]
+    return {"no_photo_shows": {"marks": _some(shown), "then": "their place is only what was said with known, and nothing checks it. Measured on site or read from an official file: fine. Worked out, or supposed because such things are often so: take it off (known, remove) and say that it is not known, no place is better than one made up"}} if shown else {}
+
+
 def _some(L, n=10):
     """The first of a long list, and how many more there are."""
     return L if len(L) <= n else [*L[:n], f"and {len(L) - n} more"]
@@ -448,7 +454,7 @@ def _some(L, n=10):
 def _said(m):
     """All there is to know of a mark, in a few words."""
     place = lambda p: f"{p[0]:.2f}, {p[1]:.2f}"
-    return ", ".join([f"at {place((m['x'], m['y']))} +-{m.get('margin_m', 0):.2f} m{' sure' if m.get('sure') else ''}, {m.get('views', 0)} photos" if "x" in m else "no place", *([f"{m['z']:.2f} m high"] if "x" in m and m.get("raised") else [f"ground at {m['z']:.2f} m"] if "x" in m and abs(m.get("z", 0)) >= .05 else []), *([f"{'to check' if m.get('check') else 'known'} at {place(m['ground'])}"] if "ground" in m else []), *([f"off by {m['off_m']} m"] if "off_m" in m else [])])
+    return ", ".join([f"at {place((m['x'], m['y']))} +-{m.get('margin_m', 0):.2f} m{' sure' if m.get('sure') else ''} beside the other marks{f", +-{m['ground_margin_m']:.2f} m on the ground" if 'ground_margin_m' in m else ''}, {m.get('views', 0)} photos" if "x" in m else "no place", *([f"{m['z']:.2f} m high"] if "x" in m and m.get("raised") else [f"ground at {m['z']:.2f} m"] if "x" in m and abs(m.get("z", 0)) >= .05 else []), *([f"{'to check' if m.get('check') else 'known'} at {place(m['ground'])}"] if "ground" in m else []), *([f"off by {m['off_m']} m"] if "off_m" in m else [])])
 
 
 def _status(h, b):
@@ -594,6 +600,7 @@ def _unadded(h, b):
 
 
 def _known(h, b):
+    shown, told = {p["mark"] for c in photos.load(h.path_of_site) for p in c.get("marks", [])}, set()
     with h.lock:
         kept = net.load(h.path_of_site)
         had, sizes, echo = {m["id"] for m in kept["marks"]}, len(kept["ties"]), []
@@ -621,6 +628,7 @@ def _known(h, b):
                 m["height_m"] = q["height_m"]
                 continue
             m["ground"] = q["plan"]
+            told.add(m["id"])
             for k in ("sure_m", "outline", "check", "height_m"):
                 if q.get(k) or k in q and k == "height_m":
                     m[k] = q[k]
@@ -638,7 +646,7 @@ def _known(h, b):
             net.save(h.path_of_site, kept)
     if b.get("marks") or b.get("sizes"):
         return [{"marks_known": sum("ground" in m for m in kept["marks"]), "sizes_known": len(kept["ties"]), **({"new_marks": new} if had and (new := [m["name"] for m in kept["marks"] if m["id"] not in had]) else {}),
-                 **({"worked_out_by_adjust": echo, "then": "these places or heights are what adjust read from the clicks: given back as known they prove nothing, and every margin that rests on them looks better than it is. Take them off (remove) unless you know them from elsewhere; for things as high as each other use the size level"} if echo else {})}]
+                 **({"worked_out_by_adjust": echo, "then": "these places or heights are what adjust read from the clicks: given back as known they prove nothing, and every margin that rests on them looks better than it is. Take them off (remove) unless you know them from elsewhere; for things as high as each other use the size level"} if echo else {}), **_told_only([m for m in kept["marks"] if m["id"] in told and m["id"] not in shown])}]
     name = {o["id"]: o["name"] for o in photos.load(h.path_of_site) + kept["marks"]}
     return [{"marks": [{"mark": m["name"], "plan": m["ground"], **{k: m[k] for k in ("sure_m", "outline", "height_m", "check") if k in m}} for m in kept["marks"] if "ground" in m],
              **({"heights": high} if (high := {m["name"]: m["height_m"] for m in kept["marks"] if "height_m" in m and "ground" not in m}) else {}),
@@ -1179,8 +1187,8 @@ def _adjust(h, b):
         return [{**bent, "kept": False, "why": "the clicks move what is known for certain", "known_moved": moved, **({"odd": odd} if odd else {}), "then": "look again at the clicks of that photo, first those on what is known; or give what is known its true margin (sure_m)"}]
     if "kept" not in r:
         return [{**bent, "kept": False, "why": f"all agree but for {odd['photo']}: look at it again", **odd, "then": "remove the wrong clicks, click them under the right names, adjust again"}]
-    return [{**bent, "sure": r["sure"], "whole_plan_may_be_off_m": r["whole_m"], "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),
-             "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": {name[k]: v for k, v in r["checks"].items()}} if r["checks"] else {})}]
+    return [{**bent, "sure": r["sure"], "whole_plan_may_be_off_m": r["whole_m"], "margins": "+- is beside the other marks, where a distance on the plan counts; on the ground, add how far the whole plan may be off: status gives both", "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),
+             "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": {name[k]: v for k, v in r["checks"].items()}} if r["checks"] else {}), **_told_only(net.load(h.path_of_site)["marks"])}]
 
 
 def _next(h, _b):
