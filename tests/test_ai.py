@@ -65,7 +65,7 @@ class AiTest(unittest.TestCase):
         for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
                                  ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("known", {"sizes": [{"kind": "even", "marks": ["p1", "p2", "p3"], "remove": True}]}, "no such size is known"), ("look", {"views": [{"photo": "south"}] * 11}, "views: 10 or fewer expected, not 11"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
                                  ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "by image with its photo"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
-                                 ("known", {"marks": "p1"}, "marks: array expected"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
+                                 ("known", {"marks": 1}, "marks: array expected"), ("look", {"photo": "south", "mark": "p1"}, "compare shows a mark"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
             self.assertIn(told, self.tool(name, **args)[1])
         self.assertIn("placed", self.tool("look", photo="south", centre=None) if Image else "placed")  # null is not given
         rest = "".join(Path(ai.__file__).with_name(f"{n}.py").read_text(encoding="utf-8") for n in ("net", "photos", "lens", "editor"))
@@ -147,6 +147,9 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["photos"], r["marks_without_place"][-1]), ("0 of 4 placed", "and 5 more"))
         r = self.tool("status", list=["marks", "photos"])
         self.assertEqual((len(r["marks"]), r["marks"]["c1"], len(r["photos"]), self.pictures), (15, "no place, known at 10.00, 10.00", 4, []))
+        self.assertEqual(len(self.tool("status", list="marks")["marks"]), 15)  # one word alone is a list of one
+        self.assertIn("compare", self.tool("status")["why_without_place"])
+        self.assertIn("has the number 5", self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [9, 9], "view": 5}])[1])
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_stored_photo_that_says_how_it_was_held_is_seen_upright(self):
@@ -280,9 +283,10 @@ class AiTest(unittest.TestCase):
     def test_a_photo_is_taken_away_and_one_without_a_place_says_why(self):
         self.scene()
         P = photos.load(self.file)
-        P[0]["marks"] = P[0]["marks"][:2]
+        P[0]["marks"] = [*P[0]["marks"][:2], {**P[0]["marks"][2], "at": "side"}]
         photos.save(self.file, P)
         left, = self.tool("adjust")["photos_not_placed"]
+        self.assertIn("1 at side", left["not_counted"])
         self.assertEqual((left["photo"], len(left["marks_with_a_place"]), left["needs"]), ("south", 2, 3))
         self.assertEqual(self.tool("erase", name="South")["from"], "the photos")
         self.assertNotIn("south", [c["id"] for c in photos.load(self.file)])
@@ -503,7 +507,10 @@ class AiTest(unittest.TestCase):
         self.assertEqual(self.tool("look", files=[folder])["files"], ["0.jpg", "1.jpg", "2.jpg"])
         self.assertEqual([self.pictures[0].getpixel(p)[0] > 130 for p in ((100, 100), (500, 100), (100, 700), (100, 1100))], [False, True, False, True])  # the last one was held upright
         with unittest.mock.patch.object(ai, "SHEET", 2):
-            self.assertEqual(self.tool("look", files=[folder])["not_shown"], ["2.jpg"])
+            self.assertNotIn("not_shown", self.tool("look", files=folder))  # one path alone is a list of one
+            self.assertEqual(len(self.pictures), 2)
+            with unittest.mock.patch.object(ai, "SHEETS", 1):
+                self.assertEqual(self.tool("look", files=[folder])["not_shown"], ["2.jpg"])
         self.assertEqual(self.tool("look", files=[f"{folder}/2.jpg"], centre=[300, 450], wide=100)["size"], [600, 900])
         self.assertEqual([self.pictures[0].getpixel(p)[0] > 130 for p in ((600, 700), (600, 1100))], [False, True])
         self.assertEqual(photos.load(self.file), [])
