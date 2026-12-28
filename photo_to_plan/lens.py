@@ -210,6 +210,8 @@ def read(source):
     from PIL import Image, ImageOps
     try:
         im = Image.open(source, formats=("JPEG", "PNG"))
+        whole = max(im.size)
+        im.draft("RGB", (MOST, MOST))  # a JPEG of 100 megapixels is read at half its size: a quarter of the memory
         im.load()
     except (OSError, SyntaxError, Image.DecompressionBombError) as e:
         raise ValueError(f"not a photo that can be read: {e}") from None
@@ -217,10 +219,9 @@ def read(source):
     more = say.get_ifd(0x8769)
     im = ImageOps.exif_transpose(im).convert("RGB")
     im.info.clear()  # a comment or a description would be written again with the image
-    whole = im.width
     im.thumbnail((MOST, MOST), 1, reducing_gap=3)
-    if im.width < whole:
-        told["shrunk"] = im.width / whole
+    if max(im.size) < whole:
+        told["shrunk"] = max(im.size) / whole
     try:
         same, real = float(more.get(0xA405) or 0), float(more.get(0x920A) or 0)  # as on 35 mm film, whose diagonal is 43.27 mm; and in mm
     except (TypeError, ValueError, ZeroDivisionError):
@@ -457,6 +458,10 @@ def settle(folder, P, c, asked=None):
     if c.get("view") == "above" or c.get("cropped"):
         raise ValueError("a view from above has no lens to set right" if c.get("view") else "the middle of its lens is unknown, it was cropped: adjust finds its lens with the marks")
     image, now = _was(c)
+    for o in P:
+        path = os.path.join(folder, o["id"])
+        if "was" not in o and os.path.exists(path + ".asis"):  # stopped before the list was written: back to the image as taken
+            os.replace(path + ".asis", path)
     here = stored(os.path.join(folder, c["id"])) if b.get("straight") or b.get("upright") else None
     for name, given in (("lines", b.get("straight")), ("uprights", b.get("upright"))):
         for L in given or []:

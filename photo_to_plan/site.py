@@ -1,6 +1,7 @@
 """The site file: the plan of one site, drawn with the editor, and the only file to change. The walking model is computed from it (walk.py)."""
 import json
-import math
+import os
+import shutil
 
 VERSION = 1
 # What an element does to someone walking. Its look is only how it is drawn.
@@ -78,8 +79,8 @@ _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", 
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
 
-def _num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+def _num(v):  # not a number, or one so large that working on it overflows, is refused
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e12
 
 
 def _point(v):
@@ -232,8 +233,17 @@ def load(path):
     return site
 
 
+def write(path, said):
+    """A file written whole or not at all: a stop or a full disk halfway leaves the one that was there."""
+    path = os.path.realpath(path)  # through a link, the file it points to
+    with open(path + ".new", "wb") as f:
+        f.write(said if isinstance(said, bytes) else said.encode())
+    if os.path.exists(path):
+        shutil.copymode(path, path + ".new")
+    os.replace(path + ".new", path)
+
+
 def save(path, site):
     if e := errors(site):
         raise ValueError("; ".join(e))
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text(site))
+    write(path, text(site))

@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import os
@@ -32,6 +33,14 @@ def ground(seed=1, off=1.5, hidden=(), slope=lambda x, y: 0):
     return P, marks, [{"kind": "tall", "marks": list(POSTS), "metres": 1.8}]
 
 
+def adjusted(*args, _known={}, _adjust=net.adjust, **more):
+    """`net.adjust`, worked out once for what several tests start from."""
+    key = json.dumps([args, more])
+    if key not in _known:
+        _known[key] = _adjust(*args, **more)
+    return copy.deepcopy(_known[key])
+
+
 def off(r, but=()):
     return {m["id"]: math.dist((m["x"], m["y"]), TRUE[m["id"]]) for m in r["marks"] if "x" in m and m["id"] not in but}
 
@@ -54,12 +63,12 @@ class TableTest(unittest.TestCase):
 
     def test_several_processes_give_the_same_result(self):
         with unittest.mock.patch.object(net, "MANY", 2):
-            self.assertEqual(net.adjust(*ground(), workers=2), net.adjust(*ground()))
+            self.assertEqual(net.adjust(*ground(), workers=2), adjusted(*ground()))
 
 
 class AdjustTest(unittest.TestCase):
     def test_photos_and_marks_find_their_place_from_one_known_outline(self):
-        r = net.adjust(*ground(), control=False)
+        r = adjusted(*ground(), control=False)
         self.assertEqual(r["left"], [])
         self.assertLess(max(off(r).values()), .15)
         self.assertAlmostEqual(photos.eye(r["photos"][0]).focal, 1450, delta=40)
@@ -77,7 +86,7 @@ class AdjustTest(unittest.TestCase):
 
     def test_a_mark_to_check_holds_nothing_and_says_how_far_off_the_photos_put_it(self):
         P, marks, ties = ground()
-        free = {m["id"]: m for m in net.adjust(P, marks, ties, control=False)["marks"]}["s2"]
+        free = {m["id"]: m for m in adjusted(P, marks, ties, control=False)["marks"]}["s2"]
         next(m for m in marks if m["id"] == "s2").update(ground=[8, 8], check=True)  # said to be a metre off
         self.assertEqual(net.errors({"marks": marks, "ties": ties}, P), [])
         got = {m["id"]: m for m in net.adjust(P, marks, ties, control=False)["marks"]}["s2"]
@@ -174,7 +183,7 @@ class AdjustTest(unittest.TestCase):
 
     def test_a_post_taken_for_its_neighbour_shows_in_the_whole(self):
         P, marks, ties = ground()
-        right = net.adjust(P, marks, ties, control=False)["misfit"]
+        right = adjusted(P, marks, ties, control=False)["misfit"]
         shift = {"p1": "p2", "p2": "p3", "p3": "p4"}
         P[2]["marks"] = [{**p, "mark": shift.get(p["mark"], p["mark"])} for p in P[2]["marks"] if p["mark"] != "p4"]
         r = net.adjust(P, marks, ties, control=False)
@@ -189,7 +198,7 @@ class AdjustTest(unittest.TestCase):
 
     def test_clicks_that_move_what_is_certain_are_told_with_their_photo(self):
         P, marks, ties = ground()
-        self.assertEqual(net.adjust(P, marks, ties)["strayed"], [])
+        self.assertEqual(adjusted(P, marks, ties)["strayed"], [])
         P = [c for c in P if c["id"] in ("south", "east")]  # few photos, and what is known is clicked two metres beside in one of them
         for c in P:
             eye = Camera({**dict(zip(("x", "y", "yaw_deg"), FROM[c["id"]])), "height_m": 1.6, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]})
@@ -238,7 +247,7 @@ class AdjustTest(unittest.TestCase):
 
     def test_a_bad_result_kept_does_not_mislead_the_next_one(self):
         P, marks, ties = ground()
-        good = net.adjust(P, marks, ties, control=False)
+        good = adjusted(P, marks, ties, control=False)
         laid = [{**c, "x": c["x"] + 9, "yaw_deg": c["yaw_deg"] + 120} for c in good["photos"]]
         spoilt = [{**m, "x": 20 - m["x"] / 2, "y": m["y"] + 6} for m in good["marks"]]
         self.assertLess(max(off(net.adjust(laid, spoilt, ties, control=False)).values()), .15)
@@ -334,7 +343,7 @@ class NextTest(unittest.TestCase):
 
     def test_a_click_a_little_wrong_shows_against_all_the_others(self):
         P, marks, ties = ground()
-        self.assertEqual([g for G in net.adjust(P, marks, ties, control=False)["clicks"].values() for g in G if g["doubt"]], [])
+        self.assertEqual([g for G in adjusted(P, marks, ties, control=False)["clicks"].values() for g in G if g["doubt"]], [])
         next(p for p in P[1]["marks"] if p["mark"] == "s5")["image"][1] += 25
         r = net.adjust(P, marks, ties, control=False)
         self.assertEqual(net.doubts(net.held(r["photos"], r["marks"], ties))[0]["mark"], "s5")

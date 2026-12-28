@@ -1,6 +1,9 @@
 import math
 import copy
+import os
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from photo_to_plan import site as sitefile
@@ -11,7 +14,8 @@ from photo_to_plan.ground import Ground
 
 SITE = sitefile.load("examples/site.json")
 G = Ground(SITE)
-FRONT, BACK, RIGHT = (15, 6), (15, 17), (25, 6)
+FRONT, BACK = (15, 6), (15, 17)
+TRIES = 12000  # of a fit: enough for what is checked here, one test keeps those of a real one
 
 
 class GroundTest(unittest.TestCase):
@@ -179,8 +183,8 @@ class CameraTest(unittest.TestCase):
             return [u / true.W - .03, top / true.H, .06, (v - top) / true.H]
         people = [box(x, y) for x, y in ((13, 4), (14, 3), (15, 5), (16, 4.5), (17, 3.5), (12.5, 4.5), (15, 3), (14, 5.2))]
         start = {**{k: self.CAM[k] for k in ("id", "name", "x", "y", "image", "range_m")}, "height_m": 3.4, "pitch_deg": 33}
-        alone, _ = fit(start, pts)
-        helped, _ = fit(start, pts, people=people, person_height_m=1.7)
+        alone, _ = fit(start, pts, tries=TRIES)
+        helped, _ = fit(start, pts, people=people, person_height_m=1.7, tries=TRIES)
         self.assertLess(abs(helped["height_m"] - self.CAM["height_m"]), abs(alone["height_m"] - self.CAM["height_m"]))
         self.assertLess(abs(helped["height_m"] - self.CAM["height_m"]), .25)
 
@@ -189,18 +193,18 @@ class CameraTest(unittest.TestCase):
         spots = ((13, 4), (16, 4.5), (12, 6), (15, 6.5), (18, 5), (11, 5), (17, 3.5), (14, 3), (12.5, 4.5), (16.5, 6))
         pts = [{"image": list(true.project(x, y)), "ground": [x, y]} for x, y in spots]
         start = {k: self.CAM[k] for k in ("id", "name", "x", "y", "image", "range_m")}
-        fitted, err = fit(start, pts)
+        fitted, err = fit(start, pts, tries=TRIES)
         self.assertAlmostEqual(fitted["distortion"], -.15, delta=.05)
         self.assertLess(max(err), .2)
         # A plan that is wrong pulls the bend away; straight things clicked in the image, which show the lens alone, hold it.
         wrong = [{**q, "ground": [q["ground"][0] + .5 * (i % 3 - 1), q["ground"][1] + .4 * (i % 2)]} for i, q in enumerate(pts)]
         bent = lambda a, b: [list(true.project(a[0] + (b[0] - a[0]) * i / 5, a[1] + (b[1] - a[1]) * i / 5)) for i in range(6)]
         lines = [bent((11, 5), (17, 3.5)), bent((11.5, 4.5), (12, 6.5)), bent((17.5, 3.5), (18, 6))]
-        alone, _ = fit(start, wrong)
-        held, _ = fit({**start, "lines": lines}, wrong)
+        alone, _ = fit(start, wrong, tries=TRIES)
+        held, _ = fit({**start, "lines": lines}, wrong, tries=TRIES)
         self.assertLessEqual(abs(held["distortion"] + .15), abs(alone["distortion"] + .15))
         self.assertAlmostEqual(held["distortion"], -.15, delta=.04)
-        few, _ = fit(start, pts[:5])  # too few to tell the bend from the focal length: it is left as it was given
+        few, _ = fit(start, pts[:5], tries=TRIES)  # too few to tell the bend from the focal length: it is left as it was given
         self.assertNotIn("distortion", few)
 
     def test_a_camera_put_a_little_off_on_the_plan_is_moved_where_the_points_say(self):
@@ -208,8 +212,8 @@ class CameraTest(unittest.TestCase):
         spots = ((13, 4), (16, 4.5), (12, 6), (15, 6.5), (18, 5), (11, 5), (17, 3.5), (14, 3), (12.5, 4.5), (16.5, 6))
         pts = [{"image": list(true.project(x, y)), "ground": [x, y]} for x, y in spots]
         start = {k: self.CAM[k] for k in ("id", "name", "x", "y", "image", "range_m")}  # where it was drawn
-        fixed, err = fit(start, pts)
-        moved, better = fit(start, pts, reach_m=1)
+        fixed, err = fit(start, pts, tries=TRIES)
+        moved, better = fit(start, pts, reach_m=1, tries=TRIES)
         self.assertEqual((fixed["x"], fixed["y"]), (start["x"], start["y"]))  # without leave to move it, it stays
         self.assertLess(math.dist((moved["x"], moved["y"]), (true.x, true.y)), .3)
         self.assertLess(max(better), max(err))
@@ -233,7 +237,7 @@ class CameraTest(unittest.TestCase):
         # the straight things clicked in the image then hold the focal length: it is the radius of the cylinder
         pts = [{"image": list(tube.project(x, y)), "ground": [x, y]} for x, y in ((13, 4), (16, 4.5), (12, 6), (15, 6.5), (18, 5))]
         start = {**{k: self.CAM[k] for k in ("id", "name", "x", "y", "image", "range_m")}, "lens": "cylinder", "lines": [edge, post]}
-        fitted, err = fit(start, pts)
+        fitted, err = fit(start, pts, tries=TRIES)
         self.assertLess(abs(fitted["focal_px"] - self.CAM["focal_px"]) / self.CAM["focal_px"], .1)
         self.assertLess(max(err), .3)
 
@@ -245,8 +249,8 @@ class CameraTest(unittest.TestCase):
         along = [{"image": list(true.project(10 + 9 * k, 1 + 1.5 * k)), "line": fence} for k in (.2, .45, .7, .9)]
         start = {k: self.CAM[k] for k in ("id", "name", "x", "y", "image", "range_m")}
         far = lambda c: math.dist(Camera(c).ground(*true.project(17, 2.2))[:2], (17, 2.2))  # a place by the fence, on no point
-        alone, _ = fit(start, pts)
-        held, _ = fit({**start, "along": along}, pts)
+        alone, _ = fit(start, pts, tries=TRIES)
+        held, _ = fit({**start, "along": along}, pts, tries=TRIES)
         self.assertLess(far(held), far(alone))
         self.assertLess(far(held), .5)
         self.assertEqual(sitefile.errors({**SITE, "cameras": [{**SITE["cameras"][0], "along": along}] + SITE["cameras"][1:]}), [])
@@ -314,6 +318,23 @@ class SiteTest(unittest.TestCase):
         s = {**SITE, "settings": {"stride_m": .9, "other_m": 2}}
         self.assertEqual((sitefile.errors(s), sitefile.unknown(s)), ([], ["other_m"]))
         self.assertTrue(sitefile.errors({**SITE, "settings": {"other_m": "<b>"}}))
+
+    def test_a_save_that_stops_halfway_leaves_the_plan_that_was_there(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, link = f"{d}/site.json", f"{d}/link.json"
+            sitefile.save(path, SITE)
+            os.chmod(path, 0o600)
+            os.symlink(path, link)
+            with unittest.mock.patch("os.replace", side_effect=OSError("stopped")), self.assertRaises(OSError):
+                sitefile.save(path, sitefile.EMPTY)
+            self.assertEqual(sitefile.load(path), SITE)
+            sitefile.save(link, sitefile.EMPTY)
+            self.assertTrue(os.path.islink(link))
+            self.assertEqual((sitefile.load(path), os.stat(path).st_mode & 0o777), (sitefile.EMPTY, 0o600))
+
+    def test_a_number_too_large_to_work_with_is_told(self):
+        self.assertTrue(sitefile.errors({**SITE, "extent": {"width_m": 10 ** 400, "height_m": 3}}))
+        self.assertTrue(sitefile.errors({**SITE, "spaces": [{"id": "a", "name": "A", "x": 1e200, "y": 0}]}))
 
     def test_empty_site_is_readable(self):
         self.assertEqual(sitefile.errors(sitefile.EMPTY), [])

@@ -45,10 +45,7 @@ def main(argv):
             r = remote(s, host or "127.0.0.1", int(port), [Path(p).read_text(encoding="utf-8").strip() for p in more["token"]], *more["files"][:1] or [None], *map(float, more["within"][:1]), cameras=cameras)
             threading.Thread(target=r.serve_forever, daemon=True).start()
         print(f"Editor: http://127.0.0.1:{s.server_port}  (Ctrl+C to stop)\nTools for an AI (MCP): http://127.0.0.1:{s.server_port}/mcp")
-        try:
-            s.serve_forever()
-        except KeyboardInterrupt:
-            pass
+        s.serve_forever()
         return 0
     if len(argv) == 2 and argv[0] == "check":
         site = sitefile.load(argv[1])
@@ -67,30 +64,29 @@ def main(argv):
         return 0
     told = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)
     argv = [a for a in argv if not a.startswith("--")]
-    try:
-        if len(argv) == 2 and argv[0] == "record":
-            print("Recording, Ctrl+C to stop", flush=True)
-            Recorder(argv[1], told.get("from", "http://127.0.0.1:8377")).run()
-        if len(argv) in (2, 3) and argv[0] == "replay" or len(argv) == 3 and argv[0] == "film":
-            r = Recording(argv[1], float(told.get("seconds", 90)), float(told.get("speed", 1.5)))
-            if argv[0] == "film":
-                size = tuple(map(int, told.get("size", "1080x1920").split("x", 1)))
-                print(f"{argv[2]}: {film(r, argv[2], size, int(told.get('fps', 25)), told.get('chromium'), told.get('ffmpeg', 'ffmpeg')):.0f} s")
-                return 0
-            s = player(r, int(argv[2]) if len(argv) > 2 else 8377)
-            print(f"Replay: http://127.0.0.1:{s.server_port}  (reload to see it again, Ctrl+C to stop)")
-            s.serve_forever()
-    except KeyboardInterrupt:
-        return 0
-    except (OSError, ValueError) as e:
-        print(e, file=sys.stderr)
-        return 1
+    if len(argv) == 2 and argv[0] == "record":
+        print("Recording, Ctrl+C to stop", flush=True)
+        Recorder(argv[1], told.get("from", "http://127.0.0.1:8377")).run()
+    if len(argv) in (2, 3) and argv[0] == "replay" or len(argv) == 3 and argv[0] == "film":
+        r = Recording(argv[1], float(told.get("seconds", 90)), float(told.get("speed", 1.5)))
+        if argv[0] == "film":
+            size = tuple(map(int, told.get("size", "1080x1920").split("x", 1)))
+            print(f"{argv[2]}: {film(r, argv[2], size, int(told.get('fps', 25)), told.get('chromium'), told.get('ffmpeg', 'ffmpeg')):.0f} s")
+            return 0
+        s = player(r, int(argv[2]) if len(argv) > 2 else 8377)
+        print(f"Replay: http://127.0.0.1:{s.server_port}  (reload to see it again, Ctrl+C to stop)")
+        s.serve_forever()
     print(__doc__)
     return 2
 
 
 def cli():
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(0)
+    except (OSError, ValueError) as e:  # a file that is not there, a port in use, an option that is not a number
+        sys.exit(str(e))
 
 
 if __name__ == "__main__":

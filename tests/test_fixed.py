@@ -8,6 +8,7 @@ import random
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from photo_to_plan import __main__, fixed, lens, net, photos
@@ -286,6 +287,11 @@ class SharperTest(unittest.TestCase):
 
 
 class ExportTest(unittest.TestCase):
+    def test_a_file_that_is_not_there_is_told_in_one_line(self):
+        with unittest.mock.patch("sys.argv", ["photo-to-plan", "check", "nowhere.json"]), self.assertRaises(SystemExit) as told:
+            __main__.cli()
+        self.assertIn("nowhere.json", told.exception.code)
+
     def test_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as d:
             site = json.loads(EXAMPLE.read_text())

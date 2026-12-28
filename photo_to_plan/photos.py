@@ -4,6 +4,7 @@ A photo taken on foot is held by points known on the plan, by straight things (t
 ones (the bend, and how it was tilted). A view from above only has to be turned, scaled and moved. They are kept
 beside the site file, in a folder of their own: the engine never reads them, and laying one never changes the plan.
 """
+import itertools
 import json
 import math
 import os
@@ -300,7 +301,7 @@ def lay(c, extent, settings=None, height=lambda x, y: 0):
     s, e, (W, H) = {**sitefile.SETTINGS, **(settings or {})}, eye(c), c["image"]
     step, far = s["photo_step_m"], math.inf
     if c.get("view") != "above":
-        far = math.sqrt(s["photo_vague_m"] * c["focal_px"] * c["height_m"] / (W * s["photo_click_share"]))
+        far = math.sqrt(s["photo_vague_m"] * c["focal_px"] * c["height_m"] / (max(W, H) * s["photo_click_share"]))
     x0, y0, x1, y1 = 0, 0, extent["width_m"], extent["height_m"]
     if far < math.inf:
         x0, y0, x1, y1 = max(x0, c["x"] - 2 * far), max(y0, c["y"] - 2 * far), min(x1, c["x"] + 2 * far), min(y1, c["y"] + 2 * far)
@@ -317,6 +318,12 @@ def lay(c, extent, settings=None, height=lambda x, y: 0):
 
 def folder(site_path):
     return os.path.splitext(str(site_path))[0] + ".photos"
+
+
+def new_id(site_path, P):
+    """An identifier never given: the image of a photo taken off the list stays, and undo can bring it back."""
+    used = {c["id"] for c in P}
+    return next(i for n in itertools.count(len(P) + 1) if (i := f"photo-{n}") not in used and not os.path.exists(os.path.join(folder(site_path), i)))
 
 
 def step(P, site, pillow=True):
@@ -382,7 +389,4 @@ def save(site_path, P):
     if e := errors(P):
         raise ValueError("; ".join(e))
     os.makedirs(folder(site_path), exist_ok=True)
-    path = os.path.join(folder(site_path), "photos.json")
-    with open(path + ".new", "w", encoding="utf-8") as f:
-        f.write("[\n " + ",\n ".join(json.dumps(c, ensure_ascii=False) for c in P) + "\n]\n" if P else "[]\n")
-    os.replace(path + ".new", path)
+    sitefile.write(os.path.join(folder(site_path), "photos.json"), "[\n " + ",\n ".join(json.dumps(c, ensure_ascii=False) for c in P) + "\n]\n" if P else "[]\n")

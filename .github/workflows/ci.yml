@@ -24,7 +24,7 @@ jobs:
           python-version: "3.11"
       - run: pip install "pillow>=10.1"  # optional: the pictures given to an AI
       - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg  # the test that writes a film, with the Chrome of the runner
-      - run: python -m unittest
+      - run: pip install pytest-xdist && python -m pytest -q -n auto --durations=10  # the tests are those of `python -m unittest`, shared between the cores
       - name: The package installs and starts, page included
         run: |
           pip install .

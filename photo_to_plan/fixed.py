@@ -173,9 +173,7 @@ def save(site_path, site):
     sitefile.save(site_path, site)
     if moved := {c["id"]: c for c in old if new.get(c["id"], fit(c)) != fit(c)}:
         os.makedirs(photos.folder(site_path), exist_ok=True)
-        with open(_file(site_path) + ".new", "w", encoding="utf-8") as f:
-            json.dump({**before(site_path), **moved}, f, ensure_ascii=False)
-        os.replace(_file(site_path) + ".new", _file(site_path))
+        sitefile.write(_file(site_path), json.dumps({**before(site_path), **moved}, ensure_ascii=False))
 
 
 def back(site, site_path, name):

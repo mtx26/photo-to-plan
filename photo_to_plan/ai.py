@@ -142,7 +142,7 @@ def answer(h, b):
     """One message of the protocol; `h` is the request of the editor. None: nothing to answer."""
     if not isinstance(b, dict) or "id" not in b:
         return None
-    ask, p = b.get("method"), b.get("params") or {}
+    ask, p = b.get("method"), b["params"] if isinstance(b.get("params"), dict) else {}
     if ask == "initialize":
         r = {"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in VERSIONS else VERSIONS[1], "capabilities": {"tools": {}}, "serverInfo": {"name": "photo-to-plan", "version": "1"}, "instructions": START}
     elif ask == "ping":
@@ -227,6 +227,8 @@ def _steps(h, most=12):
     """The latest changes, those of one kind in a row told as one."""
     out = []
     for d in sorted(Path(photos.folder(h.path_of_site), "steps").glob("[0-9]*"), reverse=True):
+        if not (d / "about.json").exists():  # stopped while it was being kept
+            continue
         about, n = json.loads((d / "about.json").read_text(encoding="utf-8")), int(d.name)
         if out and out[-1]["before"].split()[0] == about["before"].split()[0]:
             out[-1].update(step=n, and_to=out[-1].get("and_to", out[-1]["step"]))
@@ -293,10 +295,15 @@ def _site(h):
     return sitefile.load(h.path_of_site) if os.path.exists(h.path_of_site) else sitefile.EMPTY
 
 
+def _jpeg(im):
+    f = io.BytesIO()
+    im.save(f, "JPEG", quality=95)
+    return f.getvalue()
+
+
 def _store(im, folder, c):  # beside, then in its place: a step may hold the one that was there
     path = os.path.join(folder, c["id"])
-    im.save(path + ".new", "JPEG", quality=95)
-    os.replace(path + ".new", path)
+    sitefile.write(path, _jpeg(im))
 
 
 def _picture(im):
@@ -457,7 +464,10 @@ def _pictures(h, files):
 def _add_photos(h, b):
     if Image is None:
         raise ValueError(PILLOW)
-    new = [(os.path.splitext(os.path.basename(path))[0], *lens.read(path)) for path in _pictures(h, b["files"])]
+    new = []
+    for path in _pictures(h, b["files"]):  # each kept as its file, not as its pixels: ten times less memory
+        im, told = lens.read(path)
+        new.append((os.path.splitext(os.path.basename(path))[0], im.size, _jpeg(im), told))
     if len({n.lower() for n, *_ in new}) < len(new):
         raise ValueError("two of these files have the same name, and a photo is named after its file: add one of them after renaming it")
     with h.lock:
@@ -465,14 +475,14 @@ def _add_photos(h, b):
         if used := {c["name"].lower() for c in P} & {n.lower() for n, *_ in new}:
             raise ValueError(f"already added: {', '.join(sorted(used))}. Leave them out, or rename the file if it is another photo; none was added")
         os.makedirs(folder, exist_ok=True)
-        for name, im, told in new:
-            c = {"id": next(f"photo-{n}" for n in range(len(P) + 1, 9999) if all(c["id"] != f"photo-{n}" for c in P)), "name": name, "image": list(im.size), "points": []}
+        for name, (w, high), data, told in new:
+            c = {"id": photos.new_id(h.path_of_site, P), "name": name, "image": [w, high], "points": []}
             if b.get("from_above"):
                 wide = _site(h)["extent"]["width_m"]
-                c.update(view="above", x=wide / 2, y=wide / 2 * im.height / im.width, metres_px=wide / im.width, turn_deg=0)
+                c.update(view="above", x=wide / 2, y=wide / 2 * high / w, metres_px=wide / w, turn_deg=0)
             else:
                 c.update({k: v for k, v in told.items() if k != "shrunk"}, **({"device": b["device"]} if b.get("device") else {}))
-            _store(im, folder, c)
+            sitefile.write(os.path.join(folder, c["id"]), data)
             P.append(c)
             added.append(c)
         photos.save(h.path_of_site, P)
@@ -547,7 +557,8 @@ def _known(h, b):
         for q in [r for q in b.get("sizes", []) for r in ([q] if q["kind"] != "rectangle" else flat(q) if "size" in q else flat({**q, "size": (1, 1)}) + square(q) if q.get("remove") else square(q))]:
             t = {"kind": "line" if q["kind"] == "even" else q["kind"], "marks": [mark(n)["id"] for n in q["marks"]], **({"even": True} if q["kind"] == "even" else {}), **{k: q[k] for k in ("metres", "sure_m") if k in q}, **({"photo": _find(photos.load(h.path_of_site), q["photo"], "photo")["id"]} if q.get("photo") else {})}
             kept["ties"] = [o for o in kept["ties"] if (o["kind"], o["marks"]) != (t["kind"], t["marks"])] + ([] if q.get("remove") else [t])
-        net.save(h.path_of_site, kept)
+        if b.get("marks") or b.get("sizes"):  # only asked: nothing is written, the page has nothing to read again
+            net.save(h.path_of_site, kept)
     if b.get("marks") or b.get("sizes"):
         return [{"marks_known": sum("ground" in m for m in kept["marks"]), "sizes_known": len(kept["ties"]), **({"new_marks": new} if had and (new := [m["name"] for m in kept["marks"] if m["id"] not in had]) else {})}]
     name = {o["id"]: o["name"] for o in photos.load(h.path_of_site) + kept["marks"]}
@@ -561,7 +572,7 @@ def _base(h, b):
     read = lambda p: Path(_file(h, p)).read_text(encoding="utf-8-sig")
     with h.lock:
         try:
-            origin = json.loads(read(path))
+            origin = json.loads(Path(path).read_text(encoding="utf-8"))
         except FileNotFoundError:
             origin = {}
         origin.update({k: b[k] for k in ("place", "plan", "turn_deg") if k in b})
@@ -604,8 +615,7 @@ def _base(h, b):
             photos.save(h.path_of_site, [c if o is old else o for o in P] if old else [*P, c])
             out["aerial"] = {"photo": name, "wide_m": round(im.width * lies["metres_px"], 1), "cm_a_pixel": round(100 * lies["metres_px"], 1)}
         os.makedirs(folder, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(origin, f)
+        sitefile.write(path, json.dumps(origin))
     return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {_site(h).get('settings', {}).get('ground_level_m', sitefile.SETTINGS['ground_level_m'])} m", **out}, *_status(h, {})[1:]]
 
 
