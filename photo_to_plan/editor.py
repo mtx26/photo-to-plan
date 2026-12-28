@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import ai, best, fixed, lens, net, photos
 from . import site as sitefile
-from .camera import Camera, bent, curve, unbent
+from .camera import bent, curve, unbent
 from .fit import fit
 from .ground import Ground
 from .walk import outline
@@ -548,9 +548,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self.reply(415, {"errors": ["JSON expected"]})
         try:
-            return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            data = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            b = json.loads(data)
+            if re.search(r"\\u[dD][89a-fA-F]", data):  # half a character: it could be neither kept nor told back
+                json.dumps(b, ensure_ascii=False).encode()
         except (ValueError, RecursionError):
-            return self.reply(400, {"errors": ["not JSON"]})
+            b = None
+        return self.reply(400, {"errors": ["not JSON, or nothing in it"]}) if b is None else b
 
     def sent(self, b):
         """The photos, the marks and the site of a request; what is not sent is read from the files."""
@@ -703,6 +707,8 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/photo/([\w-]{1,60})", self.path)
         if not m:
             return self.reply(404, {"errors": ["not a photo"]})
+        if m[1] == "steps":  # where the changes of an AI are kept
+            return self.reply(400, {"errors": ["a photo cannot be named steps"]})
         path = os.path.join(photos.folder(self.path_of_site), m[1])
         kind = lambda d: next((k for k, start in PICTURES.items() if d.startswith(start)), None)
         if data is not None:

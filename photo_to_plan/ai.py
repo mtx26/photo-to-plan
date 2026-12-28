@@ -126,6 +126,8 @@ def _wrong(v, s, name):
     kind = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}.get(s.get("type"))
     if kind and (not isinstance(v, kind) or isinstance(v, bool) != (kind is bool)):
         return f"{name}: {s['type']} expected"
+    if kind in (int, (int, float)) and not abs(v) <= 1e12:  # no pixel, metre or map coordinate is that large; drawing would fail on it
+        return f"{name}: too large a number"
     if "enum" in s and v not in s["enum"]:
         return f"{name}: one of {', '.join(s['enum'])}"
     if kind is dict:
@@ -153,7 +155,7 @@ def answer(h, b):
         r = {}
     elif ask == "tools/list":
         r = {"tools": [{"name": k, **v} for k, v in TOOLS.items() if k != "camera_image" or h.frigate]}
-    elif ask == "tools/call" and p.get("name") in TOOLS:
+    elif ask == "tools/call" and isinstance(p.get("name"), str) and p["name"] in TOOLS:
         asked = p.get("arguments") or {}
         try:
             if isinstance(asked, dict):  # null: not given
