@@ -43,6 +43,7 @@ SETTINGS = {
     "aside_margins": 10,        # a photo whose clicks are off by this many times their margin more than those of the others, is put aside
     "base_moved_times": 3,      # a result that moves what is known on the plan by more than this many times its margin is not kept unless it is confirmed
     "odd_photo_share": 0.5,     # a photo without which all gaps together fall under this share is the one to look at
+    "row_shift_gap": 20,        # a row named one place too far that adds less than this to all gaps cannot be told from the right one
     "odd_photo_near": 0.012,    # and a click in it this close, in widths of the photo, to where another mark shows is that one
     "advice_step_m": 2.5,       # the places tried when looking for the next photo to take are this far apart
     "photo_height_margin_m": 0.15,  # photos adjusted together: a hand-held one is this close to `photo_height_m`; from a window, this no longer holds it

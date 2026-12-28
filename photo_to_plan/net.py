@@ -11,6 +11,7 @@ import multiprocessing
 import os
 import random
 import re
+import statistics
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
@@ -1091,6 +1092,8 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
                 if n.marks[k].get("ground") and what == _held(n.marks[k]):
                     continue  # where it goes when nobody knows its place any more is no doubt on that place
                 moved[k] = max(moved[k], (abs(a + b * complex(*q[:2]) - complex(*at[k][:2])), what), key=lambda t: t[0])
+    rows = shiftable(n, every, ties, s) if control else []
+    shaky = {p["mark"] for o in rows for c in done if c["id"] in o["photos"] for p in c["marks"]} - {p["mark"] for o in rows for c in done if c["id"] not in o["photos"] for p in c["marks"]}
     by, out, lost, disputed = {c["id"]: c for c in done}, [], [], n.disputed(names)
     for m in given:
         m = {k: v for k, v in m.items() if k not in ("x", "y", "z", "top", "margin_m", "ground_margin_m", "views", "sure", "by", "off_m")}
@@ -1103,7 +1106,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
                 m["off_m"] = round(math.dist(at[k][:2], m["ground"]), 2)
             m.update(zip(("x", "y", "z", "top"), (round(v, 3) for v in at[k])), margin_m=round(margin, 2), ground_margin_m=round(math.hypot(margin, whole[k]), 2), views=views[k])
             if control:
-                m["sure"] = held >= s["mark_sure_views"] and margin <= s["mark_sure_m"]
+                m["sure"] = held >= s["mark_sure_views"] and margin <= s["mark_sure_m"] and k not in shaky
                 if moved[k][1]:
                     m["by"] = list(moved[k][1])
         out.append(m)
@@ -1126,7 +1129,90 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     aside = [{"photo": k, "names": misnamed(c, n, every, s), "worst": _worst(c, at, s)} for k in aside for c in pics if c["id"] == k]
     gone = {a["photo"] for a in aside}
     placed = [{a: v for a, v in c.items() if a not in photos.FOUND} if c["id"] in gone else c for c in placed]
-    return {"photos": placed, "marks": out, "whole_m": round(max((whole[m["id"]] for m in out if "x" in m), default=0), 2), "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "contradicted": n.contradicted(), "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
+    return {"photos": placed, "marks": out, "whole_m": round(max((whole[m["id"]] for m in out if "x" in m), default=0), 2), "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "contradicted": n.contradicted(), "shiftable": rows, "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
+
+
+def _rows(marks, ties, at):
+    """Things all alike, one after the other at even steps: a photo named one too far along them looks as right. Told by a tie, or
+    by their names (post-3, post-4) when their places are evenly spaced too. Returns lists of marks, in their order."""
+    out, named = [t["marks"] for t in ties if t.get("even")], {}
+    for m in marks:
+        if q := re.fullmatch(r"(.*?)(\d+)\D*", m["name"]):
+            named.setdefault(q[1], {})[int(q[2])] = m["id"]
+    for L in named.values():
+        run = []
+        for n in sorted(L):
+            if run and n != last + 1:
+                out.append(run)
+                run = []
+            run, last = [*run, L[n]], n
+        out.append(run)
+    rows = []
+    for row in out:
+        row = [k for k in row if k in at]
+        steps = sorted(math.dist(at[a][:2], at[b][:2]) for a, b in zip(row, row[1:]))
+        if len(row) > 3 and steps[-1] < 1.4 * steps[0] and not any(set(row) <= set(o) for o in rows):
+            rows.append(row)
+    return rows
+
+
+def _apart(n, group, row, every, ties, s):
+    """The photos of `group` alone, on the marks that the others or the plan hold: what a row named otherwise does to them, without
+    working out all the rest again."""
+    at, pics, out = n.places(), [c for c in n.pictures() if c["id"] in group], [c for c in n.pics if c["id"] not in group]
+    mine, held = {p["mark"] for c in pics for p in c["marks"]} | set(row), {p["mark"] for c in out for p in c["marks"]}
+    marks = [{**{k: v for k, v in m.items() if k not in ("outline", "check")}, **({"ground": at[k][:2], "height_m": at[k][2], "sure_m": .05} if k in held or m.get("ground") else {})} for m in every if (k := m["id"]) in mine and k in at]
+    pics = [{**c, "known": {**c.get("known", {}), "focal_px": [c["focal_px"], .01 * c["focal_px"]], "distortion": [c.get("distortion", 0), .002]}} if not _over(c) else c for c in pics]
+    there = {m["id"] for m in marks}
+    return Net([{**c, "marks": [p for p in c["marks"] if p["mark"] in there]} for c in pics], marks, [t for t in ties if t["kind"] in ("tall", "level", "apart") and set(t["marks"]) <= there], {k: at[k] for k in there}, s, n.wrong).run(rounds=15)
+
+
+def _shifted(n, row, by, ties, s):
+    """The same photos, with the marks of `row` named `by` places further: they move along with it."""
+    then, at = {a: b for a, b in zip(row[max(0, -by):], row[max(0, by):])}, n.places()
+    step = [statistics.mean(at[b][a] - at[k][a] for k, b in then.items() if k in at and b in at) for a in (0, 1)]
+    pics = [{**c, "x": c["x"] + step[0], "y": c["y"] + step[1], "marks": [{**p, "mark": then.get(p["mark"], p["mark"])} for p in c["marks"] if p["mark"] not in row or p["mark"] in then]} for c in n.pictures()]
+    at = {k: q if n.marks[k].get("ground") else [q[0] + step[0], q[1] + step[1], *q[2:]] for k, q in at.items()}
+    return Net(pics, list(n.marks.values()), ties, at, s, n.wrong).run(rounds=15)
+
+
+def shiftable(n, every, ties, s):
+    """The rows that some photos may show one place too far: named so, the rest agrees nearly as well. A group is what little
+    but the row ties to the other photos. Returns [{"marks", "photos", "by", "gap"}]: how much all gaps grow so, less than 0 when
+    they shrink."""
+    at, out, pics = n.places(), [], [c for c in n.pics if not _over(c)]
+    for row in _rows(every, ties, at):
+        shows = {c["id"]: {p["mark"] for p in c["marks"]} for c in pics}
+        if any(n.marks[k].get("ground") and "outline" not in n.marks[k] for k in row):
+            continue
+        groups = []
+        for least in (1, 2, 3, 4):  # photos that share this many other marks hold together
+            left = set(shows)
+            while left:
+                group, new = set(), {left.pop()}
+                while new:
+                    group |= new
+                    left -= new
+                    new = {b for b in left if any(len(shows[a] & shows[b] - set(row)) >= least for a in new)}
+                among, rest = (set().union(*(shows[k] for k in L)) for L in (group, set(shows) - group))
+                held = {k for k in (among - set(row)) & n.marks.keys() if k in rest or n.marks[k].get("ground")}  # six of them settle it, and this is long to try
+                if any(len(shows[a] & set(row)) > 1 for a in group) and 2 * len(group) <= len(shows) and len(held) < 6 and group not in groups:
+                    groups.append(group)
+        for group in groups:
+            try:
+                alone = _apart(n, group, row, every, ties, s)
+            except ValueError:
+                continue
+            named = sum(p["mark"] in row for c in pics if c["id"] in group for p in c["marks"])
+            for by in (-1, 1):
+                try:
+                    m = _shifted(alone, row, by, alone.ties, s)
+                except (ValueError, statistics.StatisticsError):
+                    continue
+                lost = named - sum(p["mark"] in row for c in m.pics if c["id"] in group for p in c["marks"])
+                if m.low - alone.low < s["row_shift_gap"] and lost < named / 2:
+                    out.append({"marks": row, "photos": sorted(group), "by": by, "gap": round(m.low - alone.low, 1)})
+    return out
 
 
 def _in_line(P):
