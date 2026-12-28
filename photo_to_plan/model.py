@@ -184,7 +184,8 @@ def parts(S):
         painted = []
         for look, bark in dict.fromkeys((l, l == "wood" and k == "curve") for k, _, l in F):
             L = [(k, f) for k, f, l in F if (l, l == "wood" and k == "curve") == (look, bark)]
-            painted.append({"look": "bark" if bark else look, "fill": LOOK[look][0], "edge": LOOK[look][1], "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+            fill, edge = LOOK.get(look) or (look, "#" + "".join(f"{int(look[k:k + 2], 16) * 6 // 10:02x}" for k in (1, 3, 5)))  # a colour of its own is a coat of paint
+            painted.append({"look": "bark" if bark else look if look in LOOK else "frame", "fill": fill, "edge": edge, "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
         out.append({"name": f"{t['name']} {t['part']}".strip(), "painted": painted, "told": told})

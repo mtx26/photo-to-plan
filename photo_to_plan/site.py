@@ -4,13 +4,17 @@ import os
 import shutil
 import threading
 
+from .things import THINGS as _MODELS
+from .things import errors as _model
+
 VERSION = 1
 # What an element does to someone walking. Its look is only how it is drawn.
 DOES = ("enclosed", "line", "closed", "go_around", "covered", "ground", "movable")
 LOOKS = ("building", "wood", "mesh", "leaves", "grass", "gravel", "gravel_dark", "paving", "water", "earth",
          "asphalt", "concrete", "setts", "stone", "steps", "logs", "crops", "metal", "glass", "tarp", "invisible")
 # What an area of its own is, when its material and its form do not tell it: a program that draws the plan can then draw that thing.
-THINGS = ("table", "chair", "armchair", "bench", "swing_seat", "barbecue", "hot_tub", "chest", "compost", "cabinet", "mailbox", "shed", "tunnel", "statue", "conifer", "fruit_tree")
+THINGS = tuple(_MODELS)  # named in things.json; a plan can have models of its own, under `things`
+MADE = (*LOOKS[:-1], "brick", "slats", "timber", "pane", "frame")  # what a part of a model can be made of
 WALKS = ("closed", "step_over", "free")  # what a correction can say
 SETTINGS = {
     "step_m": 0.1,              # size of a cell of the ground grid
@@ -80,8 +84,8 @@ COVERS = ("slate", "shingle", "glass", "sheet", "tarp")
 _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y"), "cameras": ("x", "y", "range_m")}
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
-_TOP = ("version", "extent", "settings", "background", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
+_TOP = ("version", "extent", "settings", "background", "things", *_FIELDS)
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -119,7 +123,7 @@ def _shape(s, line=False):
     return ["a line is made of points"] if line else _numbers(s, ("x", "y", "length_m", "width_m", "angle_deg"))
 
 
-def _element(e):
+def _element(e, own=()):
     out = [f"{k} must be one of {', '.join(known)}" for k, known in (("does", DOES), ("look", LOOKS)) if e.get(k) not in known]
     out += _shape(e.get("shape"), e.get("does") == "line")
     if "home" in e and (e["home"] is not True or e.get("does") != "enclosed"):
@@ -128,8 +132,10 @@ def _element(e):
         out.append("height_m is how tall the thing is, in metres, 0 for flat")
     if "roof" in e:
         out += _roof(e["roof"]) if e.get("does") == "enclosed" else ["roof goes on an enclosed space"]
-    if "thing" in e and (e["thing"] not in THINGS or e.get("does") not in ("closed", "go_around")):
-        out.append(f"thing can only be one of {', '.join(THINGS)}, on an area nobody crosses or to go around")
+    if "thing" in e and (not isinstance(e["thing"], str) or e["thing"] not in (*THINGS, *own) or e.get("does") not in ("closed", "go_around")):
+        out.append(f"thing can only be one of {', '.join((*THINGS, *own))}, on an area nobody crosses or to go around")
+    if not _num(e.get("front_deg", 0)):
+        out.append("front_deg is the angle its front looks to, 0 along x, 90 down the plan")
     if "crown" in e:
         out += [f"crown: {m}" for m in _shape(e["crown"])]
         if e.get("look") != "leaves" or e.get("does") not in ("closed", "go_around"):
@@ -184,6 +190,11 @@ def errors(site):
     else:
         # One this program does not know may be of another that reads the same file: `unknown` tells it.
         out += [f"setting {k}: not a positive number" for k, v in settings.items() if not _num(v) or v <= 0]
+    own = site.get("things", {})
+    if not isinstance(own, dict) or not all(k.isidentifier() for k in own):
+        out.append("things holds the models of this place: {name: model}, a name of letters, digits and _. One of the same name as a model of the tool holds before it")
+        own = {}
+    out += [f"model {k}: {m}" for k, v in own.items() for m in _model(v, MADE)]
     seen = set()
     for part, fields in _FIELDS.items():
         if not isinstance(site.get(part), list):
@@ -201,8 +212,8 @@ def errors(site):
                 out.append(f"{part} {o.get('id')}: away can only be true, for a space beyond the grounds: who goes there is no longer followed")
             if unknown := set(o) - {"id", "name", *fields, *_OPTIONAL[part], *_EXTRA[part]}:
                 out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
-            own = _numbers(o, fields, _OPTIONAL[part]) + (_element(o) if part == "elements" else _camera(o) if part == "cameras" else [])
-            out += [f"{w}: {m}" for m in own]
+            wrong = _numbers(o, fields, _OPTIONAL[part]) + (_element(o, own) if part == "elements" else _camera(o) if part == "cameras" else [])
+            out += [f"{w}: {m}" for m in wrong]
     return out
 
 
@@ -214,10 +225,16 @@ def unknown(site):
 OWN = frozenset(list(SETTINGS)[list(SETTINGS).index("photo_click_share"):])  # what follows it only serves to make the plan
 
 
+SHARED = ("table", "chair", "armchair", "bench", "swing_seat", "barbecue", "hot_tub", "chest", "compost", "cabinet", "mailbox", "shed", "tunnel", "statue", "conifer", "fruit_tree")  # the things every program that reads a plan knows
+
+
 def export(site):
-    """The site for a program that reads the plan: the same format, without the settings that only serve to make it."""
+    """The site for a program that reads the plan: the same format, without the settings that only serve to make it nor what tells only how a
+    thing looks here: it is then drawn by its material."""
     if e := errors(site):
         raise ValueError("; ".join(e))
+    plain = lambda e: {k: v for k, v in e.items() if k != "front_deg" and (k != "thing" or v in SHARED)}
+    site = {k: [plain(e) for e in v] if k == "elements" else v for k, v in site.items() if k != "things"}
     return {**site, "settings": {k: v for k, v in site.get("settings", {}).items() if k not in OWN}}
 
 

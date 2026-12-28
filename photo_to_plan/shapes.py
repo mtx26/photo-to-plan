@@ -2,6 +2,7 @@
 its roof and what it is made of; the photos tell the rest. Only what is told is drawn: a chair whose back may be on any side stays a box."""
 import math
 
+from . import things
 from .walk import inside, near, outline
 
 THIN = {"mesh": .3, "glass": .5}  # seen through: how much of its colour stays, in tenths
@@ -27,6 +28,9 @@ def _dressed(S, t):
     e = next(e for e in S.site["elements"] if e["id"] == t["id"])
     look, thing, roof = t["own_look"] or t["look"], e.get("thing"), e.get("roof", {})
     crowned = any(o["id"] == t["id"] and o["form"] == "round" for o in S.things)
+    if F and t["form"] == "flat" and not t["part"] and t["under_m"] is None and not crowned and (model := things.of(S.site, thing)):
+        front = e.get("front_deg", None if t["back_deg"] is None else t["back_deg"] + 180)
+        return things.stood(model, e["shape"], t["points"], t["ground_m"], t["low_m"], S.ground, look, front)
     if F and (t["form"] == "round" or thing == "conifer" and not crowned):  # the height of a conifer is enough for its cone
         return _tree(S, t, F, thing)
     if look == "leaves" and crowned:
@@ -45,14 +49,12 @@ def _dressed(S, t):
     if F and t["does"] in ("covered", "movable"):
         return [(k, f, _grain(look) if k == "post" else COVER.get(t["cover"], look) if k == "top" else look) for k, f in F]
     flat = t["form"] == "flat" and t["does"] in ("closed", "go_around") and t["under_m"] is None
-    if flat and len(t["points"]) == 4 and (t["round_top"] or thing in ("table", "swing_seat") or thing == "tunnel" and t["does"] == "closed"):
-        return (_arch if t["round_top"] or thing == "tunnel" else _table if thing == "table" else _swing)(S, t, look)
+    if flat and len(t["points"]) == 4 and (t["round_top"] or thing == "table" or thing == "tunnel" and t["does"] == "closed"):
+        return (_arch if t["round_top"] or thing == "tunnel" else _table)(S, t, look)
     if flat and len(t["points"]) == 4 and thing in ("chair", "armchair") and t["back_deg"] is not None:
         return _chairs(S, t, look)
     if flat and t["low_m"] - t["ground_m"] > 1.5 and look == "wood" and _frame(t["points"])[1] < .25 and len(t["points"]) == 4:
         look = "timber"  # a post, of one piece from its foot to its top
-    if flat and thing == "statue":
-        return _statue(t, look)
     if flat and look == "stone" and not t["part"] and e["shape"]["form"] == "ellipse":  # a boulder
         s, a = e["shape"], math.radians(e["shape"].get("angle_deg", 0))
         turn = lambda p: [s["x"] + p[0] * math.cos(a) - p[1] * math.sin(a), s["y"] + p[0] * math.sin(a) + p[1] * math.cos(a), p[2]]
@@ -200,18 +202,6 @@ def _bare(c, P, low, high):
     return F
 
 
-def _statue(t, look):
-    """A figure, sitting on what carries it: a trunk, or a base of its own stone."""
-    P, z, h = t["points"], t["ground_m"], t["low_m"] - t["ground_m"]
-    x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
-    r = min(math.dist(p, (x, y)) for p in P)
-    base = .62 if look in ("wood", "logs") else .15
-    foot = [("curve" if len(P) > 4 else k, f, look) for k, f in (("wall", [[*p, z], [*q, z], [*q, z + base * h], [*p, z + base * h]]) for p, q in zip(P, P[1:] + P[:1]))] + [("top", [[*p, z + base * h] for p in P], look)]
-    body = min(.8 * r, .3 * (1 - base) * h + .05)
-    figure = "stone" if look in ("wood", "logs") else look
-    return foot + [("curve", f, figure) for low, high, k in ((base, base + .68 * (1 - base), 1), (base + .6 * (1 - base), 1, .55)) for f in _lump(x, y, z + low * h, body * k, body * k, (high - low) * h, .3, 8)]
-
-
 def _slab(at, u, v, z0, z1):
     A, B = ([at(i * u, j * v, z) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for z in (z0, z1))
     return [A, B] + [[A[i], A[i - 3], B[i - 3], B[i]] for i in range(4)]
@@ -221,20 +211,6 @@ def _table(S, t, look):
     at, l, w = _frame(t["points"])
     legs = [at(i * (l - .05), j * (w - .05), 0) for i in (-1, 1) for j in (-1, 1)]
     return [("wall", f, look) for f in _slab(at, l, w, t["low_m"] - .04, t["low_m"]) + [f for p in legs for f in _bar([*p[:2], S.ground(*p[:2])], [*p[:2], t["low_m"] - .04])]]
-
-
-def _swing(S, t, look):
-    """Two frames, the bar between them, and a seat hung at the height of any seat."""
-    at, l, w = _frame(t["points"])
-    top, F = t["low_m"], []
-    for i in (-1, 1):
-        for j in (-1, 1):
-            p = at(i * l, j * w, 0)
-            F += _bar([*p[:2], S.ground(*p[:2])], at(i * l, 0, top - .03))
-    F += _bar(at(-l, 0, top - .03), at(l, 0, top - .03))
-    seat = t["ground_m"] + min(.45, .5 * (top - t["ground_m"]))
-    F += _slab(at, l * .8, w * .45, seat - .06, seat) + [f for i in (-1, 1) for f in _bar(at(i * l * .8, 0, seat), at(i * l * .8, 0, top - .03), .01)]
-    return [("wall", f, look) for f in F]
 
 
 def _across(t):

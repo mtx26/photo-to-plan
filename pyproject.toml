@@ -23,7 +23,7 @@ Source = "https://github.com/mtx26/photo-to-plan"
 packages = ["photo_to_plan"]
 
 [tool.setuptools.package-data]
-photo_to_plan = ["editor.html", "follow.html", "drawing.js"]
+photo_to_plan = ["editor.html", "follow.html", "drawing.js", "things.json"]
 
 [tool.ruff]
 line-length = 140
