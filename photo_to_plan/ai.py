@@ -255,7 +255,7 @@ def _shown_on_plan(name, b, out):
 def _noted(h, name, b):
     """A tool at work, told to who follows (`/api/live`): what it is about and, once done, how long it took and what came of it."""
     about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict)), *({"name": o} for o in b.get("things") or [] if isinstance(o, str))] for k in ("photo", "mark", "name", *(() if name == "draw" else ("thing",)), "camera") if (v := o.get(k))))
-    now, came = {"tool": name, "since": time.time(), **({"who": h.who} if h.who else {}), **({"about": about[:12]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
+    now, came = {"tool": name, "since": time.time(), **({"who": h.who} if h.who else {}), **({"about": about[:200]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
     h.doing.append(now)
     try:
         out = _done(h, name, b)
