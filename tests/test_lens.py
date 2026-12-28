@@ -129,6 +129,8 @@ class LensTest(unittest.TestCase):
         self.assertEqual((r["settled"], r["corrected"], r["told"]), (True, False, "cylinder"))
         self.assertEqual([(q["lens"], q["settled"], "was" in q) for q in (c, o)], [("cylinder", True, False)] * 2)
         self.assertEqual(photos.errors([c, o]), [])
+        late = self.photo("c", im, device="cam")  # one more of this device: not taken for ordinary
+        self.assertEqual((lens.settle(self.folder, [c, o, late], late)["told"], late["lens"]), ("cylinder", "cylinder"))
         lens.settle(self.folder, [c, o], c, {"undo": True})
         self.assertFalse({"lens", "settled"} & set(c))
 

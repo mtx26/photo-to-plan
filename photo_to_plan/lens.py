@@ -531,7 +531,7 @@ def settle(folder, P, c, asked=None):
     out = {*b.get("sure", []), *b.get("wrong", [])}
     found = [L for n, L in enumerate(mine) if n + 1 not in out] + [L for o in alike[1:8] for L in seen(o)[0]]
     hand = [[q for p in L if (q := (right(image, _was(o)[1])[2](p) if any(_was(o)[1]) else p))] for o in alike for L in o.get("lines", []) + o.get("uprights", [])]
-    kind = b.get("kind") or c.get("lens")
+    kind = b.get("kind") or c.get("lens") or next((o["lens"] for o in alike if "lens" in o and "was" not in o), None)  # told for its device
     if kind != "cylinder":
         found += [[(v, u) for u, v in L] for o in turned[:max(0, 8 - len(alike))] for L in seen(o)[0]]
     if "lens" in c and "focal_px" in c.get("known", {}):  # an image of a camera already fitted
