@@ -7,8 +7,9 @@ import math
 import os
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
-from . import beside, model, photos, shapes, solid, things
+from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, WIDE, Image, _cross, _drawn, _find, _in_photo, _list, _open, _part, _picture, _site, _some, _tool, _with, _write, number, text, texts, two, yes
 from .ground import Ground
@@ -18,7 +19,6 @@ if Image:
     from PIL import ImageDraw
 
 FAINT = (190, 120, 160)  # what is behind
-OWN = 200  # models a plan can have of its own
 SHOWN = 6  # things shown at once
 # How tall a thing of each kind may be, only to choose and frame the photo its height is looked for in. Never kept as a height.
 LOOKED = {"covered": 3, "closed": 2.2, "line": 1.6, "go_around": 1.1, "movable": 1.6}
@@ -26,7 +26,7 @@ SLENDER = 5  # a trunk, with its leaves, or a tall post
 ORDER = ("enclosed", "covered", "line", "closed", "go_around", "movable")
 
 TOOLS = {
-    "models": _tool("The objects drawn as what they are, those the AIs have made for this plan and a few the program draws by itself (table, shed, conifer...), pictured by the 3D of the plan itself: what each is, its usual size, which side is its front. Look before drawing an object, then give its name to draw as `thing`; when none fits, a plain shape is right. With `names`: these alone, seen from four sides, with their parts. None fits: make_model makes one.", (), names=_with(texts, "Names of the catalogue")),
+    "models": _tool("The objects drawn as what they are, those the AIs have made for this plan and a few the program draws by itself (table, shed, conifer...): what each is, its usual size, which side is its front, and the things drawn with it (`used_by`). Look before drawing an object, then give its name to draw as `thing`; when none fits, a plain shape is right. With `names`, twelve at most: these alone, pictured from four sides, with their parts. None fits: make_model makes one.", (), names=_with(texts, "Names of the catalogue")),
     "make_model": _tool("Makes a 3D model of one precise object, as the photos show it, or changes one: it joins the catalogue of this plan, for draw to use as `thing`, and what is already drawn with it changes too. Answers with the object from four sides, beside its photo when you say where it is seen: compare, and call again with `change`, `add` or `drop` until it looks like it. A few well placed shapes are enough. In metres: x to its right, y to its front, z up, the foot at 0. Parts are numbered from 1. It is stretched to the outline and the height the plan tells: only its proportions count.", ["name"],
                         name=_with(text, "One word, letters, digits and _: stone_frog. A name the catalogue has changes it, for this plan only"), like=_with(text, "Starts from a copy of this model"), about=_with(text, "What it is and what is its front, for who chooses in the catalogue"), en=_with(text, "Its name in English"), fr=_with(text, "Its name in French"),
                         look=_with(text, f"What it is mostly made of: {', '.join(sitefile.MADE)}"),
@@ -48,15 +48,19 @@ TOOLS = {
 }
 
 
+def _ground(site):
+    return Ground(site, views=False)
+
+
 class _Best:
     """For each thing, the placed photos in which its height is read best."""
 
-    def __init__(self, s, S):
+    def __init__(self, s, S, workers=1):
         self.S, up = S, {}
         for t in S.things:
             up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + self.tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
         # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
-        self.g = Ground({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}, views=False)
+        self.g = share.run(workers, _ground, {**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]})
         self.trees = list({t["id"]: t for t in S.things if solid.slender(t) and t["look"] in ("wood", "logs") or t["form"] == "round"}.values())
 
     def tall(self, t):
@@ -286,7 +290,7 @@ def _heights(h, b):
         raise ValueError("nothing that stands is drawn: draw the plan first")
     if not S.photos:
         raise ValueError("no photo has a place: adjust first")
-    best, count = _Best(s, S), lambda k: sum(t["state"] == k for t in S.things)
+    best, count = _Best(s, S, h.workers), lambda k: sum(t["state"] == k for t in S.things)
     out = {"done": count("done"), "doubtful": _some([f"{t['name']} {t['part']}".strip() + f": {t['why']}" for t in S.things if t["state"] == "doubtful"], 15), "no_height": _some([f"{t['name']} {t['part']}".strip() for t in S.things if t["state"] == "missing"], 80)}
     if b.get("things"):
         ids = [_which(s, n) for n in b["things"]]
@@ -338,7 +342,7 @@ def _heights(h, b):
 
 def _over(h, s, S):
     """What pictures the 3D of a thing over the photos it was read in, and over one more."""
-    best = _Best(s, S)
+    best = _Best(s, S, h.workers)
 
     def drawn(same):
         used = list(dict.fromkeys(r["photo"] for t in same for r in t["reads"] if "photo" in r))
@@ -382,15 +386,10 @@ def _sheet(L, size=200, across=6):
     return _picture(sheet)
 
 
-def usual(m):
-    """[length, width, height] of a thing of the catalogue, in metres."""
-    return m.get("size") or [round(v, 2) for v in things.size(things.built(m))]
-
-
 def alone(site, name):
     """A thing of the catalogue on a plan of its own, just larger than it, at its usual size, its front down the plan."""
     m = {**things.THINGS, **site.get("things", {})}[name]
-    (l, w, high), leafy = usual(m), name in ("conifer", "fruit_tree", "ivy_tree")
+    (l, w, high), leafy = things.usual(m), name in ("conifer", "fruit_tree", "ivy_tree")
     across = round(1.3 * max(l, w), 2)
     e = {"id": "t", "name": m.get("en", name), "does": "closed", "look": m.get("look", "leaves" if leafy else "wood"), "thing": name, "height_m": high, "front_deg": 90,
          "shape": {"form": "ellipse" if leafy else "rectangle", "x": across / 2, "y": across / 2, "length_m": l, "width_m": w, "angle_deg": 0}}
@@ -413,13 +412,13 @@ def _models(h, b):
         raise ValueError(f"no model is called {', '.join(wrong)}; there is {', '.join(L)}")
     names = b.get("names") or list(L)
     if len(names) > 12 and b.get("names"):
-        raise ValueError("twelve names at most in one call, or none for the whole catalogue")
-    told = [{"name": n, "is": L[n].get("about") or L[n].get("en", n), "usual_size_m": usual(L[n]), **({"of_this_plan": True} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
+        raise ValueError("twelve names at most in one call, or none for the list of the catalogue")
+    told = [{"name": n, "is": L[n].get("about") or L[n].get("en", n), "usual_size_m": things.usual(L[n]), **({"of_this_plan": True, "used_by": [e["name"] for e in s["elements"] if e.get("thing") == n]} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
     out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around, its outline as large as the object; then raise its height: without one it shows on the plan, not in 3D"}
+    if not b.get("names"):  # hundreds of pictures would be long to make and to look at
+        return [{**out, "to_see_them": "models with names, twelve at most"}]
     if Image is None:
         return [{**out, "pictures": PILLOW}]
-    if not b.get("names"):
-        return [out, _sheet([(n, _seen(catalogued(s, n), 200, 30, 25)) for n in names])]
     return [out, *(_sides(s, n) for n in names)]
 
 
@@ -460,13 +459,13 @@ def _make_model(h, b):
         m = {"en": name.replace("_", " ").capitalize(), "fr": name.replace("_", " ").capitalize(), **{k: v for k, v in was.items() if k != "size" and (not b.get("like") or k == "look")}, **{k: b[k] for k in ("en", "fr", "about", "look") if k in b}, "parts": parts}
         if e := things.errors(m, sitefile.MADE):
             raise ValueError("; ".join([*e[:8], "nothing was kept"]))
-        if name not in own and len(own) >= OWN:
-            raise ValueError(f"this plan has {OWN} models of its own already: remove one first")
+        if name not in own and len(own) >= (most := {**sitefile.SETTINGS, **s.get("settings", {})}["models_most"]):
+            raise ValueError(f"this plan has {len(own)} models of its own already, and its setting models_most is {most}: remove one first, of those that models says are `used_by` nothing")
         own[name] = m
         if e := sitefile.errors(s):
             raise ValueError("; ".join([*e[:5], "nothing was kept"]))
         sitefile.save(h.path_of_site, s)
-    out = {"model": name, "usual_size_m": usual(m), "parts": len(parts), "triangles": things.count(m), "of": things.MOST, **({"drawn_with_it": [e["name"] for e in users]} if users else {}),
+    out = {"model": name, "usual_size_m": things.usual(m), "parts": len(parts), "triangles": things.count(m), "of": things.MOST, **({"drawn_with_it": [e["name"] for e in users]} if users else {}),
            "then": "compare with the photo, then make_model again with change, add or drop; once it looks like it, draw with thing " + name}
     if Image is None:
         return [{**out, "pictures": PILLOW}]
@@ -493,7 +492,7 @@ def _alike(h):
 
 
 def _within(zone, e):
-    return zone is None or all(inside(zone, *p) or near([*zone, zone[0]], *p) < .05 for p in outline(e["shape"]))
+    return zone is None or bool(zone) and all(inside(zone, *p) or near([*zone, zone[0]], *p) < .05 for p in outline(e["shape"]))
 
 
 def _laid(h):
@@ -522,13 +521,18 @@ def checked(h, zones):
     return _told[h.path_of_site][1]
 
 
+def _built(path):
+    S = solid.scene(path)
+    tall = {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
+    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), model.parts(S), tall  # what `model.glb` asks of a scene, which does not go from one process to another
+
+
 def built(h):
-    """The 3D, its parts and how tall each thing is. Some seconds after a change, then kept."""
+    """The 3D: what its file needs, its parts, and how tall each thing is. Some seconds after a change, then kept."""
     survey = Path(photos.folder(h.path_of_site), "heights.json")
     with h.making:
         if _made.get(h.path_of_site, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns)):
-            S = solid.scene(h.path_of_site)
-            _made[h.path_of_site] = now, S, model.parts(S), {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
+            _made[h.path_of_site] = now, *share.run(h.workers, _built, h.path_of_site, apart=True)
         return _made[h.path_of_site][1:]
 
 

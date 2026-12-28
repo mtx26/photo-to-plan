@@ -11,7 +11,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, beside, model, net, photos, shapes, solid
+from photo_to_plan import ai, beside, editor, model, net, photos, shapes, share, solid
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -396,12 +396,21 @@ class ToolsTest(unittest.TestCase):
         S = solid.scene(self.file)
         c = next(c for c in photos.load(self.file) if photos.laid(c))
         box = (0, 0, *c["image"])
-        self.addCleanup(lambda: beside._pool and beside._pool.shutdown())
+        self.addCleanup(share.stop)
         self.addCleanup(beside._packed.clear)
         for parts in (model.parts(S), model.parts(S)[:1]):  # then the plan changes
             alone, several = (beside.painter(self.file, parts, n)(c, box)() for n in (1, 2))
             self.assertEqual(alone, several)
         self.assertEqual(beside.painter(self.file, model.parts(S), 2, {"p"})(c, box)()[2].get("p"), None)
+
+    def test_what_other_processes_work_out_is_the_same(self):
+        self.plan()
+        self.addCleanup(share.stop)
+        s, S = sitefile.load(self.file), solid.scene(self.file)
+        alone, several = ((editor._checked.__wrapped__(json.dumps(s), n), model.glb(*share.run(n, ai.solid_ai._built, self.file)[:2]), ai.solid_ai._Best(s, S, n).g.c, ai._ground.__wrapped__(json.dumps(s), n).c) for n in (1, 2))
+        self.assertEqual(alone, several)
+        self.assertEqual(alone[1], model.glb(S))
+        self.assertRaises(ValueError, share.run, 2, editor._solid, self.file, "../other", None)  # what is wrong is told all the same
 
     def test_the_3d_of_who_is_followed_holds_its_zone_only(self):
         self.plan()

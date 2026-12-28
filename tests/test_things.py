@@ -39,7 +39,7 @@ class ThingsTest(unittest.TestCase):
         for name in ALL:
             with self.subTest(name):
                 F = solid_ai.catalogued({**sitefile.EMPTY, "things": MODELS}, name)
-                for got, usual in zip(things.size([(k, look, f) for k, f, look in F]), solid_ai.usual(ALL[name])):
+                for got, usual in zip(things.size([(k, look, f) for k, f, look in F]), things.usual(ALL[name])):
                     self.assertAlmostEqual(got, usual, delta=.12 * usual + .1)
                 self.assertRegex(DRAWING, rf"\b{name}\b") if name not in MODELS else self.assertTrue(things.views({"things": MODELS})[name]["seen"])
 

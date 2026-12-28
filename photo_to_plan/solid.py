@@ -10,7 +10,7 @@ import json
 import math
 import os
 import statistics
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 from . import net, photos
 from . import site as sitefile
@@ -335,13 +335,17 @@ class Scene:
         """The same, as clicks to keep."""
         return [{k: v for k, v in r.items() if k != "from"} for r in self._of_marks(e, outline(e["shape"]))]
 
+    @cached_property
+    def _outlines(self):
+        return [(q, outline(q["shape"])) for q in self.site["elements"] if q["does"] in STANDS and q["look"] != "invisible"]
+
     def _of_marks(self, e, P):
         """What the plan or the marks of a thing already tell of its top: a known height, or their top clicked in photos."""
         if e.get("height_m"):
             return [{"what": "top", "metres": e["height_m"], "from": "the plan"}]
         out, ids = [], {m["id"]: m for m in self.marks if "x" in m and not m.get("raised")}
         on = [m for m in ids.values() if min(math.dist((m["x"], m["y"]), p) for p in P) < .12 or e["shape"]["form"] == "ellipse" and math.dist((m["x"], m["y"]), (e["shape"]["x"], e["shape"]["y"])) < .12]
-        above = [outline(q["shape"]) for q in self.site["elements"] if q["does"] in STANDS[:STANDS.index(e["does"])] and q["look"] != "invisible"]
+        above = [P2 for q, P2 in self._outlines if q["does"] in STANDS[:STANDS.index(e["does"])]] if on else []
         for m in on:
             if any(math.dist((m["x"], m["y"]), p) < .12 for P2 in above for p in P2):  # the corner of a bed at the post of a fence: its top is that of the fence
                 continue

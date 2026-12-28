@@ -1,6 +1,7 @@
 """What small things look like: a model is data, never code. each is made for one place, by an AI, and is in
 its site file, under `things`. `things.json` names what the program draws by itself. A few plain shapes, in metres at the usual size of the thing: x to its right, y to its front, z up. The
 model is then stretched to the outline and the height the plan tells, so that it never goes past them. See docs/design.md, "Models"."""
+import functools
 import json
 import math
 from pathlib import Path
@@ -25,6 +26,13 @@ def _list(v, least, n):
     return isinstance(v, list) and least <= len(v) <= 64 and all(_nums(q, n) for q in v)
 
 
+def _once(work):
+    """Worked out once for each model, however often it is asked: a plan holds hundreds of them and is read at every call. Only to be read."""
+    kept = functools.lru_cache(maxsize=2000)(lambda text, more: work(json.loads(text), *more))
+    return functools.wraps(work)(lambda model, *more: kept(json.dumps(model), more))
+
+
+@_once
 def errors(model, looks):
     """What is wrong with a model, in words that tell how to right it. looks: the materials it may name."""
     if not isinstance(model, dict) or set(model) - {"en", "fr", "about", "look", "parts"} or not all(isinstance(model.get(k, ""), str) for k in ("en", "fr", "about")):
@@ -215,6 +223,13 @@ def stood(model, shape, P, low, high, ground, look, front=None):
     return [(k, [at(p) for p in f], m) for k, m, f in F]
 
 
+@_once
+def usual(model):
+    """Its [length, width, height] in metres, as it was made."""
+    return model.get("size") or [round(v, 2) for v in size(built(model))]
+
+
+@_once
 def view(model):
     """The model from right above, for the plan drawn in detail: its size, and what is seen from the lowest to the highest, [look or null for that
     of the thing, how it is lit from -1 to 1, whether its edges are drawn, rings of places from -1 to 1]."""

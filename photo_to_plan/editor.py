@@ -23,7 +23,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, best, fixed, lens, model, net, photos, solid, things, trial
+from . import ai, best, fixed, lens, model, net, photos, share, solid, things, trial
 from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
@@ -79,14 +79,18 @@ def check(site):
             "passages": [{k: p[k] for k in ("id", "x", "y", "angle_deg", "joins", "seen_by")} for p in g.passages], "sees": g.sees}
 
 
-@functools.lru_cache(maxsize=2)
-def _checked(site):
+def _check(site):
     return check(json.loads(site))
 
 
-def checked(site):
+@functools.lru_cache(maxsize=2)
+def _checked(site, workers):
+    return share.run(workers, _check, site)
+
+
+def checked(site, workers=1):
     """`check`, worked out again only when the plan changes: the page asks for it after each click. Only to be read."""
-    return _checked(json.dumps(site))
+    return _checked(json.dumps(site), workers)
 
 
 @functools.lru_cache(maxsize=2)
@@ -147,6 +151,10 @@ def _light(path, tag, wide):  # `tag`: made again when the photo changes
         im.thumbnail((wide, wide))
         im.save(f, "JPEG", quality=80)
     return f.getvalue()
+
+
+def _solid(path, plan, zone):
+    return model.glb(solid.scene(path, plan=plan), None, zone)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -707,12 +715,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, model.glb(ai.solid_ai.alone(ai._site(self), name)), "model/gltf-binary")
                 plan, zone = asked.get("plan", ""), ai._zoned(self).get(asked.get("zone"))  # of the AI that is followed: only what is in it
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
-                S, P = (None, None) if plan or zone else ai.solid_ai.built(self)[:2]
+                whole = None if plan or zone else ai.solid_ai.built(self)[:2]
                 now = self.version(), (plan, json.dumps(zone)), *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
                 with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
                     made = self.model.get(now)
                     if made is None:
-                        made = model.glb(S or solid.scene(self.path_of_site, plan=plan), P, zone)
+                        made = share.run(self.workers, *((model.glb, *whole) if whole else (_solid, self.path_of_site, plan, zone)))
                         for old in [k for k in self.model if k[0] != now[0] or k[1] == now[1]]:
                             del self.model[old]
                         self.model[now] = made
@@ -765,7 +773,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/site":
             p = self.path_of_site
             try:
-                self.reply(200, {"file": os.path.basename(p), "site": (s := sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY), "models": {k: {"view": things.view(m), "name": [m.get("en") or k, m.get("fr") or k], "size": ai.solid_ai.usual(m), "parts": len(m["parts"])} for k, m in s.get("things", {}).items()}})
+                self.reply(200, {"file": os.path.basename(p), "site": (s := sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY), "models": {k: {"view": things.view(m), "name": [m.get("en") or k, m.get("fr") or k], "size": things.usual(m), "parts": len(m["parts"])} for k, m in s.get("things", {}).items()}})
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         else:
@@ -780,7 +788,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/check":
                 P = b.pop("photos", None) if isinstance(b, dict) else None  # with them, what comes first is told before anything is saved
-                told = checked(b)
+                told = checked(b, self.workers)
                 self.reply(200, {**told, **({} if P is None or told["errors"] or photos.errors(P) else {"step": photos.step(P, b, PILLOW)})})
             elif self.path == "/api/fit":
                 seen = []

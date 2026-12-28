@@ -189,6 +189,13 @@ class EditorTest(unittest.TestCase):
                 tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
                 until("S3.thing === 'frog' && mode === 'solid' && S3.data")
                 self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
+                tool("chief", "zones", set=[{"who": "maker", "objects": True}])
+                tool("maker", "status")
+                until("zones.maker?.length === 0 && " + follow % "maker")
+                b.run(follow % "maker" + ".click()")
+                until("S3.thing === 'frog' && mode === 'solid'")  # the last object made, by whom it may be: never the plan
+                self.assertEqual(b.run("[area(), countRow()].join()"), ",")
+                b.run(follow % "chief" + ".click()")
             b.run("start3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
             tool("chief", "make_model", name="toad", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
             until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")

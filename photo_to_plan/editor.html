@@ -53,7 +53,7 @@ body:not(.hand) .cap{position:absolute;z-index:3;left:12px;top:78px;width:auto;m
 const $ = id => document.getElementById(id), FR = navigator.language.startsWith("fr");
 const L = { // [English, French]
   photos: ["Photos", "Photos"], plan: ["Plan", "Plan"], walk: ["Walking", "Marche"], cameras: ["Cameras", "Caméras"], solid: ["3D", "3D"], object: ["3D objects", "Objets en 3D"], more: ["More", "Plus"], logT: ["What the AIs did", "Ce que les IA ont fait"], followOne: ["Follow an AI:", "Suivre une IA :"], quit: ["Stop following", "Quitter le suivi"], seeAll: ["All of the plan", "Tout le plan"], trial: ["trial", "essai"], toPlan: ["Back to the plan", "Revenir au plan"], aCopy: ["A trial, in a copy: the plan does not move", "Un essai, dans une copie : le plan ne bouge pas"], reportT: ["Its report:", "Son rapport :"], doneOf: ["checked", "vérifiés"], noneWorks: ["No AI is working", "Aucune IA ne travaille"], lastAct: ["Last action:", "Dernière action :"], before: ["Before:", "Avant :"], zoneDone: ["has finished its zone: all of it looks like the photos", "a fini sa zone, tout ressemble aux photos"], stopped: ["has stopped", "s'est arrêtée"], takenHere: ["taken from here", "prise d'ici"], takenOff: ["taken off", "retiré"], allPhotos2: ["All photos", "Toutes les photos"], notPlaced2: ["not placed on the plan yet", "pas encore placée sur le plan"], itsPhotos: ["See its photos", "Voir ses photos"], ck_alike: ["Like its photo: checked", "Comme la photo : vérifié"], ck_left: ["Like its photo: to check", "Comme la photo : à vérifier"], ck_no_photo: ["In no photo", "Sur aucune photo"], tall3: ["Height", "Hauteur"], within3: ["give or take", "sûre à"], close: ["Close", "Fermer"], theAi: ["The AI", "L'IA"], allAis: ["All", "Toutes"], cDrawn: ["Drawn", "Dessinés"], cAlike: ["Like the photo", "Comme la photo"], cNone: ["In no photo", "Sur aucune photo"], cLeft: ["To check", "À vérifier"], hasZone: ["It changes only what is in its zone, drawn on the plan.", "Elle ne modifie que sa zone, tracée sur le plan."], freeZone: ["free", "libre"], objectHint: ["Each object an AI has made, alone. Drag to turn it.", "Chaque objet qu'une IA a fabriqué, seul. Glisse pour le tourner."], objectNone: ["No object was made for this plan yet: the AIs make them. These the program draws by itself.", "Aucun objet fabriqué pour ce plan : ce sont les IA qui les font. Ceux-ci, le programme les dessine lui-même."], objectParts: ["shapes", "formes"], objectMade: ["Made for this plan", "Fabriqués pour ce plan"], objectAll: ["Drawn by the program", "Dessinés par le programme"],
-  select: ["Select / move", "Sélectionner / déplacer"], enclosed: ["Enclosed space", "Espace clos"], line: ["Line nobody crosses", "Ligne infranchissable"], closed: ["Area nobody crosses", "Surface infranchissable"],
+  makesObjects: ["Makes objects", "Fabrique des objets"], select: ["Select / move", "Sélectionner / déplacer"], enclosed: ["Enclosed space", "Espace clos"], line: ["Line nobody crosses", "Ligne infranchissable"], closed: ["Area nobody crosses", "Surface infranchissable"],
   go_around: ["Area to go around", "Surface à contourner"], covered: ["Covered area", "Surface couverte"], ground: ["Ground", "Sol"], movable: ["Movable area", "Surface mobile"],
   opening: ["Opening", "Ouverture"], space: ["Outdoor space", "Espace extérieur"], camera: ["Camera", "Caméra"], scale: ["Set its scale", "Régler son échelle"], way: ["Try a way", "Essayer un trajet"],
   points: ["Free shape", "Forme libre"], rectangle: ["Rectangle", "Rectangle"], ellipse: ["Ellipse", "Ellipse"], form: ["Shape to draw", "Forme à dessiner"],
@@ -1127,7 +1127,7 @@ function watchIt(l) { // what the AI does waits its turn: each is given the time
   active = Date.now(); if (!hand && only == null) return; if (!hand) { asked = seenAt = null; seeing = follow = true } if (l.plan && makes() && !hand) return livePanel(); if (!follow || !idle() || asked || seenAt != null || l.given && !seeing) return livePanel();
   scenes = [...scenes, l].slice(hand ? -12 : -5); /* the page keeps up with the AI */ livePanel(); if (!scene?.on) play();
 }
-const screenOf = l => l.plan ? "plan" : l.given?.tool === "beside" && !hand ? "plan" : l.camera ? "cameras" : l.given && /^(heights|raise|make_model)$/.test(l.given.tool) && !S3.wrong && (hand || l.given.tool === "make_model" || area() || !weak()) ? "solid" : hand ? "photos" : "plan";
+const screenOf = l => l.plan ? "plan" : l.given?.tool === "beside" && !hand ? "plan" : l.camera ? "cameras" : l.given && /^(heights|raise|make_model)$/.test(l.given.tool) && !S3.wrong && (hand || l.given.tool === "make_model" || !objectsOnly(l.given.who) && (area() || !weak())) ? "solid" : hand ? "photos" : "plan";
 function stageFor(l) {
   const on = screenOf(l), made = l.given?.tool === "make_model" && (l.given.about || []).find(k => models[k]); const alone = makes() && !l.plan && on === "plan"; // without 3D, the picture the AI got takes its place
   if (!hand) beforeIt(l); $("watch").hidden = !!(l.camera || l.plan && !(from && !hand)); $("watch").className = !hand && (l.given?.tool === "beside" || alone) ? "full" : ""; alone3(made || ""); const was = document.body.classList.contains("live"); document.body.classList.add("live"); if (!was || mode !== on) { sel = null; big = false; setMode(on) }
@@ -1301,13 +1301,14 @@ function photoOpen(id) { // a photo, and on the plan where it was taken from
 $("watch").addEventListener("click", ev => { if (ev.target.id === "sawshut") { asked = seenAt = null; leave() } if (ev.target.id === "sawback") { quit(); asked = seenAt = null; leave(); setMode("photos") } });
 const led = () => !hand && only != null; // the page goes where the AI is
 // Who follows an AI that has a zone sees that zone and nothing else, on the plan and in 3D: a small tablet cannot follow the whole of a large plan.
-let around = null; const area = () => !hand && around != null && zones[around] || null; // it stays when a finger looks around, until all of the plan is asked for
+let around = null; const area = () => !hand && around != null && zones[around]?.length ? zones[around] : null; // it stays when a finger looks around, until all of the plan is asked for
 const within = (P, x, y) => { let on = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > y !== P[j][1] > y && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) on = !on; return on };
 function touches(P, Z, line) { // has it a part in the zone
   const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), sides = (L, open) => L.slice(open ? 1 : 0).map((p, i) => [L.at(open ? i : i - 1), p]);
   return P.some(p => within(Z, ...p)) || !line && Z.some(p => within(P, ...p)) || sides(P, line).some(([a, b]) => sides(Z).some(([c, d]) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0));
 }
-const makes = () => led() && acts.filter(theirs4).slice(-12).some(a => a.tool === "make_model"); // it makes objects: they are shown alone, without the plan around
+const objectsOnly = w => zones[w]?.length === 0; // it draws nothing: neither the plan nor its 3D are shown to who follows it
+const makes = () => led() && (objectsOnly(only) || acts.filter(theirs4).slice(-12).some(a => a.tool === "make_model")); // it makes objects: they are shown alone, without the plan around
 const covered = () => !hand && (mode === "solid" && !isTop() || document.body.classList.contains("live") && !$("watch").hidden && $("watch").classList.contains("full")); // the plan is under something: it is not painted for nothing
 let unpainted = false;
 function quit(all) { // what is on the screen stays
@@ -1316,8 +1317,8 @@ function quit(all) { // what is on the screen stays
 }
 for (const k of ["pointerdown", "wheel"]) $("stage").addEventListener(k, ev => { if (ev.isTrusted && !ev.target.closest(".card, #who")) { quit(); menuShow(false) } }, { capture: true, passive: true }); // who looks around by oneself is no longer led
 function followIt(w) { // what it did last is shown at once
-  log = false; asked = seenAt = scene = sel = null; S3.on = null; only = w; around = zones[w] ? w : null; ended = null; scenes = []; const o = given.findLast(shown4);
-  if (o) { $("watch").innerHTML = ""; from = null; watchIt({ given: o }) } else { leave(); const its = acts.filter(theirs4).findLast(a => a.tool === "make_model")?.about?.find(k => models[k]); if (makes() && its) { alone3(its); setMode("solid") } else { alone3(""); setMode("plan"); whole() } } panel();
+  log = false; asked = seenAt = scene = sel = null; S3.on = null; only = w; around = zones[w]?.length ? w : null; ended = null; scenes = []; const o = given.findLast(shown4);
+  if (o) { $("watch").innerHTML = ""; from = null; watchIt({ given: o }) } else { leave(); const its = acts.filter(theirs4).findLast(a => a.tool === "make_model")?.about?.find(k => models[k]) || objectsOnly(w) && (Object.keys(models).at(-1) || Object.keys(THINGS)[0]); if (makes() && its) { alone3(its); setMode("solid") } else { alone3(""); setMode("plan"); whole() } } panel();
 }
 $("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") location.assign("/"); else if (b?.dataset.at != null) location.assign(`/?${new URLSearchParams({ ...(b.dataset.at && { trial: b.dataset.at }), follow: b.dataset.only })}`); else if (b) b.id === "quit" || b.dataset.only === only ? quit(true) : followIt(b.dataset.only) });
 function menuShow(on) {
@@ -1341,8 +1342,8 @@ function sayNow(W, now) {
   const d = working.findLast(theirs4), a = acts.findLast(theirs4), z = checks?.zones[only], who = `<i class="hue" style="background:${hueOf(only)}"></i>${esc(nameOf(only))}`, words = a && actWords(a), so = a ? now - a.t : 0;
   if (d) return `${who} : ${esc(low(actWords({ ...d, took_s: 0 })[0]))}` + (now - d.since > 5 ? small(lasted(now - d.since)) : "");
   const over = left.includes(only) ? t("stopped") : z?.drawn && !z.left && so > 60 ? t("zoneDone") : null;
-  if (over) { if (ended !== only) { ended = only; if (!scene?.on && zones[only]) setTimeout(() => { if (led()) { leave(); alone3(""); setMode("plan"); whereItIs({ at: zones[only] }) } }) } return `${who} ${over}` + (a ? small(`${t("before")} ${low(words[0])}, ${ago(so)}`) : "") } ended = null;
-  if (!a) return TRIAL ? who : `${who} : ${t("hasZone").toLowerCase()}`;
+  if (over) { if (ended !== only) { ended = only; if (!scene?.on && zones[only]?.length) setTimeout(() => { if (led()) { leave(); alone3(""); setMode("plan"); whereItIs({ at: zones[only] }) } }) } return `${who} ${over}` + (a ? small(`${t("before")} ${low(words[0])}, ${ago(so)}`) : "") } ended = null;
+  if (!a) return TRIAL ? who : `${who} : ${t(objectsOnly(only) ? "makesObjects" : "hasZone").toLowerCase()}`;
   if (words[2]) return `${who} : ${esc(low(words[0]))}<small class="bad">${esc(words[1].split(/[;\n]/)[0].slice(0, 160))}</small>`;
   return so < 6 ? `${who} : ${esc(low(words[0]))}` + (words[1] ? small(words[1]) : "") : `${who} : ${say("has been thinking for", "réfléchit depuis")} ${lasted(so)}${small(`${t("before")} ${low(words[0])}`)}`;
 }
@@ -1510,14 +1511,14 @@ function paint3() {
 }
 // Several AIs on one plan: each has its colour, and one of them can be followed alone. A tool told without a name is of "the AI".
 let only = null, checks = null, zones = {}, left = [], working = []; const HUES = ["#0a84ff", "#e07a00", "#9b51e0", "#0b8f4d", "#c2185b", "#6d4c41"], hues = new Map((() => { try { return JSON.parse(sessionStorage.getItem("hues")) } catch { return null } })()); // an AI keeps its colour from the plan to a copy
-const shown4 = o => theirs4(o) && (hand || o.tool !== "click"); // the photo itself comes, close to what was clicked
+const shown4 = o => theirs4(o) && (hand || (objectsOnly(o.who) && led() ? /^(make_model|models|beside|look|views|compare|heights|add_photos)$/ : /^(?!click$)/).test(o.tool)); // a click: the photo itself comes, close to what was clicked. Of who only makes objects, no picture of the plan
 const hueOf = w => { if (left.includes(w)) return "#8a8f8a"; if (!hues.has(w)) { hues.set(w, HUES[hues.size % HUES.length]); try { sessionStorage.setItem("hues", JSON.stringify([...hues])) } catch { /* not kept */ } } return hues.get(w) }, named4 = w => w || t("theAi"), theirs4 = o => only == null || (o.who || "") === only;
 const team = () => [...new Set([...acts, ...working].map(a => a.who || "").concat(Object.keys(zones)))].sort();
 function countRow() { // how far each zone is: a zone is finished when nothing is left to check
-  if (!checks?.all.drawn) return ""; const L = only != null && checks.zones[only] ? [[named4(only), checks.zones[only]]] : [[t("allAis"), checks.all], ...Object.entries(checks.zones).filter(([w]) => zones[w]).map(([w, n]) => [named4(w), n])];
+  if (!checks?.all.drawn || led() && objectsOnly(only)) return ""; const L = only != null && checks.zones[only] ? [[named4(only), checks.zones[only]]] : [[t("allAis"), checks.all], ...Object.entries(checks.zones).filter(([w]) => zones[w]?.length).map(([w, n]) => [named4(w), n])];
   return `<table class="tally"><tr><th></th>${["cDrawn", "cAlike", "cNone", "cLeft"].map(k => `<th scope="col">${t(k)}</th>`).join("")}</tr>${L.map(([w, n]) => `<tr><th scope="row">${esc(w)}</th><td>${n.drawn}</td><td>${n.alike}</td><td>${n.no_photo}</td><td>${n.left || "✓"}</td></tr>`).join("")}</table>`;
 }
-const zonesOver = u => Object.entries(zones).filter(([w, P]) => P && (only == null || w === only)).map(([w, P]) => `<polygon points="${pts(P)}" fill="${hueOf(w)}" fill-opacity=".07" stroke="${hueOf(w)}" stroke-width="${2.5 * u}" stroke-dasharray="${10 * u} ${6 * u}"/><text x="${P[0][0] + 6 * u}" y="${P[0][1] + 18 * u}" font-size="${14 * u}" font-weight="700" fill="${hueOf(w)}" stroke="#fff" stroke-width="${4 * u}" paint-order="stroke">${esc(w)}${left.includes(w) ? ` (${t("freeZone")})` : ""}</text>`).join("");
+const zonesOver = u => Object.entries(zones).filter(([w, P]) => P?.length && (only == null || w === only)).map(([w, P]) => `<polygon points="${pts(P)}" fill="${hueOf(w)}" fill-opacity=".07" stroke="${hueOf(w)}" stroke-width="${2.5 * u}" stroke-dasharray="${10 * u} ${6 * u}"/><text x="${P[0][0] + 6 * u}" y="${P[0][1] + 18 * u}" font-size="${14 * u}" font-weight="700" fill="${hueOf(w)}" stroke="#fff" stroke-width="${4 * u}" paint-order="stroke">${esc(w)}${left.includes(w) ? ` (${t("freeZone")})` : ""}</text>`).join("");
 let models = {}; // made for this plan, by an AI
 function alone3(name) { // one object and nothing else, or the whole plan again
   if (name) S3.last = name; if ((S3.thing || "") === name) return; S3.thing = name; S3.on = S3.data = null; S3.fresh = true; if (!name) whole(); if (mode === "solid") { load3(); panel(); livePanel(); lit() }
