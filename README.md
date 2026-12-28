@@ -34,10 +34,22 @@ To look around first, open a copy of the invented example, [`examples/site.json`
 
 ## Draw a plan
 
-1. **Photos.** Add photos that overlap, taken from different places. Lay an aerial image or an official outline first if you have one: it gives the scale and the direction.
-2. **Marks.** Name things that several photos show (a post, the corner of a slab) and click each in every photo that shows it. Give the sizes you know. Then adjust all the photos together and accept the result.
-3. **Plan.** Draw over the photos; what stands on a mark takes its place. Export the plan as SVG, or read the site file: it is plain JSON.
-4. **Walking** and **Cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`): the best image of each is then looked for first, with nobody on it and as little in front as can be. One whose image is placed like a photo takes its position, direction, height and focal length from it, with how far each may be off.
+First, what to do with what you have:
+
+| You have | What it gives | On the page | For an AI |
+|---|---|---|---|
+| Photos taken on foot, from different places, that overlap | The marks, once each shows at least three things that are placed | Add them, together | `add_photos` with the files or their folder |
+| An aerial image with its world file | The scale, the direction, a first place for the marks on the ground | Add both files together | `base`, `aerial` |
+| An aerial image or a drawn plan without one | The same, once two known points or a distance are clicked in it | Add it, as seen from above | `add_photos`, `from_above` |
+| Official outlines (GeoJSON), a survey of the heights (ESRI ASCII) | Corners that hold everything else; the slope | Add the file | `base`, `outlines`, `heights` |
+| Nothing but the photos | The scale, from a flat thing of known size seen in one: a slab, a pallet | Give its corners their places: 0, 0, then its width, 0... | `known`, with the same places |
+
+Then, always in this order; the page and the tools say which step is missing:
+
+1. **The lens.** Each photo is set right when it is added. When too few straight things settle its lens, show it one to three long ones. Do it before clicking: what is clicked in a bent photo is read wrong.
+2. **The place.** Name things that several photos show (a post, the corner of a slab), a *mark*, and click each in every photo that shows it. Give the sizes you know. Then adjust all the photos together, look at what it doubts, and accept the result.
+3. **The drawing.** Draw over the photos; what stands on a mark takes its place. Export the plan as SVG, or read the site file: it is plain JSON.
+4. **Walking and cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`): the best image of each is then looked for first, with nobody on it and as little in front as can be. One whose image is placed like a photo takes its position, direction, height and focal length from it, with how far each may be off.
 
 `photo-to-plan check my-place.json` says what is wrong with a plan. `photo-to-plan export my-place.json plan.json` writes the plan alone, for a program that reads it such as [footprint-map](https://github.com/mtx26/footprint-map). The rules and the file are described in the [design](docs/design.md).
 
@@ -76,7 +88,7 @@ The film is drawn again from what was done, without the idle time: the photos lo
 
 ```sh
 pip install "pillow>=10.1"
-python -m unittest
+python -m unittest                      # or, on several cores: pip install pytest-xdist && python -m pytest -n auto
 ```
 
 [MIT](LICENSE)
