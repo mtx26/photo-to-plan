@@ -120,7 +120,7 @@ const L = { // [English, French]
   askWhere: ["Where is this mark in the large image? Click it there. The small images show it in photos where it was already clicked; the dashed circle is where it should be.", "Où est ce repère dans la grande image ? Clique dessus. Les petites images le montrent dans des photos où il est déjà cliqué ; le cercle en pointillé est l'endroit prévu."], unseen: ["Not visible here", "Pas visible ici"], skip: ["Later", "Plus tard"], stop: ["Stop", "Arrêter"], askDone: ["Done: adjust all photos again to use these clicks", "Fini : relance l'ajustement pour utiliser ces clics"],
   stand: ["Stand at number", "Mets-toi au numéro"], near: ["on the plan, near", "du plan, près de"], aimAt: ["and aim at", "et vise"], frame: ["Get these in the picture too", "Cadre aussi"], brings: ["It would make surer", "Elle précisera"],
   live: ["Work under way elsewhere, live", "Travail en cours ailleurs, en direct"], follow: ["Follow live", "Suivre en direct"], laidN: ["Photos placed", "Photos placées"], placedN: ["marks placed", "repères placés"], sureN: ["very sure", "très sûrs"],
-  clash: ["The files were changed from outside while you have changes not saved.", "Les fichiers ont été modifiés de l'extérieur alors que tu as des changements non enregistrés."], theirs: ["Take the new version, drop mine", "Prendre la nouvelle version, abandonner la mienne"], mine: ["Keep mine and save it over", "Garder la mienne et l'enregistrer par-dessus"],
+  clash: ["The files were changed from outside while you have changes not saved.", "Les fichiers ont été modifiés de l'extérieur alors que tu as des changements non enregistrés."], theirs: ["Take the new version, drop mine", "Prendre la nouvelle version, abandonner la mienne"], mine: ["Keep mine and save it over", "Garder la mienne et l'enregistrer par-dessus"], mineRedone: ["Set right elsewhere meanwhile, so with the clicks made there:", "Redressées ailleurs entre-temps, donc avec les clics faits là-bas :"],
   bestT: ["First, the image of each camera", "D'abord, l'image de chaque caméra"], bestHint: ["The days recorded are looked through for the images in which most can be read: nobody on them, the least things in front, neither burnt nor black. You choose.", "Les jours enregistrés sont parcourus pour trouver les images les plus lisibles : personne dessus, le moins de choses devant, ni brûlées ni noires. Tu choisis."], bestTake: ["Find the best images", "Chercher les meilleures images"], bestWait: ["Looking through the recordings, up to two minutes…", "Je parcours les enregistrements, deux minutes au plus…"], bestOther: ["Same camera at another moment", "La même caméra à un autre moment"], bestOtherHint: ["When a mark is hidden or burnt here. The clicks stay.", "Quand un repère est caché ou trop blanc ici. Les clics restent."],
   bestUse: ["Take this image", "Prendre cette image"], bestFirstOne: ["the best", "la meilleure"], bestRead: ["readable", "lisible"], bestMade: ["Put together from several moments", "Assemblée à partir de plusieurs moments"], bestMadeHint: ["Every part is real and in its place; the dashed line shows where they meet.", "Chaque partie est réelle et à sa place ; le trait en pointillés montre où elles se rejoignent."], bestDoubt: ["The images did not fit well enough to be put together: only real ones are shown.", "Les images ne se raccordaient pas assez bien pour être assemblées : seules de vraies images sont montrées."],
   camPlace: ["Place a camera from this image", "Placer une caméra d'après cette image"], camPlaceHint: ["When this photo is an image of a fixed camera: where it was taken from becomes the place of the camera. Adjust first.", "Quand cette photo est une image d'une caméra fixe : l'endroit d'où elle est prise devient la place de la caméra. Ajuste d'abord."], camName: ["Name of the camera", "Nom de la caméra"], camSize: ["Size of the image people are detected in (width x height), when it is another one", "Taille de l'image où les personnes sont détectées (largeur x hauteur), si c'en est une autre"], camPart: ["Part of the image it shows, when cropped (left, top, width, height)", "Partie de l'image qu'elle montre, si elle est recadrée (gauche, haut, largeur, hauteur)"],
@@ -166,6 +166,15 @@ const api = (method, path, body, more) => fetch(path, { method, headers: { "X-Fr
 const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : "" };
 let ours = 0; // long calculations this page asked for: what the program does meanwhile is not the work of others
 const wait = async (said, work) => { ours++; const t0 = Date.now(), say = () => status(`${said} ${Math.round((Date.now() - t0) / 1000)} s`), every = setInterval(say, 1000); say(); try { return await work } finally { clearInterval(every); ours-- } }; // a long calculation: that it goes on is seen
+let frozen = false; // the program writes the images and the clicks itself, then all is read again: what would be done here meanwhile would be lost, so nothing can be
+const rewrite = async (said, path, body) => {
+  const hold = on => { frozen = on; for (const e of document.querySelectorAll("main, header > :not(#status)")) e.inert = on };
+  document.activeElement?.blur(); hold(true); // what is being typed is taken first
+  try {
+    if (dirty) await save(); if (dirty) return;
+    return await wait(said, api("POST", path, body).then(async r => { if (r.ok) { if (r.photo && path === "/api/best") { delete shots[r.photo]; delete layers[r.photo] } await reread() } return r }));
+  } finally { hold(false) }
+};
 const snap = v => Math.round(v * 20) / 20, esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const bare = () => { const { photos, marks, ties, ...plan } = site; return plan }; // the site file, without the photos and their marks: the engine never sees them
 const imaged = () => ["cameras", "photos"].includes(sel?.part); // what is selected has an image to click in
@@ -576,7 +585,7 @@ let bests = {}, bestsRead = 0; // the images proposed for each camera, until one
 const whenOf = at => new Date(at * 1000).toLocaleString(FR ? "fr-FR" : "en-GB", { dateStyle: "short", timeStyle: "short" });
 async function bestImage(camera, more) { // written by the program itself, like an image set right
   if (dirty) await save(); if (dirty) return;
-  const r = await wait(t(more ? "working" : "bestWait"), api("POST", "/api/best", { camera, ...more }).then(async r => { if (r.photo) { delete shots[r.photo]; delete layers[r.photo]; await reread() } return r })); if (!r.ok) return status(r.errors.join("; "), true);
+  const r = more ? await rewrite(t("working"), "/api/best", { camera, ...more }) : await wait(t("bestWait"), api("POST", "/api/best", { camera })); if (!r) return; if (!r.ok) return status(r.errors.join("; "), true);
   status("");
   if (r.images) { bests[camera] = r; bestsRead++; return panel() }
   delete bests[camera]; setMode("photos"); sel = { part: "photos", i: site.photos.findIndex(p => p.id === r.photo) }; big = true; zoom = null; draw(); panel();
@@ -585,8 +594,7 @@ const bestList = (camera, photo) => (bests[camera]?.join_refused ? `<p class="hi
 const bestFirst = () => frigate.length && pillow ? `<h2>${t("bestT")}</h2><p class="hint">${t("bestHint")}</p>` + frigate.map(c => { const has = site.photos.findIndex(p => p.device === c.name); return `<div class="row">${has < 0 ? `<span>${esc(c.name)}</span><button data-best="${esc(c.name)}">${t("bestTake")}</button>` : `<button class="link" data-photo="${has}">${esc(c.name)}</button><span class="hint">✓</span>`}</div>${has < 0 ? bestList(c.name) : ""}` }).join("") : "";
 const otherMoments = o => (o.joins ? `<p><b>${t("bestMade")}</b> : ${esc(o.moments.map(whenOf).join(" + "))}.</p><p class="hint">${t("bestMadeHint")}</p>` : "") + (frigate.some(c => c.name === o.device) && pillow ? `<h2>${t("bestOther")}</h2><p class="hint">${t("bestOtherHint")}</p>${bestList(o.device, o.id)}<button data-best="${esc(o.device)}">${t("bestTake")}</button>` : "");
 async function setRight(o, more, said = t("working")) { // on what is saved: the image itself changes, and all that is clicked in it
-  lining = null; if (dirty) await save(); if (dirty) return;
-  const id = o.id, r = await wait(said, api("POST", "/api/lens", { photo: id, ...more }).then(async r => { if (r.ok) await reread(); return r })); panel();
+  lining = null; const id = o.id, r = await rewrite(said, "/api/lens", { photo: id, ...more }); panel(); if (!r) return;
   if (!r.ok) return status(r.errors.join("; "), true);
   righted[id] = r; status(""); panel();
 }
@@ -610,8 +618,7 @@ async function placeCamera(o) { // on what is shown; written when the plan is sa
   camReport[o.id] = r; changed(); panel();
 }
 async function cameraBack(o) {
-  if (dirty) await save(); if (dirty) return;
-  const r = await wait(t("working"), api("POST", "/api/camera", { camera: o.id, undo: true }).then(async r => { if (r.ok) await reread(); return r })); if (!r.ok) return status(r.errors.join("; "), true);
+  const r = await rewrite(t("working"), "/api/camera", { camera: o.id, undo: true }); if (!r) return; if (!r.ok) return status(r.errors.join("; "), true);
   panel();
 }
 function cameraPanel(o) {
@@ -819,7 +826,7 @@ function nearer(k, p, q = p) { view.x = p[0] - (q[0] - view.x) * k; view.y = p[1
 plan.addEventListener("wheel", ev => { ev.preventDefault(); nearer(ev.deltaY > 0 ? 1.2 : 1 / 1.2, at(ev)) }, { passive: false });
 addEventListener("keydown", ev => {
   if (ev.key === "Enter" && ev.target.id === "markname") return $("markclick")?.click();
-  if (/INPUT|SELECT/.test(ev.target.tagName)) return;
+  if (frozen || /INPUT|SELECT/.test(ev.target.tagName)) return;
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); return ev.shiftKey ? back(future, past) : back(past, future) }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y") { ev.preventDefault(); return back(future, past) }
   if (ev.key === "Enter" && draft.length) finish();
@@ -829,7 +836,7 @@ addEventListener("keydown", ev => {
 addEventListener("resize", () => site && draw());
 addEventListener("dragover", ev => ev.dataTransfer.types.includes("Files") && ev.preventDefault());
 addEventListener("drop", ev => { // a browser would leave the page for the image dropped on it
-  const F = [...ev.dataTransfer.files]; if (!F.length) return; ev.preventDefault(); if (!site) return; if (mode !== "photos" || sel) setMode("photos"); addPhotos(F);
+  const F = [...ev.dataTransfer.files]; if (!F.length) return; ev.preventDefault(); if (!site || frozen) return; if (mode !== "photos" || sel) setMode("photos"); addPhotos(F);
 });
 addEventListener("beforeunload", ev => { if (dirty) ev.preventDefault() });
 
@@ -964,11 +971,17 @@ $("side").addEventListener("click", async ev => {
     site.cameras[sel.i] = r.camera; fitErr[o.id] = r.errors_m; changed(); panel();
   }
 });
+async function others() { // the photos whose image was changed meanwhile: what is told in pixels goes with that image, so it is theirs that stays, under the name given here
+  const [kept, tied] = await Promise.all(["/api/photos", "/api/marks"].map(k => api("GET", k))), out = []; if (!kept.ok || !tied.ok) return out;
+  site.photos = site.photos.map(p => { const q = kept.photos.find(q => q.id === p.id), of = c => JSON.stringify([c.image, c.was]); if (!q || of(p) === of(q)) return p; out.push(p.name); delete shots[p.id]; delete layers[p.id]; delete righted[p.id]; return { ...q, name: p.name } });
+  for (const p of site.photos) for (const c of p.marks || []) if (!site.marks.some(m => m.id === c.mark)) site.marks.push(...tied.marks.filter(m => m.id === c.mark));
+  if (out.length) { last = JSON.stringify(site); past = []; future = []; refresh(); panel() } return out;
+}
 async function save(over) { // refused when someone else, another page or an AI, wrote the files meanwhile
-  saving = true; let r; const put = async (path, body) => { r = await api("PUT", path, body, over ? {} : { "If-Match": version }); if (r.ok) version = r.version; return r.ok };
+  saving = true; let r, redone = []; if (over) redone = await others(); const put = async (path, body) => { r = await api("PUT", path, body, over ? {} : { "If-Match": version }); if (r.ok) version = r.version; return r.ok };
   if (await put("/api/site", bare()) && photosRead && await put("/api/marks", { marks: site.marks, ties: site.ties })) await put("/api/photos", site.photos);
   saving = false; if (r.ok) dirty = clash = false; else if (r.errors[0].startsWith("the files were changed")) clash = true;
-  status(r.ok ? t("saved") : clash ? t("clash") : r.errors.join("; "), !r.ok); livePanel();
+  status(r.ok ? t("saved") + (redone.length ? `. ${t("mineRedone")} ${redone.join(", ")}` : "") : clash ? t("clash") : r.errors.join("; "), !r.ok); livePanel();
 }
 $("save").onclick = () => save();
 async function read() {
