@@ -286,6 +286,7 @@ class AiTest(unittest.TestCase):
         aside, = r["put_aside"]
         self.assertTrue(aside["farthest_clicks"])
         self.assertLess(r["gaps"], 3)
+        self.assertTrue(0 < r["whole_plan_may_be_off_m"] < 1)  # what the margins of the marks leave out
         self.assertEqual((aside["photo"], {q["clicked_as"]: q["is"] for q in aside["looks_like"]}), ("north", {v: k for k, v in wrong.items()}))
         self.assertFalse(photos.laid(photos.load(self.file)[2]))
 

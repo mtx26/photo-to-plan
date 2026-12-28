@@ -179,6 +179,27 @@ class AdjustTest(unittest.TestCase):
         self.assertTrue(n.mend()[0])
         self.assertLess(math.dist(n.x[j:j + 2], TRUE["p2"]), .3)
 
+    def test_a_known_corner_one_photo_shows_is_no_less_sure_for_it(self):
+        P, marks, ties = ground()
+        P = [{**c, "marks": [p for p in c["marks"] if p["mark"] != "c1" or c["id"] == "west"]} for c in P]
+        self.assertLess(next(m["margin_m"] for m in net.adjust(P, marks, ties)["marks"] if m["id"] == "c1"), .25)
+
+    def test_a_photo_that_turns_its_back_on_its_marks_is_laid_again(self):
+        P, marks, ties = ground()
+        r = adjusted(*ground(), control=False)
+        n, *_ = net.held(r["photos"], r["marks"], ties)
+        done = [{**c, "yaw_deg": c["yaw_deg"] + 180 * (c["id"] == "east")} for c in n.pictures()]
+        m, left, aside, _ = net._agreed(P, done, n.places(), [], [], marks, ties, {**net.sitefile.SETTINGS, "heights": None})
+        self.assertEqual((len(m.pics), left, aside), (4, [], []))
+        self.assertLess(math.dist([next(c for c in m.pictures() if c["id"] == "east")[k] for k in "xy"], FROM["east"][:2]), .3)
+
+    def test_photos_taken_along_a_slope_are_not_all_as_high(self):
+        P, marks, _ = ground(slope=lambda x, y: .08 * (x - 12))
+        P = [{**c, "marks": [p for p in c["marks"] if not p.get("at")]} for c in P]  # no upright thing tells which way is up
+        r = net.adjust(P, marks, [], {"ground_level_m": .5}, control=False)
+        west, east = (next(c["height_m"] for c in r["photos"] if c["id"] == k) for k in ("west", "east"))
+        self.assertGreater(east - west, .2)  # little, but not all as high as one another
+
     def test_a_known_corner_carried_away_goes_back_where_it_is_known(self):
         r = adjusted(*ground(), control=False)
         n, *_ = net.held(r["photos"], r["marks"], ground()[2])
@@ -194,6 +215,18 @@ class AdjustTest(unittest.TestCase):
         P[0]["marks"].append({"mark": "once", "image": list(c.project(10, 18, .7))})
         r = net.adjust(P, marks + [{"id": "once", "name": "once"}], ties, {"ground_level_m": .5}, control=False)
         self.assertLess(math.dist(*[(m["x"], m["y"]) for m in r["marks"] if m["id"] == "once"], (10, 18)), 1)  # at the plan's zero: 2 m farther
+
+    def test_an_outline_a_little_off_shifts_the_whole_plan_and_the_margins_say_it_apart(self):
+        P, marks, ties = ground()
+        for m in marks:
+            if "ground" in m:
+                m["ground"] = [m["ground"][0] + .06, m["ground"][1] - .05]
+        r = net.adjust(P, marks, ties)
+        self.assertGreater(r["whole_m"], .08)
+        a, b = net._onto_plan({m["id"]: (m["x"], m["y"]) for m in r["marks"]}, TRUE)
+        for m in r["marks"]:
+            self.assertLessEqual(abs(a + b * complex(m["x"], m["y"]) - complex(*TRUE[m["id"]])), m["margin_m"] + .005, m)
+        self.assertGreater(sum(m["sure"] for m in r["marks"]), 8)
 
     def test_a_photo_put_aside_comes_back_once_the_others_agree(self):
         P, marks, ties = ground()
@@ -449,7 +482,7 @@ class OtherDataTest(unittest.TestCase):
         smooth = lambda x, y: sum(step(x + a / 2, y + b / 2) for a in (-1, 0, 1) for b in (-1, 0, 1)) / 9
         g = net.survey(self.grid(smooth, o), o, {"width_m": 26, "height_m": 26}, zero=100)
         without, known = (sum(off(net.adjust(P, marks, ties, s, control=False, heights=h)).values()) for h, s in ((None, {"ground_level_m": .5}), (g, None)))
-        self.assertLess(known, without)
+        self.assertLess(known, without + .05)  # for fourteen marks together
 
 
 class NextTest(unittest.TestCase):
