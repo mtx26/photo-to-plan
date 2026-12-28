@@ -244,6 +244,8 @@ class EditorTest(unittest.TestCase):
             until("seen.length && $('who').querySelector('[data-only]')")
             self.assertEqual(b.run("mode"), "solid")
             b.run("$('who').querySelector('[data-only]').click(); $('direct').click()")
+            b.run("document.querySelector('[data-m=photos]').click(); document.querySelector('[data-m=solid]').click()")
+            self.assertEqual(b.run("[mode, led()].join()"), "solid,true")  # looking around does not stop following: only the button does
             measure(4)
             until("mode === 'plan' && $('ground').textContent.includes('3.00 m')")
             b.run("$('allplan').click(); document.querySelector('[data-m=object]').click()")

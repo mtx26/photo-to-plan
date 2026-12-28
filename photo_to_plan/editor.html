@@ -1124,7 +1124,7 @@ function bounds() { const Z = area(), k = (f, n) => Math[f](...Z.map(p => p[n]))
 function whole() { const [x0, y0, x1, y1] = bounds(), r = plan.clientWidth / plan.clientHeight || 1, w = Math.max(x1 - x0, (y1 - y0) * r) * 1.08; view = { x: (x0 + x1 - w) / 2, y: (y0 + y1 - w / r) / 2, w }; draw() } // all of it in sight
 const idle = () => !dirty && !(reading || pending || lining || marking || asking || offered || picking || draft.length || drag);
 function watchIt(l) { // what the AI does waits its turn: each is given the time to be seen
-  active = Date.now(); if (!hand && !led()) return; if (!hand) { asked = seenAt = null; seeing = follow = true } if (l.plan && makes() && !hand) return livePanel(); if (!follow || !idle() || asked || seenAt != null || l.given && !seeing) return livePanel();
+  active = Date.now(); if (!hand && !led()) return; if (!hand && (drag || held3.size)) return void setTimeout(watchIt, 300, l); /* not under the finger */ if (!hand) { asked = seenAt = null; seeing = follow = true } if (l.plan && makes() && !hand) return livePanel(); if (!follow || !idle() || asked || seenAt != null || l.given && !seeing) return livePanel();
   scenes = [...scenes, l].slice(hand ? -12 : -5); /* the page keeps up with the AI */ livePanel(); if (!scene?.on) play();
 }
 const screenOf = l => l.plan ? "plan" : l.given?.tool === "beside" && !hand ? "plan" : l.camera ? "cameras" : l.given && /^(heights|raise|make_model)$/.test(l.given.tool) && !S3.wrong && (hand || l.given.tool === "make_model" || !objectsOnly(l.given.who) && (area() || !weak())) ? "solid" : hand ? "photos" : "plan";
@@ -1281,7 +1281,7 @@ const feedList = () => acts.length ? `<ul class="feed">${acts.filter(theirs4).sl
 $("side").addEventListener("click", ev => {
   const d = ev.target.dataset, n = +d.sawN; if (hand) return;
   if (ev.target.id === "shut") { log = false; sel = null; S3.on = null; panel(); draw(true); if (mode === "solid") draw3() }
-  if (n || d.right || d.drawn || d.its) quit();
+  if (n || d.right || d.drawn || d.its) roam();
   if (d.drawn) { log = false; const id = d.drawn; if (mode !== "solid" || S3.thing) { alone3(""); leave(); goTo(id); whereItIs({ at: corners(cur().shape) }) } else { S3.look = id; near3() } }
   if (d.its) see("heights", [d.its], { things: [d.its] }).then(() => { if (asked) { tab = "photos"; lit() } });
   if (n) { const o = given.find(o => o.n === n); if (o) { asked = scene = null; seeing = true; stageFor({ given: o }); sawShow(o); log = false; panel() } }
@@ -1293,14 +1293,14 @@ function gridShow() { // the photos, light ones: all, or those of the zone
   const L = site.photos.filter(ofZone), said = L.map(p => `${p.id} ${p.name} ${JSON.stringify(p.was || "")}`).join(), G = $("grid"); G.hidden = document.body.classList.contains("live"); if (G.dataset.of === said) return; G.dataset.of = said;
   G.innerHTML = L.map(p => `<button data-photo="${esc(p.id)}"><img loading="lazy" decoding="async" src="${own(`/api/photo/${esc(p.id)}/small`)}" alt="">${esc(p.name)}</button>`).join("") || `<p>${t("none")}</p>`;
 }
-$("grid").addEventListener("click", ev => { const b = ev.target.closest("[data-photo]"); if (b) { quit(); photoOpen(b.dataset.photo) } });
+$("grid").addEventListener("click", ev => { const b = ev.target.closest("[data-photo]"); if (b) { roam(); photoOpen(b.dataset.photo) } });
 function photoOpen(id) { // a photo, and on the plan where it was taken from
   const c = site.photos.find(p => p.id === id); sel = null; asked = { list: [], with: {} }; from = { id }; document.body.classList.add("live"); $("watch").className = ""; $("watch").hidden = false;
   $("watch").innerHTML = `<div class="saw fill"><img src="${own(`/api/photo/${esc(id)}/screen`)}" alt=""></div><div class="cap"><button class="link" id="sawback">← ${t("allPhotos2")}</button><div>${esc(c.name)}${isLaid(c) ? "" : ` (${t("notPlaced2")})`}</div></div>`;
   setMode("plan"); tab = "photos"; lit(); whereItIs();
 }
-$("watch").addEventListener("click", ev => { if (ev.target.id === "sawshut") { asked = seenAt = null; leave() } if (ev.target.id === "sawback") { quit(); asked = seenAt = null; leave(); setMode("photos") } });
-let paused = false; const led = () => !hand && only != null && !paused; // the page goes where the AI is, until who watches looks around by oneself: the AI and its zone stay chosen
+$("watch").addEventListener("click", ev => { if (ev.target.id === "sawshut") { asked = seenAt = null; leave() } if (ev.target.id === "sawback") { roam(); asked = seenAt = null; leave(); setMode("photos") } });
+let paused = false; const led = () => !hand && only != null && !paused; // the page goes where the AI is, until the button is touched
 // Who follows an AI that has a zone sees that zone and nothing else, on the plan and in 3D: a small tablet cannot follow the whole of a large plan.
 let around = null; const stay = w => { if (w !== around && !S3.thing) S3.data = null; around = w }; /* the 3D of another place is not left under this one's name */ const area = () => !hand && around != null && zones[around]?.length ? zones[around] : null; // it stays when a finger looks around, until all of the plan is asked for
 const within = (P, x, y) => { let on = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > y !== P[j][1] > y && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) on = !on; return on };
@@ -1312,12 +1312,13 @@ const objectsOnly = w => zones[w]?.length === 0; // it draws nothing: neither th
 const makes = () => !hand && only != null && (objectsOnly(only) || acts.filter(theirs4).slice(-12).some(a => a.tool === "make_model")); // it makes objects: they are shown alone, without the plan around
 const covered = () => !hand && (mode === "solid" && !isTop() || document.body.classList.contains("live") && !$("watch").hidden && $("watch").classList.contains("full")); // the plan is under something: it is not painted for nothing
 let unpainted = false;
+const roam = () => { if (led()) { scenes = []; scene = null } }; // who looks around by oneself is still led: the page moves again with the next thing the AI does
 function quit(all) { // what is on the screen stays
   if (led() && !all) { paused = true; scenes = []; scene = null; cards() }
   if (all && only != null) { only = null; paused = false; scenes = []; scene = null; cards(); if (around == null) draw(true) }
   if (all && around != null) { stay(null); if (document.body.classList.contains("live")) leave(); whole(); if (mode === "solid") { S3.fresh = true; load3() } cards() }
 }
-for (const k of ["pointerdown", "wheel"]) $("stage").addEventListener(k, ev => { if (ev.isTrusted && !ev.target.closest(".card, #who")) { quit(); menuShow(false) } }, { capture: true, passive: true }); // who looks around by oneself is no longer led
+for (const k of ["pointerdown", "wheel"]) $("stage").addEventListener(k, ev => { if (ev.isTrusted && !ev.target.closest(".card, #who")) { roam(); menuShow(false) } }, { capture: true, passive: true });
 const itsObject = () => acts.filter(theirs4).findLast(a => a.tool === "make_model")?.about?.find(k => models[k]) || objectsOnly(only) && (Object.keys(models).at(-1) || Object.keys(THINGS)[0]) || "";
 function wholePlan() { quit(true); log = false; sel = null; S3.on = null; asked = seenAt = null; if (document.body.classList.contains("live")) leave(); alone3(""); setMode("plan"); whole() }
 function zoneOf(w) { // its zone, or its object when it only makes objects; what it does there is followed on demand
@@ -1362,7 +1363,7 @@ function lit() { // the button of what is on the screen
 }
 $("undo").onclick = () => back(past, future); $("redo").onclick = () => back(future, past); $("export").onclick = exportSvg; $("under").onclick = () => { laidUnder = !laidUnder; $("under").setAttribute("aria-pressed", laidUnder); draw() };
 $("tools").onclick = ev => { const b = ev.target.closest("[data-t]"); if (b) setTool(b.dataset.t) };
-$("modes").onclick = ev => { if (ev.target.id === "more") return menuShow($("menu").hidden); if (!ev.target.dataset.m) return; if (!site) return void setTimeout(() => ev.target.click(), 200); if (!hand) { quit(); log = false; sel = null; S3.on = null; if (!asked && document.body.classList.contains("live") || asked) { asked = seenAt = null; leave() } } const m = ev.target.dataset.m; alone3(m === "solid" && !hand && only != null && objectsOnly(only) ? itsObject() : m === "object" ? S3.last || Object.keys(models)[0] || Object.keys(THINGS)[0] : ""); setMode(m === "object" ? "solid" : m, true); if (area() && m === "plan") whole() };
+$("modes").onclick = ev => { if (ev.target.id === "more") return menuShow($("menu").hidden); if (!ev.target.dataset.m) return; if (!site) return void setTimeout(() => ev.target.click(), 200); if (!hand) { roam(); log = false; sel = null; S3.on = null; if (!asked && document.body.classList.contains("live") || asked) { asked = seenAt = null; leave() } } const m = ev.target.dataset.m; alone3(m === "solid" && !hand && only != null && objectsOnly(only) ? itsObject() : m === "object" ? S3.last || Object.keys(models)[0] || Object.keys(THINGS)[0] : ""); setMode(m === "object" ? "solid" : m, true); if (area() && m === "plan") whole() };
 $("form").onchange = () => { draft = []; draw(); panel() };
 
 // --- The plan in 3D: the file the export gives (GLB), drawn without a library. Seen flat on, along no perspective, as the plan is: from
