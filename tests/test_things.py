@@ -59,10 +59,10 @@ class ThingsTest(unittest.TestCase):
                     self.assertLessEqual(sum(len(q["triangles"]) for o in model.parts(S) for q in o.get("painted", [])), things.MOST)
 
     def test_a_thing_read_as_round_is_drawn_by_its_model_too(self):
-        e = {"id": "t", "name": "t", "does": "closed", "look": "stone", "thing": "rock_flat", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": .4, "width_m": .3, "angle_deg": 0}}
+        e = {"id": "t", "name": "t", "does": "closed", "look": "stone", "thing": "statue", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": .4, "width_m": .3, "angle_deg": 0}}
         F = [dressed(S, S.things[0]) for form in ("flat", "round") for S in [solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e]}, [], [], [{"id": "t", "form": form, "reads": [{"what": "top", "metres": .2}]}])]]
         self.assertEqual(*F)
-        self.assertIn("#686c69", {look for *_, look in F[0]})
+        self.assertIn("#dcbd8f", {look for *_, look in F[0]})
 
     def test_what_is_round_is_of_its_own_material_and_nothing_grows_over_a_model(self):
         e = {"id": "t", "name": "t", "does": "go_around", "look": "stone", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0}}
@@ -70,8 +70,8 @@ class ThingsTest(unittest.TestCase):
         S = scene("round")
         self.assertEqual({look for *_, look in dressed(S, S.things[0])}, {"stone"})
         triangles = lambda S: sum(len(q["triangles"]) for o in model.parts(S) for q in o.get("painted", []))
-        S = scene("flat", thing="rock_flat")
-        self.assertEqual(triangles(S), things.count(MODELS["rock_flat"]))
+        S = scene("flat", thing="statue")
+        self.assertEqual(triangles(S), things.count(MODELS["statue"]))
 
     def test_a_trunk_leans_to_its_crown_and_ivy_hides_it(self):
         crown = {"form": "ellipse", "x": 10, "y": 8, "length_m": 4, "width_m": 4, "angle_deg": 0}
