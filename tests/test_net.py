@@ -362,6 +362,26 @@ class AdjustTest(unittest.TestCase):
         self.assertEqual((o["kind"], o["name"], o["sure_m"]), ("outline", "cabin", .1))
         self.assertGreater(o["off_m"], .3)
 
+    def test_a_size_the_photos_contradict_is_told_with_what_they_find(self):
+        P, marks, ties = ground()
+        self.assertEqual(adjusted(P, marks, ties)["contradicted"], [])
+        a, b = "p1", "p2"
+        true = math.dist(TRUE[a], TRUE[b])
+        o, = net.adjust(P, marks, [*ties, {"kind": "apart", "marks": [a, b], "metres": round(true + .6, 2), "sure_m": .01}], control=False)["contradicted"]
+        self.assertEqual((o["kind"], o["marks"]), ("apart", [a, b]))
+        self.assertAlmostEqual(o["found_m"], true, delta=.1)
+
+    def test_a_tie_told_from_the_slopes_moves_what_it_moves_when_all_is_adjusted_again(self):
+        P, marks, ties = ground()
+        r = adjusted(P, marks, ties)
+        n = net.held(r["photos"], r["marks"], ties)[0].run()
+        at, foreseen = n.places(), net._foreseen(n, n.spread())
+        for k in range(len(ties)):
+            again = net._rest((("tie", k), None), n.pictures(), marks, ties, at, n.s).places()
+            for m, q in again.items():
+                j = n.where["mark", m]
+                self.assertLess(math.dist(q[:2], [n.x[j + a] + foreseen["tie", k][j + a] for a in (0, 1)]), .02, (ties[k], m))
+
     def test_what_is_known_of_marks_holds_though_one_of_them_has_no_place(self):
         P, marks, _ = ground()
         n = lambda ties, at: net.Net([], marks, ties, {k: [*TRUE[k], 0, 1.8] for k in at}, net.sitefile.SETTINGS)
