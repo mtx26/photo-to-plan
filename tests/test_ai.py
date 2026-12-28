@@ -778,6 +778,11 @@ class AiTest(unittest.TestCase):
             had = Path(kept).read_bytes()
             self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 2}])
             self.assertEqual(Path(kept).read_bytes(), had)
+        self.assertIn("not yours to take off", self.tool("zones", who="trees", remove=["chief"])[1])
+        self.assertIn("that is you", self.tool("zones", who="trees", remove=["trees"])[1])
+        self.assertIn("not in the list", self.tool("zones", who="chief", remove=["hollow", "nobody"])[1])
+        self.assertIn("hollow", self.tool("zones")["zones"])  # all of them, or none
+        self.assertEqual(set(self.tool("zones", who="chief", remove=["hollow", "pots"])["zones"]), {"chief", "trees"})
         self.assertIn("erased", self.tool("erase", who="chief", name="Far"))
         self.assertEqual(json.loads(self.call("GET", "/api/live")[1])["free"], [])
         self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])
@@ -1104,6 +1109,16 @@ class AiTest(unittest.TestCase):
         self.tool("erase", back_to=int(r["undo"].split()[-1]))
         self.assertEqual(list(got()["site"]["things"]), ["frog", "toad"])
 
+    def test_a_new_thing_has_nothing_of_one_that_was_taken_off(self):
+        self.scene()
+        self.tool("adjust")
+        box = lambda x: [{"plan": p} for p in ([x, 9], [x + 1, 9], [x + 1, 10], [x, 10])]
+        self.tool("draw", things=[{"name": "Trellis", "does": "closed", "points": box(3)}])
+        self.tool("raise", things=[{"thing": "Trellis", "height_m": 1.9}])
+        self.tool("erase", name="Trellis")
+        self.tool("draw", things=[{"name": "Can", "does": "closed", "points": box(6)}])
+        self.assertEqual([t["high_m"] for t in ai.solid_ai.solid.scene(self.file).things if t["name"] == "Can"], [None])
+
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]
         cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}
@@ -1216,8 +1231,9 @@ class RemoteTest(unittest.TestCase):
             self.assertTrue(json.loads(self.tool("measure", a={}, b={})[1])["running"])
             self.assertTrue(json.loads(self.tool("measure", a={}, b={"mark": "p1"})[1])["running"])  # another question is another answer
             self.assertEqual(len(self.srv.RequestHandlerClass.jobs), 2)
-            for n in range(3):
-                wrong, said = self.tool("measure", a={}, b={"mark": f"q{n}"})
+            with unittest.mock.patch.object(editor.Remote, "waiting", 4):
+                for n in range(3):
+                    wrong, said = self.tool("measure", a={}, b={"mark": f"q{n}"})
             self.assertTrue(wrong)  # the work itself is limited, not only the answers kept
             self.assertIn("still running", said)
             self.assertEqual(len(self.srv.RequestHandlerClass.jobs), 4)

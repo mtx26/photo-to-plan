@@ -126,7 +126,8 @@ TOOLS = {
                     part=_with(four, "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"), range_m=_with(number, "How far it sees people, in metres"), anyway=_with(yes, "Keep it even so"), undo=_with(yes, "Back where it was before")),
     "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras. Names the cameras that are not fitted."),
     "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing. It can make its own smaller too.", (),
-                   set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"))),
+                   set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone")),
+                   remove=_with(texts, "Names to take off the list, of AIs that will not come back: what they drew stays. Theirs must be as large as your zone, or smaller")),
     "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself. Without anything: the trials, with what each changed and its report.", (),
                    start=_with(yes, "A copy of the plan as it is now, for you"), update=_with(yes, "Your copy brought up to date: the plan as it is now, with your changes on it. `plan_stands`: what both changed, left as the plan has it. The steps before this can no longer be taken back"),
                    report=_with(text, "What the trial showed, in short: kept with it"), end=_with(text, "The `who` of the trial to end, when its report was read: its copy is erased for good, and that AI works on the plan again. Yours, or any when your zone is the whole plan")),
@@ -242,7 +243,7 @@ def _given(h, name, about, out, files):
             said = o
             continue
         data = base64.b64decode(o["data"])
-        with h.lock:
+        with h.giving:
             n = max(int(time.time()), h.given[-1]["n"] + 1 if h.given else 0)
             h.given.append({"n": n, "t": round(time.time(), 2), "tool": name, **({"who": h.who} if h.who else {}), "about": [said["photo"]] if name == "look" and "photo" in said else about[:12], "size": Image.open(io.BytesIO(data)).size,
                             "href": f"/api/{'best/given' if name == 'camera_image' or files else 'given'}/{n}", "data": data})
@@ -317,7 +318,7 @@ def _now(h):
 
 def _done(h, name, b):
     """A tool at work. When it changes something, what was there before is kept, and its answer says how to go back."""
-    if name in READS or b.get("steps") or name == "zones" and not b.get("set"):
+    if name in READS or b.get("steps") or name == "zones" and not (b.get("set") or b.get("remove")):
         return globals()["_" + name](h, b)
     if h.quiet is None:  # what the person does on the page has no zone
         with h.lock:
@@ -325,7 +326,13 @@ def _done(h, name, b):
     if _zoned(h).get(h.who) and name not in (*BRIEF, "add_photos") and not (name == "adjust" and b.get("tries")):
         raise ValueError(f"{name} changes the whole plan, which is larger than the zone of {h.who}: ask an AI whose zone is the whole plan; nothing was changed")
     with h.lock if name in BRIEF else contextlib.nullcontext():
-        return _kept(h, name, b)
+        out = _kept(h, name, b)
+    if not callable(out):
+        return out
+    try:  # what it answers takes longer than what it wrote: the others need not wait for it
+        return out()
+    except (ArithmeticError, LookupError, OSError, TypeError, ValueError) as e:
+        raise ValueError(f"what you gave is kept, only its answer failed: {e}") from e
 
 
 def _kept(h, name, b):
@@ -369,7 +376,8 @@ def _kept(h, name, b):
                 sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
             for p in [] if same else old[:1 - STEPS]:
                 shutil.rmtree(p, ignore_errors=True)
-    return out if same else [{**out[0], "undo": f"erase, back_to {n}"}, *out[1:]]
+    undo = lambda L: L if same else [{**L[0], "undo": f"erase, back_to {n}"}, *L[1:]]
+    return (lambda: undo(out())) if callable(out) else undo(out)
 
 
 def _zoned(h):
@@ -1589,10 +1597,10 @@ def _drawn(s, name, parts=("elements", "openings")):
 
 
 def _draw(h, b):
-    from .editor import checked
     told, mine = [], set()
     with h.lock:
         s = json.loads(json.dumps(_site(h)))
+        tall = {o["id"] for o in solid_ai.solid.load(h.path_of_site)}  # a thing taken off leaves its height there: a new one must not get it
         for t in b["things"]:
             P = [_spot(h, p) for p in t.get("points", [])]
             if "does" not in t:
@@ -1602,7 +1610,7 @@ def _draw(h, b):
                 raise ValueError(f"{t['name']} is not drawn yet: say what it does, and its points; nothing was drawn")
             part = "openings" if t["does"] == "opening" else "elements"
             old = _drawn(s, t["name"], (part,))
-            used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]}
+            used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]} | tall
             new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
             if part == "openings":
                 if len(P) not in (1, 2):
@@ -1654,6 +1662,12 @@ def _draw(h, b):
                 e = [m.replace(f" {o['id']}: ", f" {o['name']}: ") for m in e]
             raise ValueError("; ".join([*e, "nothing was drawn"]))
         sitefile.save(h.path_of_site, s)
+    return lambda: _drew(h, b, s, mine, told)
+
+
+def _drew(h, b, s, mine, told):
+    """What `draw` answers, once the plan is written and given back to the others."""
+    from .editor import checked
     L = checked(s)["problems"]
     here = [p["en"] for p in L if p["id"] in mine]
     stood, pictures = solid_ai.placed(h, [i for i in mine if any(e["id"] == i and "thing" in e for e in s["elements"])]) if any("thing" in t or "front_deg" in t for t in b["things"]) else ({}, [])
@@ -1701,7 +1715,7 @@ def _export(h, _b):
 
 def _zones(h, b):
     zones = _zoned(h)
-    if b.get("set") and not h.who:
+    if (b.get("set") or b.get("remove")) and not h.who:
         raise ValueError("give `who`, your short name, to share the plan")
     for q in b.get("set", []):
         name, zone = " ".join(q["who"].split())[:24], q.get("zone")
@@ -1712,7 +1726,13 @@ def _zones(h, b):
         if name in zones and not _within(zones[name], zones[h.who]):
             raise ValueError(f"{name} has more than your zone: it is not yours to change; nothing was changed")
         zones[name] = zone
-    if b.get("set"):
+    for name in b.get("remove", []):
+        if name not in zones or name == h.who:
+            raise ValueError(f"{name}: " + ("that is you" if name == h.who else f"not in the list ({', '.join(zones)})") + "; nothing was changed")
+        if not _within(zones[name], zones[h.who]):
+            raise ValueError(f"{name} has more than your zone: it is not yours to take off; nothing was changed")
+        del zones[name]
+    if b.get("set") or b.get("remove"):
         _zones_kept(h, zones)
     return [{"zones": {w: P or "the whole plan" for w, P in zones.items()}, "free": _free(h, zones)[0], "seconds_since_last_call": {a["who"]: round(time.time() - a["t"]) for a in h.acts if a.get("who")}}]
 

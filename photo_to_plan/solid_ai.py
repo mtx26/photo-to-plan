@@ -697,6 +697,11 @@ def _raise(h, b):
             raise ValueError("; ".join(e))
         S = _scene(h, kept)  # first: what cannot be worked out is not kept
         solid.save(h.path_of_site, kept)
+    return lambda: _raised(h, s, S, told)
+
+
+def _raised(h, s, S, told):
+    """What `raise` answers, once the heights are written and the plan given back to the others."""
     pictures, out, bare = [], [], []
     drawn = _over(h, s, S)
     for i in dict.fromkeys(k for k, _ in told):

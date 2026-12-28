@@ -919,7 +919,7 @@ class Handler(BaseHTTPRequestHandler):
 class Remote(Handler):
     """The tools of an AI for a caller on another machine: a token, one folder of files, and no page."""
     tokens, within, timeout = (), 50, 60  # an answer is given within this many seconds: what stands between often cuts at 60
-    jobs, pool, at_once, counting = None, None, 4, None  # calculations a caller can have running, on the plan and in its copies together
+    jobs, pool, waiting, counting = None, None, 32, None  # calculations a caller can have asked for and not come back for, on the plan and in its copies together
 
     def local(self):
         return bool(self.reply(404, {"errors": ["not found"]}))
@@ -957,9 +957,9 @@ class Remote(Handler):
         with self.counting:
             if not (job := self.jobs.get(key)):
                 mine = [k for k in self.jobs if k[0] == self.caller]
-                if sum(not self.jobs[k].done() for k in mine) >= self.at_once:
-                    raise ValueError(f"{self.at_once} calculations are still running: call one of them again for its answer first")
-                for k in [k for k in mine if self.jobs[k].done()][:-self.at_once]:  # answers nobody came back for
+                if sum(not self.jobs[k].done() for k in mine) >= self.waiting:
+                    raise ValueError(f"{self.waiting} calculations are still running or waiting: call one of them again for its answer first")
+                for k in [k for k in mine if self.jobs[k].done()][:-self.waiting]:  # answers nobody came back for
                     del self.jobs[k]
                 job = self.jobs[key] = self.pool.submit(run)
         try:
@@ -978,10 +978,11 @@ def server(path, port=8377, frigate=None, workers=1):
     return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {**trial.state(path), "frigate": frigate, "workers": workers, "trials": trial.found(path)}))
 
 
-def remote(local, host, port, tokens, files, within=50, cameras=False):
-    """Beside the editor `local`, the same work given to an AI elsewhere. It gets no image of the linked cameras unless `cameras`."""
+def remote(local, host, port, tokens, files, within=50, cameras=False, calls=8):
+    """Beside the editor `local`, the same work given to an AI elsewhere. It gets no image of the linked cameras unless `cameras`.
+    `calls` of its tools work at the same time, the next ones wait for their turn."""
     if not tokens or not all(len(t) >= 20 for t in tokens):
         raise ValueError("a token of 20 characters or more is needed for each caller")
     if not files or not os.path.isdir(files):
         raise ValueError("the folder of the files the AI can read is needed (--files)")
-    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "counting": threading.Lock(), "pool": concurrent.futures.ThreadPoolExecutor(Remote.at_once)}))
+    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "counting": threading.Lock(), "pool": concurrent.futures.ThreadPoolExecutor(calls)}))
