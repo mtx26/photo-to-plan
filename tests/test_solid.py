@@ -264,6 +264,18 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "post", "remove": True}])
         self.assertEqual({t["state"] for t in solid.scene(self.file).things}, {"missing"})
 
+    def test_one_roof_goes_beyond_the_walls_at_the_same_slope(self):
+        for form, turn in (("gable", 0), ("gable", 90), ("lean", 0), ("hip", 0)):
+            walls = thing([[8, 9], [12, 9], [12, 11], [8, 11]], "enclosed", "wood")
+            over = {"form": "rectangle", "x": 9.5, "y": 10, "length_m": 5, "width_m": 3, "angle_deg": 0} if not turn else {"form": "rectangle", "x": 9.5, "y": 10, "length_m": 3, "width_m": 5, "angle_deg": 90}
+            S = told([("low", "south", 10, 11, 2), ("high", "south", 10, 10 if form != "lean" else 9, 3)], form=form, e={**walls, "roof": {"form": form, "over": over}})
+            t, F = S.things[0], S.faces(S.things[0])
+            top = [p for k, f in F if k == "top" for p in f]
+            self.assertEqual([round(f(p[k] for p in top), 2) for k in (0, 1) for f in (min, max)], [7, 12, 8.5, 11.5])
+            self.assertAlmostEqual(min(p[2] for p in top), t["low_m"] - .5 * (t["high_m"] - t["low_m"]) / (1 if form != "lean" else 2), delta=.02)
+            self.assertNotIn("post", {k for k, _ in F})
+            self.assertAlmostEqual(max(p[0] for k, f in F if k == "wall" for p in f), 12, delta=.01)
+
     def test_no_post_is_drawn_that_was_not_seen(self):
         clicks, roof = [("top", "south", 10, 11, 2), ("under", "south", 10, 11, 1.8)], thing([[9, 9], [11, 9], [11, 11], [9, 11]], "covered", "wood")
         kinds = lambda S: {k for k, _ in S.faces(S.things[0])}

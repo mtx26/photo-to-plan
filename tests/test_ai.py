@@ -784,6 +784,16 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[{"name": "Tree", "does": "go_around", "round": "circle", "width_m": .4, "points": [{"plan": [6, 7]}]}])
         self.assertEqual([drawn()["tree"]["crown"][k] for k in "xy"], [6.5, 7])
 
+    def test_the_roof_of_a_building_that_goes_beyond_its_walls_is_part_of_it(self):
+        walls, drawn = lambda x: [{"plan": [x + a, 10 + b]} for a, b in ((0, 0), (3, 0), (3, 2), (0, 2))], lambda: next(e for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"] if e["name"] == "Shed")
+        roof = [{"plan": p} for p in ([9, 9.5], [13.2, 9.5], [13.2, 12.5], [9, 12.5])]
+        self.assertFalse(self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": walls(10), "roof_to": roof}])[0])  # which form?
+        self.assertFalse(self.tool("draw", things=[{"name": "Shed", "does": "covered", "points": walls(10), "roof_to": roof, "roof": "gable"}])[0])
+        self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": walls(10), "roof_to": roof, "roof": "gable"}])
+        self.assertEqual(drawn()["roof"], {"form": "gable", "over": {"form": "rectangle", "x": 11.1, "y": 11, "length_m": 4.2, "width_m": 3, "angle_deg": 0}})
+        self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": walls(12)}])  # redrawn elsewhere, its roof goes with it
+        self.assertEqual(drawn()["roof"]["over"]["x"], 13.1)
+
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]
         cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}

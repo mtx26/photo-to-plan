@@ -555,6 +555,8 @@ class Scene:
             else:
                 z = lambda p: low
             tops, ends = [[[*p, z(p)] for p in P]], {}
+        if over := self._over(t):
+            return self._roofed(t, over, z)
         out, side = [("top", f) for f in tops], "curve" if len(P) == 24 else "wall"  # the side of a round thing has no edges
         if t["does"] == "covered":  # a roof with nothing under it; its posts are drawn only once seen, for it may be the end of the roof of a shed
             thick = (low - under) if under is not None else self.set["roof_thick_m"]
@@ -567,6 +569,40 @@ class Scene:
             return out
         foot = lambda p: g(*p) if under is None else z(p) - max(.02, low - under)  # what is carried is as thick everywhere
         return out + [(side, [[*p, foot(p)], [*q, foot(q)], [*q, z(q)], *([ends[i]] if i in ends else []), [*p, z(p)]]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
+
+    def _over(self, t):
+        """All that the roof of a building covers, once it is said to go beyond its walls."""
+        e = next(e for e in self.site["elements"] if e["id"] == t["id"])
+        alone = not t["part"] and t["form"] != "round" and len(t["points"]) == 4 and sum(o["id"] == t["id"] for o in self.things) == 1
+        return [list(p) for p in outline(e["roof"]["over"])] if alone and "over" in e.get("roof", {}) else None
+
+    def _roofed(self, t, O, z):
+        """Walls, and one roof that goes beyond them: its slopes go on at the same angle, and it has the thickness of a roof."""
+        P, low, high, g, thick = t["points"], t["low_m"], t["high_m"], self.ground, self.set["roof_thick_m"]
+        if t["form"] in ("gable", "hip"):
+            a, b = t["ridge"]
+            l = math.dist(a, b) or 1
+            u = ((b[0] - a[0]) / l, (b[1] - a[1]) / l)
+            along, aside = lambda p: (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], lambda p: (p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1]
+            half = max(abs(aside(p)) for p in P) or 1
+            z = lambda p: high - (high - low) * abs(aside(p)) / half
+            A, B, C, D = sorted(O, key=lambda p: (aside(p) > 0, along(p) * (1 if aside(p) > 0 else -1)))  # one side then the other, turning
+            if t["form"] == "gable":  # the ridge goes as far as the roof
+                cut = lambda p, q: _mid(p, q, aside(p) / (aside(p) - aside(q)) if aside(p) * aside(q) < 0 else .5)
+                a, b = cut(D, A), cut(B, C)
+            A, B, C, D, a, b = *([*p, z(p)] for p in (A, B, C, D)), [*a, high], [*b, high]
+            tops, ring = [[A, B, b, a], [C, D, a, b]], [A, B, C, D]
+            if t["form"] == "hip":
+                tops += [[B, C, b], [D, A, a]]
+            else:
+                ring = [A, B, b, C, D, a]
+        else:
+            ring = [[*p, z(p)] for p in O]
+            tops = [ring]
+        down = lambda p: [*p[:2], p[2] - thick]
+        ends = {1: t["ridge"][1], 3: t["ridge"][0]} if t["form"] == "gable" else {}  # the wall goes up to the ridge there
+        return [("top", f) for f in tops] + [("under", [down(p) for p in f]) for f in tops] + [("eaves", [down(p), down(q), q, p]) for p, q in zip(ring, ring[1:] + ring[:1])] + [
+            ("wall", [[*p, g(*p)], [*q, g(*q)], down([*q, z(q)]), *([down([*ends[i], high])] if i in ends else []), down([*p, z(p)])]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
 
     def _long(self, t):
         """A fence or a wall: as thick as it is drawn, following the ground when its height does."""

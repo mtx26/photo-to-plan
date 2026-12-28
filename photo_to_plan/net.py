@@ -1476,8 +1476,8 @@ def rounded(P, circle=False):
     return [x0 + r * u, y0 + r * v, *(2 * r * math.sqrt(k / w) for w in axes), math.degrees(turn)]
 
 
-def squared(P):
-    """The rectangle whose corners, in turn, are these four points, to 5 cm; None when they make another form."""
+def squared(P, off=.05):
+    """The rectangle whose corners, in turn, are these four points, to 5 cm or as told; None when they make another form."""
     if len(P) != 4:
         return None
     x, y = (sum(p[k] for p in P) / 4 for k in (0, 1))
@@ -1486,16 +1486,17 @@ def squared(P):
     form = {"form": "rectangle", "x": round(x, 3), "y": round(y, 3), "length_m": round(length, 3), "width_m": round(width, 3), "angle_deg": round(math.degrees(turn), 2)}
     side = 1 if u[0] * v[1] - u[1] * v[0] > 0 else -1
     there = [(x + a * length / 2 * math.cos(turn) - b * side * width / 2 * math.sin(turn), y + a * length / 2 * math.sin(turn) + b * side * width / 2 * math.cos(turn)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    return form if min(length, width) > 0 and max(map(math.dist, there, P)) < .05 else None
+    return form if min(length, width) > 0 and max(map(math.dist, there, P)) < off else None
 
 
 def carried(e, old):
-    """A thing drawn that moved, with what is drawn over it: the crown of a tree goes with its trunk."""
+    """A thing drawn that moved, with what is drawn over it: the crown of a tree goes with its trunk, a roof with its walls."""
     middle = lambda s: [sum(p[k] for p in s["points"]) / len(s["points"]) for k in (0, 1)] if s["form"] == "points" else [s["x"], s["y"]]
-    if "crown" not in e or e["shape"] == old["shape"]:
+    if e["shape"] == old["shape"]:
         return e
-    c, (dx, dy) = e["crown"], (b - a for a, b in zip(middle(old["shape"]), middle(e["shape"])))
-    return {**e, "crown": {**c, "points": [[round(x + dx, 3), round(y + dy, 3)] for x, y in c["points"]]} if c["form"] == "points" else {**c, "x": round(c["x"] + dx, 3), "y": round(c["y"] + dy, 3)}}
+    dx, dy = (b - a for a, b in zip(middle(old["shape"]), middle(e["shape"])))
+    new = lambda c: {**c, "points": [[round(x + dx, 3), round(y + dy, 3)] for x, y in c["points"]]} if c["form"] == "points" else {**c, "x": round(c["x"] + dx, 3), "y": round(c["y"] + dy, 3)}
+    return {**e, **({"crown": new(e["crown"])} if "crown" in e else {}), **({"roof": {**e["roof"], "over": new(e["roof"]["over"])}} if "over" in e.get("roof", {}) else {})}
 
 
 def follow(elements, before, after):

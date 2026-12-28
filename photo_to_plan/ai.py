@@ -105,6 +105,8 @@ TOOLS = {
     "measure": _tool("The distance between two places, with its margin.", ["a", "b"], a=place, b=place),
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things. Buildings first: what they hide is then no longer proposed by next and look.", ["things"], things=_list("", ["name", "does", "points"], name=text,
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
+                  roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
+                  roof=_with({"type": "string", "enum": list(sitefile.ROOFS)}, "With roof_to: its form (gable: two slopes)"),
                   points={"type": "array", "items": place}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it: five for an ellipse, three for a circle; or one point, its middle, and `width_m`"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m=_with(number, "Of an opening told by its middle (0.9), or across a round thing told by its middle"))),
     "camera": _tool("Places a fixed camera of the plan from its image, a photo clicked and adjusted. Answers with its place, how far off each figure may be (`margin`), and `left_out_px`: how far the image shows a mark from where all the rest puts it, the honest measure; good when about 1. `look_again`: clicks to check; `find`: marks to click in this image to hold it better; `bare`: parts of it nothing holds. `shown_in`: photos where the camera itself should be seen: click its lens there (`at` top) as a mark, say so with known (kind camera), adjust; `outside` then says how far apart the two are. Not kept while a click is doubtful, unless `anyway`.", ["camera"],
                     camera=_with(text, "Its name on the plan; for a new one, the name the program that reads the images gives it"), photo=_with(text, "Its image, an adjusted photo"), image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked"},
@@ -1335,6 +1337,17 @@ def _draw(h, b):
                        "shape": shape}
                 if old:
                     new = net.carried(new, old)
+                if "roof_to" in t or "roof" in t:
+                    if t["does"] != "enclosed":
+                        raise ValueError(f"{t['name']}: only a building (enclosed) has a roof that goes beyond its walls; nothing was drawn")
+                    form = t.get("roof") or new.get("roof", {}).get("form")
+                    if not form:
+                        raise ValueError(f"{t['name']}: say the form of its roof too ({', '.join(sitefile.ROOFS)}); nothing was drawn")
+                    new["roof"] = {**new.get("roof", {}), "form": form}
+                    if "roof_to" in t:
+                        if not (over := net.squared([_spot(h, p)[:2] for p in t["roof_to"]], .3)):  # they are read up in the air, less well than a wall
+                            raise ValueError(f"{t['name']}: roof_to is the four corners of a rectangle, in turn; nothing was drawn")
+                        new["roof"]["over"] = over
             s[part] = [new if o is old else o for o in s[part]] if old else [*s[part], new]
             mine.add(new["id"])
             told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") else {})})
