@@ -152,6 +152,39 @@ class AiTest(unittest.TestCase):
         self.assertIn("has the number 5", self.tool("click", photo="south", clicks=[{"mark": "Lamp", "image": [9, 9], "view": 5}])[1])
 
     @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_who_follows_sees_the_very_pictures_the_ai_got(self):
+        self.scene()
+        live = lambda n=0: json.loads(self.call("GET", f"/api/live?after=0&given={n}")[1])["given"]
+        self.assertEqual(live(), [])
+        self.tool("look", views=[{"photo": "south"}, {"photo": "east"}])
+        L = live()
+        self.assertEqual([(o["tool"], o["about"]) for o in L], [("look", ["south"]), ("look", ["east"])])
+        for o, im in zip(L, self.pictures):
+            self.assertEqual(Image.open(io.BytesIO(self.call("GET", o["href"])[1])).tobytes(), im.tobytes())
+            self.assertEqual(o["size"], list(im.size))
+        self.assertEqual(live(L[0]["n"]), L[1:])
+        self.assertEqual(self.call("GET", "/api/given/5")[0], 404)
+        self.assertEqual(json.loads(self.call("GET", "/api/live?after=0")[1])["given"], [])  # who does not ask is not told
+        for _ in range(ai.GIVEN):
+            self.tool("status")
+        self.assertEqual((len(live()), self.call("GET", L[0]["href"])[0]), (ai.GIVEN, 404))
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_the_page_sees_what_an_ai_would_and_nobody_is_told(self):
+        self.scene()
+        see = lambda tool, **b: self.call("GET", "/api/see?" + urllib.parse.urlencode({"tool": tool, "with": json.dumps(b)}))
+        before = json.loads(self.call("GET", "/api/live?after=0&given=0&acted=0")[1])
+        code, r = see("look", photo="south", centre=[1000, 700], wide=200)
+        told = json.loads(r)
+        self.assertEqual((code, len(told["pictures"]), told["told"][0]["photo"]), (200, 1, "south"))
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(told["pictures"][0].split(",")[1]))).width, ai.WIDE)
+        self.assertEqual(json.loads(self.call("GET", "/api/live?after=0&given=0&acted=0")[1]), before)
+        for tool, b in (("click", {"photo": "south", "clicks": []}), ("erase", {"name": "c1"}), ("look", {"files": ["/etc/passwd"]}), ("nothing", {}), ("look", {"photo": "nowhere"})):
+            code, r = see(tool, **b)
+            self.assertEqual((code, bool(json.loads(r)["errors"])), (400, True), tool)
+        self.assertEqual(json.loads(self.call("GET", "/api/live?after=0&given=0&acted=0")[1]), before)
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_stored_photo_that_says_how_it_was_held_is_seen_upright(self):
         self.scene()
         self.tool("adjust")

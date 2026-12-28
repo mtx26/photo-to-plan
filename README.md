@@ -65,7 +65,7 @@ claude mcp add --transport http photo-to-plan http://127.0.0.1:8377/mcp
 
 Give it your photos and what you know for certain, and keep the page open: it shows the photo being looked at, each click, and the plan moving into place.
 
-To follow the work without a hand on it, on a phone for example, `photo-to-plan follow my-place-work` serves a page to look at only, at `http://127.0.0.1:8379`: what the AI looks at, clicks, places, corrects and gives up, live or gone back to. See [following the work](docs/design.md#following-the-work).
+To follow the work without a hand on it, on a phone for example, `photo-to-plan follow my-place-work` serves a page to look at only, at `http://127.0.0.1:8379`: the very pictures the AI gets, what it clicks, places, corrects and gives up, live or gone back to. See [following the work](docs/design.md#following-the-work).
 
 For an AI on another machine, open a second address that gives the tools only, to a caller that holds a token, on the files of one folder:
 

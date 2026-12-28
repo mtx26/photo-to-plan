@@ -36,6 +36,7 @@ PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255,
 PILLOW = "pictures need Pillow: ask the person to run pip install pillow, then to start the editor again"
 SHEET = 36  # images on one sheet
 SHEETS = 4  # sheets in one answer: a larger folder is looked at in parts
+GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
 STEPS = 100  # changes that can be taken back, the latest
 READS = ("status", "look", "above", "compare", "measure", "next", "export", "heights")  # these change nothing
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
@@ -159,6 +160,31 @@ def _wrong(v, s, name):
         return next((e for n, o in enumerate(v) if (e := _wrong(o, s["items"], f"{name}[{n}]"))), None)
 
 
+def _asked(name, asked):
+    """The arguments of a tool, checked: what is given as null is not given."""
+    if isinstance(asked, dict):
+        asked = _listed({k: v for k, v in asked.items() if v is not None}, TOOLS[name]["inputSchema"])
+    if e := _wrong(asked, TOOLS[name]["inputSchema"], name):
+        raise ValueError(e)
+    return asked
+
+
+def _advised(e):
+    said = f"missing: {e}" if isinstance(e, KeyError) else str(e) or type(e).__name__
+    return "; ".join([said, *(do for words, do in ADVICE.items() if words in said)])
+
+
+SHOWS = ("look", "above", "compare", "measure", "heights")  # what the page asks to see what an AI would: they change nothing, and read no file
+
+
+def shown(h, name, asked):
+    """A tool asked by the page itself, to look only: the answer and the very pictures an AI gets. Nobody follows it."""
+    if name not in SHOWS and (name, asked) != ("erase", {"steps": True}) or "files" in asked:
+        raise ValueError(f"the page does not show {name}")
+    out = _done(h, name, _asked(name, asked))
+    return {"told": [o for o in out if o.get("type") != "image"], "pictures": [f"data:{o['mimeType']};base64,{o['data']}" for o in out if o.get("type") == "image"]}
+
+
 def answer(h, b):
     """One message of the protocol; `h` is the request of the editor. None: nothing to answer."""
     if not isinstance(b, dict) or "id" not in b:
@@ -171,17 +197,12 @@ def answer(h, b):
     elif ask == "tools/list":
         r = {"tools": [{"name": k, **v} for k, v in TOOLS.items() if k != "camera_image" or h.frigate]}
     elif ask == "tools/call" and isinstance(p.get("name"), str) and p["name"] in TOOLS:
-        asked = p.get("arguments") or {}
         try:
-            if isinstance(asked, dict):  # null: not given
-                asked = _listed({k: v for k, v in asked.items() if v is not None}, TOOLS[p["name"]]["inputSchema"])
-            if e := _wrong(asked, TOOLS[p["name"]]["inputSchema"], p["name"]):
-                raise ValueError(e)
+            asked = _asked(p["name"], p.get("arguments") or {})
             out = h.timely(p["name"], asked, lambda: _noted(h, p["name"], asked))
             r = {"content": [{"type": "text", "text": json.dumps(o, ensure_ascii=False)} if o.get("type") != "image" else o for o in out]}
         except (ArithmeticError, AttributeError, IndexError, KeyError, OSError, StopIteration, TypeError, ValueError) as e:  # told to the AI, which can set it right
-            said = f"missing: {e}" if isinstance(e, KeyError) else str(e) or type(e).__name__
-            r = {"content": [{"type": "text", "text": "; ".join([said, *(do for words, do in ADVICE.items() if words in said)])}], "isError": True}
+            r = {"content": [{"type": "text", "text": _advised(e)}], "isError": True}
     else:
         return {"jsonrpc": "2.0", "id": b["id"], "error": {"code": -32601, "message": f"no {ask} {p.get('name', '')}"}}
     return {"jsonrpc": "2.0", "id": b["id"], "result": r}
@@ -190,14 +211,30 @@ def answer(h, b):
 SAID = ("kept", "why", "known_contradicted", "lens_looks", "known_moved", "put_aside", "odd", "row_may_be_shifted", "sure", "to_confirm", "gaps", "erased", "from")  # of an answer: why the work goes as it does
 
 
+def _given(h, name, about, out, files):
+    """The pictures of an answer, kept for who follows. Those of cameras and files not chosen yet stay under the address of those images."""
+    said = {}
+    for o in out:
+        if o.get("type") != "image":
+            said = o
+            continue
+        data = base64.b64decode(o["data"])
+        with h.lock:
+            n = max(int(time.time()), h.given[-1]["n"] + 1 if h.given else 0)
+            h.given.append({"n": n, "t": round(time.time(), 2), "tool": name, "about": [said["photo"]] if name == "look" and "photo" in said else about[:12], "size": Image.open(io.BytesIO(data)).size,
+                            "href": f"/api/{'best/given' if name == 'camera_image' or files else 'given'}/{n}", "data": data})
+            del h.given[:-GIVEN]
+
+
 def _noted(h, name, b):
     """A tool at work, told to who follows (`/api/live`): what it is about and, once done, how long it took and what came of it."""
-    about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict))] for k in ("photo", "mark", "name", "camera") if (v := o.get(k))))
+    about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict)), *({"name": o} for o in b.get("things") or [] if isinstance(o, str))] for k in ("photo", "mark", "name", "camera") if (v := o.get(k))))
     now, came = {"tool": name, "since": time.time(), **({"about": about[:12]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
     h.doing.append(now)
     try:
         out = _done(h, name, b)
         came = {k: out[0][k] for k in SAID if k in out[0]}
+        _given(h, name, about, out, "files" in b)
         return out
     except (ArithmeticError, AttributeError, LookupError, OSError, StopIteration, TypeError, ValueError) as e:
         came = {"error": str(e) or type(e).__name__}
@@ -791,10 +828,9 @@ def _look(h, b):
     w = max(8, min(W, float(b.get("wide") or W)))
     u, v = b.get("centre") or (W / 2, H / 2)
     x, y, tall = u - w / 2, v - w * H / W / 2, w * H / W
-    h.looked(c, "/api/photo/" + c["id"], (x, y, w), taken=[c["image"], c.get("was")])
+    view = h.looked(c, "/api/photo/" + c["id"], (x, y, w), taken=[c["image"], c.get("was")]).get("n")
     im, k = _part(_open(h, c), (x, y, w, tall), WIDE)
     d, on = ImageDraw.Draw(im), lambda p: ((p[0] - x) * k, (p[1] - y) * k)
-    view = next((o["n"] for o in reversed(h.looks) if "taken" in o and (o["id"], o["box"]) == (c["id"], [round(v, 1) for v in (x, y, w)])), None)
     out = {"photo": c["name"], "view": view, "shown": {"left": round(x, 1), "top": round(y, 1), "wide": round(w, 1), "enlarged": round(k, 2)}, "placed": photos.laid(c)}
     if not b.get("bare"):
         for p in laid_over(s, c, photos.relief(kept))["plan"]:

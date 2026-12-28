@@ -117,6 +117,20 @@ class FollowTest(unittest.TestCase):
         self.assertEqual((refused["tool"], refused["about"], bool(refused["error"])), ("look", ["nowhere"], True))
         self.assertEqual((status["tool"], "error" in status, self.follower.doing), ("status", False, None))
 
+    def test_the_pictures_the_ai_got_are_told_once_and_kept(self):
+        self.follower.step()
+        self.tool("status")
+        self.follower.step()
+        self.follower.step()
+        given = [e for e in self.follower.told(-1)["events"] if e["type"] == "given"]
+        if not given:
+            self.skipTest("pictures need Pillow")
+        self.assertEqual([(e["tool"], len(e["size"])) for e in given], [("status", 2)])
+        again = Follower(self.out, self.editor)
+        again.step()
+        self.assertEqual(self.types(again).count("given"), 1)
+        self.assertEqual(self.ask("/api/image/" + given[0]["image"], self.serve(follow(self.out, None, 0))), self.ask(json.loads(self.ask("/api/live?after=0&given=0"))["given"][0]["href"]))
+
     def test_an_editor_that_tells_no_tool_and_one_that_stops(self):
         old = film.Recorder.step
         self.addCleanup(setattr, film.Recorder, "step", old)
@@ -177,7 +191,7 @@ class FollowTest(unittest.TestCase):
         log = os.path.join(self.out, "actions.jsonl")
         with open(log, encoding="utf-8") as f:
             good = f.read()
-        for bad in ({"type": "image", "href": "/api/photo/p1", "file": "../../secret"}, {"type": "look", "look": {"n": 1, "id": "p1", "href": "/api/photo/p1", "box": ["<b>", 0, 1]}}, {"type": "act", "act": {"t": "<b>", "tool": "look"}}):
+        for bad in ({"type": "image", "href": "/api/photo/p1", "file": "../../secret"}, {"type": "look", "look": {"n": 1, "id": "p1", "href": "/api/photo/p1", "box": ["<b>", 0, 1]}}, {"type": "act", "act": {"t": "<b>", "tool": "look"}}, {"type": "given", "given": {"n": 1, "tool": "<b>", "about": [], "size": [1, 1], "href": "/api/given/1"}}):
             with open(log, "w", encoding="utf-8") as f:
                 f.write(good + json.dumps({"t": 1, **bad}) + "\n")
             with self.assertRaises(ValueError):

@@ -123,6 +123,7 @@ class Follower(Recorder):
                 self.heard(action(line))
         self.last = max((e["look"] for e in self.events if e["type"] == "look"), default=0)
         self.acted = max((e["t"] for e in self.events if e["type"] == "act"), default=0)
+        self.shown = max((e["given"] for e in self.events if e["type"] == "given"), default=0)
 
     def note(self, **k):
         super().note(**k)
@@ -142,7 +143,7 @@ class Follower(Recorder):
         with self.lock:
             if e["type"] == "image":
                 self.images.setdefault(e["href"], None)
-                if self.cameras or e["href"].startswith("/api/photo/"):  # this page may be seen from elsewhere: those of the cameras only when asked
+                if self.cameras or e["href"].startswith(("/api/photo/", "/api/given/")):  # this page may be seen from elsewhere: those of the cameras only when asked
                     self.files.setdefault(e["href"], []).append((e["t"], e["file"]))
                     self.given.add(e["file"])
             elif e["type"] == "look":
@@ -150,6 +151,11 @@ class Follower(Recorder):
                 if any(o["type"] == "look" and o["look"] == k["n"] for o in reversed(self.events[-3000:])):
                     return  # one started again reads the last looks again
                 self._add(e["t"], type="look", look=k["n"], photo=k["id"], href=k["href"], box=k["box"])
+            elif e["type"] == "given":
+                o = e["given"]
+                if any(k["type"] == "given" and k["given"] == o["n"] for k in reversed(self.events[-3000:])):
+                    return
+                self._add(e["t"], type="given", given=o["n"], tool=o["tool"], about=o["about"], size=o["size"], href=o["href"])
             elif e["type"] == "act":
                 if not numbers(e["act"]["t"]):
                     raise ValueError(f"not a time: {e['act']['t']}")
@@ -200,7 +206,7 @@ class Follower(Recorder):
 def page():
     """The page, with the plan drawn as the editor draws it: the same lines of code, taken from its page."""
     own, his = Path(__file__).with_name("follow.html").read_text(encoding="utf-8"), PAGE.read_text(encoding="utf-8")
-    lines = [re.search(rf"^const {k} = .*$", his, re.M)[0] for k in ("LOOK", "RANK")]
+    lines = [re.search(rf"^const {k} = .*$", his, re.M)[0] for k in ("LOOK", "RANK", "SAW")]
     return own.replace("/* DRAWING */", "\n".join([*lines, *(re.search(rf"^function {k}\(.*?^}}$", his, re.M | re.S)[0] for k in ("corners", "planSvg", "marksSvg"))]), 1)
 
 

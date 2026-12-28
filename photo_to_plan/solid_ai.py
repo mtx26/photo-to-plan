@@ -179,9 +179,8 @@ def _tiles(h, S, L):
                 if r.get("photo") == k and r["what"] != "sides" and "image" in r:
                     _cross(d, *on(r["image"]), GREEN, 7)
         _write(d, (6, 4), f"{things[0]['name']} {things[0]['part']}".strip() + f" · {c['name']}", (255, 255, 255), 14)
-        h.looked(c, "/api/photo/" + c["id"], (x, y, w), taken=[c["image"], c.get("was")])
-        o = h.looks[-1] if h.looks else {"n": 0}
-        number = number or o["n"]
+        o = h.looked(c, "/api/photo/" + c["id"], (x, y, w), taken=[c["image"], c.get("was")])
+        number = number or o.get("n")
         done.append((part, o, (x, y, w)))
     tall = [max(q[0].height for q in done[j:j + 2]) + 4 for j in range(0, len(done), 2)]  # two photos a row
     sheet = Image.new("RGB", (WIDE if len(done) > 1 else size, sum(tall)))
@@ -189,7 +188,8 @@ def _tiles(h, S, L):
         left, top = i % 2 * size, sum(tall[:i // 2])
         o.update(sheet=number, tile=[left, top, part.width, part.height, *box])
         sheet.paste(part, (left, top))
-    _write(ImageDraw.Draw(sheet), (sheet.width - 140, sheet.height - 26), f"view {number}", (255, 255, 0))
+    if number:
+        _write(ImageDraw.Draw(sheet), (sheet.width - 140, sheet.height - 26), f"view {number}", (255, 255, 0))
     return number, _picture(sheet)
 
 

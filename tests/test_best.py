@@ -208,6 +208,9 @@ class LinkedTest(unittest.TestCase):
         self.assertFalse(any(f"/{12 * DAY}" in p for p in self.asked))  # a person was there: this image is not even asked for
         self.assertEqual(self.call("GET", "/api/best/gate/1")[0], 200)
         self.assertEqual(self.call("GET", "/api/best/gate/99")[0], 404)
+        given = json.loads(self.call("GET", "/api/live?after=0&given=0")[1])["given"]
+        self.assertTrue(given[-1]["href"].startswith("/api/best/given/"))  # closed where the images of the cameras are
+        self.assertEqual((self.call("GET", given[-1]["href"])[0], self.call("GET", given[-1]["href"].replace("best/", ""))[0]), (200, 404))
         one = self.tool("camera_image", camera="gate", choice=1)
         P = json.loads(self.call("GET", "/api/photos")[1])["photos"]
         self.assertEqual((P[-1]["device"], P[-1]["image"], len(P[-1]["moments"])), ("gate", [1280, 720], len(r["images"][0]["when"])))

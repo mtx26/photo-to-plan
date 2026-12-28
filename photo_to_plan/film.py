@@ -38,7 +38,7 @@ class Recorder:
     """Notes what an editor does, by the requests its page makes every second. Nothing is written to the editor."""
 
     def __init__(self, folder, base):
-        self.base, self.folder, self.last, self.acted, self.version, self.images = base.rstrip("/"), Path(folder), 0, 0, None, {}
+        self.base, self.folder, self.last, self.acted, self.shown, self.version, self.images = base.rstrip("/"), Path(folder), 0, 0, 0, None, {}
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)  # the photos of a place
         for name in ("states", "images"):
             (self.folder / name).mkdir(exist_ok=True)
@@ -65,7 +65,7 @@ class Recorder:
         self.note(type="image", href=href, file=name)
 
     def step(self):
-        live = json.loads(self.get(f"/api/live?after={self.last}&acted={self.acted}"))
+        live = json.loads(self.get(f"/api/live?after={self.last}&acted={self.acted}&given={self.shown}"))
         for look in live["looks"]:
             self.image(look["href"], None if look["href"].startswith("/api/photo/") else look["n"])  # a camera has a new image each time
             self.note(type="look", look=look)
@@ -73,6 +73,10 @@ class Recorder:
         for act in live.get("acts", []):  # an editor before 0.7 does not tell them
             self.note(type="act", act=act)
             self.acted = max(self.acted, act["t"])
+        for given in live.get("given", []):  # an editor before 0.11 does not keep them
+            self.image(given["href"])
+            self.note(type="given", given=given)
+            self.shown = max(self.shown, given["n"])
         if live["version"] == self.version:
             return live
         state = {k: json.loads(self.get("/api/" + k)) for k in KEPT}
@@ -117,6 +121,10 @@ def action(line):
         look = e["look"] = {k: v for k, v in e["look"].items() if k in ("n", "id", "href", "box", "lines")}
         if not look["href"].startswith("/api/") or not numbers([look["n"], look["box"], *(L["points"] for L in look.get("lines", []))]):
             raise ValueError(f"not a look of a recording: {look}")
+    if e["type"] == "given":
+        o = e["given"] = {k: v for k, v in e["given"].items() if k in ("n", "tool", "about", "size", "href")}
+        if not re.fullmatch(r"/api/(best/)?given/\d+", o["href"]) or not re.fullmatch(r"\w+", o["tool"]) or not numbers([o["n"], o["size"]]) or len(o["size"]) != 2 or not all(isinstance(v, str) for v in o["about"]):
+            raise ValueError(f"not a picture of a recording: {o}")
     return e
 
 
@@ -251,7 +259,7 @@ class Player(Handler):
                 slots.append((t, after, margin))
             film = json.dumps({"slots": slots, "end": r.end, "close": CLOSE, "speed": r.speed})
             self.reply(200, PAGE.read_text(encoding="utf-8").replace("</head>", SCRIPT.replace("FILM", film, 1) + "</head>", 1).encode(), "text/html")
-        elif m := re.fullmatch(r"/api/live\?after=(\d+)", self.path):  # numbered from 2: the page takes 1 for "nothing yet"
+        elif m := re.fullmatch(r"/api/live\?after=(\d+)(?:&given=\d+)?", self.path):  # numbered from 2: the page takes 1 for "nothing yet"
             looks = [{**e["look"], "n": n + 2} for n, e in so_far if e["type"] == "look" and n + 2 > int(m[1])]
             self.reply(200, {"version": state, "busy": False, "pillow": False, "looks": looks})
         elif self.path == "/api/frigate":
