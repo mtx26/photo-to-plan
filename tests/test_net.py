@@ -45,6 +45,17 @@ def off(r, but=()):
     return {m["id"]: math.dist((m["x"], m["y"]), TRUE[m["id"]]) for m in r["marks"] if "x" in m and m["id"] not in but}
 
 
+class SlopesTest(unittest.TestCase):
+    def test_the_slopes_of_a_pixel_are_those_of_small_steps(self):
+        for lens in (None, "cylinder", "fisheye"):
+            c = {"x": 1, "y": 2, "height_m": 3, "yaw_deg": 200, "pitch_deg": 25, "roll_deg": 4, "focal_px": 1100, "distortion": -.08, "image": [2000, 1500], **({"lens": lens} if lens else {})}
+            for k, got in zip(photos.FOUND, Camera(c).slopes(2, 9, .5)):
+                h = 1e-6 if k == "distortion" else 1e-4
+                a, b = (Camera({**c, k: c[k] + d}).project(2, 9, .5) for d in (h, -h))
+                for g, u, v in zip(got, a, b):
+                    self.assertAlmostEqual(g, (u - v) / 2 / h, delta=1e-4 * (1 + abs(g)))
+
+
 class TableTest(unittest.TestCase):
     def test_a_table_is_solved_and_inverted_and_what_is_tied_to_few_leaves_first(self):
         rnd, n = random.Random(3), 9
@@ -59,7 +70,7 @@ class TableTest(unittest.TestCase):
                 self.assertAlmostEqual(v, w, places=9)
         self.assertRaises(ValueError, net._factor, [[0.0, 1.0], [1.0, 1.0]])
         star = net._order({"middle": 1, **{k: 4 for k in "abcd"}}, {("middle", k) for k in "abcd"})
-        self.assertGreaterEqual(star.index("middle"), 3)  # first, it would tie all the others to one another
+        self.assertGreaterEqual([k for k, _ in star].index("middle"), 3)  # first, it would tie all the others to one another
 
     def test_several_processes_give_the_same_result(self):
         with unittest.mock.patch.object(net, "MANY", 2):
@@ -251,6 +262,17 @@ class AdjustTest(unittest.TestCase):
         laid = [{**c, "x": c["x"] + 9, "yaw_deg": c["yaw_deg"] + 120} for c in good["photos"]]
         spoilt = [{**m, "x": 20 - m["x"] / 2, "y": m["y"] + 6} for m in good["marks"]]
         self.assertLess(max(off(net.adjust(laid, spoilt, ties, control=False)).values()), .15)
+
+    def test_a_click_in_doubt_does_not_place_again_the_photos_that_agree(self):
+        P, marks, ties = ground()
+        next(p for p in P[0]["marks"] if p["mark"] == "s1")["image"][0] += 150
+        kept = net.adjust(P, marks, ties, control=False)
+        with unittest.mock.patch.object(photos, "place", wraps=photos.place) as place:
+            again = net.adjust(kept["photos"], kept["marks"], ties, control=False)
+        self.assertEqual([c.args[0]["id"] for c in place.call_args_list], ["south"])
+        self.assertLess(max(off(again).values()), .15)
+        turned = [{**c, "x": c["x"] + 9, "yaw_deg": c["yaw_deg"] + 120} if c["id"] == "west" else c for c in kept["photos"]]
+        self.assertLess(max(off(net.adjust(turned, kept["marks"], ties, control=False)).values()), .15)
 
     def test_marks_on_one_line_do_not_hold_a_photo(self):
         self.assertTrue(net._in_line([[7, 16], [9.5, 16.05], [12, 16], [14.5, 15.98]]))

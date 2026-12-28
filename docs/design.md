@@ -150,7 +150,7 @@ flowchart LR
 - **All gaps together** (`misfit`) compares two ways to name things: a row of posts named one too far looks nearly right everywhere, and only this total tells.
 - **No place rather than a false one**: a mark that may be off by more than `mark_lost_m` is given none (`lost`), and a photo held only by marks on one line is named (`in_line`).
 - **From a window**: a photo found more than `photo_high_m` above or below eye height is no longer held to it. With a survey, eye height is counted from the ground.
-- **The last result is a start, not a support**: when what comes out does not hold together, all is worked out again from nothing and the better one is kept: more photos placed, then smaller gaps on the marks that both place.
+- **The last result is a start, not a support**: when what comes out does not hold together, the photos in doubt are placed again from nothing (all of them when they are half, or when a known place has moved) and the better result is kept: more photos placed, then smaller gaps on the marks that both place.
 - **Accepting** moves what was drawn on a mark with it: the points of a free shape, the middle of a rectangle or an ellipse. A shape let go near a mark stands on it; its panel says which marks it stands on, and what they are worth.
 - **On the ground of a photo**: once a photo is laid, the edge of a road or of a pond is drawn by clicking along it in the photo.
 - **Drawn twice**: two outlines nowhere farther apart than `twin_m` are told, such as an official outline and the same thing measured again. Marks and ties are kept in `SITE.photos/marks.json`.
