@@ -1064,12 +1064,12 @@ function readGlb(buffer) { // only what model.py writes
   const web = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
   const read = (a, T, k) => { const o = j.accessors[a], b = j.bufferViews[o.bufferView]; return new T(buffer, from + b.byteOffset, o.count * k) };
   const T = [], E = [], things = j.nodes.map((o, i) => {
-    const kind = { land: 1, missing: 2, doubtful: 3 }[o.extras.does === "land" ? "land" : o.extras.state] || 0, th = { name: j.meshes[o.mesh].name, ...o.extras, from: T.length / 9, low: Infinity, box: [Infinity, Infinity, -Infinity, -Infinity], top: -Infinity };
+    const kind = { land: 1, missing: 2, doubtful: 3 }[o.extras.does === "land" ? "land" : o.extras.state] || 0, th = { name: j.meshes[o.mesh].name, ...o.extras, from: T.length, low: Infinity, box: [Infinity, Infinity, -Infinity, -Infinity], top: -Infinity };
     for (const p of j.meshes[o.mesh].primitives) {
       const P = read(p.attributes.POSITION, Float32Array, 3), I = read(p.indices, Uint32Array, 1), c = j.materials[p.material].pbrMetallicRoughness.baseColorFactor.slice(0, 3).map(web), out = p.mode === 4 ? T : E;
       for (const k of I) { const [x, z, y] = P.subarray(3 * k); out.push(x, y, z, ...c, kind, i); th.top = Math.max(th.top, z); th.low = Math.min(th.low, z); th.box = [Math.min(th.box[0], x), Math.min(th.box[1], y), Math.max(th.box[2], x), Math.max(th.box[3], y)] }
     }
-    return th;
+    th.to = T.length; return th;
   });
   return { things, T: new Float32Array(T), E: new Float32Array(E) };
 }
@@ -1080,7 +1080,7 @@ return vec3(q.x*2./view.z,-(q.y*turn.w-z*turn.z)*2.*size.x/(view.z*size.y),-(q.y
 const FACES = [SHADE + `layout(location=0)in vec3 p;layout(location=1)in vec3 c;layout(location=2)in vec2 k;out vec3 at,ink;flat out vec2 kind;
 void main(){gl_Position=vec4(seen(p),1);at=p;ink=c;kind=k;}`, `#version 300 es
 precision highp float;in vec3 at,ink;flat in vec2 kind;uniform float on;out vec4 o;
-void main(){vec3 n=normalize(cross(dFdx(at),dFdy(at)));if(n.z<0.)n=-n;float side=dot(n.xy,vec2(-.45,.3)),l=kind.x==1.?1.+.9*side:.82+.18*n.z+.2*side;
+void main(){vec3 n=normalize(cross(dFdx(at),dFdy(at)));if(n.z<0.)n=-n;float side=dot(n.xy,vec2(-.45,.3)),l=kind.x==1.?1.+.25*side:.82+.18*n.z+.2*side;
 vec3 c=kind.x==2.?mix(ink,vec3(1),.55):kind.x==3.?mix(ink,vec3(1),.3):ink;if(kind.y==on)c=mix(c,vec3(.9,0,.48),.25);o=vec4(c*l,1);}`];
 const LINES = [SHADE + `layout(location=0)in vec3 a;layout(location=1)in vec3 c;layout(location=2)in vec2 k;layout(location=3)in vec3 b;uniform float wide;out vec3 ink;out float along;flat out vec2 kind;
 void main(){vec3 A=seen(a),B=seen(b);vec2 h=size*.5,d=(B.xy-A.xy)*h;float l=max(length(d),.001);d/=l;float e=float(gl_VertexID/2),s=float(gl_VertexID%2)*2.-1.;
@@ -1117,8 +1117,12 @@ function paint3() {
   if (!S3.moving && $("top3")) $("top3").setAttribute("aria-pressed", isTop());
   eye3.style.opacity = isTop() ? 0 : 1; if (isTop()) { said3.innerHTML = ""; return } // the plan itself, under it
   S3.g.draw(S3.data, turn3(), where3(), S3.on ?? -1, dpr);
-  const label = (o, s, big) => { const [x, y] = on3((o.box[0] + o.box[2]) / 2, (o.box[1] + o.box[3]) / 2, o.top); return `<text x="${x}" y="${y - 6}" font-size="${big ? 15 : 13}">${esc(s)}</text>` }, named = new Set();
-  said3.innerHTML = S3.data.things.map((o, i) => i === S3.on ? label(o, called(o), true) : o.state === "missing" ? label(o, "?", true) : o.does === "enclosed" && !named.has(o.id) && named.add(o.id) ? label(o, called(o)) : "").join("");
+  const taken = [], named = new Set(), label = (o, s, size) => { // no name over another one, nor for what is behind something else
+    const mid = [(o.box[0] + o.box[2]) / 2, (o.box[1] + o.box[3]) / 2], [x, y] = on3(...mid, o.top), w = s.length * size * .3 + 4; if (taken.some(([a, b, c]) => Math.abs(a - x) < c + w && Math.abs(b - y) < size + 3)) return "";
+    if (o.state === "missing") { const p = on3(...mid, o.low), k = pick3(p[0], p[1], true); if (k != null && S3.data.things[k].id !== o.id) return "" }
+    taken.push([x, y, w]); return `<text x="${x}" y="${y - 6}" font-size="${size}">${esc(s)}</text>`;
+  }, L = S3.data.things;
+  said3.innerHTML = (L[S3.on] ? label(L[S3.on], called(L[S3.on]), 15) : "") + L.map((o, i) => i !== S3.on && o.state === "missing" ? label(o, `? ${called(o)}`, 13) : "").join("") + L.map((o, i) => i !== S3.on && o.does === "enclosed" && o.state !== "missing" && !named.has(o.id) && named.add(o.id) ? label(o, called(o), 13) : "").join("");
 }
 async function load3() {
   const n = ++S3.asked, v = version, r = await fetch("/api/solid.glb").catch(() => null); if (n !== S3.asked) return;
@@ -1126,14 +1130,22 @@ async function load3() {
   const id = S3.data?.things[S3.on]; S3.data = readGlb(await r.arrayBuffer()); S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
   const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
   try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
-  panel(); draw3();
+  panel(); if (!S3.shown) { S3.shown = true; whole3() } draw3(); // the panel first: on a phone it takes its height from the view
 }
-function pick3(px, py) { // the closest face under a place of the screen
+function whole3() { // all of it in sight, seen from where it is
+  const land = S3.data.things[0], c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, P = [0, 1, 2, 3].flatMap(k => [land.low, Math.max(...S3.data.things.map(o => o.top))].map(z => on3(land.box[k & 1 ? 2 : 0], land.box[k & 2 ? 3 : 1], z)));
+  const [x0, x1, y0, y1] = [0, 1].flatMap(k => [Math.min(...P.map(p => p[k])), Math.max(...P.map(p => p[k]))]); slide3(c - (x0 + x1) / 2, h - (y0 + y1) / 2); zoom3(Math.max((x1 - x0) / c, (y1 - y0) / h) / 2 * 1.06, c, h);
+}
+function pick3(px, py, standing) { // the closest face under a place of the screen
   const T = S3.data.T; let best = null, close = -Infinity;
-  for (let i = 0; i < T.length; i += 24) {
-    const a = on3(T[i], T[i + 1], T[i + 2]), b = on3(T[i + 8], T[i + 9], T[i + 10]), c = on3(T[i + 16], T[i + 17], T[i + 18]), d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (!d) continue;
-    const u = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / d, v = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / d; if (u < 0 || v < 0 || u + v > 1) continue;
-    const near = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]); if (near > close) { close = near; best = T[i + 7] }
+  for (const o of S3.data.things) {
+    const C = [0, 1, 2, 3].flatMap(k => [o.low, o.top].map(z => on3(o.box[k & 1 ? 2 : 0], o.box[k & 2 ? 3 : 1], z))), out = k => { const L = C.map(c => c[k]), v = k ? py : px; return v < Math.min(...L) || v > Math.max(...L) };
+    if (standing && (o.does === "land" || o.state === "flat") || out(0) || out(1)) continue; // most of the triangles are far from there
+    for (let i = o.from; i < o.to; i += 24) {
+      const a = on3(T[i], T[i + 1], T[i + 2]), b = on3(T[i + 8], T[i + 9], T[i + 10]), c = on3(T[i + 16], T[i + 17], T[i + 18]), d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (!d) continue;
+      const u = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / d, v = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / d; if (u < 0 || v < 0 || u + v > 1) continue;
+      const near = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]); if (near > close) { close = near; best = T[i + 7] }
+    }
   }
   return best && S3.data.things[best].does !== "ground" ? best : null; // the first one is the ground itself
 }
@@ -1172,7 +1184,7 @@ function panel3() {
     + (missing.length ? `<h2>${t("missingT")} (${missing.length})</h2><p class="hint">${t("missingH")}</p>` + missing.map(row).join("") : "") + (doubtful.length ? `<h2>${t("doubtT")} (${doubtful.length})</h2><p class="hint">${t("doubtH")}</p>` + doubtful.map(row).join("") : "")
     + `<h2>${t("file3")}</h2><p class="hint">${t("file3h")}</p><p><a href="/api/solid.glb" download="${esc($("file").textContent.replace(/\.json$/, ""))}.glb">${t("save3")}</a></p>`;
 }
-$("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") whole(); if (d.solid != null) { S3.on = +d.solid; const b = S3.data.things[S3.on].box; view.x = (b[0] + b[2] - view.w) / 2; view.y = (b[1] + b[3] - view.w * plan.clientHeight / plan.clientWidth) / 2; panel(); draw() } });
+$("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") isTop() ? whole() : whole3(); if (d.solid != null) { S3.on = +d.solid; const b = S3.data.things[S3.on].box; view.x = (b[0] + b[2] - view.w) / 2; view.y = (b[1] + b[3] - view.w * plan.clientHeight / plan.clientWidth) / 2; panel(); draw() } });
 
 (async () => {
   document.documentElement.lang = FR ? "fr" : "en";

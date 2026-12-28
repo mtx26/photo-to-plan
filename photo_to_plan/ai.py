@@ -16,6 +16,7 @@ import shutil
 import statistics
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 from . import lens, net, photos
@@ -365,6 +366,7 @@ def _part(im, box, size):
 
 
 def _write(d, xy, said, colour, size=16):
+    said = unicodedata.normalize("NFKD", said).encode("ascii", "ignore").decode()  # the font that comes with Pillow has no accents
     d.text(xy, said, fill=colour, font=ImageFont.load_default(size), stroke_width=2, stroke_fill=(0, 0, 0))
 
 

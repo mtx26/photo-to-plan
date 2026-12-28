@@ -24,7 +24,7 @@ TOOLS = {
     "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
                    things=_list("", ["thing"], thing=text, part=_with(text, "Only for something carried by the thing drawn: crown, the leaves of a tree drawn by its trunk (form round)"),
                                 form={"type": "string", "enum": list(solid.FORMS), "description": "Of its top. flat (default): wall, fence, hedge, box, flat roof. lean: one slope. gable: two slopes, a triangle of wall at each end. hip: four slopes. round: a crown. A house that is not a rectangle is split into wings by itself"},
-                                clicks=_list("", ["what", "image"], what={"type": "string", "enum": list(solid.WHAT), "description": "top: the top edge of something flat, on the side turned to the photo. low: where the wall meets a sloping roof on its low side (the eaves), at a corner or along it. high: the ridge, anywhere along the line where the roof meets the sky; for lean, the high edge. Beware of the shadow of a roof on the wall under it: it draws a false edge. under: the underside of what is carried (roof on posts, leaves). sides: of a crown, its left and right edges. foot: where it meets the ground, when the orange outline is not there (a wall that holds the ground: its lower side)"},
+                                clicks=_list("", ["what", "image"], what={"type": "string", "enum": list(solid.WHAT), "description": "top: the top edge of something flat, on the side turned to the photo; under a roof that sticks out, where the wall meets it, best at a corner. low: where the wall meets a sloping roof on its low side (the eaves), at a corner or along it. high: the ridge, anywhere along the line where the roof meets the sky; for lean, the high edge, and low is the opposite edge: look at the slope from the side to know which is which. Beware of the shadow of a roof on the wall under it: it draws a false edge. under: the underside of what is carried (roof on posts, leaves). sides: of a crown, its left and right edges. foot: where it meets the ground, when the orange outline is not there (a wall that holds the ground: its lower side)"},
                                              view=_with({"type": "integer"}, "Number of the picture clicked in: image is then in pixels of that picture"), photo=_with(text, "Without view: image is in pixels of the full photo"), image={"type": "array", "items": {}, "description": "[x, y]; for sides, [[x, y], [x, y]]"},
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
@@ -42,7 +42,7 @@ class _Best:
             if t["high_m"] is not None:
                 up[t["id"]] = max(up.get(t["id"], 0), t["high_m"])
         # what is known by now hides no more than it is tall, and a wire mesh hides nothing
-        self.g = Ground({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}, views=False)
+        self.g = Ground({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {"height_m": LOOKED["movable"]} if e["does"] == "movable" else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}, views=False)
 
     def tall(self, t):
         if t["high_m"] is not None or t["low_m"] is not None:
@@ -109,7 +109,7 @@ def _frame(S, things, k, at, tall):
     quarters as high as wide at least."""
     eye, c = S.eyes[k], S.photos[k]
     near = [p for t in things for p in t["points"] if math.dist(p, at) < max(4, 2.5 * tall)] + [at]
-    uv = [q for p in near for z in (0, tall * 1.25) if (q := eye.project(*p, S.ground(*p) + z))]
+    uv = [q for p in near for z in (-tall / 5, tall * 1.25) if (q := eye.project(*p, S.ground(*p) + z))]
     if not uv:
         raise ValueError(f"{things[0]['name']} is not in {c['name']}: it is behind that photo; give another one, or none")
     W, H = c["image"]
@@ -147,6 +147,8 @@ def _wires(d, S, eye, L, on):
         for p, q, u, v in zip(uv, uv[1:], L3, L3[1:]):
             if p and q:
                 hidden = _behind(o, [(i + j) / 2 for i, j in zip(u, v)], T)
+                if not hidden:
+                    d.line([on(p), on(q)], fill=(255, 255, 255), width=4)  # so that it shows on tiles as on grass
                 d.line([on(p), on(q)], fill=FAINT if hidden else PINK, width=1 if hidden else 2)
 
 
@@ -230,7 +232,7 @@ def _said(S, t):
     return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
 
 
-TREE = "a tree: part crown, form round, with top, under and sides (its trunk then goes up to it); a post: top"
+TREE = "a tree: part crown, form round, with top, under and sides (its trunk then goes up to it); a mere post: top"
 ASK = {"enclosed": "flat roof: top. Sloping roof: its form, then low and high", "covered": "form, then top (or low and high) and under", "line": "top", "closed": "top", "go_around": "top, or flat if it lies on the ground", "movable": "top"}
 
 
@@ -281,7 +283,7 @@ def _heights(h, b):
             blind.append({"thing": t["name"], "take": f"a photo from about {max(3, round(1.5 * best.tall(t)))} m away that shows its top and its foot, with marks already placed in it"})
             continue
         n, picture = _tiles(h, S, [(same, k, at, max(best.tall(o) for o in same)) for k, at in where[:4]])
-        shown.append({"id": t["id"], "view": n, "thing": t["name"], **({"has": [_said(S, o) for o in same]} if t["state"] != "missing" else {"click": TREE if solid.slender(t) else ASK[t["does"]]})})
+        shown.append({"id": t["id"], "view": n, "thing": t["name"], **({"has": [_said(S, o) for o in same]} if t["state"] != "missing" else {"click": TREE if solid.slender(t) and t["look"] in ("wood", "logs") else ASK[t["does"]]})})
         pictures.append(picture)
     if shown:
         out["shown"] = [{k: v for k, v in o.items() if k != "id"} for o in shown]
@@ -289,7 +291,7 @@ def _heights(h, b):
         out["no_other_photo_shows"] = _some(list(dict.fromkeys(enough)), 15)
     if blind:
         out["in_no_photo"] = blind
-    out["then"] = "raise, with clicks in these pictures" + ("" if count("missing") else ". Nothing is without a height any more: go on only where a photo shown tells more than those already clicked") if shown else "all that these photos tell is done; what is still doubtful is drawn as doubtful. A tree or a lamp seen in the photos but not drawn on the plan is not in the 3D: say so"
+    out["then"] = "raise, with clicks in these pictures. Where the orange outline is not at the foot of the thing, the ground is not well known there: click its foot too" + ("" if count("missing") else ". Nothing is without a height any more: go on only where a photo shown tells more than those already clicked") if shown else "all that these photos tell is done; what is still doubtful is drawn as doubtful. A tree or a lamp seen in the photos but not drawn on the plan is not in the 3D: say so"
     return [{k: v for k, v in out.items() if v != []}, *pictures]
 
 
@@ -338,4 +340,4 @@ def _raise(h, b):
         if look:
             pictures.append(_tiles(h, S, [(same, k, at, tall) for k, at in look])[1])
     left = _todo(S)
-    return [{"things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([t["name"] for t in left if t["state"] == "doubtful"]), "then": "compare the pink lines with the photos, the last one of each picture was not clicked in; then heights shows what is left"}, *pictures]
+    return [{"things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), "then": "compare the pink lines with the photos, the last one of each picture was not clicked in; then heights shows what is left"}, *pictures]

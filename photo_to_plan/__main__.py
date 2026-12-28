@@ -14,6 +14,7 @@
   python -m photo_to_plan export SITE.json OUT.json
                                                   writes the plan for a program that reads it, such as footprint-map:
                                                   checked, without what only serves here; names the cameras not fitted
+  python -m photo_to_plan glb SITE.json OUT.glb   writes the plan in 3D (glTF binary), with the heights read in its photos
   python -m photo_to_plan record FOLDER [--from=URL]
                                                   keeps in FOLDER what is done in an open editor (default
                                                   http://127.0.0.1:8377), until Ctrl+C; it only reads
@@ -27,6 +28,7 @@ import sys
 import threading
 from pathlib import Path
 
+from . import model, solid
 from . import site as sitefile
 from .editor import remote, server
 from .film import Recorder, Recording, film, player
@@ -60,6 +62,14 @@ def main(argv):
         for c in site["cameras"]:
             if not sitefile.fitted(c):
                 print(f"{c['name']}: not fitted, no use to follow people")
+        print(f"{argv[2]}: written")
+        return 0
+    if len(argv) == 3 and argv[0] == "glb":
+        S = solid.scene(argv[1])
+        sitefile.write(argv[2], model.glb(S))
+        for t in S.things:
+            if t["state"] == "missing":
+                print(f"{t['name']} {t['part']}".strip() + ": height unknown, only its outline is drawn")
         print(f"{argv[2]}: written")
         return 0
     told = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)

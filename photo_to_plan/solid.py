@@ -8,6 +8,7 @@ import itertools
 import json
 import math
 import os
+import statistics
 from functools import lru_cache
 
 from . import net, photos
@@ -202,15 +203,15 @@ class Scene:
         self.photos, self.marks, self.ties = {c["id"]: c for c in P if photos.laid(c)}, marks, ties
         self.eyes = {k: photos.eye(c) for k, c in self.photos.items()}
         self.loose = {k: self._loose(c) for k, c in self.photos.items()}
+        self.walls = [s for e in site["elements"] if e["does"] == "line" and e["look"] in ("stone", "building") for P in [outline(e["shape"])] for s in zip(P, P[1:])]  # they may hold the ground
         self.kept, self.ground = kept, (lambda x, y: net.height_at(survey, x, y))
         if not survey:
             known, drawn = [[m["x"], m["y"], m["z"]] for m in marks if "z" in m and not m.get("raised")], {e["id"]: e for e in site["elements"]}
-            walls = [s for e in drawn.values() if e["does"] == "line" and e["look"] in ("stone", "building") for P in [outline(e["shape"])] for s in zip(P, P[1:])]
-            self.ground = ground(known, walls)
+            self.ground = ground(known, self.walls)
             feet = [(self._read(r, self._sides(drawn[o["id"]], o)), self.eyes.get(r.get("photo"))) for o in kept if o["id"] in drawn for r in o.get("reads", []) if r["what"] == "foot"]
             # a foot is on the side it is seen from
             known += [[r["place"][0] + (eye.x - r["place"][0]) * .15 / d, r["place"][1] + (eye.y - r["place"][1]) * .15 / d, r["z"]] for r, eye in feet if r.get("z") is not None for d in [math.dist(r["place"], (eye.x, eye.y)) or 1]]
-            self.ground = ground(known, walls)
+            self.ground = ground(known, self.walls)
         self.things = [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]
 
     # what a reading is worth
@@ -297,7 +298,7 @@ class Scene:
         G = [self.ground(*p) for p in P]
         S = self._sides(e, o)
         foot = [r for r in (self._read(r, S) for r in o.get("reads", []) if r["what"] == "foot") if r.get("z") is not None]
-        ground = sum(r["z"] for r in foot) / len(foot) if foot and line else sum(G) / len(G)  # of a wall that holds the ground, its lower side
+        ground = sum(r["z"] for r in foot) / len(foot) if foot and line else statistics.median(G)  # of a wall that holds the ground, its lower side; not the mean: one corner may be over an edge
         base["ground_m"] = ground
         if o.get("flat"):
             return [{**base, "form": "flat", "low_m": ground, "high_m": ground, "under_m": None, "follows": True, "ridge": None, "margins_m": {"low": .05, "high": .05}, "state": "done", "lies": True, "reads": []}]
@@ -458,7 +459,7 @@ class Scene:
         wide = max(M.values(), default=0)
         why = f"{' and '.join(need)} not read yet" if need else t.get("unsure") or (
             f"its readings disagree: {worst['what']} in {self.photos[worst['photo']]['name']} is the farthest from the others" + (". Keep them all if its top looks level (rows of bricks, windows): the ground slopes there more than the marks tell, and the middle is the best there is. Only if one photo shows one side of the top lower is it a lean" if t["form"] == "flat" and t["does"] in ("enclosed", "covered") else "") if worst and "photo" in worst and wide > s and len(t["reads"]) > 1 else f"good to {wide:.2f} m only: a closer photo is needed" if wide > s else
-            f"{' and '.join(single)} read in one photo only: nothing checks it" if single else None)
+            f"{' and '.join(single)} read in one photo only: nothing checks it" + (". Each wing has its own ridge: click it in two photos" if single == ["high"] and t["part"] else "") if single else None)
         return {**t, "state": "missing" if t.get("low_m") is None or t.get("high_m") is None else "doubtful" if why else "done", **({"why": why} if why else {})}
 
     # its faces, for the drawing

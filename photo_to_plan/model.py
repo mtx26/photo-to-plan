@@ -17,62 +17,95 @@ MOST = 40000  # cells: a larger site has larger ones
 
 
 class Land:
-    """The ground as flat triangles between heights read every `step` metres. What is drawn on it is cut along them, so that it lies on it."""
+    """The ground as flat triangles between heights read every `step` metres, cut along the walls that may hold it: it can be higher on
+    one side of them. What is drawn on it is cut along these triangles, so that it lies on it."""
 
-    def __init__(self, ground, wide, high):
+    def __init__(self, ground, wide, high, walls=()):
         self.step = max(CELL, math.sqrt(wide * high / MOST))
         self.nx, self.ny = math.ceil(wide / self.step), math.ceil(high / self.step)
         self.sx, self.sy = wide / self.nx, high / self.ny
-        self.Z = [[ground(i * self.sx, j * self.sy) for i in range(self.nx + 1)] for j in range(self.ny + 1)]
-
-    def at(self, x, y):
-        u, v = max(0, min(self.nx - 1e-9, x / self.sx)), max(0, min(self.ny - 1e-9, y / self.sy))
-        i, j = int(u), int(v)
-        a, b, Z = u - i, v - j, self.Z
-        if a + b <= 1:
-            return Z[j][i] + a * (Z[j][i + 1] - Z[j][i]) + b * (Z[j + 1][i] - Z[j][i])
-        return Z[j + 1][i + 1] + (1 - a) * (Z[j + 1][i] - Z[j + 1][i + 1]) + (1 - b) * (Z[j][i + 1] - Z[j + 1][i + 1])
-
-    def whole(self):
-        out = []
+        Z = [[ground(i * self.sx, j * self.sy) for i in range(self.nx + 1)] for j in range(self.ny + 1)]
+        self.cells = {}
         for j in range(self.ny):
             for i in range(self.nx):
-                A, B, C, D = ((k * self.sx, l * self.sy, self.Z[l][k]) for k, l in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)))
-                out += [(A, B, D), (B, C, D)]
-        return out
+                A, B, C, D = ((k * self.sx, l * self.sy, Z[l][k]) for k, l in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)))
+                self.cells[i, j] = [(A, B, D), (B, C, D)]
+        for a, b in walls:
+            l = math.dist(a, b)
+            for k in self._under([a, b]) if l else ():
+                self.cells[k] = [t for T in self.cells[k] for t in _split(T, a, b, l, ground)]
+
+    def _under(self, P):
+        """The cells under the rectangle around these places."""
+        (x0, x1), (y0, y1) = ((min(p[k] for p in P), max(p[k] for p in P)) for k in (0, 1))
+        return [(i, j) for i in range(max(0, int(x0 / self.sx)), min(self.nx, int(x1 / self.sx) + 1)) for j in range(max(0, int(y0 / self.sy)), min(self.ny, int(y1 / self.sy) + 1))]
+
+    def at(self, x, y):
+        k = max(0, min(self.nx - 1, int(x / self.sx))), max(0, min(self.ny - 1, int(y / self.sy)))
+        return _on(max(self.cells[k], key=lambda T: min(_shares(T, x, y))), x, y)
+
+    def whole(self):
+        return [t for L in self.cells.values() for t in L]
 
     def laid(self, P, lift):
         """An outline as triangles that lie on the ground."""
-        out, X, Y = [], [p[0] for p in P], [p[1] for p in P]
+        out = []
         for t in triangles(P):
             t = [P[k][:2] for k in t]
-            X, Y = [p[0] for p in t], [p[1] for p in t]
-            for i in range(max(0, int(min(X) / self.sx)), min(self.nx, int(max(X) / self.sx) + 1)):
-                for j in range(max(0, int(min(Y) / self.sy)), min(self.ny, int(max(Y) / self.sy) + 1)):
-                    x, y, a, b = i * self.sx, j * self.sy, self.sx, self.sy
-                    for half in (((x, y), (x + a, y), (x, y + b)), ((x + a, y), (x + a, y + b), (x, y + b))):
-                        c = _within(t, half)
-                        c = [(*p, self.at(*p) + lift) for p in c]
-                        out += [(c[0], c[k], c[k + 1]) for k in range(1, len(c) - 1)]
+            for k in self._under(t):
+                for T in self.cells[k]:
+                    c = [(*p, _on(T, *p) + lift) for p in _within(t, T)]
+                    out += [(c[0], c[k], c[k + 1]) for k in range(1, len(c) - 1)]
         return out
 
     def line(self, P, lift, dashed=False):
         """The edges of an outline, laid on the ground; in dashes, of the size of those of the plan."""
         out = []
         for a, b in zip(P, P[1:]):
-            if dashed and (l := math.dist(a[:2], b[:2])):
-                at = lambda d: tuple(a[k] + (b[k] - a[k]) * min(1, d / l) for k in (0, 1))
-                out += [((*p, self.at(*p) + lift), (*q, self.at(*q) + lift)) for i in range(math.ceil(l / .4)) for p, q in [(at(i * .4), at(i * .4 + .25))]]
+            if not (l := math.dist(a[:2], b[:2])):
                 continue
-            n = max(1, math.ceil(math.dist(a[:2], b[:2]) / self.step * 2))
-            L = [[a[k] + (b[k] - a[k]) * i / n for k in (0, 1)] for i in range(n + 1)]
-            L = [(*p, self.at(*p) + lift) for p in L]
-            out += list(zip(L, L[1:]))
+            step, drawn = (.4, .25) if dashed else (l / math.ceil(l / self.step * 2),) * 2
+            at = lambda d: (lambda x, y: (x, y, self.at(x, y) + lift))(*(a[k] + (b[k] - a[k]) * min(1, d / l) for k in (0, 1)))
+            out += [(at(i * step), at(i * step + drawn)) for i in range(math.ceil(l / step - 1e-9))]
         return out
+
+
+def _shares(T, x, y):
+    """What each corner of a triangle counts for at a place; all positive inside it."""
+    (ax, ay, _), (bx, by, _), (cx, cy, _) = T
+    d = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) or 1e-12
+    v, w = ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / d, ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / d
+    return 1 - v - w, v, w
+
+
+def _on(T, x, y):
+    return sum(s * p[2] for s, p in zip(_shares(T, x, y), T))
+
+
+def _split(T, a, b, l, ground):
+    """A triangle of the ground cut by a wall: along it, each piece has the height of its own side."""
+    n, u = (-(b[1] - a[1]) / l, (b[0] - a[0]) / l), ((b[0] - a[0]) / l, (b[1] - a[1]) / l)
+    away = lambda p: (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]
+    along = [(p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1] for p in T]
+    if max(map(away, T)) < 1e-6 or min(map(away, T)) > -1e-6 or max(along) < 0 or min(along) > l:
+        return [T]
+    out = []
+    for side in (1, -1):
+        P = []
+        for p, q in zip(T, T[1:] + T[:1]):
+            s, t = side * away(p), side * away(q)
+            if s >= 0:
+                P.append(p)
+            if s * t < 0:
+                x, y = (p[k] + (q[k] - p[k]) * s / (s - t) for k in (0, 1))
+                P.append((x, y, ground(x + side * n[0] * .05, y + side * n[1] * .05)))
+        out += [(P[0], P[k], P[k + 1]) for k in range(1, len(P) - 1)]
+    return out
 
 
 def _within(P, C):
     """The part of a triangle inside another one, both turning the same way or not."""
+    C = [c[:2] for c in C]
     if (C[1][0] - C[0][0]) * (C[2][1] - C[0][1]) - (C[1][1] - C[0][1]) * (C[2][0] - C[0][0]) < 0:
         C = C[::-1]
     for (ax, ay), (bx, by) in zip(C, C[1:] + C[:1]):
@@ -133,7 +166,7 @@ def parts(S):
     """What there is to draw: the ground, what lies on it, then each thing: {name, look, triangles, lines, told}."""
     s = S.site
     e = s["extent"]
-    land = Land(S.ground, e["width_m"], e["height_m"])
+    land = Land(S.ground, e["width_m"], e["height_m"], S.walls)
     W, H = e["width_m"], e["height_m"]
     out = [{"name": "ground", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(0, 0), (W, 0), (W, H), (0, H), (0, 0)], .01), "told": {"does": "land"}}]
     up = {t["id"] for t in S.things if "lies" not in t and S.faces(t)}
