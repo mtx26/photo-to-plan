@@ -16,6 +16,7 @@ import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+from .ai import SAID
 from .editor import PAGE, PICTURES, Handler
 from .film import Recorder, action, checked, numbers
 
@@ -152,7 +153,7 @@ class Follower(Recorder):
             elif e["type"] == "act":
                 if not numbers(e["act"]["t"]):
                     raise ValueError(f"not a time: {e['act']['t']}")
-                self._add(e["act"]["t"], **{**e["act"], "type": "act"})
+                self._add(e["act"]["t"], type="act", **{k: v for k, v in e["act"].items() if k in ("tool", "about", "tries", "took_s", "error", *SAID)})  # an act tells nothing of the plan
             elif e["type"] == "worked":
                 self._add(e["t"], type="act", took_s=e["took_s"])
             elif e["type"] == "state":

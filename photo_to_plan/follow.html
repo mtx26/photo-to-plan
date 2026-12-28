@@ -196,7 +196,7 @@ function state() { // what goes on now, and since when
   else if (e) s = say(`Nothing new for ${lasted(since)}\nIt is thinking, or has finished`, `Rien depuis ${lasted(since)}\nElle réfléchit, ou a fini`);
   $("dot").className = k; if ($("doing").said !== s) { $("doing").said = s; const [a, b] = s.split("\n"); $("doing").innerHTML = esc(a) + (b ? `<small>${esc(b)}</small>` : "") }
   $("live").hidden = live; $("live").textContent = say("Back to live", "Revenir au direct") + (missed ? ` (${missed})` : "");
-  const n = events.findLast(e => e.counts)?.counts, bar = (a, b, said) => `<span><b>${a}</b>/${b} ${said}<i style="--p:${b ? 100 * a / b : 0}%"></i></span>`, h = n ? bar(n.photos_placed, n.photos, say("photos placed", "photos situées")) + bar(n.marks_placed, n.marks, say("marks placed", "repères placés")) : "";
+  const n = events.findLast(e => e.counts)?.counts, bar = (a, b, said) => `<span><b>${+a}</b>/${+b} ${said}<i style="--p:${b ? 100 * a / b : 0}%"></i></span>`, h = n ? bar(n.photos_placed, n.photos, say("photos placed", "photos situées")) + bar(n.marks_placed, n.marks, say("marks placed", "repères placés")) : "";
   if ($("progress").said !== h) $("progress").innerHTML = $("progress").said = h;
 }
 async function poll() {

@@ -183,9 +183,9 @@ class FollowTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Follower(self.out, None)
         with open(log, "w", encoding="utf-8") as f:
-            f.write(good + json.dumps({"t": 1, "type": "act", "act": {"t": 2, "n": "<b>", "type": "<b>", "state": "<b>", "tool": "look"}}) + "\n")
+            f.write(good + json.dumps({"t": 1, "type": "act", "act": {"t": 2, "n": "<b>", "type": "<b>", "state": "<b>", "counts": {"marks": "<b>"}, "facts": [], "tool": "look"}}) + "\n")
         e = Follower(self.out, None).events[-1]
-        self.assertEqual((e["n"], e["type"], e["tool"]), (3, "act", "look"))
+        self.assertEqual((e["n"], sorted(e)), (3, ["n", "state", "t", "tool", "type"]))
         name = next(e["state"] for e in Follower(self.out, None).events)
         wrong = state(site={**SITE, "extent": {"width_m": "<b>", "height_m": 3}})
         with open(os.path.join(self.out, "states", name), "wb") as f:
