@@ -307,7 +307,10 @@ class Scene:
             return [{"what": "top", "metres": e["height_m"], "from": "the plan"}]
         out, ids = [], {m["id"]: m for m in self.marks if "x" in m and not m.get("raised")}
         on = [m for m in ids.values() if min(math.dist((m["x"], m["y"]), p) for p in P) < .12 or e["shape"]["form"] == "ellipse" and math.dist((m["x"], m["y"]), (e["shape"]["x"], e["shape"]["y"])) < .12]
+        above = [outline(q["shape"]) for q in self.site["elements"] if q["does"] in STANDS[:STANDS.index(e["does"])] and q["look"] != "invisible"]
         for m in on:
+            if any(math.dist((m["x"], m["y"]), p) < .12 for P2 in above for p in P2):  # the corner of a bed at the post of a fence: its top is that of the fence
+                continue
             tall = next((t for t in self.ties if t["kind"] == "tall" and "metres" in t and m["id"] in t["marks"]), None)
             if tall:
                 return [{"what": "top", "metres": tall["metres"], "sure_m": tall.get("sure_m", self.set["tie_error_m"]), "from": f"known height of {m['name']}"}]
@@ -349,7 +352,7 @@ class Scene:
         base["ground_m"] = ground
         if o.get("flat"):
             return [{**base, "form": "flat", "low_m": ground, "high_m": ground, "under_m": None, "follows": True, "ridge": None, "margins_m": {"low": .05, "high": .05}, "state": "done", "lies": True, "reads": []}]
-        reads = o.get("reads") or ([] if o.get("part") else self._of_marks(e, P))
+        reads = o.get("reads") or ([] if o.get("part") or "reads" in o and not e.get("height_m") else self._of_marks(e, P))  # an empty list was taken off on purpose
         if form == "round":
             P = self._round(o, mid, P)
             base["points"] = P

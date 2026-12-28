@@ -1020,7 +1020,7 @@ function play() { // each image long enough to be seen: from the whole photo, or
   const [W, H] = o.image, same = scene?.id === l.id, from = same ? scene.now : [0, 0, W], to = l.box, t0 = performance.now(); scene = { ...l, on: true, now: from }; if (!same) $("watch").innerHTML = `<svg><image href="${esc(l.href)}" width="${W}" height="${H}"/><g></g></svg>`;
   $("watch").hidden = false; draw();
   const step = t => {
-    const k = Math.min(1, (t - t0) / 700), e = k * (2 - k), b = scene.now = from.map((v, i) => v + (to[i] - v) * e), svg = $("watch").firstChild, m = b[2] / 480, late = Math.min(1, (t - t0) / 1400), P = l.clicks || [];
+    if (!scene) return; const k = Math.min(1, (t - t0) / 700), e = k * (2 - k), b = scene.now = from.map((v, i) => v + (to[i] - v) * e), svg = $("watch").firstChild, m = b[2] / 480, late = Math.min(1, (t - t0) / 1400), P = l.clicks || [];
     svg.setAttribute("viewBox", `${b[0]} ${b[1]} ${b[2]} ${b[2] * H / W}`);
     svg.lastChild.innerHTML = marks(o, m) + found(l.lines, m) + P.map(p => `<circle cx="${p.image[0]}" cy="${p.image[1]}" r="${(8 + 60 * (1 - late)) * m}" fill="none" stroke="#e6007a" stroke-width="${3 * m}"/>`).join("");
     if (t - t0 < 1500) requestAnimationFrame(step); else play();
@@ -1108,10 +1108,12 @@ function start3() {
 }
 const turn3 = () => [Math.cos(S3.yaw), Math.sin(S3.yaw), Math.cos(S3.tilt), Math.sin(S3.tilt)];
 function where3() { return [view.x + view.w / 2, view.y + view.w * plan.clientHeight / plan.clientWidth / 2, view.w, S3.z0] } // the middle of the view, as on the plan
-function on3(x, y, z) { // a place on the screen, in pixels, and how close it is
-  const [c, s, k, n] = turn3(), [X, Y, w, z0] = where3(), u = eye3.clientWidth / w, a = (x - X) * c + (y - Y) * s, b = (y - Y) * c - (x - X) * s;
-  return [eye3.clientWidth / 2 + a * u, eye3.clientHeight / 2 + (b * n - (z - z0) * k) * u, b * k + (z - z0) * n];
+function seen3() { // gives where a place is on the screen, in pixels, and how close it is
+  const [c, s, k, n] = turn3(), [X, Y, w, z0] = where3(), W = eye3.clientWidth, H = eye3.clientHeight, u = W / w;
+  return (x, y, z) => { const a = (x - X) * c + (y - Y) * s, b = (y - Y) * c - (x - X) * s; return [W / 2 + a * u, H / 2 + (b * n - (z - z0) * k) * u, b * k + (z - z0) * n] };
 }
+const on3 = (...p) => seen3()(...p);
+const frames3 = at => S3.data.things.map(o => { const C = [0, 1, 2, 3].flatMap(k => [o.low, o.top].map(z => at(o.box[k & 1 ? 2 : 0], o.box[k & 2 ? 3 : 1], z))); return [0, 1].flatMap(k => [Math.min(...C.map(c => c[k])), Math.max(...C.map(c => c[k]))]) }); // the part of the screen each thing is in
 const called = o => site.elements.find(e => e.id === o.id)?.name || o.name; // a wing or a crown is called as its thing
 let due3 = false;
 const draw3 = () => { if (!due3) { due3 = true; requestAnimationFrame(() => { due3 = false; paint3() }) } };
@@ -1121,9 +1123,9 @@ function paint3() {
   if (!S3.moving && $("top3")) $("top3").setAttribute("aria-pressed", isTop());
   eye3.style.opacity = isTop() ? 0 : 1; if (isTop()) { said3.innerHTML = ""; return } // the plan itself, under it
   S3.g.draw(S3.data, turn3(), where3(), S3.on ?? -1, dpr);
-  const taken = [], named = new Set(), label = (o, s, size) => { // no name over another one, nor for what is behind something else
+  const on3 = seen3(), F = frames3(on3), taken = [], named = new Set(), label = (o, s, size) => { // no name over another one, nor for what is behind something else
     const mid = [(o.box[0] + o.box[2]) / 2, (o.box[1] + o.box[3]) / 2], [x, y] = on3(...mid, o.top), w = s.length * size * .3 + 4; if (taken.some(([a, b, c]) => Math.abs(a - x) < c + w && Math.abs(b - y) < size + 3)) return "";
-    if (o.state === "missing") { const p = on3(...mid, o.low), k = pick3(p[0], p[1], true); if (k != null && S3.data.things[k].id !== o.id) return "" }
+    if (o.state === "missing") { const p = on3(...mid, o.low), k = pick3(p[0], p[1], true, on3, F); if (k != null && S3.data.things[k].id !== o.id) return "" }
     taken.push([x, y, w]); return `<text x="${x}" y="${y - 6}" font-size="${size}">${esc(s)}</text>`;
   }, L = S3.data.things;
   said3.innerHTML = (L[S3.on] ? label(L[S3.on], called(L[S3.on]), 15) : "") + L.map((o, i) => i !== S3.on && o.state === "missing" ? label(o, `? ${called(o)}`, 13) : "").join("") + L.map((o, i) => i !== S3.on && o.does === "enclosed" && o.state !== "missing" && !named.has(o.id) && named.add(o.id) ? label(o, called(o), 13) : "").join("");
@@ -1138,14 +1140,13 @@ async function load3() {
   panel(); if (!S3.shown) { S3.shown = true; whole3() } draw3(); // the panel first: on a phone it takes its height from the view
 }
 function whole3() { // all of it in sight, seen from where it is
-  const land = S3.data.things[0], c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, P = [0, 1, 2, 3].flatMap(k => [land.low, Math.max(...S3.data.things.map(o => o.top))].map(z => on3(land.box[k & 1 ? 2 : 0], land.box[k & 2 ? 3 : 1], z)));
-  const [x0, x1, y0, y1] = [0, 1].flatMap(k => [Math.min(...P.map(p => p[k])), Math.max(...P.map(p => p[k]))]); slide3(c - (x0 + x1) / 2, h - (y0 + y1) / 2); zoom3(Math.max((x1 - x0) / c, (y1 - y0) / h) / 2 * 1.06, c, h);
+  const c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, all = S3.data.things, up = all.filter(o => o.state && o.state !== "flat"), F = frames3(seen3()).filter((_, j) => !up.length || up.includes(all[j])); // what stands: the paper goes on around it
+  const [x0, x1, y0, y1] = [0, 1, 2, 3].map(k => Math[k % 2 ? "max" : "min"](...F.map(f => f[k]))); slide3(c - (x0 + x1) / 2, h - (y0 + y1) / 2); zoom3(Math.max((x1 - x0) / c, (y1 - y0) / h) / 2 * 1.06, c, h);
 }
-function pick3(px, py, standing) { // the closest face under a place of the screen
+function pick3(px, py, standing, on3 = seen3(), F = frames3(on3)) { // the closest face under a place of the screen
   const T = S3.data.T; let best = null, close = -Infinity;
-  for (const o of S3.data.things) {
-    const C = [0, 1, 2, 3].flatMap(k => [o.low, o.top].map(z => on3(o.box[k & 1 ? 2 : 0], o.box[k & 2 ? 3 : 1], z))), out = k => { const L = C.map(c => c[k]), v = k ? py : px; return v < Math.min(...L) || v > Math.max(...L) };
-    if (standing && (o.does === "land" || o.state === "flat") || out(0) || out(1)) continue; // most of the triangles are far from there
+  for (const [j, o] of S3.data.things.entries()) {
+    const [x0, x1, y0, y1] = F[j]; if (standing && (o.does === "land" || o.state === "flat") || px < x0 || px > x1 || py < y0 || py > y1) continue; // most of the triangles are far from there
     for (let i = o.from; i < o.to; i += 24) {
       const a = on3(T[i], T[i + 1], T[i + 2]), b = on3(T[i + 8], T[i + 9], T[i + 10]), c = on3(T[i + 16], T[i + 17], T[i + 18]), d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (!d) continue;
       const u = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / d, v = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / d; if (u < 0 || v < 0 || u + v > 1) continue;

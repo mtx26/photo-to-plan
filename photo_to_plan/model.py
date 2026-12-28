@@ -189,7 +189,7 @@ def parts(S):
     for t in S.things:
         if t["id"] not in up:
             continue
-        F, (fill, edge) = S.faces(t), LOOK["leaves" if t["form"] == "round" else t["look"]]
+        F, (fill, edge) = S.faces(t), LOOK["leaves" if t["form"] == "round" else "wood" if t["look"] == "leaves" and any(c["id"] == t["id"] and c["form"] == "round" for c in S.things) else t["look"]]
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
         out.append({"name": f"{t['name']} {t['part']}".strip(), "fill": fill, "edge": edge, "triangles": [tuple(f[k] for k in tri) for _, f in F for tri in triangles(f)], "lines": [] if t["form"] == "round" else edges(F), "told": told})

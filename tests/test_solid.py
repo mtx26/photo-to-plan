@@ -253,6 +253,17 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "post", "add": True, "clicks": [{"what": "top", "photo": k, "image": q}]}])
         self.assertEqual([("metres" in r, "photo" in r) for r in solid.load(self.file)[0]["reads"]], [(True, False), (False, True)])
 
+    def test_a_height_taken_from_a_mark_can_be_taken_off_and_is_that_of_the_taller_thing(self):
+        m, at = self.plan()
+        s = sitefile.load(self.file)
+        s["elements"][0].update(does="line", look="wood", shape={"form": "points", "points": [[m["x"], m["y"]], [m["x"] + 2, m["y"]]]})
+        s["elements"].append({"id": "b", "name": "bed", "does": "go_around", "look": "earth", "shape": {"form": "points", "points": [[m["x"], m["y"]], [m["x"] + 2, m["y"]], [m["x"], m["y"] + 2]]}})
+        sitefile.save(self.file, s)
+        self.tool("known", sizes=[{"kind": "tall", "marks": [m["name"]], "metres": 1.2}])
+        self.assertEqual({t["name"]: t["state"] for t in solid.scene(self.file).things}, {"post": "done", "bed": "missing"})
+        self.tool("raise", things=[{"thing": "post", "remove": True}])
+        self.assertEqual({t["state"] for t in solid.scene(self.file).things}, {"missing"})
+
     def test_the_page_gets_the_model_and_sees_that_heights_changed(self):
         self.plan()
         before = json.loads(self.call("GET", "/api/live")[1])["version"]

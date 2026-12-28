@@ -167,7 +167,7 @@ def _tiles(h, S, L):
                     if p and q:
                         d.line([on(p), on(q)], fill=ORANGE, width=1)
         _wires(d, S, eye, things, on)
-        g, step = S.ground(*at), next(v for v in (.25, .5, 1, 2) if v >= tall / 8)
+        g, step = S.ground(*at), next((v for v in (.25, .5, 1, 2) if v >= tall / 8), 5)
         gauge = [(j * step, on(q)) for j in range(int(1.4 * tall / step) + 1) if (q := eye.project(*at, g + j * step))]
         d.line([q for _, q in gauge], fill=ORANGE, width=1)
         for m, q in gauge:
@@ -333,6 +333,8 @@ def _raise(h, b):
             kept = [o for o in kept if o is not old]
             told.append((e["id"], part))
             if q.get("remove"):
+                if not part and _scene(h, []).of_marks(e):  # or else what its marks tell would come back
+                    kept.append({"id": e["id"], "form": "flat", "reads": []})
                 continue
             reads = [_in_tile(h, c, P, who) for c in q.get("clicks", [])]
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
