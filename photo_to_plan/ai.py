@@ -744,6 +744,8 @@ def _look(h, b):
             if near:
                 out["expected_not_clicked"] = near
     _ruler(im, x, y, k)
+    if view is not None:
+        _write(ImageDraw.Draw(im), (im.width - 140, im.height - 26), f"view {view}", (255, 255, 0))  # whoever only sees the picture can click in it
     return [out, _picture(im)]
 
 
