@@ -11,7 +11,7 @@ from . import photos, share
 
 SKY, WIDE = (214, 228, 238), 480  # the colour of what has none, and pixels across
 CLOSE = .1  # metres before the lens, where faces are cut
-FINE = 2  # places tested across each pixel, and down it: a wire is thinner than one
+ROUGH = 2  # pixels for each place tested, only to know what a picture would show
 
 
 PLANS = 2  # that each process keeps ready: the plan, and a copy where something is tried
@@ -25,7 +25,7 @@ def _keep(kept, path, what):
     kept[path] = what
 
 
-def _seen(path, mark, data, without, c, box):
+def _seen(path, mark, data, without, c, box, only=None):
     """`seen`, in a process of its own, which keeps the parts it was given as long as the plan does not change."""
     if _held.get(path, (None,))[0] != mark:
         _held.pop(path, None)  # before the new one is read: never both
@@ -35,20 +35,20 @@ def _seen(path, mark, data, without, c, box):
             for k in ("painted", "triangles", "lines"):
                 o.pop(k, None)
         _keep(_held, path, (mark, parts))
-    return seen([o for o in _held[path][1] if o["told"].get("id") not in without], photos.eye(c), box)
+    return seen([o for o in _held[path][1] if o["told"].get("id") not in without], photos.eye(c), box, only)
 
 
 def painter(path, parts, workers=1, without=()):
     """What draws the `parts` of a plan as a photo `c` shows them in `box`: asked for at once, shared between processes, and waited for by
-    calling what it returns."""
-    here = lambda c, box: seen([o for o in parts if o["told"].get("id") not in without], photos.eye(c), box)
+    calling what it returns. `only`: just how much of this one thing is there, ten times sooner."""
+    here = lambda c, box, only: seen([o for o in parts if o["told"].get("id") not in without], photos.eye(c), box, only)
     if workers < 2:
-        return lambda c, box: lambda: here(c, box)
+        return lambda c, box, only=None: lambda: here(c, box, only)
     with _lock:
         if _packed.get(path, (None,))[0] is not parts:
             _keep(_packed, path, (parts, next(_marks), pickle.dumps([{k: o[k] for k in ("told", "painted", "look", "fill", "edge", "thin", "triangles", "lines") if k in o} for o in parts])))
         kept = _packed[path]
-    return lambda c, box: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, here=lambda: here(c, box))
+    return lambda c, box, only=None: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, only, here=lambda: here(c, box, only))
 
 
 def _cut(P, far, least=0):
@@ -262,7 +262,7 @@ def _coloured(eye, box, shown, plain, glass):
     """The pixels: each thing seen in one is worked out there once, not at each of the places tested in it."""
     left, top, wide, high = box
     (far, whose), (near, over) = plain, glass
-    W, side, F, faces = FINE * WIDE, wide / WIDE, eye.focal * WIDE / wide, {}
+    W, side, F, faces = WIDE, wide / WIDE, eye.focal * WIDE / wide, {}
 
     def turned(f, ray):
         """What is the same all over a face: made of, turned to, lit."""
@@ -295,36 +295,34 @@ def _coloured(eye, box, shown, plain, glass):
         r, s, b, a = _made(look, c, thin, (x, y, up), (x, y) if n[2] > .97 else (x * along[0] + y * along[1], up * along[2]), n, px)
         if pale:
             r, s, b = r + (255 - r) * pale, s + (255 - s) * pale, b + (255 - b) * pale
-        return min(255, r * light[0]), min(255, s * light[1]), min(255, b * light[2]), a
+        r, s, b = r * light[0], s * light[1], b * light[2]
+        return r if r < 255 else 255, s if s < 255 else 255, b if b < 255 else 255, a
 
-    out, step = bytearray(), WIDE // 16
-    for y in range(len(far) // W // FINE):
+    out, step, even = bytearray(), WIDE // 16, {}  # what has no strokes is of one colour all over a face
+    for y in range(len(far) // W):
         # the way of each pixel, between those of a few: a lens bends little from one to the next
         K = [[v / eye.focal for v in eye._sight(left + side * (16 * x + .5), top + side * (y + .5))] for x in range(step + 1)]
         rays = [(a + (d - a) * k, b + (e - b) * k, c + (f - c) * k) for (a, b, c), (d, e, f) in zip(K, K[1:]) for k in (v / 16 for v in range(16))]
-        i = y * FINE * W
-        for ray, a, b, c, d, p, q, r, s in zip(rays, whose[i:i + W:2], whose[i + 1:i + W:2], whose[i + W:i + 2 * W:2], whose[i + W + 1:i + 2 * W:2], over[i:i + W:2], over[i + 1:i + W:2], over[i + W:i + 2 * W:2], over[i + W + 1:i + 2 * W:2]):
-            if a == b == c == d and not (p or q or r or s):
-                C = shade(a, ray, (far[i] + far[i + W + 1]) / 2)
-                out += bytes((int(C[0]), int(C[1]), int(C[2])))
-            else:
-                had, sums = {}, [0, 0, 0]
-                for j, f, g in ((i, a, p), (i + 1, b, q), (i + W, c, r), (i + W + 1, d, s)):
-                    C = had.get(f) or had.setdefault(f, shade(f, ray, far[j]))
-                    if g:
-                        *G, k = had.get(g) or had.setdefault(g, shade(g, ray, near[j]))
-                        C = [u * k + v * (1 - k) for u, v in zip(G, C)]
-                    for k in 0, 1, 2:
-                        sums[k] += C[k]
-                out += bytes([int(v / 4) for v in sums])
-            i += FINE
+        for i, (ray, f, g) in enumerate(zip(rays, whose[y * W:y * W + W], over[y * W:y * W + W]), y * W):
+            if not g and f in even:
+                out += even[f]
+                continue
+            C = shade(f, ray, far[i])
+            if g:
+                *G, k = shade(g, ray, near[i])
+                C = [u * k + v * (1 - k) for u, v in zip(G, C)]
+            C = bytes((int(C[0]), int(C[1]), int(C[2])))
+            if not g and (not shown[f][1] or shown[f][1][0] == "frame"):
+                even[f] = C
+            out += C
     return (WIDE, len(out) // 3 // WIDE), bytes(out)
 
 
-def seen(parts, eye, box):
-    """This part of the photo ([left, top, wide, high]) as the 3D: its size, its pixels in RGB, and how many of them each thing has."""
+def seen(parts, eye, box, only=None):
+    """This part of the photo ([left, top, wide, high]) as the 3D: its size, its pixels in RGB, and how many of them each thing has.
+    `only`: no picture, just how many of them this thing has, counted from one place in `ROUGH` x `ROUGH`."""
     left, top, wide, high = box
-    W, H = FINE * WIDE, FINE * max(1, round(WIDE * high / wide))
+    W, H = (n := WIDE // (ROUGH if only else 1), max(1, round(n * high / wide)))
     k = W / wide
     # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
     # end, for what is left to see. What is seen through is kept apart, the nearest of it.
@@ -343,24 +341,27 @@ def seen(parts, eye, box):
                 P = _cut(P, [inside(p) for p in P])
         Q = [on(p) for p in P]
         return [] if any(q[0] is None for q in Q) else Q
+    limit = max((on(p)[3] for o in parts if o["told"].get("id") == only for p in _ready(o)[2]), default=0) if only else math.inf  # what is farther does not hide it
+    spare = .1 if only else 1  # what is left out wrongly there makes one picture more, never one less
     for o in parts:
         corners, faces, ends = _ready(o)
         B = [on(p) for p in ends]
-        if all(p[3] < CLOSE for p in B):
+        if all(p[3] < CLOSE for p in B) or min(p[3] for p in B) > limit:
             continue
         # surely out of this part of the photo, as most things are: with a frame to spare on each side, for a lens bends what is straight
-        if all(p[0] is not None for p in B) and (max(p[0] for p in B) < -W or min(p[0] for p in B) > 2 * W or max(p[1] for p in B) < -H or min(p[1] for p in B) > 2 * H):
+        if all(p[0] is not None for p in B) and (max(p[0] for p in B) < -spare * W or min(p[0] for p in B) > (1 + spare) * W or max(p[1] for p in B) < -spare * H or min(p[1] for p in B) > (1 + spare) * H):
             continue
         id, C = o["told"].get("id"), [on(p) for p in corners]
         whole = all(q[0] is not None and q[3] >= CLOSE for q in C)
+        out = () if whole else [sum(1 << n for n, inside in enumerate(sides) if inside(p) < 0) for p in corners]  # past which sides
         for paint, T, edge, lines in faces:
             depth, whose = glass if paint[2] < 1 else plain
-            strokes += [(edge, paint[3], [corners[i] for i in l], [C[i] for i in l], whole) for l in lines]
+            strokes += [] if only else [(edge, paint[3], [corners[i] for i in l], [C[i] for i in l], whole) for l in lines]
             for t in T:
                 a, b, c = C[t[0]], C[t[1]], C[t[2]]
                 fan = ((a, b, c),)
                 if not whole and (a[0] is None or b[0] is None or c[0] is None or a[3] < CLOSE or b[3] < CLOSE or c[3] < CLOSE):
-                    if max(a[3], b[3], c[3]) < CLOSE:
+                    if max(a[3], b[3], c[3]) < CLOSE or out[t[0]] & out[t[1]] & out[t[2]]:
                         continue
                     Q = cut([corners[i] for i in t], (a, b, c))
                     fan = [(Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)]
@@ -374,6 +375,11 @@ def seen(parts, eye, box):
                     (ax, ay, az, _), (bx, by, bz, _), (cx, cy, cz, _) = a, b, c
                     if cy < 0 or ay > H:
                         continue
+                    if not only and paint[2] == 1 and paint[3] not in ("land", "flat"):  # thinner than a pixel, as a wire or a twig: it would be on the middle of a few only, and is drawn as a line too
+                        p, q = max(((a, c), (a, b), (b, c)), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
+                        size = abs(p[0] - q[0]) + abs(p[1] - q[1])
+                        if size > 2 and abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) < .7 * size:
+                            strokes.append((tuple(v * .85 for v in paint[1]), None, (), (p, q), True))
                     y0, y1 = ceil(ay - .5), ceil(cy - .5)
                     if y0 == y1 or ax < 0 and bx < 0 and cx < 0 or ax > W and bx > W and cx > W:  # outside, or so small that it is on the middle of no pixel
                         continue
@@ -420,6 +426,8 @@ def seen(parts, eye, box):
         for f, n in Counter(L).items():
             if f and shown[f][0] is not None:
                 count[shown[f][0]] += n
+    if only:
+        return None, None, {only: count[only] * ROUGH ** 2}
     for edge, kind, P, Q, whole in strokes:
         if not whole and any(q[0] is None or q[3] < CLOSE for q in Q):
             if max(q[3] for q in Q) < CLOSE or len(Q := cut(P, Q)) < 2:
@@ -447,4 +455,4 @@ def seen(parts, eye, box):
                 # a line is on the faces it ends: they are held back by how much they go away in a pixel, or they would hide it
                 if z + shown[whose[i]][4] >= far[i]:
                     far[i], whose[i] = max(z, far[i]), f
-    return *_coloured(eye, box, shown, plain, glass), {i: max(1, n // FINE ** 2) for i, n in count.items()}
+    return *_coloured(eye, box, shown, plain, glass), dict(count)

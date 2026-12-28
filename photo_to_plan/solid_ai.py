@@ -1,6 +1,7 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -619,7 +620,7 @@ def _beside(h, b):
         unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")} - left_out
 
-        def drawn(name, uv, w, out):
+        def drawn(name, uv, w, out, only=None):
             """The 3D from where a photo was taken, asked for: without the things `out`."""
             c = ai._find(P, name, "photo")
             if not photos.laid(c) or c.get("view") == "above":
@@ -627,7 +628,7 @@ def _beside(h, b):
             (u, v), (W, H) = uv, c["image"]
             w = max(40, min(W, w))
             box = max(0, min(W - w, u - w / 2)), max(0, min(H - w * H / W, v - w * H / W / 2)), w, w * H / W
-            return c, box, out, beside.painter(_key(h.path_of_site, plan), parts, h.workers, set(out))(c, box)
+            return c, box, out, beside.painter(_key(h.path_of_site, plan), parts, h.workers, set(out))(c, box, only)
 
         def show(c, box, without, wait, of=None):
             """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
@@ -649,7 +650,21 @@ def _beside(h, b):
             paler = [E[i]["name"] for i in shows if i in unsure]
             out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
-        enough, L, g = 3 if len(asked) < 3 else 2, [], _Best(s, solid.scene(h.path_of_site, plan=plan), h.workers).g if asked else None
+
+        def shown_by(e, sides, got):
+            """Those that may show a thing, looked at roughly: a whole picture of each photo where it is hidden would take most of the time."""
+            n = 0
+            for i, o in enumerate(sides):
+                if i >= 8 and (n or e is not asked[0] and time.monotonic() > late):
+                    short.add(e["id"])  # all of them are looked at before a thing is said to be in none: when that takes long, one thing for each call
+                    return
+                if i == len(got):
+                    got += [drawn(*o, e["id"]) for o in sides[i:i + enough]]
+                if got[i][3]()[2].get(e["id"], 0) >= PLAIN / 2:
+                    n += 1
+                    yield o
+        late, short = time.monotonic() + 40, set()
+        enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, plan=plan), h.workers).g if asked else None
         for e in asked:
             if e["id"] not in solid_there:
                 bare.append(e["name"])
@@ -657,19 +672,16 @@ def _beside(h, b):
             sides = [(*o, left_out) for o in _framed(P, g, [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[2]])]
             if (o := was.get(e["id"], {})).get("print") == prints.get(e["id"]) and "in" in o and any(c["name"] == o["in"][0] for c in P):
                 sides.insert(0, (*o["in"][:3], left_out.union(*o["in"][3:])))
-            L.append((e, sides, [drawn(*o) for o in sides[:enough]]))  # drawn together, by all the processes there are
-        late = time.monotonic() + 40
-        for e, sides, got in L:
+            L.append((e, shown_by(e, sides, [drawn(*o, e["id"]) for o in sides[:enough]])))
+        L = [(e, may, [drawn(*o) for o in itertools.islice(may, enough)]) for e, may in L]  # drawn together, by all the processes there are
+        for e, may, got in L:
             n = 0
-            for i in range(len(sides)):
-                if n == enough or i >= 8 and (n or e is not L[0][0] and time.monotonic() > late):
-                    break  # all of them are looked at before a thing is said to be in none: when that takes long, one thing for each call
-                if i == len(got):
-                    got += [drawn(*o) for o in sides[i:i + enough]]
-                n += show(*got[i], e["id"])
-            else:
-                if not n and not left_out and not plan and e["id"] not in done:  # what was found alike stays so
-                    keep[e["id"]] = {"unseen": _laid(h)}
+            for o in itertools.chain(got, (drawn(*o) for o in may)):
+                n += show(*o, e["id"])
+                if n == enough:
+                    break
+            if not n and not left_out and not plan and e["id"] not in done and e["id"] not in short:  # what was found alike stays so
+                keep[e["id"]] = {"unseen": _laid(h)}
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
             show(*drawn(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]), left_out))
