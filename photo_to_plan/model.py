@@ -209,6 +209,18 @@ def paint(look):
     return (made.strip() or "frame", "#" + own, "#" + "".join(f"{int(own[k:k + 2], 16) * 6 // 10:02x}" for k in (0, 2, 4))) if own != look else (look, *LOOK[look])
 
 
+def _bricks(t, fill):
+    """The colours of the bricks of a thing then that of their joint, when either was told."""
+    if not (t.get("bricks") or t.get("joint")):
+        return None
+    shades = t.get("bricks") or [fill]
+    return [*shades, t.get("joint") or _mixed(shades, (1.16, 1.2, 1.22))]
+
+
+def _mixed(L, lift=(1, 1, 1)):
+    return "#" + "".join(f"{min(255, round(k * sum(int(c[i:i + 2], 16) for c in L) / len(L))):02x}" for i, k in zip((1, 3, 5), lift))
+
+
 def _coloured(F, look, colour):
     """The faces of a thing that are of its main material, in the colour it was given."""
     return [(k, f, f"{l} {colour}" if NEAREST.get(l, l) == look else l) for k, f, l in F] if colour else F
@@ -294,14 +306,18 @@ def parts(S, zone=None):
     for t, F in [*((t, dressed(S, t)) for t in S.things if t["id"] in up), *grown.values()]:
         F = _coloured(F, t.get("own_look") or E[t["id"]]["look"], E[t["id"]].get("colour"))
         had = _painted.get((t["id"], t["part"]))
-        painted = had[1] if had and had[0] == F else []
+        own = t.get("bricks"), t.get("joint")
+        painted = had[1] if had and had[0] == (F, own) else []
         rock = any(k == "curve" and l[:5] == "stone" and .1 < abs(normal(f)[2]) < .95 for k, f, l in F)  # a boulder is of one piece: joints are for what was built, upright even when round
         cut = lambda k, l: k == "curve" and ("bark" if l[:4] == "wood" else "concrete" if rock and l[:5] == "stone" else "")
         for look, raw in [] if painted else dict.fromkeys((l, cut(k, l)) for k, _, l in F):
             L = [(k, f) for k, f, l in F if (l, cut(k, l)) == (look, raw)]
             made, fill, edge = paint(look)
-            painted.append({"look": raw or made, "fill": fill, "edge": edge, "thin": THIN.get(made, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
-        _painted[t["id"], t["part"]] = F, painted
+            bricks = _bricks(t, fill) if made == "brick" else None
+            if bricks:  # from afar, all of them together: a joint is a sixth of a wall
+                _, fill, edge = paint(_mixed([_mixed(bricks[:-1])] * 5 + bricks[-1:]))
+            painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), "thin": THIN.get(made, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+        _painted[t["id"], t["part"]] = (F, own), painted
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
         out.append({"name": f"{t['name']} {t['part']}".strip(), "painted": painted, "told": told})
@@ -317,13 +333,13 @@ def glb(S, P=None, zone=None):
     """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan. `P`, its parts when they are known."""
     data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
 
-    def material(colour, thin, name):
-        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {})}
+    def material(colour, thin, name, bricks):
+        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {}), **({"extras": {"bricks": bricks}} if bricks else {})}
         if m not in materials:
             materials.append(m)
         return materials.index(m)
 
-    def primitive(L, mode, colour, thin=1, look="line"):
+    def primitive(L, mode, colour, thin=1, look="line", bricks=None):
         known, index = {}, []
         for p in (p for one in L for p in one):
             index.append(known.setdefault((round(p[0], 3), round(p[2], 3), round(p[1], 3)), len(known)))
@@ -333,9 +349,9 @@ def glb(S, P=None, zone=None):
             accessors.append({"bufferView": len(views) - 1, "componentType": 5126 if code == "f" else 5125, "count": len(known) if code == "f" else len(index), "type": kind})
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
-        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look)}
+        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, bricks)}
     for o in P or parts(S, zone):
-        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"]) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
+        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], q.get("bricks")) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})

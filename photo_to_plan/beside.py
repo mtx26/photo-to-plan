@@ -79,7 +79,7 @@ def _ready(o):
         at = lambda L: [tuple([P.setdefault(tuple(p), len(P)) for p in ps]) for ps in L]
         told = o["told"]
         kind = "land" if told.get("does") == "land" else told.get("state")
-        faces = [((q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind), at(q["triangles"]), tuple(v * .92 for v in rgb(q.get("edge", q["fill"]))), at(q.get("lines", ()))) for q in o.get("painted", [o])]
+        faces = [((("brick", *map(rgb, q["bricks"])) if "bricks" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind), at(q["triangles"]), tuple(v * .92 for v in rgb(q.get("edge", q["fill"]))), at(q.get("lines", ()))) for q in o.get("painted", [o])]
         ends = [(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)] if P else []
         o["ready"] = list(P), faces, [(x, y, z) for x in ends[0] for y in ends[1] for z in ends[2]] if P else []
     return o["ready"]
@@ -152,6 +152,14 @@ def _made(look, c, a, at, g, n, px):
     """The colour of a place, and how much it hides: `g` is its place along its face, `n` the way that faces."""
     (r, s, b), (x, y, z), (u, v), k, white = c, at, g, 1, 0
     up, wall = n[2] > .97, abs(n[2]) < .3
+    if type(look) is tuple:  # bricks of several colours, then their joint
+        f = _fade(.09, px) if wall else 0
+        if not f:
+            return r, s, b, a
+        i = math.floor(v / .09)
+        j = math.floor(u / .25 + i % 2 * .5)
+        shade, k, w = look[1 + int(_hash(j + 5, i) * (len(look) - 2))], .93 + .14 * _hash(i, j), max(_rule(v, .09, .006, px), _rule(u + i % 2 * .125, .25, .006, px))
+        return *(c + (d * k + (e - d * k) * w - c) * f for c, d, e in zip((r, s, b), shade, look[-1])), a
     if look == "frame":  # a coat of paint: the only one without strokes
         return r, s, b, a
     if look == "grass":
