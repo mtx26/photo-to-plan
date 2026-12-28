@@ -806,6 +806,9 @@ class AiTest(unittest.TestCase):
         self.assertTrue(self.pictures)
         self.assertEqual((r["drawn"], r["next"]), (1, ["Near"]))
         self.tool("beside", who="chief", things=["Far"])
+        photo = r["photo"]
+        self.assertNotIn("Near", self.tool("beside", who="chief", photo=photo, without=["Near"])["shows"])
+        self.assertIn("Near", self.tool("beside", who="chief", photo=photo, without=["Far"])["shows"])
         self.assertIn("outside the zone of trees", self.tool("beside", who="trees", alike=["Near", "Far"])[1])
         self.assertEqual(count()["alike"], 0)  # nothing was kept
         self.assertEqual(self.tool("beside", who="trees", alike=["Near"])["left_to_check"], 0)

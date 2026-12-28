@@ -544,6 +544,8 @@ def _beside(h, b):
                 S = _scene(h)
                 _made[h.path_of_site] = now, model.parts(S), {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
             _, parts, tall = _made[h.path_of_site]
+        left_out = {_which(s, n)["id"] for n in b.get("without", [])}
+        parts = [o for o in parts if o["told"].get("id") not in left_out]
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")}
 
         def show(name, uv, w, of=None):
@@ -578,7 +580,7 @@ def _beside(h, b):
                 n += show(name, uv, wide * k, e["id"])
                 if n == (3 if len(asked) < 3 else 2):
                     break
-            if not n:
+            if not n and not left_out:
                 keep[e["id"]] = {"no_photo": _laid(h)}
         if b.get("photo"):
             c = ai._find(photos.load(h.path_of_site), b["photo"], "photo")
