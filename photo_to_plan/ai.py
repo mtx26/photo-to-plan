@@ -1178,7 +1178,9 @@ def _adjust(h, b):
     name = {o["id"]: o["name"] for o in photos.load(h.path_of_site) + net.load(h.path_of_site)["marks"]}
     told = lambda a: {**({"farthest_clicks": _named(h, a["worst"])} if a.get("worst") else {}), "photo": _named(h, [a])[0]["photo"], "looks_like": [{"clicked_as": q["mark"], "is": q["is"], **({"at": q["at"]} if "at" in q else {})} for q in _named(h, a["names"])]}
     odd = r["odd"] and told(r["odd"])
-    moved = [{**{k: v for k, v in o.items() if k != "kind"}, "name": o["name"] if o["kind"] == "outline" else _named(h, [{"mark": o["name"]}])[0]["mark"], **({"photo": _named(h, [o])[0]["photo"]} if "photo" in o else {})} for o in r["strayed"]]
+    moved = [{**{k: v for k, v in o.items() if k != "kind"}, "name": o["name"] if o["kind"] == "outline" else _named(h, [{"mark": o["name"]}])[0]["mark"], **({"photo": _named(h, [o])[0]["photo"]} if "photo" in o else {}), **({"size": {**o["tie"], "marks": [name.get(k, k) for k in o["tie"]["marks"]]}} if "tie" in o else {})} for o in r["strayed"]]
+    for o in moved:
+        o.pop("tie", None)
     if r["contradicted"]:  # a tape misread, or two marks taken for one another: without this, the photos would be blamed
         bent["known_contradicted"] = [{**{k: v for k, v in t.items() if k not in ("marks", "photo")}, "marks": [name.get(k, k) for k in t["marks"]]} for t in r["contradicted"]]
     if r["shiftable"]:
@@ -1190,7 +1192,7 @@ def _adjust(h, b):
     if o := r["lens_looks"]:
         bent["lens_looks"] = {"photo": name[o["photo"]], "kind": o["kind"], "then": "its clicks fit this kind of lens much better: lens with this kind and confirm, then adjust"}
     if "kept" not in r and moved:
-        return [{**bent, "kept": False, "why": "the clicks move what is known for certain", "known_moved": moved, **({"odd": odd} if odd else {}), "then": "look again at the clicks of that photo, first those on what is known; or give what is known its true margin (sure_m)"}]
+        return [{**bent, "kept": False, "why": "the clicks move what is known for certain", "known_moved": moved, **({"odd": odd} if odd else {}), "then": ("without this size, what is known goes back to its place: it is probably wrong, or between other marks. Measure it another way, or take it off (known, remove)" if any("size" in o for o in moved) else "look again at the clicks of that photo, first those on what is known; or give what is known its true margin (sure_m)")}]
     if "kept" not in r:
         return [{**bent, "kept": False, "why": f"all agree but for {odd['photo']}: look at it again", **odd, "then": "remove the wrong clicks, click them under the right names, adjust again"}]
     return [{**bent, "sure": r["sure"], "whole_plan_may_be_off_m": r["whole_m"], "margins": "+- is beside the other marks, where a distance on the plan counts; on the ground, add how far the whole plan may be off: status gives both", "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),

@@ -1082,10 +1082,13 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
             there = places.get(what) or rest.places()
             if what[0] == "photo":
                 alike[what[1]] = rest.low
+            if strayed and what[0] in ("photo", "tie") and not places.get(what):
                 still = rest.strayed()
-                for k, o in strayed.items():  # the photo without which it goes back to its place the most
+                for k, o in strayed.items():  # the photo, or the size told, without which it goes back to its place the most
                     if (d := still.get(k, (0, 0))[0]) < .7 * least[k]:
-                        least[k], o["photo"] = d, what[1]
+                        least[k] = d
+                        o.pop("photo", None), o.pop("tie", None)
+                        o.update({"photo": what[1]} if what[0] == "photo" else {"tie": {a: ties[what[1]][a] for a in ("kind", "marks", "metres") if a in ties[what[1]]}})
             # the plan may move as a whole, which is told apart
             a, b = _onto_plan(there, at)
             for k, q in there.items():
