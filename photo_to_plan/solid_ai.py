@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -655,16 +656,18 @@ def _beside(h, b):
             if (o := was.get(e["id"], {})).get("print") == prints.get(e["id"]) and "in" in o and any(c["name"] == o["in"][0] for c in P):
                 sides.insert(0, (*o["in"][:3], left_out.union(*o["in"][3:])))
             L.append((e, sides, [drawn(*o) for o in sides[:enough]]))  # drawn together, by all the processes there are
+        late = time.monotonic() + 40
         for e, sides, got in L:
             n = 0
             for i in range(len(sides)):
-                if n == enough or n and i >= 8:  # but all of them before it is said to be in none
-                    break
+                if n == enough or i >= 8 and (n or e is not L[0][0] and time.monotonic() > late):
+                    break  # all of them are looked at before a thing is said to be in none: when that takes long, one thing for each call
                 if i == len(got):
                     got += [drawn(*o) for o in sides[i:i + enough]]
                 n += show(*got[i], e["id"])
-            if not n and not left_out and not plan and e["id"] not in done:  # what was found alike stays so
-                keep[e["id"]] = {"unseen": _laid(h)}
+            else:
+                if not n and not left_out and not plan and e["id"] not in done:  # what was found alike stays so
+                    keep[e["id"]] = {"unseen": _laid(h)}
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
             show(*drawn(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]), left_out))
