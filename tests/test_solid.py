@@ -562,6 +562,27 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "post", "height_m": 1.3}])
         self.assertEqual({r["what"]: r.get("metres") for r in solid.load(self.file)[0]["reads"]}, {"top": 1.3, "window": None})
 
+    def test_a_wall_of_bricks_has_the_colours_it_was_told(self):
+        self.plan()
+        red, dark, joint = "#a0402c", "#5c2a22", "#e8e0d0"
+        def wall():
+            glb = self.call("GET", "/api/solid.glb")[1]
+            return next(m for m in json.loads(glb[20:20 + struct.unpack("<I", glb[12:16])[0]])["materials"] if m["name"] == "brick")
+        self.tool("raise", things=[{"thing": "post", "height_m": 1.2, "look": "brick"}])
+        self.assertNotIn("extras", wall())
+        self.tool("raise", things=[{"thing": "post", "bricks": [red, dark], "joint": joint}])  # told alone: its height stays
+        self.assertEqual(wall()["extras"], {"bricks": [red, dark, joint]})
+        o, = solid.load(self.file)
+        self.assertEqual((o["look"], o["bricks"], o["joint"], o["reads"][0]["metres"]), ("brick", [red, dark], joint, 1.2))
+        self.assertTrue(solid.errors([{**o, "bricks": ["red"]}]) and solid.errors([{**o, "bricks": [red] * 4}]))
+        rgb = lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+        look, near = ("brick", rgb(red), rgb(dark), rgb(joint)), []
+        for px in (.001, 1):
+            near.append([beside._made(look, (120, 60, 50), 1, (u, 0, v), (u, v), (0, 1, 0), px)[:3] for u in (.0625 + .125 * i for i in range(20)) for v in (.045, .09, .135)])
+        self.assertEqual(set(near[1]), {(120, 60, 50)})  # from afar, one colour
+        self.assertIn(rgb(joint), {tuple(map(round, c)) for c in near[0]})
+        self.assertTrue(any(c[0] < 100 for c in near[0]) and any(140 < c[0] < 180 and c[1] < 80 for c in near[0]))
+
     def test_what_is_told_can_be_all_there_is(self):
         m, at = self.plan()
         k, (x, y) = next(iter(at.items()))
