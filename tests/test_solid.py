@@ -522,6 +522,18 @@ class ToolsTest(unittest.TestCase):
             S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], "flat", thing(BOX, "closed", more.get("look", "building"), height_m=2.5), **{k: v for k, v in more.items() if k == "glass"})
             self.assertEqual(min((shapes.THIN.get(k) for _, _, k in shapes.dressed(S, S.things[0])), key=str), thin)
 
+    def test_grounds_side_by_side_are_level_and_of_one_piece_when_of_one_material(self):
+        S = told([], e=thing([[1, 1], [4, 1], [4, 4], [1, 4]], "ground", "grass"))
+        lay = lambda i, look, *P: {**S.site["elements"][0], "id": i, "name": i, "look": look, "shape": {"form": "points", "points": [list(p) for p in P]}}
+        S.site["elements"] = [lay("a", "grass", (1, 1), (4, 1), (4, 4), (1, 4)), lay("b", "grass", (4, 1), (7, 1), (7, 4), (4, 4)), lay("c", "gravel", (7, 1), (9, 1), (9, 4), (7, 4)), lay("d", "concrete", (2, 2), (3, 2), (3, 3), (2, 3)),
+                              *(lay(f"e{n}", "gravel", (n / 4, 6), (n / 4 + .25, 6), (n / 4 + .25, 7), (n / 4, 7)) for n in range(30))]
+        P = {o["told"].get("id"): o for o in model.parts(S)}
+        high = {i: round(max(p[2] for T in o["triangles"] for p in T), 3) for i, o in P.items() if i}
+        self.assertEqual({high[i] for i in high if i != "d"}, {high["a"]})  # nothing to see between them, however many they are
+        self.assertGreater(high["d"], high["a"])
+        at = lambda i, x: [l for l in P[i]["lines"] if all(abs(p[0] - x) < .001 for p in l)]
+        self.assertEqual([bool(at(*k)) for k in (("a", 1), ("a", 4), ("b", 4), ("b", 7), ("c", 7))], [True, False, False, True, True])
+
     def test_stepping_stones_are_apart_on_what_is_under_them(self):
         S = told([], e=thing([[2, 2], [8, 2], [8, 3], [2, 3]], "ground", "steps"))
         q = next(o for o in model.parts(S) if o.get("told", {}).get("id") == "t")

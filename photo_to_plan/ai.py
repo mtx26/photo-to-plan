@@ -117,6 +117,7 @@ TOOLS = {
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
                   front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270"),
+                  walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
                   roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
                   roof=_with({"type": "string", "enum": list(sitefile.ROOFS)}, "With roof_to: its form (gable: two slopes)"),
@@ -1649,6 +1650,8 @@ def _draw(h, b):
                     for k in ("thing",) if t.get("thing", "none") != "none" else ("thing", "front_deg"):
                         new.pop(k, None)
                 new.update({k: t[k] for k in ("thing", "front_deg") if t.get(k, "none") != "none"})
+                fix = {k: v for k, v in {**new.pop("fix", {}), **{k: t[k] for k in ("walk", "see_through") if k in t}}.items() if v != "none"}
+                new.update({"fix": fix} if fix else {})
                 if (what := new.get("thing")) and what not in (known := (*sitefile.THINGS, *s.get("things", {}))):
                     raise ValueError(f"{t['name']}: no model is called {what}; there is {', '.join(known)} (models shows them). None that fits: leave thing out, it stays a plain shape; nothing was drawn")
                 if what and t["does"] not in ("closed", "go_around"):

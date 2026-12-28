@@ -1082,6 +1082,12 @@ class AiTest(unittest.TestCase):
         self.assertEqual(seat()["thing"], "statue")
         self.tool("draw", things=[{"name": "Seat", "thing": "none"}])
         self.assertFalse({"thing", "front_deg"} & set(seat()))
+        self.tool("draw", things=[{"name": "Seat", "walk": "free", "see_through": True}])  # as under the crown of a tree
+        self.assertEqual(seat()["fix"], {"walk": "free", "see_through": True})
+        self.tool("draw", things=[{"name": "Seat", "look": "wood"}])
+        self.assertEqual(seat()["fix"], {"walk": "free", "see_through": True})
+        self.tool("draw", things=[{"name": "Seat", "walk": "none"}])
+        self.assertEqual(seat()["fix"], {"see_through": True})
 
     @unittest.skipUnless(Image, "Pillow draws the pictures")
     def test_an_object_is_seen_from_all_sides_from_its_place_alone(self):

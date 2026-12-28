@@ -189,6 +189,13 @@ class EditorTest(unittest.TestCase):
             until("led() && !$('direct')")
             b.run("$('quit').click()")
             until(f"!led() && only === 'corner' && $('direct') && {drawn} < {every}")  # the zone stays
+            # its photos only: one taken there, not one that looks the other way from far
+            b.run("window.kept = site.photos; site.photos = [['in', 28, 18], ['out', 2, 2]].map(([id, x, y]) => ({ id, name: id, x, y, height_m: 1.6, yaw_deg: 0, pitch_deg: 0, roll_deg: 0, focal_px: 800, image: [800, 600], marks: [] })); document.querySelector('[data-m=photos]').click(); window.said = [...$('grid').children].map(e => e.dataset.photo).join()")
+            self.assertEqual(b.run("said"), "in")
+            b.run("$('allplan').click(); document.querySelector('[data-m=photos]').click(); window.said = [...$('grid').children].map(e => e.dataset.photo).join(); site.photos = kept")
+            self.assertEqual(b.run("said"), "in,out")
+            b.run(follow % "corner" + ".click()")
+            self.assertEqual(b.run("mode"), "photos")
             b.run("document.querySelector('[data-m=solid]').click(); $('allplan').click()")
             until(f"mode === 'plan' && only == null && {drawn} === {every}")
             b.run(follow % "chief" + ".click(); $('direct').click()")

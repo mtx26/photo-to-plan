@@ -1137,9 +1137,9 @@ function stageFor(l) {
 let from = null, tab = null; // the photo shown beside the plan: where it was taken from, which part of it, what was clicked in it; and the button lit when it is not that of the screen
 const photoOf = L => site.photos.find(c => (L || []).includes(c.name) || (L || []).includes(c.id));
 const aims = (c, x) => { const a = (x - (c.centre?.[0] ?? c.image[0] / 2)) / c.focal_px; return c.yaw_deg * Math.PI / 180 + (c.lens === "cylinder" ? a : Math.atan(a)) }; // the way a column of a photo looks
-function taken() { // the ground that the photo beside, or the part of it looked at, shows
-  const c = site.photos.find(c => c.id === from?.id); if (!c || !isLaid(c) || c.view === "above") return null;
-  const [x, , w] = from.box || [0, 0, c.image[0]], a = aims(c, Math.max(0, x)), b = aims(c, Math.min(c.image[0], x + w)), D = (c.marks || []).map(p => site.marks.find(m => m.id === p.mark)).filter(m => m?.x != null).map(m => Math.hypot(m.x - c.x, m.y - c.y)).sort((p, q) => p - q);
+function taken(of = from) { // the ground that the photo beside, or the part of it looked at, shows
+  const c = site.photos.find(c => c.id === of?.id); if (!c || !isLaid(c) || c.view === "above") return null;
+  const [x, , w] = of.box || [0, 0, c.image[0]], a = aims(c, Math.max(0, x)), b = aims(c, Math.min(c.image[0], x + w)), D = (c.marks || []).map(p => site.marks.find(m => m.id === p.mark)).filter(m => m?.x != null).map(m => Math.hypot(m.x - c.x, m.y - c.y)).sort((p, q) => p - q);
   const far = Math.max(3, D.length ? 1.2 * D[Math.floor(D.length * .7)] : site.extent.width_m / 6); // as far as most of what was clicked in it
   return { c, a, b, far, P: [[c.x, c.y], ...[0, .25, .5, .75, 1].map(k => [c.x + far * Math.sin(a + (b - a) * k), c.y - far * Math.cos(a + (b - a) * k)])] };
 }
@@ -1288,9 +1288,10 @@ $("side").addEventListener("click", ev => {
   if (d.right) { const o = site.photos.find(p => p.id === d.right); asked = { list: [], with: {} }; document.body.classList.add("live"); $("watch").hidden = false; from = { id: o.id }; rightShow(o, {}); whereItIs() }
 });
 function touched() { panel() }
-function gridShow() { // all the photos, light ones
-  const said = site.photos.map(p => `${p.id} ${p.name} ${JSON.stringify(p.was || "")}`).join(), G = $("grid"); G.hidden = document.body.classList.contains("live"); if (G.dataset.of === said) return; G.dataset.of = said;
-  G.innerHTML = site.photos.map(p => `<button data-photo="${esc(p.id)}"><img loading="lazy" decoding="async" src="${own(`/api/photo/${esc(p.id)}/small`)}" alt="">${esc(p.name)}</button>`).join("") || `<p>${t("none")}</p>`;
+const ofZone = c => { const Z = area(), T = Z && taken({ id: c.id }); return !Z || T && touches(T.P, Z) || (c.marks || []).some(p => { const m = site.marks.find(m => m.id === p.mark); return m?.x != null && within(Z, m.x, m.y) }) }; // it shows a part of the zone looked at, or something was clicked there
+function gridShow() { // the photos, light ones: all, or those of the zone
+  const L = site.photos.filter(ofZone), said = L.map(p => `${p.id} ${p.name} ${JSON.stringify(p.was || "")}`).join(), G = $("grid"); G.hidden = document.body.classList.contains("live"); if (G.dataset.of === said) return; G.dataset.of = said;
+  G.innerHTML = L.map(p => `<button data-photo="${esc(p.id)}"><img loading="lazy" decoding="async" src="${own(`/api/photo/${esc(p.id)}/small`)}" alt="">${esc(p.name)}</button>`).join("") || `<p>${t("none")}</p>`;
 }
 $("grid").addEventListener("click", ev => { const b = ev.target.closest("[data-photo]"); if (b) { quit(); photoOpen(b.dataset.photo) } });
 function photoOpen(id) { // a photo, and on the plan where it was taken from
@@ -1320,7 +1321,7 @@ for (const k of ["pointerdown", "wheel"]) $("stage").addEventListener(k, ev => {
 const itsObject = () => acts.filter(theirs4).findLast(a => a.tool === "make_model")?.about?.find(k => models[k]) || objectsOnly(only) && (Object.keys(models).at(-1) || Object.keys(THINGS)[0]) || "";
 function wholePlan() { quit(true); log = false; sel = null; S3.on = null; asked = seenAt = null; if (document.body.classList.contains("live")) leave(); alone3(""); setMode("plan"); whole() }
 function zoneOf(w) { // its zone, or its object when it only makes objects; what it does there is followed on demand
-  log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = true; only = w; around = zones[w]?.length ? w : null; ended = null; scenes = []; const its = objectsOnly(w) ? itsObject() : "", on = its || mode === "solid" && !S3.thing ? "solid" : "plan";
+  log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = true; only = w; around = zones[w]?.length ? w : null; ended = null; scenes = []; const its = objectsOnly(w) ? itsObject() : "", on = its || mode === "solid" && !S3.thing ? "solid" : mode === "photos" ? mode : "plan";
   leave(); alone3(its); S3.fresh = true; whole(); setMode(on); if (on === "solid" && S3.g && S3.data && S3.file === file3()) fit3(); draw(); cards();
 }
 function followIt(w) { // what it did last is shown at once
