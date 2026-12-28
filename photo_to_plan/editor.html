@@ -720,6 +720,7 @@ function closer(f, p, q = p) { // the image f times as wide in view, with its po
 }
 $("bigshot").addEventListener("wheel", ev => { ev.preventDefault(); if (asking) return; closer(ev.deltaY < 0 ? .8 : 1.25, at(ev, $("shot"))); panel() }, { passive: false }); // around the pointer, to click to the pixel
 
+function unranked() { for (const m of site.marks) if (m.by?.[0] === "tie") delete m.by } // told by its rank among the sizes, which has just changed
 function changed() {
   seenBy = {};
   const now = JSON.stringify(site);
@@ -913,7 +914,7 @@ $("side").addEventListener("click", async ev => {
   if (ev.target.id === "markcancel") { marking = null; return panel() }
   if (d.unmark) { o.marks.splice(+d.unmark, 1); if (!o.marks.length) delete o.marks; changed(); return panel() }
   if (ev.target.id === "pickmark") { picking = !picking; return panel() }
-  if (d.untie) { site.ties.splice(+d.untie, 1); changed(); return panel() }
+  if (d.untie) { site.ties.splice(+d.untie, 1); unranked(); changed(); return panel() }
   if (ev.target.id === "addtie") {
     const kind = $("tiekind").value, names = $("tiemarks").value.split(",").map(v => v.trim()).filter(Boolean), shot = kind === "camera" && site.photos.find(p => p.name.toLowerCase() === names[1]?.toLowerCase()); if (shot) names.splice(1, 1);
     const M = names.map(n => site.marks.find(m => m.name.toLowerCase() === n.toLowerCase())), miss = names.filter((n, i) => !M[i]);
@@ -966,7 +967,7 @@ $("side").addEventListener("click", async ev => {
   if (ev.target.id === "lineEnd" && sel.part === "photos" && pillow && !o.cropped) return setRight(o, { [liningAs === "lines" ? "straight" : "upright"]: [lining] });
   if (ev.target.id === "lineEnd") { (o[liningAs] ||= []).push(lining); lining = null; if (sel.part === "cameras") return measure(o); changed(); return panel() }
   if (d.delline != null) { o.lines.splice(+d.delline, 1); return measure(o) }
-  if (ev.target.id === "del") { const [gone] = site[sel.part].splice(sel.i, 1); if (sel.part === "photos") site.ties = site.ties.filter(k => k.photo !== gone.id); sel = null; changed(); return panel() }
+  if (ev.target.id === "del") { const [gone] = site[sel.part].splice(sel.i, 1); if (sel.part === "photos") { site.ties = site.ties.filter(k => k.photo !== gone.id); unranked(); } sel = null; changed(); return panel() }
   if (ev.target.id === "topoints") { o.shape = { form: "points", points: o.shape.form === "rectangle" ? corners(o.shape) : Array.from({ length: 24 }, (_, n) => { const s = o.shape, a = s.angle_deg * Math.PI / 180, p = s.length_m / 2 * Math.cos(n * Math.PI / 12), q = s.width_m / 2 * Math.sin(n * Math.PI / 12); return [snap(s.x + p * Math.cos(a) - q * Math.sin(a)), snap(s.y + p * Math.sin(a) + q * Math.cos(a))] }) }; changed(); return panel() }
   if (d.goto != null) { const s = find(d.goto); if (!s) return; if (!CAN[mode].includes(s.part)) mode = s.part === "cameras" ? "cameras" : "plan"; sel = s; if (s.part === "photos") { big = !isLaid(cur()); zoom = lining = pending = marking = null } return setMode(mode, true) }
   if (d.reset != null) { const s = find(d.reset), x = s && site[s.part][s.i]; if (x) { delete x.fix; if (s.part === "openings") delete x.angle_deg; changed(); panel() } return }
