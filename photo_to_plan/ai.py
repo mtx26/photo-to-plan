@@ -442,7 +442,7 @@ def _outside_zone(was, files, zone):
     out += [marks[1].get(i, {"name": i})["name"] for a, z in (clicks, clicks[::-1]) for k, i in a.items() if k not in z and far(i)]
     out += [f"photo {c['name']}" for c in P[0] if c["id"] not in {c["id"] for c in P[1]}]
     out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or "shape" in o and not all(map(held, outline(o["shape"]))))]
-    own = [s.get("things", {}) for s in S]
+    own = [things.kept(s).get("things", {}) for s in S]
     out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not all(map(held, spots(o)))]
     return list(dict.fromkeys(out))
 

@@ -23,6 +23,7 @@ class DrawingTest(unittest.TestCase):
 
     def drawn(self, *elements):
         consts = "\n".join(re.search(rf"^const {k} = .*$", page(), re.M)[0] for k in ("LOOK", "RANK", "VIEWS"))
+        consts += f"\nObject.assign(VIEWS, {json.dumps(things.views({'things': things.FORMER}))});"
         code = f"{consts}\n{Path('photo_to_plan/drawing.js').read_text(encoding='utf-8')}\nconsole.log(JSON.stringify(dressed({json.dumps(elements)}, 20, 10, LOOK, true)))"
         said = json.loads(subprocess.run(["node", "-"], input=code, capture_output=True, text=True, check=True).stdout)
         return said["box"], ET.fromstring(said["svg"]), said["svg"]
@@ -49,12 +50,12 @@ class DrawingTest(unittest.TestCase):
 
     def test_every_thing_is_drawn_inside_its_outline_and_turns_with_its_front(self):
         P = [[5, 4], [7, 4], [7, 5], [5, 5]]
-        for name in things.THINGS:
+        for name in (*things.THINGS, *things.FORMER):
             with self.subTest(name):
                 _, root, text = self.drawn(thing("wood", P, "closed", thing=name))
                 self.assertNotRegex(text, "NaN|undefined|Infinity")
                 self.assertNotEqual(text, self.drawn(thing("wood", P, "closed"))[2])
-                if things.of({}, name):
+                if name in things.FORMER:
                     self.assertNotEqual(*(self.drawn(thing("wood", P, "closed", thing=name, front_deg=a))[2] for a in (90, 0)))
                     for shape in ({"form": "points", "points": P}, {"form": "ellipse", "x": 6, "y": 4.5, "length_m": 2, "width_m": 1, "angle_deg": 0}):
                         _, root, _ = self.drawn({**thing("wood", P, "closed", thing=name), "shape": shape})

@@ -12,14 +12,14 @@ from photo_to_plan.shapes import dressed
 from photo_to_plan.walk import inside
 
 DRAWING = Path(things.__file__).with_name("drawing.js").read_text(encoding="utf-8")
-MODELS = {k: m for k, m in things.THINGS.items() if "parts" in m}
+MODELS, ALL = things.FORMER, {**things.THINGS, **things.FORMER}
 STOOL = {"parts": [{"lathe": [[.2, .4], [.2, .45]]}, {"bar": [[.1, .1, 0], [.1, .1, .4]], "mirror": "xy"}]}
 
 
 def standing(name, shape, high=1.3, own=None, **more):
     """The faces of a thing of this outline and height, on the plan."""
     e = {"id": "t", "name": "t", "does": "closed", "look": "wood", "thing": name, "height_m": high, "shape": shape, **more}
-    s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e], **({"things": own} if own else {})}
+    s = things.kept({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e], **({"things": own} if own else {})})
     assert not sitefile.errors(s), sitefile.errors(s)
     S = solid.Scene(s, [], [], [])
     return S, dressed(S, S.things[0])
@@ -27,7 +27,7 @@ def standing(name, shape, high=1.3, own=None, **more):
 
 class ThingsTest(unittest.TestCase):
     def test_every_model_is_right_light_and_named_in_both_languages(self):
-        for name, m in things.THINGS.items():
+        for name, m in ALL.items():
             with self.subTest(name):
                 self.assertTrue(m["en"] and m["fr"] and m["about"])
                 if "parts" in m:
@@ -35,12 +35,12 @@ class ThingsTest(unittest.TestCase):
                     self.assertEqual(things.count(m), sum(len(f) - 2 for *_, f in things.built(m)))
 
     def test_every_name_of_the_catalogue_is_seen_in_3d_and_on_the_plan(self):
-        for name in things.THINGS:
+        for name in ALL:
             with self.subTest(name):
-                F = solid_ai.catalogued(sitefile.EMPTY, name)
-                for got, usual in zip(things.size([(k, look, f) for k, f, look in F]), solid_ai.usual(things.THINGS[name])):
+                F = solid_ai.catalogued({**sitefile.EMPTY, "things": MODELS}, name)
+                for got, usual in zip(things.size([(k, look, f) for k, f, look in F]), solid_ai.usual(ALL[name])):
                     self.assertAlmostEqual(got, usual, delta=.12 * usual + .1)
-                self.assertRegex(DRAWING, rf"\b{name}\b") if name not in MODELS else self.assertTrue(things.views()[name]["seen"])
+                self.assertRegex(DRAWING, rf"\b{name}\b") if name not in MODELS else self.assertTrue(things.views({"things": MODELS})[name]["seen"])
 
     def test_a_model_stays_in_its_outline_and_its_height_and_is_the_same_each_time(self):
         shapes = ({"form": "rectangle", "x": 9, "y": 8, "length_m": 1.6, "width_m": .7, "angle_deg": 30}, {"form": "ellipse", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0},
@@ -60,13 +60,13 @@ class ThingsTest(unittest.TestCase):
 
     def test_a_thing_read_as_round_is_drawn_by_its_model_too(self):
         e = {"id": "t", "name": "t", "does": "closed", "look": "stone", "thing": "statue", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": .4, "width_m": .3, "angle_deg": 0}}
-        F = [dressed(S, S.things[0]) for form in ("flat", "round") for S in [solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e]}, [], [], [{"id": "t", "form": form, "reads": [{"what": "top", "metres": .2}]}])]]
+        F = [dressed(S, S.things[0]) for form in ("flat", "round") for S in [solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e], "things": MODELS}, [], [], [{"id": "t", "form": form, "reads": [{"what": "top", "metres": .2}]}])]]
         self.assertEqual(*F)
         self.assertIn("#dcbd8f", {look for *_, look in F[0]})
 
     def test_what_is_round_is_of_its_own_material_and_nothing_grows_over_a_model(self):
         e = {"id": "t", "name": "t", "does": "go_around", "look": "stone", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0}}
-        scene = lambda form, **more: solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**e, **more}]}, [], [], [{"id": "t", "form": form, "reads": [{"what": "top", "metres": .5}]}])
+        scene = lambda form, **more: solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**e, **more}], "things": MODELS}, [], [], [{"id": "t", "form": form, "reads": [{"what": "top", "metres": .5}]}])
         S = scene("round")
         self.assertEqual({look for *_, look in dressed(S, S.things[0])}, {"stone"})
         triangles = lambda S: sum(len(q["triangles"]) for o in model.parts(S) for q in o.get("painted", []))
@@ -87,6 +87,16 @@ class ThingsTest(unittest.TestCase):
             self.assertGreater(min(p[2] for p in head), 3)  # hidden in the leaves
             wide[thing] = max(p[0] for p in foot) - min(p[0] for p in foot)
         self.assertGreater(wide["ivy_tree"], 1.2 * wide["fruit_tree"])
+
+    def test_a_plan_keeps_the_models_it_was_drawn_with(self):
+        e = {"id": "t", "name": "t", "does": "closed", "look": "wood", "thing": "bench", "shape": {"form": "ellipse", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0}}
+        was = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e, {**e, "id": "u", "thing": "statue"}, {**e, "id": "v", "thing": "table"}], "things": {"statue": {"parts": [{"box": [1, 1, 1]}]}}}
+        self.assertTrue(sitefile.errors(was))  # the tool has no bench
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "site.json").write_text(json.dumps(was), encoding="utf-8")
+            s = sitefile.load(f"{d}/site.json")
+        self.assertEqual(s["things"], {**was["things"], "bench": things.FORMER["bench"]})  # its own statue stays
+        self.assertIs(things.kept(s), s)
 
     def test_the_outside_of_every_shape_is_outside(self):
         for p in ({"box": [1, 2, 3], "top": [.5, .5]}, {"ball": [1, 1, 1]}, {"lathe": [[.5, 0], [.2, 1]]}, {"bar": [[0, 0, 0], [0, .3, 1], [1, 1, 1]], "r": .1}, {"plate": [[0, 0], [0, 1], [1, 0]]}):

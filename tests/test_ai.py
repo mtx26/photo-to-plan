@@ -963,7 +963,9 @@ class AiTest(unittest.TestCase):
         self.scene()
         self.tool("adjust")
         r = self.tool("models")
-        self.assertEqual({m["name"] for m in r["models"]}, set(things.THINGS))
+        self.assertEqual({m["name"] for m in r["models"]}, set(things.THINGS))  # a plan starts without any model of its own
+        s = json.loads(self.call("GET", "/api/site")[1])["site"]
+        self.call("PUT", "/api/site", {**s, "things": {k: things.FORMER[k] for k in ("bench", "statue")}})
         self.assertTrue(all(len(m["usual_size_m"]) == 3 and m["is"] for m in r["models"]))
         self.assertEqual(len(self.pictures), 1 if Image else 0)
         seat = lambda: next(e for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"] if e["name"] == "Seat")

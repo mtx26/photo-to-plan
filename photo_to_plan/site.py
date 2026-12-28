@@ -4,7 +4,7 @@ import os
 import shutil
 import threading
 
-from .things import THINGS as _MODELS
+from .things import THINGS as _MODELS, kept as _kept
 from .things import errors as _model
 
 VERSION = 1
@@ -252,7 +252,7 @@ def text(site):
 
 def load(path):
     with open(path, encoding="utf-8") as f:
-        site = json.load(f)
+        site = _kept(json.load(f))
     if e := errors(site):
         raise ValueError(f"{path}: " + "; ".join(e))
     return site
