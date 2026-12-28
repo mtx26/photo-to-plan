@@ -42,7 +42,7 @@ const L = { // [English, French]
   go_around: ["Area to go around", "Surface à contourner"], covered: ["Covered area", "Surface couverte"], ground: ["Ground", "Sol"], movable: ["Movable area", "Surface mobile"],
   opening: ["Opening", "Ouverture"], space: ["Outdoor space", "Espace extérieur"], camera: ["Camera", "Caméra"], scale: ["Set its scale", "Régler son échelle"], way: ["Try a way", "Essayer un trajet"],
   points: ["Free shape", "Forme libre"], rectangle: ["Rectangle", "Rectangle"], ellipse: ["Ellipse", "Ellipse"], form: ["Shape to draw", "Forme à dessiner"],
-  top3: ["From above", "Vu de dessus"], side3: ["From the side", "Vu de côté"], whole3: ["All of it", "Tout voir"], mouse3: ["Drag to turn, right button or Shift to move, wheel to zoom, click a thing to know its height.", "Fais glisser pour tourner, bouton droit ou Maj pour déplacer, molette pour zoomer, clique une chose pour connaître sa hauteur."], touch3: ["One finger turns, two fingers move and zoom, a tap on a thing tells its height.", "Un doigt tourne, deux doigts déplacent et zooment, touche une chose pour connaître sa hauteur."],
+  plan3: ["Plan", "Plan"], top3: ["From above", "Vu de dessus"], side3: ["From the side", "Vu de côté"], whole3: ["All of it", "Tout voir"], mouse3: ["Drag to turn, right button or Shift to move, wheel to zoom, click a thing to know its height.", "Fais glisser pour tourner, bouton droit ou Maj pour déplacer, molette pour zoomer, clique une chose pour connaître sa hauteur."], touch3: ["One finger turns, two fingers move and zoom, a tap on a thing tells its height.", "Un doigt tourne, deux doigts déplacent et zooment, touche une chose pour connaître sa hauteur."],
   top3h: ["Its top", "Son dessus"], ridge3h: ["Its highest edge", "Son bord le plus haut"], eaves3h: ["Bottom of its roof", "Bas du toit"], under3h: ["Its underside", "Son dessous"], margin3: ["Above the ground, give or take", "Au-dessus du sol, à plus ou moins"], doubt3: ["To be confirmed: one photo only, or photos that disagree", "À confirmer : une seule photo, ou des photos qui ne sont pas d'accord"], flat3: ["It lies on the ground.", "C'est posé à plat sur le sol."],
   missing3: ["Nobody read its height in a photo: only its outline is drawn.", "Sa hauteur n'a été lue sur aucune photo : seul son contour est dessiné."], missingT: ["Height unknown", "Hauteur inconnue"], missingH: ["A dashed outline on the ground, with a question mark.", "Un contour en pointillé au sol, avec un point d'interrogation."], doubtT: ["Height to confirm", "Hauteur à confirmer"], doubtH: ["Paler, with dashed edges.", "Plus pâle, avec des arêtes en pointillé."],
   file3: ["3D file", "Fichier 3D"], file3h: ["For another program (GLB). It holds the plan's shapes and colours, and no photo.", "Pour un autre logiciel (GLB). Il contient les formes et les couleurs du plan, et aucune photo."], save3: ["Download the 3D", "Télécharger la 3D"], no3d: ["This browser cannot show 3D (WebGL 2).", "Ce navigateur ne peut pas afficher la 3D (WebGL 2)."],
@@ -1066,8 +1066,9 @@ $("form").onchange = () => { draft = []; draw(); panel() };
 // --- The plan in 3D: the file the export gives (GLB), drawn without a library. Seen flat on, along no perspective, as the plan is: from
 // right above it is the plan itself that shows. What nobody read the height of stays an outline on the ground.
 const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: 0, asked: 0, painted: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
-const isTop = () => S3.tilt > FLAT - .001 && Math.abs(Math.sin(S3.yaw / 2)) < .001;
-const MADE = ["grass", "gravel", "gravel_dark", "wood", "bark", "leaves", "water", "earth", "crops", "paving", "setts", "stone", "concrete", "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "steps", "asphalt", "paper"]; // the shader draws each by its place here, from 1
+const isTop = () => !S3.plan && S3.tilt > FLAT - .001 && Math.abs(Math.sin(S3.yaw / 2)) < .001;
+const MADE = ["grass", "gravel", "gravel_dark", "wood", "bark", "leaves", "water", "earth", "crops", "paving", "setts", "stone", "concrete", "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "steps", "asphalt", "paper", "pane", "frame", "brick", "slats", "timber"]; // the shader draws each by its place here, from 1
+const file3 = () => "/api/solid.glb" + (S3.plan ? "?plan=" + encodeURIComponent(S3.plan) : ""); // the plan drawn here, or another one of the same place
 function readGlb(buffer) { // only what model.py writes
   const v = new DataView(buffer), n = v.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, n))), from = 28 + n;
   const web = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
@@ -1080,7 +1081,7 @@ function readGlb(buffer) { // only what model.py writes
     }
     th.to = T.length; return th;
   });
-  return { things, T: new Float32Array(T), E: new Float32Array(E) };
+  return { things, plans: j.scenes[0].extras.plans, T: new Float32Array(T), E: new Float32Array(E) };
 }
 const SHADE = `#version 300 es
 precision highp float;uniform vec4 turn,view;uniform vec2 size;uniform float on;
@@ -1127,6 +1128,10 @@ else if(m==19.)c*=.985+.03*soft(g*1.3);
 else if(m==20.)c*=.96+.08*soft(g*2.2);
 else if(m==22.)c*=.97+.06*soft(at.xy*6.);
 else if(m==23.)c*=vec3(.915,.93,.915)+.03*soft(at.xy*3.);
+else if(m==24.){float w=rule(g.x+g.y*.9,1.3,.09)+rule(g.x+g.y*.9+.24,1.3,.03);c=mix(c,vec3(1),w*.35);}
+else if(m==26.&&wall){float r=floor(g.y/.09);c*=.93+.14*hash(vec2(r,floor(g.x/.25+mod(r,2.)*.5)));c=mix(c,c*vec3(1.16,1.2,1.22),.7*max(rule(g.y,.09,.006),rule(g.x+mod(r,2.)*.125,.25,.006)));}
+else if(m==27.&&wall)c*=1.-.3*rule(g.y,.14,.014);
+else if(m==28.)c*=.93+.14*soft(vec2(g.x*28.,g.y*1.6));
 c=s==2.?mix(c,vec3(1),.55):s==3.?mix(c,vec3(1),.22):c;
 float face=dot(side,lit[2].xyz)*-1.,light=smoothstep(-.1,.75,dot(n,normalize(-lit[2].xyz)));vec3 lift=at+side*.05;float sh=face<=0.?0.:clear(sun,place(0,lift),.0032),ao=clear(sky,place(3,at+side*.12+vec3(0,0,.06)),.011);
 if(a<1.)sh=max(sh,.6);vec3 l=mix(vec3(.66,.7,.78),vec3(1.02,1.,.95),light*sh);l+=vec3(.03)*max(n.z,0.);l*=.87+.13*ao;if(s==1.)l=mix(l,vec3(1),.35);
@@ -1200,8 +1205,9 @@ function paint3() {
   said3.innerHTML = (L[S3.on] ? label(L[S3.on], called(L[S3.on]), 15) : "") + L.map((o, i) => i !== S3.on && o.state === "missing" ? label(o, `? ${called(o)}`, 13) : "").join("") + L.map((o, i) => i !== S3.on && o.does === "enclosed" && o.state !== "missing" && !named.has(o.id) && named.add(o.id) ? label(o, called(o), 13) : "").join("");
 }
 async function load3() {
-  const n = ++S3.asked, v = version, r = await fetch("/api/solid.glb", { priority: "high" }).catch(() => null); if (n !== S3.asked) return; // before the photos, which it does not wait for
+  const n = ++S3.asked, v = version, r = await fetch(file3(), { priority: "high" }).catch(() => null); if (n !== S3.asked) return; // before the photos, which it does not wait for
   if (!r) setTimeout(() => n === S3.asked && load3(), 2000); // the network went away for a moment
+  if (r?.status === 400 && S3.plan) { S3.plan = ""; return load3() } // that plan was taken away
   if (!r?.ok) { S3.data = null; S3.wrong = r ? (await r.json().catch(() => ({ errors: [r.statusText] }))).errors.join("; ") : t("away"); panel(); return }
   const id = S3.data?.things[S3.on]; S3.data = readGlb(await r.arrayBuffer()); S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
   const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
@@ -1254,11 +1260,13 @@ function panel3() {
   if (S3.wrong) return `<p class="bad">${esc(S3.wrong)}</p>`; if (!S3.data) return `<p>${t("computing")}</p>`;
   const L = S3.data.things.map((o, i) => [o, i]), cm = v => `${v.toFixed(2).replace(".", FR ? "," : ".")} m`, row = ([o, i]) => `<div class="row"><button class="link" data-solid="${i}">${esc(called(o))}</button></div>`, one = s => { const seen = new Set(); return L.filter(([o]) => o.state === s && !seen.has(o.id) && seen.add(o.id)) }, missing = one("missing"), doubtful = one("doubtful"), o = S3.data.things[S3.on];
   const told = o && [["high_m", o.form === "flat" || o.form === "round" ? "top3h" : "ridge3h"], ...(o.form === "flat" || o.form === "round" ? [] : [["low_m", "eaves3h"]]), ["under_m", "under3h"]].filter(([k]) => o[k] != null).map(([k, n]) => `<div class="row"><span>${t(n)}</span><b>${cm(o[k])}</b></div>`).join("");
-  return `<div class="row"><button id="top3" aria-pressed="${isTop()}">${t("top3")}</button><button id="back3">${t("side3")}</button><button id="whole3">${t("whole3")}</button></div><p class="hint">${t(matchMedia("(pointer:coarse)").matches ? "touch3" : "mouse3")}</p>`
+  const which = S3.data.plans.length ? `<div class="row"><label for="plan3">${t("plan3")}</label><select id="plan3">${["", ...S3.data.plans].map(p => `<option value="${esc(p)}"${p === (S3.plan || "") ? " selected" : ""}>${esc(p || $("file").textContent.replace(/\.json$/, ""))}</option>`).join("")}</select></div>` : "";
+  return which + `<div class="row"><button id="top3" aria-pressed="${isTop()}">${t("top3")}</button><button id="back3">${t("side3")}</button><button id="whole3">${t("whole3")}</button></div><p class="hint">${t(matchMedia("(pointer:coarse)").matches ? "touch3" : "mouse3")}</p>`
     + (o ? `<h2>${esc(called(o))}</h2>` + (o.state === "missing" ? `<p>${t("missing3")}</p>` : o.state === "flat" ? `<p>${t("flat3")}</p>` : told + `<p class="hint">${t("margin3")} ${cm(o.margin_m)}${o.state === "doubtful" ? `. ${t("doubt3")}` : ""}</p>`) : "")
     + (missing.length ? `<h2>${t("missingT")} (${missing.length})</h2><p class="hint">${t("missingH")}</p>` + missing.map(row).join("") : "") + (doubtful.length ? `<h2>${t("doubtT")} (${doubtful.length})</h2><p class="hint">${t("doubtH")}</p>` + doubtful.map(row).join("") : "")
-    + `<h2>${t("file3")}</h2><p class="hint">${t("file3h")}</p><p><a href="/api/solid.glb" download="${esc($("file").textContent.replace(/\.json$/, ""))}.glb">${t("save3")}</a></p>`;
+    + `<h2>${t("file3")}</h2><p class="hint">${t("file3h")}</p><p><a href="${esc(file3())}" download="${esc(S3.plan || $("file").textContent.replace(/\.json$/, ""))}.glb">${t("save3")}</a></p>`;
 }
+$("side").addEventListener("change", ev => { if (ev.target.id === "plan3") { S3.plan = ev.target.value; load3() } });
 $("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") isTop() ? whole() : whole3(); if (d.solid != null) { S3.on = +d.solid; const b = S3.data.things[S3.on].box; view.x = (b[0] + b[2] - view.w) / 2; view.y = (b[1] + b[3] - view.w * plan.clientHeight / plan.clientWidth) / 2; panel(); draw() } });
 
 (async () => {

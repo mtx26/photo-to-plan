@@ -184,7 +184,7 @@ class ModelTest(unittest.TestCase):
         page = (Path(model.__file__).parent / "editor.html").read_text(encoding="utf-8")
         made = json.loads(page.split("const MADE = ")[1].split(";")[0])
         self.assertEqual(set(model.LOOK) - {"invisible"} - set(made), set())
-        self.assertLess(len(made), 24)  # the shader tells each by its place
+        self.assertEqual(len(made), len(set(made)))  # the shader tells each by its place
         for look, names in (("leaves", {"paper", "leaves", "bark"}), ("mesh", {"paper", "mesh"})):
             clicks = [(w, k, 10, 9, z) for w, z in (("top", 4), ("under", 1.5)) for k in ("south", "west")]
             b = model.glb(told(clicks, "round" if look == "leaves" else "flat", thing(BOX, "closed", look)))
@@ -311,6 +311,82 @@ class ToolsTest(unittest.TestCase):
             self.assertAlmostEqual(max(p[2] for _, f, _ in F for p in f), 2, delta=.03, msg=str(more))
             self.assertTrue(all(6.9 < x < 13.1 and 6.9 < y < 11.1 for _, f, _ in F for x, y, _ in f), more)
         self.assertEqual(len(self.shaped(thing="chair")), box)  # which side its back is on is not known
+
+    def opened(self, what, corners, k="south", form="flat", clicks=(("top", "south", 7, 11, 3),), **more):
+        S = told(clicks, form, **more)
+        S.kept[0]["reads"].append({"what": what, "photo": k, "image": [seen(k, *p) for p in corners]})
+        S.things = S._thing(S.site["elements"][0])
+        return S, shapes.dressed(S, S.things[0])
+
+    def test_a_window_is_on_the_wall_it_was_clicked_on_at_its_size(self):
+        S, F = self.opened("window", ((8, 11, 1), (9.5, 11, 2.2)))
+        (pane,), low = [f for _, f, k in F if k == "pane"], S.things[0]["low_m"]
+        for k, (a, b) in enumerate(((8, 9.5), (11, 11.05), (1, 2.2))):
+            self.assertAlmostEqual(min(p[k] for p in pane), a, delta=.04)
+            self.assertAlmostEqual(max(p[k] for p in pane), b, delta=.04)
+        self.assertAlmostEqual(low, 3, delta=.02)  # it says nothing of the height of the wall
+        _, F = self.opened("door", ((8, 11, .3), (9, 11, 2)))
+        self.assertAlmostEqual(min(p[2] for _, f, k in F if k == "timber" for p in f), 0, delta=.01)  # a door stands on the ground
+
+    def test_a_skylight_lies_on_the_slope_it_was_clicked_on(self):
+        clicks = [("low", "south", 7, 11, 2), ("low", "south", 13, 11, 2), ("high", "west", 7, 9, 3), ("high", "east", 13, 9, 3)]
+        _, F = self.opened("skylight", ((9, 10.5, 2.25), (10, 9.7, 2.65)), form="gable", clicks=clicks)
+        pane, = [f for _, f, k in F if k == "pane"]
+        for x, y, z in pane:
+            self.assertAlmostEqual(z, 3 - (y - 9) / 2, delta=.06)
+
+    def test_a_cover_smaller_than_the_walls_is_laid_on_the_roof(self):
+        over = {"form": "rectangle", "x": 9, "y": 9, "length_m": 2, "width_m": 2, "angle_deg": 0}
+        S = told([("low", "south", 10, 11, 2), ("high", "west", 7, 9, 3)], "gable", thing(BOX, "enclosed", "mesh", roof={"form": "gable", "cover": "tarp", "over": over}))
+        F = shapes.dressed(S, S.things[0])
+        across = lambda look: [f(p[0] for k, q, l in F if k == "top" and l == look for p in q) for f in (min, max)]
+        self.assertEqual([[round(v, 1) for v in across(k)] for k in ("mesh", "tarp")], [[7, 13], [8, 10]])
+
+    def test_an_open_roof_is_beams_and_braces_go_from_its_posts(self):
+        clicks = [(w, k, 7, 11 if k == "south" else 7, z) for w, z in (("top", 2.5), ("under", 2.3)) for k in ("south", "west")]
+        e = thing(BOX, "covered", "wood")
+        solid_roof, frame = (shapes.dressed(S := told(clicks, e=e, posts=True, **more), S.things[0]) for more in ({}, {"open": True}))
+        area = lambda F: max(max(p[0] for p in f) - min(p[0] for p in f) for k, f, _ in F if all(abs(p[1] - 9) < 3 for p in f) and max(p[1] for p in f) - min(p[1] for p in f) > 3 and k != "post")
+        self.assertGreater(area(solid_roof), 5)
+        self.assertLess(area(frame), .3)
+        S = told(clicks, e=e, posts=True, braces=True)
+        self.assertEqual(len(shapes.dressed(S, S.things[0])) - len(solid_roof), 8 * 6)  # two for each of the four posts
+
+    def test_a_chair_has_its_back_where_it_was_said(self):
+        P = [[9.75, 9.75], [10.25, 9.75], [10.25, 10.25], [9.75, 10.25]]
+        for deg, k, side in ((0, 0, 1), (180, 0, -1), (90, 1, 1), (270, 1, -1)):
+            S = told([], "flat", thing(P, "closed", "wood", thing="chair", height_m=.9), back_deg=deg)
+            top = [p[k] - 10 for _, f, _ in shapes.dressed(S, S.things[0]) for p in f if p[2] > .8]
+            self.assertTrue(top and all(v * side > .1 for v in top), deg)
+
+    def test_another_plan_has_its_own_things_and_its_own_heights(self):
+        m, at = self.plan()
+        folder = os.path.join(photos.folder(self.file), "plans")
+        os.makedirs(folder)
+        s = sitefile.load(self.file)
+        s["elements"].append({**s["elements"][0], "id": "p2", "name": "chair"})
+        sitefile.save(os.path.join(folder, "summer.json"), s)
+        self.tool("raise", things=[{"thing": "post", "height_m": 1}, {"thing": "post", "height_m": 2, "plan": "summer"}])
+        high = lambda plan: {t["id"]: t["low_m"] and round(t["low_m"] - t["ground_m"], 2) for t in solid.scene(self.file, plan=plan).things}
+        self.assertEqual((high(""), high("summer")), ({"p": 1}, {"p": 2, "p2": None}))
+        self.assertRaises(ValueError, high, "../site")
+        names = lambda b: (j := json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]]), [o["name"] for o in j["nodes"]])
+        first, summer = (names(self.call("GET", "/api/solid.glb" + q)[1]) for q in ("", "?plan=summer"))
+        self.assertEqual(first[0]["scenes"][0]["extras"], {"plans": ["summer"]})  # the page lets one choose
+        self.assertEqual(("chair (height unknown)" in first[1], "chair (height unknown)" in summer[1]), (False, True))
+        self.assertEqual(self.call("GET", "/api/solid.glb?plan=other")[0], 400)
+
+    def test_openings_and_heights_are_told_apart(self):
+        m, at = self.plan()
+        k, (x, y) = next(iter(at.items()))
+        hole = lambda d: {"what": "window", "photo": k, "image": [[x - d, y], [x + d, y + 9]]}
+        self.tool("raise", things=[{"thing": "post", "height_m": 1.2}])
+        self.tool("raise", things=[{"thing": "post", "clicks": [hole(5)], "look": "brick"}])
+        self.tool("raise", things=[{"thing": "post", "clicks": [hole(3)]}])
+        o, = solid.load(self.file)
+        self.assertEqual((o["look"], [r["what"] for r in o["reads"]], o["reads"][1]["image"][0][0]), ("brick", ["top", "window"], x - 3))
+        self.tool("raise", things=[{"thing": "post", "height_m": 1.3}])
+        self.assertEqual({r["what"]: r.get("metres") for r in solid.load(self.file)[0]["reads"]}, {"top": 1.3, "window": None})
 
     def test_water_stays_in_what_holds_it_and_a_bed_under_hoops_is_open(self):
         F = self.shaped(look="water", thing="hot_tub")

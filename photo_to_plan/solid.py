@@ -16,8 +16,13 @@ from . import site as sitefile
 from .walk import core, inside, near, outline
 
 FORMS = ("flat", "lean", "gable", "hip", "round")
-FLAGS = ("posts", "glass", "round_top")  # what was seen of a thing and changes how it is drawn: posts under a roof, walls of glass, a top rounded along it
-WHAT = ("top", "low", "high", "under", "sides", "foot")  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
+# what was seen of a thing and changes how it is drawn: posts under a roof, walls of glass, a top rounded along it, only its frame (beams, hoops), braces from the posts to the roof
+FLAGS = ("posts", "glass", "round_top", "open", "braces")
+SEEN = ("brick", "slats")  # materials told by the photos that the plan has no use for
+OPENINGS = ("window", "door", "gate", "skylight")  # on a wall, the last one on a roof: told by two opposite corners
+WHAT = ("top", "low", "high", "under", "sides", "foot", *OPENINGS)  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
+PAIRS = ("sides", *OPENINGS)  # what takes two clicks in one photo
+LOOKS = ("look", "cover", "back_deg", "stack")  # what it is made of, what covers its roof, which way the back of a chair is, how many are stacked
 SHARE = .7  # of the places where the ground is known, those that its margin must hold for
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
@@ -36,17 +41,19 @@ def errors(L):
         return ["the heights are not a list"]
     for o in L:
         w = f"height of {o.get('id')}"
-        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "form", "ridge", "flat", *FLAGS, "shape", "reads"}:
-            out.append(f"{w}: needs an id; can hold part, form, ridge, flat, {', '.join(FLAGS)}, shape and reads")
+        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "plan", "form", "ridge", "flat", *FLAGS, *LOOKS, "shape", "reads"}:
+            out.append(f"{w}: needs an id; can hold part, plan, form, ridge, flat, {', '.join((*FLAGS, *LOOKS))}, shape and reads")
             continue
         if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or any(o.get(k, True) is not True for k in ("flat", *FLAGS)):
             out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat, {', '.join(FLAGS)} can only be true")
+        if o.get("look", "wood") not in (*sitefile.LOOKS, *SEEN) or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not isinstance(o.get("plan", ""), str):
+            out.append(f"{w}: look is {', '.join((*sitefile.LOOKS, *SEEN))}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; plan a name")
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
             if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px"} or not (
-                    num(r.get("metres")) and 0 <= r["metres"] <= TALLEST if "metres" in r else isinstance(r.get("photo"), str) and (point(r.get("image")) if r["what"] != "sides" else isinstance(r.get("image"), list) and len(r["image"]) == 2 and all(map(point, r["image"])))
-            ) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
+                    num(r.get("metres")) and 0 <= r["metres"] <= TALLEST if "metres" in r else isinstance(r.get("photo"), str) and (point(r.get("image")) if r["what"] not in PAIRS else isinstance(r.get("image"), list) and len(r["image"]) == 2 and all(map(point, r["image"])))
+            ) or r["what"] in OPENINGS and "metres" in r or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
                 out.append(f"{w}: a reading needs what ({', '.join(WHAT)}) and a photo with the pixel clicked, or metres above the ground (0 to {TALLEST})")
     return out
 
@@ -122,6 +129,10 @@ def _turned(Q, way):
     """The corners of a wing told so that its ridge goes along the first edge: its long side, or its short one."""
     long = math.dist(Q[0], Q[1]) + math.dist(Q[2], Q[3]) >= math.dist(Q[1], Q[2]) + math.dist(Q[3], Q[0])
     return Q if long == (way == "long") else Q[1:] + Q[:1]
+
+
+def _area(P):
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1])) / 2
 
 
 def _mid(a, b, t=.5):
@@ -219,7 +230,9 @@ def _hit(eye, uv, S):
 class Scene:
     """The things of a plan with their heights, worked out from what was clicked."""
 
-    def __init__(self, site, P, marks, kept, ties=(), survey=None):
+    def __init__(self, site, P, marks, kept, ties=(), survey=None, plan=""):
+        own = {(o["id"], o.get("part", "")) for o in kept if plan and o.get("plan") == plan}  # what was told of a thing for this plan holds before what was told for all
+        kept = [o for o in kept if o.get("plan", plan) == plan and ("plan" in o or (o["id"], o.get("part", "")) not in own)]
         self.site, self.set = site, {**sitefile.SETTINGS, **site.get("settings", {})}
         self.photos, self.marks, self.ties = {c["id"]: c for c in P if photos.laid(c)}, marks, ties
         self.eyes = {k: photos.eye(c) for k, c in self.photos.items()}
@@ -345,7 +358,7 @@ class Scene:
         P = [list(p) for p in outline(o.get("shape") or e["shape"])]
         line, form = e["does"] == "line" and not o.get("part"), o.get("form", "flat")
         mid = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
-        base = {"id": e["id"], "name": e["name"], "part": o.get("part", ""), "does": e["does"], "look": e["look"], **{k: k in o for k in FLAGS}, "points": P, "form": form if o.get("reads") or o.get("form") else None}
+        base = {"id": e["id"], "name": e["name"], "part": o.get("part", ""), "does": e["does"], "look": e["look"], **{k: k in o for k in FLAGS}, "own_look": o.get("look"), **{k: o.get(k) for k in LOOKS[1:]}, "short": o.get("ridge") == "short", "openings": [r for r in o.get("reads", []) if r["what"] in OPENINGS], "points": P, "form": form if o.get("reads") or o.get("form") else None}
         G = [self.ground(*p) for p in P]
         S = self._sides(e, o)
         foot = [r for r in (self._read(r, S) for r in o.get("reads", []) if r["what"] == "foot") if r.get("z") is not None]
@@ -353,7 +366,7 @@ class Scene:
         base["ground_m"] = ground
         if o.get("flat"):
             return [{**base, "form": "flat", "low_m": ground, "high_m": ground, "under_m": None, "follows": True, "ridge": None, "margins_m": {"low": .05, "high": .05}, "state": "done", "lies": True, "reads": []}]
-        reads = o.get("reads") or ([] if o.get("part") or "reads" in o and not e.get("height_m") else self._of_marks(e, P))  # an empty list was taken off on purpose
+        reads = [r for r in o.get("reads", []) if r["what"] not in OPENINGS] or ([] if o.get("part") or o.get("reads") == [] and not e.get("height_m") else self._of_marks(e, P))  # an empty list was taken off on purpose
         if form == "round":
             P = self._round(o, mid, P)
             base["points"] = P
@@ -578,20 +591,27 @@ class Scene:
         x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
         for r in self.things if t["does"] == "closed" and slender(t) else ():
             if r["id"] != t["id"] and r["under_m"] is not None and r["form"] in ("flat", "lean") and r["low_m"] is not None and r["high_m"] is not None:
-                near = min(math.dist((x, y), _mid(a, b, max(0, min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (math.dist(a, b) ** 2 or 1))))) for a, b in zip(r["points"], r["points"][1:] + r["points"][:1]))
-                z = r["under_m"]
-                if "up" in r:
-                    m, n = _along(r["points"], r["up"])
-                    z += (r["high_m"] - r["low_m"]) * max(0, min(1, (x * r["up"][0] + y * r["up"][1] - m) / ((n - m) or 1)))
+                near = 0 if inside(r["points"], x, y) else min(math.dist((x, y), _mid(a, b, max(0, min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (math.dist(a, b) ** 2 or 1))))) for a, b in zip(r["points"], r["points"][1:] + r["points"][:1]))
+                z = self.beneath(r, x, y)
                 if near < .3 and abs(z - low) < .6:
                     return z
         return low
 
+    @staticmethod
+    def beneath(r, x, y):
+        """The underside of a roof on posts at a place."""
+        if "up" not in r:
+            return r["under_m"]
+        m, n = _along(r["points"], r["up"])
+        return r["under_m"] + (r["high_m"] - r["low_m"]) * max(0, min(1, (x * r["up"][0] + y * r["up"][1] - m) / ((n - m) or 1)))
+
     def _over(self, t):
-        """All that the roof of a building covers, once it is said to go beyond its walls."""
+        """All that the roof of a building covers, once it is said to go beyond its walls. Smaller than them, it is a cover laid on a
+        part of the roof, which `shapes` draws."""
         e = next(e for e in self.site["elements"] if e["id"] == t["id"])
         alone = not t["part"] and t["form"] != "round" and len(t["points"]) == 4 and sum(o["id"] == t["id"] for o in self.things) == 1
-        return [list(p) for p in outline(e["roof"]["over"])] if alone and "over" in e.get("roof", {}) else None
+        O = [list(p) for p in outline(e["roof"]["over"])] if alone and "over" in e.get("roof", {}) else None
+        return O if O and abs(_area(O)) >= abs(_area(t["points"])) else None
 
     def _roofed(self, t, O, z):
         """Walls, and one roof that goes beyond them: its slopes go on at the same angle, and it has the thickness of a roof."""
@@ -661,6 +681,16 @@ class Scene:
                  "ridge": (edge := t["ridge"] or self._upper(t)) and [[r(v) for v in p] for p in edge], "margins_m": {k: r(v) for k, v in t["margins_m"].items()}} for t in self.things if "lies" not in t]
 
 
-def scene(site_path, site=None, solids=None):
-    kept = net.load(site_path)
-    return Scene(site or sitefile.load(site_path), photos.load(site_path), kept["marks"], load(site_path) if solids is None else solids, kept["ties"], net.heights(site_path))
+def plans(site_path):
+    """The other plans of the same place, in another season for instance: {name: file}. The photos, the marks and the heights are common."""
+    folder = os.path.join(photos.folder(site_path), "plans")
+    return {f[:-5]: os.path.join(folder, f) for f in sorted(os.listdir(folder) if os.path.isdir(folder) else ()) if f.endswith(".json")}
+
+
+def scene(site_path, site=None, solids=None, plan=""):
+    kept, others = net.load(site_path), plans(site_path)
+    if plan and plan not in others:
+        raise ValueError(f"no plan is called {plan}")
+    S = Scene(site or sitefile.load(others[plan] if plan else site_path), photos.load(site_path), kept["marks"], load(site_path) if solids is None else solids, kept["ties"], net.heights(site_path), plan)
+    S.plans = list(others)
+    return S
