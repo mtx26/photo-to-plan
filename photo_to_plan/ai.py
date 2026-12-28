@@ -43,7 +43,7 @@ text, number, yes = {"type": "string"}, {"type": "number"}, {"type": "boolean"}
 texts, two = {"type": "array", "items": text}, {"type": "array", "items": number, "minItems": 2, "maxItems": 2}
 four = {**two, "minItems": 4, "maxItems": 4}
 edges = {"type": "array", "items": {"type": "array", "items": two, "minItems": 2}}
-at = {"type": "string", "enum": ["foot", "top", "side", "high"], "description": "foot: a point on the ground (default). high: a point above the ground, said once (corner of a window or of a roof, sill, step): two photos or more find its height; for a low one (sill, step) one photo will do, with its `height_m` in known. top: the top of a post whose foot is this mark. side: the foot of a trunk or a post is hidden, click its middle at any height: only left from right is told; it replaces the foot, and the foot replaces it"}
+at = {"type": "string", "enum": ["foot", "top", "side", "high"], "description": "foot: a point on the ground (default). high: a point above the ground, said once (corner of a window or of a roof, sill, step): two photos or more find its height; for a low one (sill, step) one photo will do, with its `height_m` in known. top: the top of a post whose foot is this mark. side: the foot of a trunk, a post or the corner of a box is hidden, click its middle, or that edge, at any height: only left from right is told; it replaces the foot, and the foot replaces it"}
 place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo, or {"view": number, "image": [x, y]}, in pixels of that picture of look', "type": "object",
          "properties": {"mark": text, "plan": two, "photo": text, "image": two, "view": {"type": "integer"}}}
 AT = {"foot": None, "high": None}  # how a click on the point itself is kept, on the ground or above it
@@ -964,9 +964,11 @@ def _everywhere(h, P, marks, m):
     out = {"mark": m["name"], "place": _said(m), "photos": [o for *_, o in rows], **({"sights_cross_at": [round(v, 2) for v in crossed]} if crossed else {})}
     if "x" not in m:
         far = max((math.dist(a, b) for a in feet for b in feet), default=0)
+        amiss = max((o for *_, o in rows if "sight_passes_m" in o), key=lambda o: o["sight_passes_m"], default={"sight_passes_m": 0})
         out["no_place_because"] = ("it is clicked in no photo" if not rows else "none of these photos has a place yet: a photo needs three marks that have one, then adjust" if not feet and not lines else
                                    f"these photos put it up to {far:.1f} m apart: not the same thing in all of them, or its foot is hidden and was guessed. Where off_m is large, click it again, or `at` side if its foot cannot be seen" if far > s["mark_lost_m"] else
                                    "it is seen from one side only and its foot is not clicked: click it in a photo taken from elsewhere" if not feet and not crossed else
+                                   f"its click{' at ' + amiss['at'] if 'at' in amiss else ''} in {amiss['photo']} looks {amiss['sight_passes_m']} m beside the place the others give it: one of them shows something else, look at both again" if amiss["sight_passes_m"] > s["mark_sure_m"] else
                                    f"adjust was not run since it was clicked; or else its place would be good to more than {s['mark_lost_m']} m only: click it in one more photo, closer, from another side")
     if Image is None or not rows:
         return [out]

@@ -79,6 +79,11 @@ class LocateTest(unittest.TestCase):
 
 class LayTest(unittest.TestCase):
     def test_the_net_tells_the_pixel_of_each_place_and_stops_where_the_photo_is_too_vague(self):
+        low = {**TAKEN, "id": "p", "name": "p", "height_m": -.3}  # where the ground falls, below the zero of the plan
+        self.assertEqual(photos.errors([low]), [])
+        self.assertTrue(photos.lay(low, {"width_m": 30, "height_m": 20}, height=lambda x, y: -2))
+        there = [{"id": f"m{k}", "name": f"m{k}", "x": x, "y": y, "z": -2} for k, (x, y) in enumerate(((5, 14), (9, 10), (12, 6)))]
+        self.assertAlmostEqual(photos.spots(low, [[1000, 1000]], there)[0][2], photos.spots({**low, "height_m": 1.7}, [[1000, 1000]])[0][2], places=2)
         net = photos.lay(TAKEN, {"width_m": 30, "height_m": 20})
         i, j = round((9 - net["x"]) / net["step_m"]), round((9 - net["y"]) / net["step_m"])
         node = net["nodes"][j * net["w"] + i]
