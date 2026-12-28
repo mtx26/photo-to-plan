@@ -102,7 +102,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
     }
     if (e.does === "ground" || e.does === "movable") { add(f, { "stroke-width": 0, ...(e.does === "movable" ? { "fill-opacity": .6 } : {}) }); return texture(e.look) }
     if (e.thing === "shed" && P.length === 4) { shadow(.35); return roof({ form: "gable", over: P, panels: [] }, f, to) }
-    if (views[e.thing]) return modelled(e, views[e.thing], f, shadow, to);
+    if (views[e.thing]) return modelled(e, views[e.thing], f, to);
     if (THINGS[e.thing]) return object(e, f, turn, shadow, to);
     if (e.look === "leaves") { // a tree when round, else a hedge or a bush: its edge is made of bumps
       const bump = Math.min(.9, Math.max(.12, wide * .42)), edge = { "stroke-width": bump, "stroke-dasharray": `0 ${bump * .62}` };
@@ -191,7 +191,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
     THINGS[e.thing]((k, x, y, w, h, r, o = 1, transform = "") => el("rect", { x: mm(x), y: mm(y), width: mm(w), height: mm(h), rx: mm(r), "fill-opacity": o, "stroke-width": 0, ...(transform ? { transform } : {}), ...(k.startsWith("fill:") ? { class: "texture", fill: laying(e.look, [x, y], 0, g) } : { class: k }) }, g), f, l, w);
   }
   // A model seen from above, put as `things.frame` puts it: `front_deg` first, else its longer side along the longer one.
-  function modelled(e, { size: [L, W], seen }, f, shadow, to) {
+  function modelled(e, { size: [L, W], seen }, f, to) {
     const P = e.points, s = e.shape, far = i => +Math.hypot(P[(i + 1) % P.length][0] - P[i][0], P[(i + 1) % P.length][1] - P[i][1]).toFixed(3), i = P.reduce((m, _, j) => far(j) > far(m) ? j : m, 0), j = (i + 1) % P.length;
     let a = s.form === "points" ? Math.atan2(P[j][1] - P[i][1], P[j][0] - P[i][0]) * 180 / Math.PI : s.angle_deg || 0, { x, y, l, w } = laidOut(P, a);
     const k = e.front_deg != null ? ((Math.round((e.front_deg - 90 - a) / 90) % 4) + 4) % 4 : +(L >= W ? w > l * 1.05 : l > w * 1.05);
@@ -199,10 +199,12 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
     const c = Math.cos(a * Math.PI / 180) / 2, n = Math.sin(a * Math.PI / 180) / 2, at = ([u, v]) => [u * l * c - v * w * n, u * l * n + v * w * c];
     const fit = seen.flatMap(q => q[3].flat()).reduce((m, p) => { const [dx, dy] = at(p); return P.reduce((m, A, i) => { // smaller when a corner would go past the outline
       const B = P[(i + 1) % P.length], ex = B[0] - A[0], ey = B[1] - A[1], d = dx * ey - dy * ex, t = ((A[0] - x) * ey - (A[1] - y) * ex) / d, q = ((A[0] - x) * dy - (A[1] - y) * dx) / d; return t > 1e-9 && q >= -1e-9 && q <= 1 + 1e-9 ? Math.min(m, t) : m }, m) }, 1);
-    shadow(Math.min(.3, .08 + Math.sqrt(l * w) * .1));
+    const by = Math.min(.3, .08 + Math.sqrt(l * w) * .1), path = rings => rings.map(R => "M" + R.map(p => { const q = at(p); return `${mm(x + fit * q[0])} ${mm(y + fit * q[1])}` }).join("L") + "z").join("");
+    el("path", { class: "shadow", d: path(seen.flatMap(q => q[3])), transform: `translate(${mm(.7 * by)} ${mm(by)})`, "stroke-width": 0 }, to);
     for (const [look, lit, edges, rings] of seen) {
-      const d = rings.map(R => "M" + R.map(p => { const q = at(p); return `${mm(x + fit * q[0])} ${mm(y + fit * q[1])}` }).join("L") + "z").join(""), paint = look?.[0] === "#" ? { style: `fill:${look};stroke:${look}` } : { class: look ? "f-" + look : f };
+      const d = path(rings), paint = look?.[0] === "#" ? { style: `fill:${look};stroke:${look}` } : { class: look ? "f-" + look : f };
       el("path", { d, ...paint, "stroke-width": .008 }, to);
+      if (look === "water") el("path", { d, class: "texture", fill: laying("water", [x, y], a, to) }, to);
       if (lit) el("path", { d, class: lit > 0 ? "lit" : "deep", "fill-opacity": mm(Math.abs(lit) * (lit > 0 ? .3 : .34)) }, to);
       if (edges) el("path", { d, class: "l-deep fine", "stroke-width": .012, "stroke-opacity": .3 }, to);
     }
