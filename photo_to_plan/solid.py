@@ -16,6 +16,7 @@ from . import site as sitefile
 from .walk import core, inside, near, outline
 
 FORMS = ("flat", "lean", "gable", "hip", "round")
+FLAGS = ("posts", "glass", "round_top")  # what was seen of a thing and changes how it is drawn: posts under a roof, walls of glass, a top rounded along it
 WHAT = ("top", "low", "high", "under", "sides", "foot")  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
 SHARE = .7  # of the places where the ground is known, those that its margin must hold for
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
@@ -35,11 +36,11 @@ def errors(L):
         return ["the heights are not a list"]
     for o in L:
         w = f"height of {o.get('id')}"
-        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "form", "ridge", "flat", "posts", "shape", "reads"}:
-            out.append(f"{w}: needs an id; can hold part, form, ridge, flat, posts, shape and reads")
+        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "form", "ridge", "flat", *FLAGS, "shape", "reads"}:
+            out.append(f"{w}: needs an id; can hold part, form, ridge, flat, {', '.join(FLAGS)}, shape and reads")
             continue
-        if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or not o.get("flat", True) is o.get("posts", True) is True:
-            out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat and posts can only be true")
+        if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or any(o.get(k, True) is not True for k in ("flat", *FLAGS)):
+            out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat, {', '.join(FLAGS)} can only be true")
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
@@ -344,7 +345,7 @@ class Scene:
         P = [list(p) for p in outline(o.get("shape") or e["shape"])]
         line, form = e["does"] == "line" and not o.get("part"), o.get("form", "flat")
         mid = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
-        base = {"id": e["id"], "name": e["name"], "part": o.get("part", ""), "does": e["does"], "look": e["look"], "posts": "posts" in o, "points": P, "form": form if o.get("reads") or o.get("form") else None}
+        base = {"id": e["id"], "name": e["name"], "part": o.get("part", ""), "does": e["does"], "look": e["look"], **{k: k in o for k in FLAGS}, "points": P, "form": form if o.get("reads") or o.get("form") else None}
         G = [self.ground(*p) for p in P]
         S = self._sides(e, o)
         foot = [r for r in (self._read(r, S) for r in o.get("reads", []) if r["what"] == "foot") if r.get("z") is not None]
@@ -553,7 +554,8 @@ class Scene:
             elif t.get("follows"):
                 z = lambda p: g(*p) + low - t["ground_m"]
             else:
-                z = lambda p: low
+                top = self._carried(t)
+                z = lambda p: top
             tops, ends = [[[*p, z(p)] for p in P]], {}
         if over := self._over(t):
             return self._roofed(t, over, z)
@@ -569,6 +571,21 @@ class Scene:
             return out
         foot = lambda p: g(*p) if under is None else z(p) - max(.02, low - under)  # what is carried is as thick everywhere
         return out + [(side, [[*p, foot(p)], [*q, foot(q)], [*q, z(q)], *([ends[i]] if i in ends else []), [*p, z(p)]]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
+
+    def _carried(self, t):
+        """The top of a post that stands under a roof whose underside is known is that underside, for both are the same place."""
+        P, low = t["points"], t["low_m"]
+        x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
+        for r in self.things if t["does"] == "closed" and slender(t) else ():
+            if r["id"] != t["id"] and r["under_m"] is not None and r["form"] in ("flat", "lean") and r["low_m"] is not None and r["high_m"] is not None:
+                near = min(math.dist((x, y), _mid(a, b, max(0, min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (math.dist(a, b) ** 2 or 1))))) for a, b in zip(r["points"], r["points"][1:] + r["points"][:1]))
+                z = r["under_m"]
+                if "up" in r:
+                    m, n = _along(r["points"], r["up"])
+                    z += (r["high_m"] - r["low_m"]) * max(0, min(1, (x * r["up"][0] + y * r["up"][1] - m) / ((n - m) or 1)))
+                if near < .3 and abs(z - low) < .6:
+                    return z
+        return low
 
     def _over(self, t):
         """All that the roof of a building covers, once it is said to go beyond its walls."""

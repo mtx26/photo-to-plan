@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from photo_to_plan import ai, model, net, photos, solid
+from photo_to_plan import ai, model, net, photos, shapes, solid
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -275,6 +275,42 @@ class ToolsTest(unittest.TestCase):
             self.assertAlmostEqual(min(p[2] for p in top), t["low_m"] - .5 * (t["high_m"] - t["low_m"]) / (1 if form != "lean" else 2), delta=.02)
             self.assertNotIn("post", {k for k, _ in F})
             self.assertAlmostEqual(max(p[0] for k, f in F if k == "wall" for p in f), 12, delta=.01)
+
+    def shaped(self, top=2, does="closed", P=BOX, form="flat", **more):
+        """The faces of a thing whose height is told, as they are drawn."""
+        e = thing(P, does, height_m=top, **{k: v for k, v in more.items() if k in ("look", "thing", "roof")})
+        S = told([], form, e, **{k: v for k, v in more.items() if k in solid.FLAGS})
+        return shapes.dressed(S, S.things[0])
+
+    def test_a_thing_told_apart_is_drawn_as_what_it_is(self):
+        box = len(self.shaped())
+        for more in ({"thing": "table"}, {"thing": "swing_seat"}, {"thing": "tunnel"}, {"round_top": True}, {"look": "water"}, {"thing": "tunnel", "does": "go_around", "look": "crops"}):
+            F = self.shaped(**more)
+            self.assertGreater(len(F), box, more)
+            self.assertAlmostEqual(max(p[2] for _, f, _ in F for p in f), 2, delta=.03, msg=str(more))
+            self.assertTrue(all(6.9 < x < 13.1 and 6.9 < y < 11.1 for _, f, _ in F for x, y, _ in f), more)
+        self.assertEqual(len(self.shaped(thing="chair")), box)  # which side its back is on is not known
+
+    def test_water_stays_in_what_holds_it_and_a_bed_under_hoops_is_open(self):
+        F = self.shaped(look="water", thing="hot_tub")
+        self.assertEqual({k for _, _, k in F}, {"water", "wood"})
+        self.assertLess(max(p[2] for _, f, k in F if k == "water" for p in f), 2)
+        self.assertEqual({k for _, _, k in self.shaped(does="go_around", look="crops", thing="tunnel")}, {"metal"})
+        S = told([], "flat", thing(BOX, "go_around", "crops", thing="tunnel", height_m=2))
+        self.assertIn(model.LOOK["crops"][0], [o["fill"] for o in model.parts(S) if o.get("told", {}).get("id") == "t" and o.get("triangles")])
+
+    def test_a_conifer_is_a_cone_and_a_crown_stands_on_a_trunk(self):
+        F = self.shaped(4, look="leaves", thing="conifer")
+        self.assertEqual(len({(round(x, 3), round(y, 3)) for _, f, _ in F for x, y, z in f if z > 3.9}), 1)
+        self.assertEqual({k for *_, k in F}, {"leaves"})
+        clicks = [(w, k, 10, 9, z) for w, z in (("top", 4), ("under", 1.5)) for k in ("south", "west")]
+        S = told(clicks, "round", thing(BOX, "closed", "leaves"))
+        self.assertEqual({k for *_, k in shapes.dressed(S, S.things[0])}, {"leaves", "wood"})
+
+    def test_glass_and_wire_mesh_are_seen_through(self):
+        for more, thin in (({"glass": True}, shapes.THIN["glass"]), ({"look": "mesh"}, shapes.THIN["mesh"]), ({}, None)):
+            S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], "flat", thing(BOX, "closed", more.get("look", "building"), height_m=2.5), **{k: v for k, v in more.items() if k == "glass"})
+            self.assertEqual(min((shapes.THIN.get(k) for _, _, k in shapes.dressed(S, S.things[0])), key=str), thin)
 
     def test_no_post_is_drawn_that_was_not_seen(self):
         clicks, roof = [("top", "south", 10, 11, 2), ("under", "south", 10, 11, 1.8)], thing([[9, 9], [11, 9], [11, 11], [9, 11]], "covered", "wood")

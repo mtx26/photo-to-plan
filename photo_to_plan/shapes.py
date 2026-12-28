@@ -1,0 +1,161 @@
+"""What a thing of the plan looks like in 3D once its height is known: the plan says that it is a table, a tunnel or a hot tub, what covers
+its roof and what it is made of. Only what is told is drawn: the side the back of a chair is on is not, so a chair stays a box."""
+import math
+
+from .walk import outline
+
+THIN = {"mesh": .3, "glass": .5}  # seen through: how much of its colour stays, in tenths
+COVER = {"slate": "gravel_dark", "shingle": "gravel_dark", "glass": "glass", "sheet": "metal", "tarp": "tarp"}  # of a roof, in the colours of the plan
+RIM_M = {"go_around": .35, "closed": .08}  # what holds the water of a pond, of a pool
+HOOP_M = 1.2  # between two hoops: they are not counted in the photos
+STEP = 10  # sides of what is round
+
+
+def dressed(S, t):
+    """The faces of a thing, each with what it is and the look it is drawn with."""
+    F = S.faces(t)
+    e = next(e for e in S.site["elements"] if e["id"] == t["id"])
+    look, thing, roof = t["look"], e.get("thing"), e.get("roof", {})
+    crowned = any(o["id"] == t["id"] and o["form"] == "round" for o in S.things)
+    if F and (t["form"] == "round" or thing == "conifer" and not crowned):  # the height of a conifer is enough for its cone
+        return _tree(S, t, F, thing)
+    if look == "leaves" and crowned:
+        look = "wood"  # the trunk under its leaves
+    if t["does"] == "enclosed":
+        wall, top = "glass" if t["glass"] or roof.get("cover") == "glass" else look, COVER.get(roof.get("cover"), look)
+        return [(k, f, wall if k in ("wall", "curve") else top) for k, f in F] + _panels(F, roof.get("panels", []))
+    if t["glass"]:
+        look = "glass"
+    if hooped(e, t):
+        return _hoops(S, t)
+    flat = t["form"] == "flat" and t["does"] in ("closed", "go_around") and t["under_m"] is None
+    if flat and len(t["points"]) == 4 and (t["round_top"] or thing in ("table", "swing_seat") or thing == "tunnel" and t["does"] == "closed"):
+        return (_arch if t["round_top"] or thing == "tunnel" else _table if thing == "table" else _swing)(S, t, look)
+    if flat and look == "water" and t["low_m"] - t["ground_m"] > .05:
+        return _tub(F, t, "wood" if thing == "hot_tub" else "stone" if t["does"] == "go_around" else "concrete")
+    return [(k, f, look) for k, f in F]
+
+
+def _frame(P):
+    """The middle of a rectangle, its two directions, the longer one first, and half its sides."""
+    c = [sum(p[k] for p in P) / 4 for k in (0, 1)]
+    a, b = ([(P[i][k] - P[j][k] + P[m][k] - P[n][k]) / 4 for k in (0, 1)] for i, j, m, n in ((1, 0, 2, 3), (2, 1, 3, 0)))
+    a, b = sorted((a, b), key=lambda v: -math.hypot(*v))
+    l, w = math.hypot(*a) or 1, math.hypot(*b) or 1
+    return lambda u, v, z: [c[0] + a[0] / l * u + b[0] / w * v, c[1] + a[1] / l * u + b[1] / w * v, z], l, w
+
+
+def _bar(p, q, r=.025):
+    """A square bar between two places, upright or not."""
+    d = [b - a for a, b in zip(p, q)]
+    n = math.hypot(*d) or 1
+    d = [v / n for v in d]
+    s = [1, 0, 0] if abs(d[0]) < .7 else [0, 1, 0]
+    u = [d[1] * s[2] - d[2] * s[1], d[2] * s[0] - d[0] * s[2], d[0] * s[1] - d[1] * s[0]]
+    m = math.hypot(*u)
+    u = [v / m for v in u]
+    v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]]
+    A, B = ([[o[k] + r * (i * u[k] + j * v[k]) for k in range(3)] for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for o in (p, q))
+    return [A, B] + [[A[i], A[i - 3], B[i - 3], B[i]] for i in range(4)]
+
+
+def _slab(at, u, v, z0, z1):
+    A, B = ([at(i * u, j * v, z) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for z in (z0, z1))
+    return [A, B] + [[A[i], A[i - 3], B[i - 3], B[i]] for i in range(4)]
+
+
+def _table(S, t, look):
+    at, l, w = _frame(t["points"])
+    legs = [at(i * (l - .05), j * (w - .05), 0) for i in (-1, 1) for j in (-1, 1)]
+    return [("wall", f, look) for f in _slab(at, l, w, t["low_m"] - .04, t["low_m"]) + [f for p in legs for f in _bar([*p[:2], S.ground(*p[:2])], [*p[:2], t["low_m"] - .04])]]
+
+
+def _swing(S, t, look):
+    """Two frames, the bar between them, and a seat hung at the height of any seat."""
+    at, l, w = _frame(t["points"])
+    top, F = t["low_m"], []
+    for i in (-1, 1):
+        for j in (-1, 1):
+            p = at(i * l, j * w, 0)
+            F += _bar([*p[:2], S.ground(*p[:2])], at(i * l, 0, top - .03))
+    F += _bar(at(-l, 0, top - .03), at(l, 0, top - .03))
+    seat = t["ground_m"] + min(.45, .5 * (top - t["ground_m"]))
+    F += _slab(at, l * .8, w * .45, seat - .06, seat) + [f for i in (-1, 1) for f in _bar(at(i * l * .8, 0, seat), at(i * l * .8, 0, top - .03), .01)]
+    return [("wall", f, look) for f in F]
+
+
+def _ring(S, t, i):
+    """The round top of a tunnel, over its shorter side, `i` of the way from its middle (0) to its end (1)."""
+    at, l, w = _frame(t["points"])
+    out = []
+    for k in range(STEP + 1):
+        x, y, _ = at(i * l, -w * math.cos(math.pi * k / STEP), 0)
+        z = S.ground(x, y)
+        out.append([x, y, z + (t["low_m"] - z) * math.sin(math.pi * k / STEP)])
+    return out
+
+
+def hooped(e, t):
+    """A bed under hoops that nothing covers: it lies on the ground, and its height is that of the hoops."""
+    return e.get("thing") == "tunnel" and t["does"] == "go_around" and t["form"] == "flat" and len(t["points"]) == 4
+
+
+def _hoops(S, t):
+    n = max(1, round(2 * _frame(t["points"])[1] / HOOP_M))
+    R = [_ring(S, t, 2 * i / n - 1) for i in range(n + 1)]
+    bars = [(p, q) for r in R for p, q in zip(r, r[1:])] + [(a[STEP // 2], b[STEP // 2]) for a, b in zip(R, R[1:])]
+    return [("curve", f, "metal") for p, q in bars for f in _bar(p, q, .02)]
+
+
+def _arch(S, t, look):
+    A, B = _ring(S, t, -1), _ring(S, t, 1)
+    return [("wall", A, look), ("wall", B, look)] + [("curve", [A[k], A[k + 1], B[k + 1], B[k]], look) for k in range(STEP)]
+
+
+def _tub(F, t, side):
+    """Water inside what holds it, a little lower than its edge."""
+    P, z = t["points"], t["low_m"]
+    c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+    r = min(math.dist(p, c) for p in P)
+    k = 1 - min(.4, RIM_M.get(t["does"], .1) / (r or 1))
+    I = [[c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k] for p in P]
+    low = z - min(.08, (z - t["ground_m"]) / 2)
+    turn = list(zip(range(len(P)), [*range(1, len(P)), 0]))
+    return [(k, f, side) for k, f in F if k != "top"] + [("top", [[*P[i], z], [*P[j], z], [*I[j], z], [*I[i], z]], side) for i, j in turn] + [
+        ("wall", [[*I[i], z], [*I[j], z], [*I[j], low], [*I[i], low]], side) for i, j in turn] + [("top", [[*p, low] for p in I], "water")]
+
+
+def _tree(S, t, F, thing):
+    """A crown that no trunk was drawn for stands on one; that of a conifer is a cone."""
+    P, under = t["points"], t["under_m"] if t["under_m"] is not None else t["ground_m"]
+    c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+    if thing == "conifer":
+        r = sum(math.dist(p, c) for p in P) / len(P)
+        ring = [[c[0] + r * math.cos(2 * math.pi * k / 12), c[1] + r * math.sin(2 * math.pi * k / 12), under] for k in range(12)]
+        F = [("curve", [p, q, [*c, t["low_m"]]]) for p, q in zip(ring, ring[1:] + ring[:1])] + [("curve", ring)]
+    stem = _bar([*c, S.ground(*c)], [*c, under + .1 * (t["low_m"] - under)], .06) if not t["part"] and under - t["ground_m"] > .05 else []
+    return [("curve", f, "leaves") for _, f in F] + [("curve", f, "wood") for f in stem]
+
+
+def _panels(F, panels):
+    """Solar panels lie on the slope that is under their middle."""
+    out = []
+    for p in panels:
+        P = outline(p)
+        c = [sum(q[k] for q in P) / len(P) for k in (0, 1)]
+        for k, f in F:
+            if k == "top" and _in(c, f):
+                (x, y, z), a, b = f[0], *([q[i] - f[0][i] for i in range(3)] for q in (f[1], f[2]))
+                n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+                if n[2]:
+                    out.append(("top", [[*q, z - (n[0] * (q[0] - x) + n[1] * (q[1] - y)) / n[2] + .05] for q in P], "panel"))
+                break
+    return out
+
+
+def _in(c, f):
+    inside = False
+    for (x, y, *_), (u, v, *_) in zip(f, f[1:] + f[:1]):
+        if (y > c[1]) != (v > c[1]) and c[0] < (u - x) * (c[1] - y) / (v - y) + x:
+            inside = not inside
+    return inside

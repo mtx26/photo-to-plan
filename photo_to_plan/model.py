@@ -6,10 +6,12 @@ import re
 import struct
 from pathlib import Path
 
+from .shapes import THIN, dressed, hooped
 from .walk import outline
 
 # [fill, outline] of each look: told once, where the plan is drawn
 LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "(#\w{6})"\]', next(l for l in (Path(__file__).parent / "editor.html").read_text(encoding="utf-8").splitlines() if l.startswith("const LOOK =")))}
+LOOK["panel"] = "#5d6f82", "#33414f"  # solar panels, which the plan does not draw
 PAPER, CONTOUR = "#fbfcfa", "#e3e8df"
 RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line")  # what is drawn over what, as on the plan
 CELL = .5  # metres between two heights of the ground
@@ -180,7 +182,8 @@ def parts(S):
     W, H = e["width_m"], e["height_m"]
     out = [{"name": "ground", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(0, 0), (W, 0), (W, H), (0, H), (0, 0)], .01), "told": {"does": "land"}}]
     up = {t["id"] for t in S.things if "lies" not in t and S.faces(t)}
-    open_below = {t["id"] for t in S.things if t["id"] in up and t["does"] == "movable" and t["under_m"] is not None}  # the place of cars under their roof: its ground is seen
+    E = {q["id"]: q for q in s["elements"]}
+    open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
     flat = [{**q, "does": "ground"} if q["id"] in up else q for q in sorted(s["elements"], key=lambda q: RANK.index(q["does"])) if (q["id"] not in up or q["id"] in open_below) and q["look"] != "invisible"]
     for n, q in enumerate(flat):
         P, (fill, edge) = [tuple(p) for p in outline(q["shape"])], LOOK[q["look"]]
@@ -190,29 +193,32 @@ def parts(S):
     for t in S.things:
         if t["id"] not in up:
             continue
-        F, (fill, edge) = S.faces(t), LOOK["leaves" if t["form"] == "round" else "wood" if t["look"] == "leaves" and any(c["id"] == t["id"] and c["form"] == "round" for c in S.things) else t["look"]]
+        F, painted = dressed(S, t), []
+        for look in dict.fromkeys(k for *_, k in F):
+            L = [(k, f) for k, f, l in F if l == look]
+            painted.append({"fill": LOOK[look][0], "edge": LOOK[look][1], "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
-        out.append({"name": f"{t['name']} {t['part']}".strip(), "fill": fill, "edge": edge, "triangles": [tuple(f[k] for k in tri) for _, f in F for tri in triangles(f)], "lines": [] if t["form"] == "round" else edges(F), "told": told})
+        out.append({"name": f"{t['name']} {t['part']}".strip(), "painted": painted, "told": told})
     return out
 
 
-def _linear(colour):
+def _linear(colour, thin=1):
     """glTF tells colours by the light they give, not as the web does."""
-    return [round(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4, 5) for v in (int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5))] + [1]
+    return [round(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4, 5) for v in (int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5))] + [thin]
 
 
 def glb(S):
     """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan."""
     data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
 
-    def material(colour):
-        m = {"name": colour, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour), "metallicFactor": 0, "roughnessFactor": 1}}
+    def material(colour, thin):
+        m = {"name": colour, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {})}
         if m not in materials:
             materials.append(m)
         return materials.index(m)
 
-    def primitive(L, mode, colour):
+    def primitive(L, mode, colour, thin=1):
         known, index = {}, []
         for p in (p for one in L for p in one):
             index.append(known.setdefault((round(p[0], 3), round(p[2], 3), round(p[1], 3)), len(known)))
@@ -222,9 +228,9 @@ def glb(S):
             accessors.append({"bufferView": len(views) - 1, "componentType": 5126 if code == "f" else 5125, "count": len(known) if code == "f" else len(index), "type": kind})
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
-        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour)}
+        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin)}
     for o in parts(S):
-        P = [primitive(o[k], mode, o[c]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if o[k]]
+        P = [primitive(q[k], mode, q[c], q.get("thin", 1) if mode == 4 else 1) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})
