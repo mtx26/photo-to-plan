@@ -17,6 +17,11 @@
   python -m photo_to_plan record FOLDER [--from=URL]
                                                   keeps in FOLDER what is done in an open editor (default
                                                   http://127.0.0.1:8377), until Ctrl+C; it only reads
+  python -m photo_to_plan follow FOLDER [PORT] [--from=URL | --stopped] [--cameras]
+                                                  the same, and shows it on a page made to look at only (default port
+                                                  8379), a phone too: what the AI looks at, clicks, places, moves and
+                                                  gives up, live or gone back to; --stopped: a recording, without an editor;
+                                                  --cameras: the images of the linked cameras it looks at too
   python -m photo_to_plan replay FOLDER [PORT] [--seconds=90] [--speed=1.5]
                                                   shows a recording again on this machine, without the idle time
   python -m photo_to_plan film FOLDER VIDEO.mp4 [--seconds=90] [--speed=1.5] [--size=1080x1920] [--fps=25] [--chromium=PATH] [--ffmpeg=PATH]
@@ -27,6 +32,7 @@ import sys
 import threading
 from pathlib import Path
 
+from . import follow
 from . import site as sitefile
 from .editor import remote, server
 from .film import Recorder, Recording, film, player
@@ -63,10 +69,14 @@ def main(argv):
         print(f"{argv[2]}: written")
         return 0
     told = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)
-    argv = [a for a in argv if not a.startswith("--")]
+    options, argv = [a for a in argv if a.startswith("--")], [a for a in argv if not a.startswith("--")]
     if len(argv) == 2 and argv[0] == "record":
         print("Recording, Ctrl+C to stop", flush=True)
         Recorder(argv[1], told.get("from", "http://127.0.0.1:8377")).run()
+    if len(argv) in (2, 3) and argv[0] == "follow":
+        s = follow.server(argv[1], None if "--stopped" in options else told.get("from", "http://127.0.0.1:8377"), int(argv[2]) if len(argv) > 2 else 8379, "--cameras" in options)
+        print(f"Follow: http://127.0.0.1:{s.server_port}  (Ctrl+C to stop)", flush=True)
+        s.serve_forever()
     if len(argv) in (2, 3) and argv[0] == "replay" or len(argv) == 3 and argv[0] == "film":
         r = Recording(argv[1], float(told.get("seconds", 90)), float(told.get("speed", 1.5)))
         if argv[0] == "film":
