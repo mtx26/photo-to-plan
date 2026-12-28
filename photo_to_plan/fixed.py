@@ -69,7 +69,7 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
     if not photos.laid(c):
         raise ValueError(f"{c['name']} is not placed yet: adjust first")
     n, at, _, marks, s = net.held(as_taken(P, c), kept["marks"], kept["ties"], {**site.get("settings", {}), "heights": heights})
-    n.run(2)
+    n.run()
     at, C = n.places(), n.spread()
     judged, own = n.judged(C), next(p for p in n.pictures() if p["id"] == photo)
     i, l = n.where["photo", photo], n.where[n.lens(own)]
@@ -79,7 +79,7 @@ def place(P, kept, site, heights, photo, image=None, part=None, hidden=lambda c,
     for e, d, who in n.clicks(n.x) + n.known(n.x):
         if who and d:
             what = ("click", who[1]) if who[0] == photo else net._held(by[who[1]]) if who[0] == "mark" and who[1] in by else who[:2] if who[0] in ("tie", "mark") else ("photo", who[0])
-            groups.setdefault(what, []).append((e, d, 1 if abs(e) < 2 else 2 / abs(e)))
+            groups.setdefault(what, []).append((e, d, n.weight(e, who)))
     # Without the only thing whose place is known, all would slide together: nothing would be learnt of the camera.
     if len(anchors := {net._held(m) for m in n.marks.values() if m.get("ground")}) == 1 and not any(net._over(p) and p.get("known") for p in n.pics):
         groups.pop(*anchors, None)
