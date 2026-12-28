@@ -533,6 +533,8 @@ class AiTest(unittest.TestCase):
                 ImageDraw.Draw(im).polygon([tuple(p) for p in q], fill=(0, 0, 0))
                 im.save(f"{photos.folder(self.file)}/{c['id']}", "JPEG")
         self.tool("adjust")
+        self.assertIn("wide_m is", self.tool("above", at={"mark": "s1"}, wide_m=0)[1])
+        self.assertIn("is out of all", self.tool("look", at={"plan": [900, 900]})[1])
         r = self.tool("above", at={"mark": "s1"}, wide_m=4)
         self.assertGreater(len(r["photos"]), 1)
         for n in range(len(r["photos"])):
