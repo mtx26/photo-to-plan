@@ -59,7 +59,7 @@ class AiTest(unittest.TestCase):
         for name in ("status", "base", "add_photos", "look", "click", "adjust", "next", "draw", "erase"):
             self.assertIn(name, said)
         for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
-                                 ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
+                                 ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("look", {"views": [{"photo": "south"}] * 11}, "views: 10 or fewer expected, not 11"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
                                  ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "by image with its photo"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
                                  ("known", {"marks": "p1"}, "marks: array expected"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
             self.assertIn(told, self.tool(name, **args)[1])

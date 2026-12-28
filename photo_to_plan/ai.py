@@ -135,8 +135,9 @@ def _wrong(v, s, name):
             return f"{name}: {', '.join(lack)} missing"
         return next((e for k in v if (e := _wrong(v[k], has[k], k if name in TOOLS else f"{name}.{k}"))), None)
     if kind is list:
-        if not s.get("minItems", 0) <= len(v) <= s.get("maxItems", math.inf):
-            return f"{name}: {s['minItems']}{'' if s.get('maxItems') == s['minItems'] else ' or more'} expected, not {len(v)}"
+        low, high = s.get("minItems", 0), s.get("maxItems", math.inf)
+        if not low <= len(v) <= high:
+            return f"{name}: {low if low == high else f'{low} or more' if len(v) < low else f'{high} or fewer'} expected, not {len(v)}"
         return next((e for n, o in enumerate(v) if (e := _wrong(o, s["items"], f"{name}[{n}]"))), None)
 
 
@@ -414,7 +415,7 @@ def _some(L, n=10):
 def _said(m):
     """All there is to know of a mark, in a few words."""
     place = lambda p: f"{p[0]:.2f}, {p[1]:.2f}"
-    return ", ".join([f"at {place((m['x'], m['y']))} +-{m.get('margin_m', 0):.2f} m{' sure' if m.get('sure') else ''}, {m.get('views', 0)} photos{f", {m['z']:.2f} m high" if m.get('raised') else ''}" if "x" in m else "no place", *([f"{'to check' if m.get('check') else 'known'} at {place(m['ground'])}"] if "ground" in m else []), *([f"off by {m['off_m']} m"] if "off_m" in m else [])])
+    return ", ".join([f"at {place((m['x'], m['y']))} +-{m.get('margin_m', 0):.2f} m{' sure' if m.get('sure') else ''}, {m.get('views', 0)} photos" if "x" in m else "no place", *([f"{m['z']:.2f} m high"] if "x" in m and m.get("raised") else []), *([f"{'to check' if m.get('check') else 'known'} at {place(m['ground'])}"] if "ground" in m else []), *([f"off by {m['off_m']} m"] if "off_m" in m else [])])
 
 
 def _status(h, b):
