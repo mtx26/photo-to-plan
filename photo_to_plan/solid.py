@@ -195,7 +195,7 @@ def ground_margin(points, walls=()):
     """How far off that ground may be anywhere: as far as each place where it is known is from what its neighbours alone would tell, in
     proportion to how far they are."""
     points = _sane(points, walls)
-    nearest = lambda x, y, L: min((math.dist((x, y), p[:2]) for p in L if not any(_cross((x, y), p, a, b) for a, b in walls)), default=None)
+    nearest = lambda x, y, L: next((d for d, p in sorted((math.dist((x, y), p[:2]), p) for p in L) if not any(_cross((x, y), p, a, b) for a, b in walls)), None)  # the closest first: the walls are looked at for few of them
     rates = []
     for i, p in enumerate(points):
         rest = points[:i] + points[i + 1:]
@@ -204,7 +204,7 @@ def ground_margin(points, walls=()):
     if not rates:
         return lambda x, y: 0
     rate = sorted(rates)[int(len(rates) * SHARE)]
-    return lambda x, y: rate * (min(math.dist((x, y), p[:2]) for p in points) if (d := nearest(x, y, points)) is None else d)
+    return lru_cache(maxsize=20000)(lambda x, y: rate * (min(math.dist((x, y), p[:2]) for p in points) if (d := nearest(x, y, points)) is None else d))
 
 
 # --- a height read in a photo
