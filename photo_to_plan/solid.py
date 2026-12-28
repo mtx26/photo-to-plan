@@ -4,6 +4,7 @@ One way to say it for everything: a thing is its outline on the plan, from the g
 up to a top that is flat, has one slope or two (`FORMS`). What is kept is what was clicked, in `SITE.photos/solids.json`: the
 heights are worked out again from the photos as they are placed now. The plan itself never changes.
 """
+import copy
 import itertools
 import json
 import math
@@ -248,6 +249,8 @@ class Scene:
             # a foot is on the side it is seen from
             known += [[r["place"][0] + (eye.x - r["place"][0]) * .15 / d, r["place"][1] + (eye.y - r["place"][1]) * .15 / d, r["z"]] for r, eye in feet if r.get("z") is not None for d in [math.dist(r["place"], (eye.x, eye.y)) or 1]]
             self.ground, self.ground_m = ground(known, self.walls), ground_margin(known, self.walls)
+        water = [(outline(e["shape"]), o["deep_m"]) for e in site["elements"] if e["look"] == "water" for o in kept if o["id"] == e["id"] and not o.get("part") and o.get("flat") and "deep_m" in o]
+        self.afloat = {e["id"]: d for e in site["elements"] if e["does"] != "line" and e["look"] != "water" for P, d in water if all(inside(P, *p) for p in outline(e["shape"]))}
         work = lambda: [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]
         self.things = work()
         k, least = self._agreement(), self.set["plan_error_m"]
@@ -335,7 +338,16 @@ class Scene:
 
     # one thing
 
+    def under(self, id):
+        """The scene as the thing of this id stands in it: what lies whole on water that is deep has its surface for ground."""
+        if id not in self.afloat:
+            return self
+        S, high, deep = copy.copy(self), self.ground, self.afloat[id]
+        S.ground, S.afloat = (lambda x, y: high(x, y) - deep), {}
+        return S
+
     def _thing(self, e):
+        self = self.under(e["id"])
         own = [o for o in self.kept if o["id"] == e["id"]]
         parts = [t for o in own if o.get("part") for t in self._part(e, o)]
         plain = next((o for o in own if not o.get("part")), {"id": e["id"]})
@@ -551,6 +563,7 @@ class Scene:
         """The faces of a thing, each a flat ring of [x, y, z], with what it is: wall, top, post. None of them when its height is not known."""
         if t["low_m"] is None or t["high_m"] is None:
             return []
+        self = self.under(t["id"])
         P, low, high, under, g = t["points"], t["low_m"], t["high_m"], t["under_m"], self.ground
         if t["form"] == "round":
             return self._ball(t, under if under is not None else t["ground_m"])

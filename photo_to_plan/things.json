@@ -49,6 +49,13 @@
  {"box": [1.52, 1.52, 0.04], "at": [0, 0, 0.78], "look": "water"},
  {"box": [0.36, 0.14, 0.06], "at": [0.55, 0.55, 0.81], "turn": [0, 0, 135], "mirror": "xy", "look": "#4b5258"},
  {"ball": [0.12, 0.12, 0.05], "at": [0.2, 0, 0.8], "sides": 6, "repeat": [{"n": 5, "turn": 72}, {"n": 2, "step": [0.2, 0.25, 0]}], "look": "#e4f4fb"}]},
+"hot_tub_covered": {"en": "Hot tub, covered", "fr": "Jacuzzi fermé", "about": "a hot tub closed by its thick cover, in two halves that slope down from the fold in the middle, with straps. Front: the side the straps hang on; for one that is open: hot_tub", "look": "tarp", "parts": [
+ {"box": [1.94, 1.94, 0.78], "look": "timber"},
+ {"box": [2.0, 2.0, 0.05], "at": [0, 0, 0.78], "look": "frame"},
+ {"plate": [[-1.02, 0], [-0.012, 0], [-0.012, 0.15], [-1.02, 0.09]], "thick": 2.04, "at": [0, 1.02, 0.83], "turn": [90, 0, 0], "mirror": "x", "look": "#7b6a5c"},
+ {"box": [2.04, 2.04, 0.02], "at": [0, 0, 0.81], "look": "#5d5046"},
+ {"box": [0.06, 0.02, 0.3], "at": [0.6, 1.025, 0.62], "mirror": "x", "look": "#33383c"},
+ {"box": [0.3, 0.05, 0.012], "at": [0.52, 0.75, 0.948], "turn": [0, 3.4, 0], "mirror": "x", "look": "#33383c"}]},
 "compost": {"en": "Compost bin", "fr": "Bac à compost", "about": "a bin of planks with gaps, open above, with a heap of garden waste in it", "look": "wood", "parts": [
  {"box": [0.08, 0.08, 0.9], "at": [0.46, 0.46, 0], "mirror": "xy", "look": "timber"},
  {"box": [0.98, 0.03, 0.15], "at": [0, 0.485, 0.04], "repeat": {"n": 4, "step": [0, 0, 0.21]}, "mirror": "y", "look": "timber"},

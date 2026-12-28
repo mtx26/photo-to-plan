@@ -20,6 +20,7 @@ BAY_M = 1.  # between two bars of a wall of glass, at most: they are not counted
 
 def dressed(S, t):
     """The faces of a thing, each with what it is and the look it is drawn with."""
+    S = S.under(t["id"])
     F = _dressed(S, t)
     return F + [f for o in t["openings"] if F for f in _opening(S, t, o)] + (_braces(S, t) if t["braces"] else [])
 

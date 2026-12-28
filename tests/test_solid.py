@@ -454,6 +454,33 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(high(10, 9), 0, delta=.01)
         self.assertTrue(solid.errors([{"id": "t", "flat": True, "deep_m": 0}]))
 
+    def test_what_lies_whole_on_deep_water_floats_on_it_and_what_goes_over_it_does_not(self):
+        pond = {**thing([[2, 2], [12, 2], [12, 12], [2, 12]], "go_around", "water"), "id": "pond"}
+        square = lambda x, y, r=.4: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]]
+        kept = [{"id": "pond", "flat": True, "deep_m": .6}]
+        for more in ({"thing": "ducks"}, {"thing": "table"}, {}):
+            with self.subTest(more):
+                for x, foot in ((7, -.6), (16, 0), (12, 0)):  # on it, beside it, over its edge
+                    s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [pond, thing(square(x, 7), "closed", "wood", height_m=.5, **more)]}
+                    S = solid.Scene(s, [], [], kept)
+                    t = next(t for t in S.things if t["id"] == "t")
+                    Z = [p[2] for _, f, _ in shapes.dressed(S, t) for p in f]
+                    self.assertAlmostEqual(min(Z), foot)
+                    self.assertAlmostEqual(max(Z), foot + .5)
+                    self.assertAlmostEqual(next(o for o in S.told() if o["id"] == "t")["ground_m"], foot)
+        fence = {**thing([[1, 7], [13, 7]], "line", "wood", height_m=1)}
+        S = solid.Scene({**s, "elements": [pond, fence]}, [], [], kept)
+        self.assertAlmostEqual(min(p[2] for t in S.things if t["id"] == "t" for _, f in S.faces(t) for p in f), 0)
+
+    def test_the_top_read_in_photos_stays_where_it_was_seen_when_the_foot_is_on_deep_water(self):
+        pond = {**thing([[2, 2], [18, 2], [18, 18], [2, 18]], "go_around", "water"), "id": "pond"}
+        S = told([("top", "south", 7, 11, 1.5), ("top", "south", 13, 11, 1.5)], e=thing(does="closed", look="wood"))
+        P = {**S.site, "elements": [pond, *S.site["elements"]]}
+        T = solid.Scene(P, list(S.photos.values()), S.marks, [*S.kept, {"id": "pond", "flat": True, "deep_m": .6}])
+        t, = (t for t in T.things if t["id"] == "t")
+        self.assertAlmostEqual(t["low_m"], S.things[0]["low_m"], places=2)
+        self.assertAlmostEqual(t["ground_m"], -.6, places=2)
+
     def test_a_pond_has_stones_and_a_bed_has_plants_always_the_same(self):
         for look, made in (("water", "stone"), ("earth", "leaves")):
             grown = lambda: [q for o in model.parts(told([], e=thing(BOX, "go_around", look))) for q in o.get("painted", [])]
