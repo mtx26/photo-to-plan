@@ -1130,7 +1130,7 @@ function watchIt(l) { // what the AI does waits its turn: each is given the time
 const screenOf = l => l.plan ? "plan" : l.given?.tool === "beside" && !hand ? "plan" : l.camera ? "cameras" : l.given && /^(heights|raise|make_model)$/.test(l.given.tool) && !S3.wrong && (hand || l.given.tool === "make_model" || !objectsOnly(l.given.who) && (area() || !weak())) ? "solid" : hand ? "photos" : "plan";
 function stageFor(l) {
   const on = screenOf(l), made = l.given?.tool === "make_model" && (l.given.about || []).find(k => models[k]); const alone = makes() && !l.plan && on === "plan"; // without 3D, the picture the AI got takes its place
-  if (!hand) beforeIt(l); $("watch").hidden = !!(l.camera || l.plan && !(from && !hand)); $("watch").className = !hand && (l.given?.tool === "beside" || alone) ? "full" : ""; alone3(made || ""); const was = document.body.classList.contains("live"); document.body.classList.add("live"); if (!was || mode !== on) { sel = null; big = false; setMode(on) }
+  if (!hand) beforeIt(l); $("watch").hidden = !!(l.camera || l.plan && !(from && !hand)); $("watch").className = !hand && (l.given?.tool === "beside" || alone) ? "full" : ""; alone3(made || ""); const was = document.body.classList.contains("live"); document.body.classList.add("live"); if (!was || mode !== on || on === "solid" && !S3.data) { sel = null; big = false; setMode(on) }
  if (made) S3.fresh = true; else if (on !== "plan" || hand) whole(); else if (l.given?.tool !== "beside") whereItIs(l.plan, about4(l)); if (made && S3.data && S3.file === file3()) { fit3(); S3.fresh = S3.at !== version } else if (on === "solid") { S3.look = thingOf(l.given.about); near3() }
   if (!hand) { tab = on === "solid" ? "solid" : on === "plan" && !l.plan ? l.given?.tool === "beside" ? "solid" : "photos" : null; lit() }
 }
@@ -1302,7 +1302,7 @@ function photoOpen(id) { // a photo, and on the plan where it was taken from
 $("watch").addEventListener("click", ev => { if (ev.target.id === "sawshut") { asked = seenAt = null; leave() } if (ev.target.id === "sawback") { quit(); asked = seenAt = null; leave(); setMode("photos") } });
 let paused = false; const led = () => !hand && only != null && !paused; // the page goes where the AI is, until who watches looks around by oneself: the AI and its zone stay chosen
 // Who follows an AI that has a zone sees that zone and nothing else, on the plan and in 3D: a small tablet cannot follow the whole of a large plan.
-let around = null; const area = () => !hand && around != null && zones[around]?.length ? zones[around] : null; // it stays when a finger looks around, until all of the plan is asked for
+let around = null; const stay = w => { if (w !== around && !S3.thing) S3.data = null; around = w }; /* the 3D of another place is not left under this one's name */ const area = () => !hand && around != null && zones[around]?.length ? zones[around] : null; // it stays when a finger looks around, until all of the plan is asked for
 const within = (P, x, y) => { let on = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > y !== P[j][1] > y && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) on = !on; return on };
 function touches(P, Z, line) { // has it a part in the zone
   const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), sides = (L, open) => L.slice(open ? 1 : 0).map((p, i) => [L.at(open ? i : i - 1), p]);
@@ -1315,17 +1315,17 @@ let unpainted = false;
 function quit(all) { // what is on the screen stays
   if (led() && !all) { paused = true; scenes = []; scene = null; cards() }
   if (all && only != null) { only = null; paused = false; scenes = []; scene = null; cards(); if (around == null) draw(true) }
-  if (all && around != null) { around = null; if (document.body.classList.contains("live")) leave(); whole(); if (mode === "solid") { S3.fresh = true; load3() } cards() }
+  if (all && around != null) { stay(null); if (document.body.classList.contains("live")) leave(); whole(); if (mode === "solid") { S3.fresh = true; load3() } cards() }
 }
 for (const k of ["pointerdown", "wheel"]) $("stage").addEventListener(k, ev => { if (ev.isTrusted && !ev.target.closest(".card, #who")) { quit(); menuShow(false) } }, { capture: true, passive: true }); // who looks around by oneself is no longer led
 const itsObject = () => acts.filter(theirs4).findLast(a => a.tool === "make_model")?.about?.find(k => models[k]) || objectsOnly(only) && (Object.keys(models).at(-1) || Object.keys(THINGS)[0]) || "";
 function wholePlan() { quit(true); log = false; sel = null; S3.on = null; asked = seenAt = null; if (document.body.classList.contains("live")) leave(); alone3(""); setMode("plan"); whole() }
 function zoneOf(w) { // its zone, or its object when it only makes objects; what it does there is followed on demand
-  log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = true; only = w; around = zones[w]?.length ? w : null; ended = null; scenes = []; const its = objectsOnly(w) ? itsObject() : "", on = its || mode === "solid" && !S3.thing ? "solid" : mode === "photos" ? mode : "plan";
+  log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = true; only = w; stay(zones[w]?.length ? w : null); ended = null; scenes = []; const its = objectsOnly(w) ? itsObject() : "", on = its || mode === "solid" && !S3.thing ? "solid" : mode === "photos" ? mode : "plan";
   leave(); alone3(its); S3.fresh = true; whole(); setMode(on); if (on === "solid" && S3.g && S3.data && S3.file === file3()) fit3(); draw(); cards();
 }
 function followIt(w) { // what it did last is shown at once
-  log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = false; only = w; around = zones[w]?.length ? w : null; ended = null; scenes = []; const o = given.findLast(shown4);
+  log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = false; only = w; stay(zones[w]?.length ? w : null); ended = null; scenes = []; const o = given.findLast(shown4);
   if (o) { $("watch").innerHTML = ""; from = null; watchIt({ given: o }) } else { leave(); const its = itsObject(); if (makes() && its) { alone3(its); setMode("solid") } else { alone3(""); setMode("plan"); whole() } } panel();
 }
 $("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") location.assign("/"); else if (b?.dataset.at != null) location.assign(`/?${new URLSearchParams({ ...(b.dataset.at && { trial: b.dataset.at }), follow: b.dataset.only })}`); else if (b) b.id === "direct" ? followIt(only) : b.id === "quit" ? quit() : b.id === "allplan" ? wholePlan() : zoneOf(b.dataset.only) });
@@ -1367,7 +1367,7 @@ $("form").onchange = () => { draft = []; draw(); panel() };
 
 // --- The plan in 3D: the file the export gives (GLB), drawn without a library. Seen flat on, along no perspective, as the plan is: from
 // right above it is the plan itself that shows. What nobody read the height of stays an outline on the ground.
-const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: 0, asked: 0, turning: false, light: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
+const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: 0, asked: 0, kept: new Map(), turning: false, light: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
 const isTop = () => !S3.plan && !S3.thing && S3.tilt > FLAT - .001 && Math.abs(Math.sin(S3.yaw / 2)) < .001;
 const MADE = ["grass", "gravel", "gravel_dark", "wood", "bark", "leaves", "water", "earth", "crops", "paving", "setts", "stone", "concrete", "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "steps", "asphalt", "paper", "pane", "frame", "brick", "slats", "timber"]; // the shader draws each by its place here, from 1
 const file3 = () => { const q = new URLSearchParams(S3.thing ? { thing: S3.thing } : { ...(S3.plan && { plan: S3.plan }), ...(area() && { zone: around }) }).toString(); return "/api/solid.glb" + (q && "?" + q) }; // the plan drawn here, or another one of the same place
@@ -1544,18 +1544,22 @@ function objects3() { // which object, and what it is
 $("side").addEventListener("click", ev => { const k = ev.target.dataset.object; if (k) alone3(k) });
 async function load3() { // one at a time: a plan that changes all the time is asked for again once this one is shown, never given up
   const plan = S3.plan || "", v = version, what = file3(); if (S3.loading === what) return void (S3.more = true);
-  const n = ++S3.asked; S3.loading = what; S3.more = false; tell3(); let later = 0;
+  const n = ++S3.asked; S3.loading = what; S3.more = false; let later = 0;
+  if (!S3.data && S3.kept.has(what)) show3(S3.kept.get(what), null, what); /* as it was last seen, until it comes: that takes seconds */ tell3();
   try {
     const r = await fetch(own(file3()), { priority: "high", signal: AbortSignal.timeout(60000) }).catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) }); if (n !== S3.asked) return; // before the photos, which it does not wait for
     if (r.status === 400 && plan && !S3.thing) { S3.plan = ""; S3.more = true; return } // that plan was taken away
     if (!r.ok) { later = r.status === 400 ? 0 : 5000; throw Error((await r.json().catch(() => ({ errors: [`${r.status} ${r.statusText}`] }))).errors.join("; ")) }
-    const data = readGlb(await r.arrayBuffer().catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) })); if (n !== S3.asked) return;
-    const id = S3.data?.things[S3.on]; S3.data = data; S3.wrong = null; S3.at = v; S3.file = what; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
-    const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
-    try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (S3.g?.gl.isContextLost()) { S3.g = null; S3.wrong = t("lost3") } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
-    if (S3.g && mode === "solid" && (S3.fresh || S3.thing && led())) fit3(); draw3(); near3();
+    const got = await r.arrayBuffer().catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) }); if (n !== S3.asked) return;
+    show3(got, v, what); S3.kept.delete(what); S3.kept.set(what, got); if (S3.kept.size > 6) S3.kept.delete(S3.kept.keys().next().value);
   } catch (e) { if (n !== S3.asked) return; S3.wrong = e.message; if (e.message === t("away")) later = 5000; if (later) setTimeout(() => n === S3.asked && load3(), later) } // it may come back by itself
   finally { if (n === S3.asked) { S3.loading = null; tell3(); if (mode === "solid") panel(); if (S3.more) load3() } }
+}
+function show3(got, v, what) {
+  const id = S3.data?.things[S3.on]; S3.data = readGlb(got); S3.wrong = null; S3.at = v; S3.file = what; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
+  const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
+  try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (S3.g?.gl.isContextLost()) { S3.g = null; S3.wrong = t("lost3") } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
+  if (S3.g && mode === "solid" && (S3.fresh || S3.thing && led())) fit3(); draw3(); near3();
 }
 function tell3() { // nothing to see yet, or no more: what is waited for, or what went wrong
   const bare = !S3.data || !S3.g; $("wait3").hidden = mode !== "solid" || !bare; $("wait3").innerHTML = S3.wrong && S3.loading == null ? `<p>${esc(S3.wrong)}</p><button id="again3">${t("again3")}</button>` : `<p>${t("load3")}</p>`;
