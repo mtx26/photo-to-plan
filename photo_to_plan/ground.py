@@ -193,7 +193,7 @@ class Ground:
                 p["sides"].append(None if k is None else [round(v, 2) for v in self.xy(k)])
             if p["id"] not in known and (None in p["joins"] or p["joins"][0] == p["joins"][1]):
                 a, b = (names.get(z, "?") for z in p["joins"])
-                self.problems.append({"id": p["id"], "en": f"{p['name']} does not join two named spaces: {a} and {b}", "fr": f"{p['name']} ne relie pas deux espaces nommés : {a} et {b}"})
+                self.problems.append({"id": p["id"], "en": f"{p['name']} does not join two named spaces: {a} and {b}; this only matters to know where people can walk", "fr": f"{p['name']} ne relie pas deux espaces nommés : {a} et {b} ; cela ne compte que pour savoir où on peut marcher"})
 
     def _eye(self, c, reach="camera_reach_m", clearance="camera_clearance_m"):
         """Where a camera looks from. Drawn on the wall that carries it, it would look from inside the wall:
