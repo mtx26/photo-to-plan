@@ -12,7 +12,7 @@ import urllib.request
 from photo_to_plan import net, photos
 from photo_to_plan import site as sitefile
 from photo_to_plan.editor import server
-from photo_to_plan.film import BROWSERS, Browser, CLOSE, LOOK, MOVE, OPEN, Recorder, Recording, few, film, player
+from photo_to_plan.film import BROWSERS, Browser, CLOSE, LOOK, MOVE, OPEN, Recorder, Recording, few, film, player, READY
 
 SITE = sitefile.load("examples/site.json")
 PHOTO = {"id": "p1", "name": "invented", "image": [1, 1], "points": []}
@@ -140,7 +140,7 @@ class FilmTest(unittest.TestCase):
                 try:
                     browser.ask("Emulation.setUserAgentOverride", userAgent="test", acceptLanguage=language)
                     browser.ask("Page.navigate", url=base + "/?step")
-                    while not browser.run("document.readyState === 'complete' && typeof filmTick === 'function'"):
+                    while not browser.run(READY):
                         time.sleep(.05)
                     for _ in range(20):  # a loaded machine may still be opening the page after the first ones
                         browser.run(f"filmTick({OPEN * 500})")
