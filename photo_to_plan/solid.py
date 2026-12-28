@@ -1,0 +1,460 @@
+"""The plan in height: how tall each thing drawn stands, read in the photos already placed, and its shape in 3D.
+
+One way to say it for everything: a thing is its outline on the plan, from the ground, or from an underside when it is carried,
+up to a top that is flat, has one slope or two (`FORMS`). What is kept is what was clicked, in `SITE.photos/solids.json`: the
+heights are worked out again from the photos as they are placed now. The plan itself never changes.
+"""
+import json
+import math
+import os
+
+from . import net, photos
+from . import site as sitefile
+from .walk import core, inside, near, outline
+
+FORMS = ("flat", "lean", "gable", "hip", "round")
+WHAT = ("top", "low", "high", "under", "sides")  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
+STANDS = ("enclosed", "line", "closed", "go_around", "covered", "movable")  # what has a height; the ground is drawn as it lies
+
+
+# --- what is kept
+
+def path(site_path):
+    return os.path.join(photos.folder(site_path), "solids.json")
+
+
+def errors(L):
+    num, point, out = sitefile._num, sitefile._point, []
+    if not isinstance(L, list) or not all(isinstance(o, dict) for o in L):
+        return ["the heights are not a list"]
+    for o in L:
+        w = f"height of {o.get('id')}"
+        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "form", "ridge", "flat", "shape", "reads"}:
+            out.append(f"{w}: needs an id; can hold part, form, ridge, flat, shape and reads")
+            continue
+        if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or o.get("flat", True) is not True:
+            out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat can only be true")
+        if "shape" in o:
+            out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
+        for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
+            if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px"} or not (
+                    num(r.get("metres")) if "metres" in r else isinstance(r.get("photo"), str) and (point(r.get("image")) if r["what"] != "sides" else isinstance(r.get("image"), list) and len(r["image"]) == 2 and all(map(point, r["image"])))
+            ) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
+                out.append(f"{w}: a reading needs what ({', '.join(WHAT)}) and a photo with the pixel clicked, or metres above the ground")
+    return out
+
+
+def load(site_path):
+    try:
+        with open(path(site_path), encoding="utf-8") as f:
+            L = json.load(f)
+    except FileNotFoundError:
+        return []
+    if e := errors(L):
+        raise ValueError("; ".join(e))
+    return L
+
+
+def save(site_path, L):
+    if e := errors(L):
+        raise ValueError("; ".join(e))
+    os.makedirs(photos.folder(site_path), exist_ok=True)
+    sitefile.write(path(site_path), "[\n " + ",\n ".join(json.dumps(o, ensure_ascii=False) for o in L) + "\n]\n" if L else "[]\n")
+
+
+# --- the shape on the plan
+
+def slender(t):
+    """A trunk or a post: its height is read over its middle, whatever the side it is seen from."""
+    P = t["points"]
+    return t["does"] in ("closed", "go_around") and 2 * core(P)[1] < .45 and max(math.dist(a, b) for a in P for b in P) < .8
+
+
+def _axes(P):
+    """The two directions of an outline, that of its longest edge first."""
+    a, b = max(zip(P, P[1:] + P[:1]), key=lambda s: math.dist(*s))
+    l = math.dist(a, b) or 1
+    u = ((b[0] - a[0]) / l, (b[1] - a[1]) / l)
+    return u, (-u[1], u[0])
+
+
+def _along(P, u):
+    T = [p[0] * u[0] + p[1] * u[1] for p in P]
+    return min(T), max(T)
+
+
+def wings(P, close=.6):
+    """An outline as four-cornered parts, each as large as it goes: one for a plain house, two that overlap for an L. Their roofs
+    then meet as real ones do. An outline that is not square is held by the rectangle around it."""
+    if len(P) == 4:
+        return [[list(p) for p in P]]
+    u, v = _axes(P)
+    flat = [(p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]) for p in P]
+
+    def steps(k):
+        out = []
+        for t in sorted(p[k] for p in flat):
+            if not out or t - out[-1][-1] > close:
+                out.append([])
+            out[-1].append(t)
+        return [sum(g) / len(g) for g in out]
+    X, Y = steps(0), steps(1)
+    full = {(i, j) for i in range(len(X) - 1) for j in range(len(Y) - 1) if inside(flat, (X[i] + X[i + 1]) / 2, (Y[j] + Y[j + 1]) / 2)}
+    whole = [(a, b, c, d) for a in range(len(X)) for b in range(a + 1, len(X)) for c in range(len(Y)) for d in range(c + 1, len(Y)) if all((i, j) in full for i in range(a, b) for j in range(c, d))]
+    whole = [r for r in whole if not any(q != r and q[0] <= r[0] and q[1] >= r[1] and q[2] <= r[2] and q[3] >= r[3] for q in whole)]
+    if not whole or len(whole) > 4:
+        whole = [(0, len(X) - 1, 0, len(Y) - 1)]
+    corner = lambda x, y: next((list(p) for p, f in zip(P, flat) if math.dist(f, (x, y)) < close), [round(x * u[k] + y * v[k], 3) for k in (0, 1)])
+    return [[corner(X[a], Y[c]), corner(X[b], Y[c]), corner(X[b], Y[d]), corner(X[a], Y[d])] for a, b, c, d in whole]
+
+
+def _turned(Q, way):
+    """The corners of a wing told so that its ridge goes along the first edge: its long side, or its short one."""
+    long = math.dist(Q[0], Q[1]) + math.dist(Q[2], Q[3]) >= math.dist(Q[1], Q[2]) + math.dist(Q[3], Q[0])
+    return Q if long == (way == "long") else Q[1:] + Q[:1]
+
+
+def _mid(a, b, t=.5):
+    return [a[k] + (b[k] - a[k]) * t for k in (0, 1)]
+
+
+def _ridge(Q, form):
+    """The two ends of the ridge of a wing turned by `_turned`."""
+    a, b = _mid(Q[3], Q[0]), _mid(Q[1], Q[2])
+    if form != "hip":
+        return a, b
+    t = min(.5, (math.dist(Q[1], Q[2]) / 2) / (math.dist(a, b) or 1))
+    return _mid(a, b, t), _mid(b, a, t)
+
+
+# --- a height read in a photo
+
+def _hit(eye, uv, S):
+    """Where the sight of a pixel passes over the nearest of these segments, seen from above, and how squarely it meets it (0 to 1).
+    When it passes beside them all, the closest point of them: a corner clicked a little outside."""
+    dx, dy, _ = eye._sight(*uv)
+    n = math.hypot(dx, dy) or 1e-9
+    dx, dy, best = dx / n, dy / n, None
+    for a, b in S:
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        l, det = math.hypot(ex, ey) or 1e-9, dx * ey - dy * ex
+        if abs(det) > 1e-9:
+            t, s = ((a[0] - eye.x) * ey - (a[1] - eye.y) * ex) / det, ((a[0] - eye.x) * dy - (a[1] - eye.y) * dx) / det
+            if t > 0 and 0 <= s <= 1 and (best is None or t < best[0]):
+                best = t, [eye.x + t * dx, eye.y + t * dy], abs(det) / l
+    if best:
+        return best[1], best[2], 0
+    side = lambda p: abs((p[0] - eye.x) * dy - (p[1] - eye.y) * dx) if (p[0] - eye.x) * dx + (p[1] - eye.y) * dy > 0 else math.inf
+    p = min((p for s in S for p in s), key=lambda p: (round(side(p), 2), math.dist(p, (eye.x, eye.y))))
+    return list(p), 1, side(p)
+
+
+class Scene:
+    """The things of a plan with their heights, worked out from what was clicked."""
+
+    def __init__(self, site, P, marks, kept, ties=(), survey=None):
+        self.site, self.set = site, {**sitefile.SETTINGS, **site.get("settings", {})}
+        self.photos, self.marks, self.ties = {c["id"]: c for c in P if photos.laid(c)}, marks, ties
+        self.eyes = {k: photos.eye(c) for k, c in self.photos.items()}
+        self.ground = (lambda x, y: net.height_at(survey, x, y)) if survey else photos.relief(marks)
+        self.kept = kept
+        self.things = [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]
+
+    # what a reading is worth
+
+    def _place_m(self, q):
+        """How far off the plan may be there: the margin of the mark it stands on, else what a plan is good to."""
+        return min((m["margin_m"] for m in self.marks if "x" in m and "margin_m" in m and math.dist((m["x"], m["y"]), q) < .3), default=self.set["plan_error_m"])
+
+    def _read(self, r, S, soft=False):
+        """One reading: its place, its height and its margin. S: the segments of the plan it may be on. soft: leaves,
+        whose edge is a matter of taste."""
+        if "metres" in r:
+            return {**r, "z": None, "above": r["metres"], "margin_m": r.get("sure_m", self.set["mark_height_margin_m"])}
+        if r["photo"] not in self.eyes:
+            return {**r, "lost": "this photo has no place any more"}
+        eye, c = self.eyes[r["photo"]], self.photos[r["photo"]]
+        q, square, beside = (r["at"], 1, 0) if "at" in r else _hit(eye, r["image"], S)
+        far, d = max(.1, math.dist(q, (eye.x, eye.y))), eye._sight(*r["image"])
+        rise = d[2] / (math.hypot(d[0], d[1]) or 1e-9)
+        z, px = net._rise(eye, r["image"], q), 2 * r.get("px", net._worth(c, self.set))
+        margin = math.hypot(px * far * (1 + rise * rise) / eye.focal, rise * self._place_m(q) / max(.2, square), self.set["mark_height_margin_m"], self.set["leaves_m"] if soft else 0)
+        return {**r, "place": [round(v, 3) for v in q], "beside_m": round(beside, 2), "z": z, "above": z - self.ground(*q), "margin_m": margin}
+
+    def _together(self, R, key):
+        """Several readings of one height: their mean, each for what it is worth, and how far off it may be. The worst says so."""
+        W = [1 / r["margin_m"] ** 2 for r in R]
+        z = sum(w * r[key] for w, r in zip(W, R)) / sum(W)
+        off = max(abs(r[key] - z) for r in R)
+        return z, max(1 / math.sqrt(sum(W)), off, min([self.set["mark_height_margin_m"], *(r["margin_m"] for r in R)])), max(R, key=lambda r: abs(r[key] - z)) if len(R) > 1 else None
+
+    def _of_marks(self, e, P):
+        """What the marks of a thing already tell of its top: a known height, or their top clicked in photos."""
+        out, ids = [], {m["id"]: m for m in self.marks if "x" in m and not m.get("raised")}
+        on = [m for m in ids.values() if min(math.dist((m["x"], m["y"]), p) for p in P) < .12 or e["shape"]["form"] == "ellipse" and math.dist((m["x"], m["y"]), (e["shape"]["x"], e["shape"]["y"])) < .12]
+        for m in on:
+            tall = next((t for t in self.ties if t["kind"] == "tall" and "metres" in t and m["id"] in t["marks"]), None)
+            if tall:
+                return [{"what": "top", "metres": tall["metres"], "sure_m": tall.get("sure_m", self.set["tie_error_m"]), "from": f"known height of {m['name']}"}]
+            out += [{"what": "top", "photo": c["id"], "image": p["image"], "at": [m["x"], m["y"]], "from": f"top of {m['name']}"} for c in self.photos.values() if c.get("view") != "above" for p in c.get("marks", []) if p["mark"] == m["id"] and p.get("at") == "top"]
+        return out
+
+    # one thing
+
+    def _thing(self, e):
+        own = [o for o in self.kept if o["id"] == e["id"]]
+        parts = [t for o in own if o.get("part") for t in self._part(e, o)]
+        plain = next((o for o in own if not o.get("part")), {"id": e["id"]})
+        if not plain.get("reads") and (crown := next((t for t in parts if t["form"] == "round" and t["under_m"] is not None), None)):  # a trunk goes up to its crown
+            plain = {**plain, "reads": [{"what": "top", "metres": max(.1, crown["under_m"] - crown["ground_m"]), "sure_m": crown["margins_m"]["under"]}]}
+        return [*self._part(e, plain), *parts]
+
+    def _part(self, e, o):
+        P = [list(p) for p in outline(o.get("shape") or e["shape"])]
+        line, form = e["does"] == "line" and not o.get("part"), o.get("form", "flat")
+        thin = not line and slender({"does": e["does"], "points": P})
+        mid = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+        base = {"id": e["id"], "name": e["name"], "part": o.get("part", ""), "does": e["does"], "look": e["look"], "points": P, "form": form if o.get("reads") or o.get("form") else None}
+        G = [self.ground(*p) for p in P]
+        ground = sum(G) / len(G)
+        base["ground_m"] = ground
+        if o.get("flat"):
+            return [{**base, "form": "flat", "low_m": ground, "high_m": ground, "under_m": None, "follows": True, "ridge": None, "margins_m": {"low": .05, "high": .05}, "state": "done", "why": "said to lie flat on the ground", "reads": []}]
+        reads = o.get("reads") or ([] if o.get("part") else self._of_marks(e, P))
+        S = [(mid, mid)] if thin or form == "round" else list(zip(P, P[1:] + ([] if line else P[:1])))
+        if form == "round":
+            P = self._round(o, mid, P)
+            base["points"] = P
+        soft = form == "round"
+        low = [self._read(r, S, soft) for r in reads if r["what"] in ("top", "low")]
+        under = [self._read(r, S, soft) for r in reads if r["what"] == "under"]
+        high = [r for r in reads if r["what"] == "high"]
+        lost = [r for r in low + under if "lost" in r]
+        low, under = ([r for r in L if "lost" not in r] for L in (low, under))
+        if not low and not (form in ("gable", "hip", "round") and high):
+            return [{**base, "low_m": None, "high_m": None, "under_m": None, "ridge": None, "margins_m": {}, "state": "missing", "why": "a photo it was read in has no place any more" if lost else "its height was read in no photo", "reads": lost}]
+        # a fence follows the ground, a wall may be level: what the readings agree on best, when they are apart enough to tell
+        follows = line or e["look"] == "leaves" and form == "flat"
+        seen = [r for r in low if r["z"] is not None]
+        if len(seen) > 1 and form == "flat" and max(math.dist(a["place"], b["place"]) for a in seen for b in seen) > 2:
+            spread = lambda k: max(r[k] for r in seen) - min(r[k] for r in seen)
+            if abs(spread("z") - spread("above")) > .1:
+                follows = spread("above") < spread("z")
+        for r in low + under:
+            if r["z"] is None:
+                r["z"] = ground + r["above"]
+        out = {**base, "follows": follows, "ridge": None, "reads": low + under, "under_m": None, "margins_m": {}, "form": form}
+        worst = None
+        if low:
+            v, m, worst = self._together(low, "above" if follows else "z")
+            out.update(low_m=ground + v if follows else v)
+            out["margins_m"]["low"] = m
+        if under:
+            out["under_m"], out["margins_m"]["under"], w = self._together(under, "z")
+            worst = worst or w
+        if form in ("flat", "round"):
+            if form == "round" and high and not low:
+                low = [self._read(r, S, soft) for r in high]
+                out["low_m"], out["margins_m"]["low"], worst = self._together(low, "z")
+                out["reads"] += low
+            out.update(high_m=out["low_m"])
+            out["margins_m"]["high"] = out["margins_m"]["low"]
+            L = [out]
+        elif form == "lean":
+            L = [self._lean(out, P, low, high)]
+        else:
+            L = self._pitched(out, P, low, high, o.get("ridge"))
+        return [self._judged(t, worst) for t in L]
+
+    def _round(self, o, mid, P):
+        """The outline of a crown: as wide as its two sides show it, round its trunk."""
+        wide = [math.dist(*r["image"]) * math.dist(mid, (eye.x, eye.y)) / eye.focal for r in o.get("reads", []) if r["what"] == "sides" and (eye := self.eyes.get(r["photo"]))]
+        if not wide:
+            return P
+        d = round(sum(wide) / len(wide), 2)
+        return outline({"form": "ellipse", "x": mid[0], "y": mid[1], "length_m": d, "width_m": d, "angle_deg": 0})
+
+    def _lean(self, out, P, low, high):
+        """One slope: which way it goes up is told by where its low and its high edge were clicked."""
+        S, (u, v) = list(zip(P, P[1:] + P[:1])), _axes(P)
+        H = [r for r in (self._read(r, S) for r in high) if "lost" not in r]
+        out["reads"] = out["reads"] + H
+        if not H:
+            return {**out, "high_m": None, "lacks": "high"}
+
+        def cost(d):
+            a, b = _along(P, d)
+            at = lambda r: r["place"][0] * d[0] + r["place"][1] * d[1]
+            return sum(at(r) - a for r in low if "place" in r) / max(1, len(low)) + sum(b - at(r) for r in H if "place" in r) / len(H)
+        ways = sorted(((cost(d), d) for d in (u, v, (-u[0], -u[1]), (-v[0], -v[1]))), key=lambda t: t[0])
+        out["high_m"], out["margins_m"]["high"], _ = self._together(H, "z") if H[0]["z"] is not None else (out["ground_m"] + H[0]["above"], H[0]["margin_m"], None)
+        d = ways[0][1]
+        if ways[1][0] - ways[0][0] < .15 * (_along(P, d)[1] - _along(P, d)[0]):
+            out["unsure"] = "which way it slopes is not told: click its low and its high edge again, near the middle of each"
+        return {**out, "up": [round(k, 4) for k in d]}
+
+    def _pitched(self, out, P, low, high, way):
+        """Two slopes, or four: a ridge on each wing. A height clicked on a ridge goes to the wing whose ridge it is on; a wing that has
+        none has the slope of the others."""
+        L = []
+        for Q in wings(P):
+            T = _turned(Q, way or "long")
+            L.append({**out, "margins_m": dict(out["margins_m"]), "reads": list(out["reads"]), "points": T, "ridge": _ridge(T, out["form"]), "H": []})
+        if not way and high and len(L) == 1:  # both ways are tried on what was clicked: eaves along the ridge, tops on it
+            tried = []
+            for w in ("long", "short"):
+                T = _turned(L[0]["points"], w)
+                R = _ridge(T, out["form"])
+                eaves = ((T[0], T[1]), (T[2], T[3]))
+                off = [r["beside_m"] for r in (self._top(r, R) for r in high) if "beside_m" in r] + [min(near(list(e), *r["place"]) for e in eaves) for r in low if "place" in r]
+                Z = [r["z"] for r in (self._top(r, R) for r in high) if r.get("z") is not None]
+                tried.append((sum(off) / max(1, len(off)) + (max(Z) - min(Z) if len(Z) > 1 else 0) + (.1 if w == "short" else 0), w, T, R))
+            tried.sort(key=lambda t: t[0])
+            L[0].update(points=tried[0][2], ridge=tried[0][3])
+            if tried[1][0] - tried[0][0] < .3:
+                L[0]["unsure"] = f"the ridge is taken along the {tried[0][1]} side: the clicks do not tell; say ridge long or short"
+        for r in high:
+            R = [(self._top(r, t["ridge"]), t) for t in L]
+            R = [q for q in R if "lost" not in q[0]]
+            if R:
+                q, t = min(R, key=lambda q: q[0].get("beside_m", 0))
+                t["H"].append(q)
+        slope = lambda t: (t["high_m"] - t["low_m"]) / (math.dist(t["points"][1], t["points"][2]) / 2 or 1)
+        for n, t in enumerate(L):
+            H = t.pop("H")
+            t["reads"] = t["reads"] + H
+            t["high_m"] = None
+            if len(L) > 1:
+                t["part"] = f"wing {n + 1}"
+            for r in H:
+                if r["z"] is None:
+                    r["z"] = t["ground_m"] + r["above"]
+            if H:
+                t["high_m"], t["margins_m"]["high"], _ = self._together(H, "z")
+        have = [t for t in L if t["high_m"] is not None and t.get("low_m") is not None]
+        for t in L:
+            t.setdefault("low_m", None)
+            if t["high_m"] is None:
+                t["lacks"] = "high"
+                if have and t["low_m"] is not None:
+                    s = have[0]
+                    t["high_m"] = t["low_m"] + slope(s) * math.dist(t["points"][1], t["points"][2]) / 2
+                    t["margins_m"]["high"] = 2 * s["margins_m"]["high"]
+                    t["unsure"] = f"its ridge was clicked in no photo: taken with the slope of {s['part']}"
+            if t["low_m"] is None:
+                t["lacks"] = "low"
+        return L
+
+    def _top(self, r, ridge):
+        """A click on a ridge: where the sight crosses it, or its closest end when the photo looks along it, as at a gable. The roof goes
+        a little beyond the wall, by nobody knows how much: this is counted in the margin."""
+        if "metres" in r or "at" in r or r["photo"] not in self.eyes:
+            return self._read(r, [ridge])
+        eye, (a, b), out = self.eyes[r["photo"]], ridge, self.set["roof_over_m"]
+        k = out / (math.dist(a, b) or 1)
+        q, square, beside = _hit(eye, r["image"], [(_mid(a, b, -k), _mid(a, b, 1 + k))])
+        if square > .35 and not beside:
+            return self._read(r, [(_mid(a, b, -k), _mid(a, b, 1 + k))])
+        dx, dy, dz = eye._sight(*r["image"])
+        n = math.hypot(dx, dy) or 1e-9
+        beside, _, end = min((round(abs((p[0] - eye.x) * dy - (p[1] - eye.y) * dx) / n, 1), math.dist(p, (eye.x, eye.y)), p) for p in ridge)
+        got = self._read({**r, "at": end}, [])
+        return {**got, "beside_m": beside, "margin_m": math.hypot(got["margin_m"], dz / n * out / 2)}
+
+    def _judged(self, t, worst):
+        """Whether its heights can be relied on, and why not."""
+        s, M = self.set["leaves_m"] * 1.5 if t["form"] == "round" else self.set["height_sure_m"], t["margins_m"]
+        need = [k for k in ("low", "high") if t.get(k + "_m") is None] + (["under"] if t["does"] == "covered" and t["under_m"] is None or t["form"] == "round" and t["under_m"] is None else [])
+        seen = {}
+        for r in t["reads"]:
+            if "metres" not in r:
+                seen.setdefault({"top": "low"}.get(r["what"], r["what"]), set()).add(r["photo"])
+        single = [k for k, L in seen.items() if len(L) < 2]
+        wide = max(M.values(), default=0)
+        why = f"{' and '.join(need)} not read yet" if need else t.get("unsure") or (
+            f"its readings disagree: {worst['what']} in {self.photos[worst['photo']]['name']} is the farthest from the others" if worst and "photo" in worst and wide > s and len(t["reads"]) > 1 else f"good to {wide:.2f} m only: a closer photo is needed" if wide > s else
+            f"{' and '.join(single)} read in one photo only: nothing checks it" if single else None)
+        return {**t, "state": "missing" if t.get("low_m") is None or t.get("high_m") is None else "doubtful" if why else "done", **({"why": why} if why else {})}
+
+    # its faces, for the drawing
+
+    def faces(self, t):
+        """The faces of a thing, each a flat ring of [x, y, z], with what it is: wall, top, post. None of them when its height is not known."""
+        if t["low_m"] is None or t["high_m"] is None:
+            return []
+        P, low, high, under, g = t["points"], t["low_m"], t["high_m"], t["under_m"], self.ground
+        if t["form"] == "round":
+            return self._ball(t, under if under is not None else t["ground_m"])
+        if t["does"] == "line" and not t["part"]:
+            return self._long(t)
+        if t["form"] in ("gable", "hip") and len(P) == 4:
+            (a, b), up = t["ridge"], lambda p: [*p, low]
+            A, B, C, D, a, b = *map(up, P), [*a, high], [*b, high]
+            tops = [[A, B, b, a], [C, D, a, b]] + ([[B, C, b], [D, A, a]] if t["form"] == "hip" else [])
+            ends = {} if t["form"] == "hip" else {1: b, 3: a}  # the triangle of a gable is one with the wall under it
+            z = lambda p: low
+        else:
+            if t["form"] == "lean" and "up" in t:
+                d, (m, n) = t["up"], _along(P, t["up"])
+                z = lambda p: low + (high - low) * (p[0] * d[0] + p[1] * d[1] - m) / ((n - m) or 1)
+            elif t.get("follows"):
+                z = lambda p: g(*p) + low - t["ground_m"]
+            else:
+                z = lambda p: low
+            tops, ends = [[[*p, z(p)] for p in P]], {}
+        out, side = [("top", f) for f in tops], "curve" if len(P) == 24 else "wall"  # the side of a round thing has no edges
+        if t["does"] == "covered":  # a roof on posts
+            thick = (low - under) if under is not None else self.set["roof_thick_m"]
+            thick = max(.02, thick)
+            out += [("wall", [[*p, z(p) - thick], [*q, z(q) - thick], [*q, z(q)], *([ends[i]] if i in ends else []), [*p, z(p)]]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
+            h = self.set["post_width_m"] / 2
+            for x, y in P[::6] if len(P) == 24 else P:
+                C = [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]]
+                out += [("post", [[*p, g(x, y)], [*q, g(x, y)], [*q, z((x, y)) - thick], [*p, z((x, y)) - thick]]) for p, q in zip(C, C[1:] + C[:1])]
+            return out
+        foot = lambda p: g(*p) if under is None else under
+        return out + [(side, [[*p, foot(p)], [*q, foot(q)], [*q, z(q)], *([ends[i]] if i in ends else []), [*p, z(p)]]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
+
+    def _long(self, t):
+        """A fence or a wall: as thick as it is drawn, following the ground when its height does."""
+        e = next(e for e in self.site["elements"] if e["id"] == t["id"])
+        h, g, out = e.get("thickness_m", self.set["line_thickness_m"]) / 2, self.ground, []
+        for a, b in zip(t["points"], t["points"][1:]):
+            l = math.dist(a, b)
+            if not l:
+                continue
+            nx, ny, n = -(b[1] - a[1]) / l * h, (b[0] - a[0]) / l * h, max(1, math.ceil(l / 2))
+            C = [_mid(a, b, k / n) for k in range(n + 1)]
+            z = lambda p: g(*p) + t["low_m"] - t["ground_m"] if t["follows"] else t["low_m"]
+            foot = lambda p, side: min(g(*p), g(p[0] + side * .5 * nx / h, p[1] + side * .5 * ny / h))  # one side of a wall that holds the ground is lower
+            for p, q in zip(C, C[1:]):
+                (x, y), (v, w) = p, q
+                A, B, D, F = [x + nx, y + ny], [v + nx, w + ny], [v - nx, w - ny], [x - nx, y - ny]
+                out += [("top", [[*A, z(p)], [*B, z(q)], [*D, z(q)], [*F, z(p)]]), ("wall", [[*A, foot(p, 1)], [*B, foot(q, 1)], [*B, z(q)], [*A, z(p)]]), ("wall", [[*F, foot(p, -1)], [*D, foot(q, -1)], [*D, z(q)], [*F, z(p)]])]
+            for p in (C[0], C[-1]):
+                out.append(("wall", [[p[0] + nx, p[1] + ny, g(*p)], [p[0] - nx, p[1] - ny, g(*p)], [p[0] - nx, p[1] - ny, z(p)], [p[0] + nx, p[1] + ny, z(p)]]))
+        return out
+
+    def _ball(self, t, under, n=12, rings=6):
+        """A crown: round from above, and from its underside to its top."""
+        P = t["points"]
+        x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
+        r, mid, half = sum(math.dist(p, (x, y)) for p in P) / len(P), (t["low_m"] + under) / 2, (t["low_m"] - under) / 2
+        at = lambda i, j: [x + r * math.sin(math.pi * i / rings) * math.cos(2 * math.pi * j / n), y + r * math.sin(math.pi * i / rings) * math.sin(2 * math.pi * j / n), mid + half * math.cos(math.pi * i / rings)]
+        return [("top", [at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)] if 0 < i < rings - 1 else [at(i, j), at(i + 1, j + 1), at(i + 1, j)] if not i else [at(i, j), at(i, j + 1), at(i + 1, j)]) for i in range(rings) for j in range(n)]
+
+    def _upper(self, t):
+        """The high edge of a roof with one slope."""
+        if "up" in t:
+            return max(zip(t["points"], t["points"][1:] + t["points"][:1]), key=lambda s: sum(p[k] * t["up"][k] for p in s for k in (0, 1)))
+
+    def told(self):
+        """The things as figures, for another program: heights from the zero of the plan."""
+        r = lambda v: None if v is None else round(v, 3)
+        return [{**{k: t[k] for k in ("id", "name", "part", "does", "look", "form", "state")}, "points": [[r(v) for v in p] for p in t["points"]], "ground_m": r(t["ground_m"]), **{k: r(t[k]) for k in ("low_m", "high_m", "under_m")},
+                 "ridge": (edge := t["ridge"] or self._upper(t)) and [[r(v) for v in p] for p in edge], "margins_m": {k: r(v) for k, v in t["margins_m"].items()}} for t in self.things]
+
+
+def scene(site_path, site=None):
+    kept = net.load(site_path)
+    return Scene(site or sitefile.load(site_path), photos.load(site_path), kept["marks"], load(site_path), kept["ties"], net.heights(site_path))

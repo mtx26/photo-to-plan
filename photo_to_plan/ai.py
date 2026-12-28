@@ -35,7 +35,7 @@ PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255,
 PILLOW = "pictures need Pillow: ask the person to run pip install pillow, then to start the editor again"
 SHEET = 36  # images shown at once
 STEPS = 100  # changes that can be taken back, the latest
-READS = ("status", "look", "above", "compare", "measure", "next", "export")  # these change nothing
+READS = ("status", "look", "above", "compare", "measure", "next", "export", "heights")  # these change nothing
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -1278,3 +1278,9 @@ def _erase(h, b):
         for end in ("", ".asis"):
             Path(photos.folder(h.path_of_site), o["id"] + end).unlink(missing_ok=True)
         return [{"erased": o["name"], "from": "the photos", **lost}]
+
+
+from . import solid_ai  # noqa: E402  last: it is made of what is above
+
+TOOLS.update(solid_ai.TOOLS)
+_heights, _raise = solid_ai._heights, solid_ai._raise
