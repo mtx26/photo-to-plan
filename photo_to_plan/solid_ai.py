@@ -9,7 +9,7 @@ from .ground import Ground
 
 SHOWN = 6  # things shown at once
 # How tall a thing of each kind may be, only to choose and frame the photo its height is looked for in. Never kept as a height.
-LOOKED = {"enclosed": 4.5, "covered": 3, "closed": 2.2, "line": 1.6, "go_around": 1.1, "movable": 1.6}
+LOOKED = {"covered": 3, "closed": 2.2, "line": 1.6, "go_around": 1.1, "movable": 1.6}
 SLENDER = 5  # a trunk, with its leaves, or a tall post
 ORDER = ("enclosed", "covered", "line", "closed", "go_around", "movable")
 
@@ -19,7 +19,7 @@ TOOLS = {
     "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. The answer gives each height above the ground with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
                    things=_list("", ["thing"], thing=text, part=_with(text, "Only for something carried by the thing drawn: crown, the leaves of a tree drawn by its trunk (form round)"),
                                 form={"type": "string", "enum": list(solid.FORMS), "description": "Of its top. flat (default): wall, fence, hedge, box, flat roof. lean: one slope. gable: two slopes, a triangle of wall at each end. hip: four slopes. round: a crown. A house that is not a rectangle is split into wings by itself"},
-                                clicks=_list("", ["what", "image"], what={"type": "string", "enum": list(solid.WHAT), "description": "top: the top edge of something flat, on the side turned to the photo. low: where the wall meets a sloping roof on its low side (the eaves), at a corner or along it. high: the ridge, best at the top of the triangle of a gable; for lean, the high edge. under: the underside of what is carried (roof on posts, leaves). sides: of a crown, its left and right edges"},
+                                clicks=_list("", ["what", "image"], what={"type": "string", "enum": list(solid.WHAT), "description": "top: the top edge of something flat, on the side turned to the photo. low: where the wall meets a sloping roof on its low side (the eaves), at a corner or along it. high: the ridge, anywhere along the line where the roof meets the sky; for lean, the high edge. Beware of the shadow of a roof on the wall under it: it draws a false edge. under: the underside of what is carried (roof on posts, leaves). sides: of a crown, its left and right edges. foot: where it meets the ground, when the orange outline is not there (a wall that holds the ground: its lower side)"},
                                              view=_with({"type": "integer"}, "Number of the picture clicked in: image is then in pixels of that picture"), photo=_with(text, "Without view: image is in pixels of the full photo"), image={"type": "array", "items": {}, "description": "[x, y]; for sides, [[x, y], [x, y]]"},
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
@@ -41,8 +41,27 @@ class _Best:
 
     def tall(self, t):
         if t["high_m"] is not None or t["low_m"] is not None:
-            return max(v for v in (t["high_m"], t["low_m"]) if v is not None) - t["ground_m"]
+            return max(.3, max(v for v in (t["high_m"], t["low_m"]) if v is not None) - t["ground_m"])
+        if t["does"] == "enclosed":  # a shed or a house: by its width, with its roof
+            return min(8, 2 + .7 * 2 * solid.core(t["points"])[1])
         return SLENDER if solid.slender(t) else LOOKED[t["does"]]
+
+    def leafy(self, k, x, y, z):
+        """Whether the crown of a tree is in the way: read, or else guessed over each wooden trunk. Leaves let some of it through."""
+        eye, trees = self.S.eyes[k], {t["id"]: t for t in self.S.things if solid.slender(t) and t["look"] in ("wood", "logs") or t["form"] == "round"}
+        for t in trees.values():
+            P, crown, g = t["points"], t["form"] == "round" and t["high_m"] is not None, t["ground_m"]
+            low, high = (t["under_m"] or g + 2, t["high_m"]) if crown else (g + 1.8, g + SLENDER)
+            m = [sum(p[i] for p in P) / len(P) for i in (0, 1)]
+            if math.dist(m, (x, y)) < .5:
+                continue
+            size = [math.dist(P[0], m) if crown else 1.4] * 2 + [max(.3, (high - low) / 2)]
+            a, d = ([(v - c) / r for v, c, r in zip(p, (*m, (low + high) / 2), size)] for p in ((eye.x, eye.y, eye.height), (x, y, z)))
+            d = [v - w for v, w in zip(d, a)]
+            n = max(0, min(1, -sum(v * w for v, w in zip(a, d)) / (sum(v * v for v in d) or 1)))
+            if sum((v + n * w) ** 2 for v, w in zip(a, d)) < 1:
+                return True
+        return False
 
     def places(self, t):
         P = t["points"]
@@ -61,8 +80,8 @@ class _Best:
             if up < tall / 3 or self.g.hides(c, x, y, g + up * .9):
                 continue
             rise = (g + tall - eye.height) / far
-            worth = math.hypot(3 * far * (1 + rise * rise) / eye.focal, rise * .1) + (0 if shows(eye.project(x, y, g)) else .05)
-            out.append((worth * (tall / up) ** 2, (x, y)))
+            worth = math.hypot(3 * far * (1 + rise * rise) / eye.focal, rise * .1, S.loose[k]) + (0 if shows(eye.project(x, y, g)) else .05)
+            out.append((worth * (tall / up) ** 2 * (3 if self.leafy(k, x, y, g + up * .9) else 1), (x, y)))
         out.sort()
         return (out[0][0] / (len(out) / len(places)), out[0][1]) if out else None
 
@@ -80,11 +99,11 @@ class _Best:
         return [(k, at) for (_, at), k in out]
 
 
-def _frame(S, t, k, at, tall):
+def _frame(S, things, k, at, tall):
     """The part of a photo that shows a thing whole when it can, from its foot to above its top: [left, top, wide, high], three
     quarters as high as wide at least."""
     eye, c = S.eyes[k], S.photos[k]
-    near = [p for p in t["points"] if math.dist(p, at) < max(4, 2.5 * tall)] + [at]
+    near = [p for t in things for p in t["points"] if math.dist(p, at) < max(4, 2.5 * tall)] + [at]
     uv = [q for p in near for z in (0, tall * 1.25) if (q := eye.project(*p, S.ground(*p) + z))]
     W, H = c["image"]
     x0, x1, y0, y1 = (f(max(0, min(m, q[i])) for q in uv) for i, f, m in ((0, min, W), (0, max, W), (1, min, H), (1, max, H)))
@@ -103,7 +122,7 @@ def _wires(d, S, eye, L, on, colour, wide=2):
                 if key in done or len(key) < 2 or kind == "curve" and a[:2] == b[:2]:
                     continue
                 done.add(key)
-                n = max(1, math.ceil(math.dist(a, b)))
+                n = min(200, max(1, math.ceil(math.dist(a, b))))
                 uv = [eye.project(*(a[i] + (b[i] - a[i]) * j / n for i in range(3))) for j in range(n + 1)]
                 for p, q in zip(uv, uv[1:]):
                     if p and q:
@@ -114,13 +133,13 @@ def _tiles(h, S, L):
     """One picture of a thing in several photos, side by side: [(things, photo, place)]. A click in it is brought back by `_clicked`."""
     size, number, done = WIDE // 2, None, []
     for i, (things, k, at, tall) in enumerate(L):
-        c, eye, (x, y, w, high) = S.photos[k], S.eyes[k], _frame(S, things[0], k, at, tall)
+        c, eye, (x, y, w, high) = S.photos[k], S.eyes[k], _frame(S, things, k, at, tall)
         part, z = _part(_open(h, c), (x, y, w, high), size - 4)
         d, on = ImageDraw.Draw(part), lambda p: ((p[0] - x) * z, (p[1] - y) * z)
         for t in things:
             ring = t["points"] if t["does"] == "line" else [*t["points"], t["points"][0]]
             for a, b in zip(ring, ring[1:]):
-                n2 = max(1, math.ceil(math.dist(a, b)))
+                n2 = min(200, max(1, math.ceil(math.dist(a, b))))
                 uv = [eye.project(*(p := solid._mid(a, b, j / n2)), S.ground(*p)) for j in range(n2 + 1)]
                 for p, q in zip(uv, uv[1:]):
                     if p and q:
@@ -186,7 +205,7 @@ def _said(S, t):
     """What is known of a thing, in a few words."""
     up = lambda k: f"{t[k + '_m'] - t['ground_m']:.2f} m +-{t['margins_m'].get(k, 0):.2f}"
     parts = [f"{k} {up(k)}" for k in ("low", "high", "under") if t.get(k + "_m") is not None and not (k == "high" and t["form"] in ("flat", "round"))]
-    reads = [f"{r['what']} in {S.photos[r['photo']]['name'] if r['photo'] in S.photos else '?'}: {r['z'] - t['ground_m']:.2f}" for r in t["reads"] if "photo" in r and r.get("z") is not None]
+    reads = [f"{r['what']} in {S.photos[r['photo']]['name'] if r['photo'] in S.photos else '?'}: {r['above'] if t.get('follows') else r['z'] - t['ground_m']:.2f}" for r in t["reads"] if "photo" in r and r.get("z") is not None]
     return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
 
 
@@ -194,8 +213,8 @@ TREE = "a tree: part crown, form round, with top, under and sides (its trunk the
 ASK = {"enclosed": "flat roof: top. Sloping roof: its form, then low and high", "covered": "form, then top (or low and high) and under", "line": "top", "closed": "top", "go_around": "top, or flat if it lies on the ground", "movable": "top"}
 
 
-def _scene(h):
-    return solid.scene(h.path_of_site, _site(h))
+def _scene(h, solids=None):
+    return solid.scene(h.path_of_site, _site(h), solids)
 
 
 def _size(t):
@@ -224,13 +243,17 @@ def _heights(h, b):
         out = {}
     else:
         L = _todo(S)
-    shown, pictures, blind = [], [], []
+    shown, pictures, blind, enough = [], [], [], []
     for t in L:
         if len(shown) == SHOWN:
             break
         if any(o["id"] == t["id"] for o in shown):  # the wings of one house are read together
             continue
         same = [o for o in S.things if o["id"] == t["id"]]
+        used = {r["photo"] for o in same for r in o["reads"] if "photo" in r}
+        if not b.get("things") and t["state"] == "doubtful" and not best.photos(t, 1, used):
+            enough.append(t["name"])
+            continue
         where = [(_find([c for c in S.photos.values()], n, "placed photo")["id"], None) for n in b.get("photos", [])] or best.photos(t, 4 if t["does"] in ("enclosed", "covered") else 2)
         where = [(k, at or (best.seen(t, k) or (0, t["points"][0]))[1]) for k, at in where]
         if not where:
@@ -241,9 +264,11 @@ def _heights(h, b):
         pictures.append(picture)
     if shown:
         out["shown"] = [{k: v for k, v in o.items() if k != "id"} for o in shown]
+    if enough:
+        out["no_other_photo_shows"] = _some(list(dict.fromkeys(enough)), 15)
     if blind:
         out["in_no_photo"] = blind
-    out["then"] = "raise, with clicks in these pictures" if shown else "all that the photos show is done: export with format glb gives the 3D" if not blind else "these need another photo; the rest is done"
+    out["then"] = "raise, with clicks in these pictures" + ("" if count("missing") else ". Nothing is without a height any more: go on only where a photo shown tells more than those already clicked") if shown else "all that these photos tell is done; what is still doubtful is drawn as doubtful"
     return [{k: v for k, v in out.items() if v != []}, *pictures]
 
 
@@ -265,13 +290,18 @@ def _raise(h, b):
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
             if not reads and not q.get("flat") and not (old and {"ridge", "form"} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
-            form = q.get("form") or (old or {}).get("form") or ("round" if part == "crown" else "flat")
-            need = {"flat": {"top", "low"}, "round": {"top", "under", "sides"}}.get(form, {"low", "high"})
-            if reads and not need & {r["what"] for r in reads} and form != "flat":
+            had, sloping = (old or {}).get("form"), bool({"low", "high"} & {r["what"] for r in reads})
+            form = q.get("form") or (had if had and (not reads or sloping == (had not in ("flat", "round"))) else "round" if part == "crown" else "flat")
+            if sloping and form == "flat":
+                raise ValueError(f"{who}: low and high are of a sloping top: give its form too; nothing was kept")
+            need = {"flat": {"top"}, "round": {"top", "high", "under", "sides"}}.get(form, {"low", "high"})
+            if {r["what"] for r in reads} - {"foot"} and not need & {r["what"] for r in reads} and form != "flat":
                 raise ValueError(f"{who}: {form} is told by {' and '.join(sorted(need))}; nothing was kept")
             kept.append({"id": e["id"], **({"part": part} if part else {}), **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or (old or {}).get("ridge")) else {}), "reads": reads or (old or {}).get("reads", [])})})
+        if e := solid.errors(kept):
+            raise ValueError("; ".join(e))
+        S = _scene(h, kept)  # first: what cannot be worked out is not kept
         solid.save(h.path_of_site, kept)
-    S = _scene(h)
     best, pictures, out = _Best(s, S), [], []
     for i in dict.fromkeys(k for k, _ in told):
         same = [t for t in S.things if t["id"] == i]
