@@ -17,6 +17,7 @@ from .walk import core, inside, near, outline
 
 FORMS = ("flat", "lean", "gable", "hip", "round")
 WHAT = ("top", "low", "high", "under", "sides", "foot")  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
+AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
 STANDS = ("enclosed", "line", "closed", "go_around", "covered", "movable")  # what has a height; the ground is drawn as it lies
 
@@ -212,7 +213,12 @@ class Scene:
             # a foot is on the side it is seen from
             known += [[r["place"][0] + (eye.x - r["place"][0]) * .15 / d, r["place"][1] + (eye.y - r["place"][1]) * .15 / d, r["z"]] for r, eye in feet if r.get("z") is not None for d in [math.dist(r["place"], (eye.x, eye.y)) or 1]]
             self.ground = ground(known, self.walls)
-        self.things = [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]
+        work = lambda: [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]
+        self.things = work()
+        k, least = self._agreement(), self.set["plan_error_m"]
+        if k < 1 and any(v > least for v in self.loose.values()):
+            self.loose = {i: min(v, max(least, k * v)) for i, v in self.loose.items()}
+            self.things = work()
 
     # what a reading is worth
 
@@ -222,6 +228,21 @@ class Scene:
         by = {m["id"]: m["margin_m"] for m in self.marks if "x" in m and "margin_m" in m}
         L = sorted(by[p["mark"]] for p in c.get("marks", []) if p["mark"] in by)
         return L[len(L) // 2] * max(1, 8 / len(L)) if L else self.set["plan_error_m"]
+
+    def _agreement(self):
+        """How far apart the photos really read the same heights, for what their margins allow: 1 is as expected, less is better. Marks may
+        be badly known along the plan while the photos agree on every height. Told by many things together: two photos may agree by luck."""
+        off = n = 0
+        for t in self.things:
+            of = {}
+            for r in t["reads"] if t["form"] != "round" else ():
+                if "photo" in r and r.get("z") is not None and r["what"] != "foot":
+                    of.setdefault(r["what"], {}).setdefault(r["photo"], []).append(r)
+            for L in of.values():
+                L = [(statistics.mean(r["above" if t.get("follows") else "z"] for r in R), min(r["margin_m"] for r in R)) for R in L.values()]
+                z = sum(v / m ** 2 for v, m in L) / sum(1 / m ** 2 for _, m in L)
+                off, n = off + sum(((v - z) / m) ** 2 for v, m in L), n + len(L) - 1
+        return math.sqrt(off / n) if n >= AGREED else 1
 
     def _place_m(self, q):
         """How far off the plan may be there: the margin of the mark it stands on, else what a plan is good to."""
@@ -447,6 +468,12 @@ class Scene:
         got = self._read({**r, "at": end}, [])
         return {**got, "beside_m": beside, "margin_m": math.hypot(got["margin_m"], dz / n * out / 2)}
 
+    @staticmethod
+    def _apart(t, what):
+        """How far apart its readings of one height are."""
+        L = [r["above" if t.get("follows") else "z"] for r in t["reads"] if r["what"] == what and r.get("z") is not None]
+        return max(L) - min(L) if L else 0
+
     def _judged(self, t, worst):
         """Whether its heights can be relied on, and why not."""
         s, M = self.set["leaves_m"] * 1.5 if t["form"] == "round" or any(r.get("from") == "the leaves over it" for r in t["reads"]) else self.set["height_sure_m"], t["margins_m"]
@@ -458,7 +485,7 @@ class Scene:
         single = [k for k, L in seen.items() if len(L) < 2]
         wide = max(M.values(), default=0)
         why = f"{' and '.join(need)} not read yet" if need else t.get("unsure") or (
-            f"its readings disagree: {worst['what']} in {self.photos[worst['photo']]['name']} is the farthest from the others" + (". Keep them all if its top looks level (rows of bricks, windows): the ground slopes there more than the marks tell, and the middle is the best there is. Only if one photo shows one side of the top lower is it a lean" if t["form"] == "flat" and t["does"] in ("enclosed", "covered") else "") if worst and "photo" in worst and wide > s and len(t["reads"]) > 1 else f"good to {wide:.2f} m only: a closer photo is needed" if wide > s else
+            f"its readings disagree: {worst['what']} in {self.photos[worst['photo']]['name']} is the farthest from the others" + (". Keep them all if its top looks level (rows of bricks, windows): the ground slopes there more than the marks tell, and the middle is the best there is. Only if one photo shows one side of the top lower is it a lean" if t["form"] == "flat" and t["does"] in ("enclosed", "covered") else "") if worst and "photo" in worst and wide > s and self._apart(t, worst["what"]) > s else f"good to {wide:.2f} m only: " + ("its photos agree, but the marks place them no better than that" if any(self.loose.get(r.get("photo"), 0) > s for r in t["reads"]) else "a closer photo is needed") if wide > s else
             f"{' and '.join(single)} read in one photo only: nothing checks it" + (". Each wing has its own ridge: click it in two photos" if single == ["high"] and t["part"] else "") if single else None)
         return {**t, "state": "missing" if t.get("low_m") is None or t.get("high_m") is None else "doubtful" if why else "done", **({"why": why} if why else {})}
 

@@ -39,10 +39,9 @@ class _Best:
     def __init__(self, s, S):
         self.S, up = S, {}
         for t in S.things:
-            if t["high_m"] is not None:
-                up[t["id"]] = max(up.get(t["id"], 0), t["high_m"])
-        # what is known by now hides no more than it is tall, and a wire mesh hides nothing
-        self.g = Ground({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {"height_m": LOOKED["movable"]} if e["does"] == "movable" else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}, views=False)
+            up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + self.tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
+        # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
+        self.g = Ground({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}, views=False)
 
     def tall(self, t):
         if t["high_m"] is not None or t["low_m"] is not None:
@@ -266,11 +265,14 @@ def _heights(h, b):
         out = {}
     else:
         L = _todo(S)
-    shown, pictures, blind, enough = [], [], [], []
+    shown, pictures, blind, enough, behind, later = [], [], [], [], [], []
     for t in L:
-        if len(shown) == SHOWN:
-            break
         if any(o["id"] == t["id"] for o in shown):  # the wings of one house are read together
+            continue
+        if len(shown) == SHOWN:
+            if not b.get("things"):
+                break
+            later.append(t["name"])
             continue
         same = [o for o in S.things if o["id"] == t["id"]]
         used = {r["photo"] for o in same for r in o["reads"] if "photo" in r}
@@ -282,13 +284,23 @@ def _heights(h, b):
         if not where:
             blind.append({"thing": t["name"], "take": f"a photo from about {max(3, round(1.5 * best.tall(t)))} m away that shows its top and its foot, with marks already placed in it"})
             continue
-        n, picture = _tiles(h, S, [(same, k, at, max(best.tall(o) for o in same)) for k, at in where[:4]])
+        tall = max(best.tall(o) for o in same)
+        kept = [(k, at) for k, at in where if any(S.eyes[k].project(*p, S.ground(*p) + z) for p in t["points"] for z in (0, tall))]
+        if len(kept) < len(where):
+            behind.append(f"{t['name']}: {', '.join(S.photos[k]['name'] for k, _ in where if k not in [i for i, _ in kept])}")
+        if not kept:
+            continue
+        n, picture = _tiles(h, S, [(same, k, at, tall) for k, at in kept[:4]])
         shown.append({"id": t["id"], "view": n, "thing": t["name"], **({"has": [_said(S, o) for o in same]} if t["state"] != "missing" else {"click": TREE if solid.slender(t) and t["look"] in ("wood", "logs") else ASK[t["does"]]})})
         pictures.append(picture)
     if shown:
         out["shown"] = [{k: v for k, v in o.items() if k != "id"} for o in shown]
     if enough:
         out["no_other_photo_shows"] = _some(list(dict.fromkeys(enough)), 15)
+    if behind:
+        out["not_in_these_photos"] = behind
+    if later:
+        out["ask_again_for"] = list(dict.fromkeys(later))
     if blind:
         out["in_no_photo"] = blind
     out["then"] = "raise, with clicks in these pictures. Where the orange outline is not at the foot of the thing, the ground is not well known there: click its foot too" + ("" if count("missing") else ". Nothing is without a height any more: go on only where a photo shown tells more than those already clicked") if shown else "all that these photos tell is done; what is still doubtful is drawn as doubtful. A tree or a lamp seen in the photos but not drawn on the plan is not in the 3D: say so"

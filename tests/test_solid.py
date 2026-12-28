@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from photo_to_plan import model, net, photos, solid
+from photo_to_plan import ai, model, net, photos, solid
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -95,6 +95,16 @@ class HeightTest(unittest.TestCase):
         foot, crown = S._thing(trunk)
         self.assertEqual([round(v, 1) for v in (foot["low_m"], crown["under_m"], crown["high_m"])], [2, 2, 5])
         self.assertAlmostEqual(max(p[0] for p in crown["points"]) - 10, 2, delta=.1)
+
+    def test_photos_placed_loosely_are_believed_once_they_agree_on_many_things(self):
+        def scene(n):
+            M = [{**m, "margin_m": .8} for m in marks()]
+            P = [{**eye(k), "marks": [{"mark": m["id"], "image": [0, 0]} for m in M[:12]]} for k in EYES]
+            at = [(5 + 3 * (i % 4), 5 + 3 * (i // 4)) for i in range(n)]
+            s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**thing([[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], "closed", "wood"), "id": f"t{i}"} for i, (x, y) in enumerate(at)]}
+            return solid.Scene(s, P, M, [{"id": f"t{i}", "form": "flat", "reads": [{"what": "top", "photo": k, "image": seen(k, x + .5, y + d, 1)} for k, d in (("south", 1), ("north", 0))]} for i, (x, y) in enumerate(at)])
+        self.assertIn("its photos agree", scene(2).things[0]["why"])  # two may agree by luck
+        self.assertEqual({t["state"] for t in scene(12).things}, {"done"})
 
     def test_a_top_taken_for_a_foot_does_not_lift_the_ground(self):
         P = [[x, y, 0] for x in range(5) for y in range(5)]
@@ -189,6 +199,13 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(len(solid.load(self.file)), 1)  # what is refused changes nothing
         self.tool("raise", things=[{"thing": "post", "remove": True}])
         self.assertEqual(solid.load(self.file), [])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_a_low_thing_whose_height_is_not_known_hides_no_house(self):
+        crate = thing([[7, 15], [13, 15], [13, 16], [7, 16]], "closed", "wood", **{"id": "c"})
+        s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [thing(), crate]}
+        S = solid.Scene(s, [{**eye("south"), "marks": []}], marks(), [])
+        self.assertEqual([k for k, _ in ai.solid_ai._Best(s, S).photos(S.things[0])], ["south"])
 
     def test_the_page_gets_the_model_and_sees_that_heights_changed(self):
         self.plan()
