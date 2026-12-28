@@ -495,7 +495,8 @@ class Net:
 
     def within(self, C):
         """The two parts of a margin, for each mark: how far it may be off within the plan, and how far the whole plan may be
-        shifted or turned there. No photo tells the second: an outline that is a little off takes everything with it."""
+        shifted or turned there. No photo tells the second: an outline that is a little off takes everything with it. Two outlines
+        of one file are off together, and so may be two files made from one another: many are worth no more than the best."""
         wide, at, worth = self._strain(), self.places(), {k: 1 / (C[j][j] + C[j + 1][j + 1]) for k in self.marks for j in [self.where["mark", k]]}
         W = sum(worth.values())
         mx, my = (sum(w * at[k][a] for k, w in worth.items()) / W for a in (0, 1))
@@ -507,12 +508,13 @@ class Net:
             fit[2][j], fit[2][j + 1] = w * (my - at[k][1]) / far, w * (at[k][0] - mx) / far
         tied = [[sum(v * C[j][i] for j, v in f.items()) for i in range(len(C))] for f in fit]
         whole = [[sum(v * t[j] for j, v in f.items()) for f in fit] for t in tied]
+        best = min([m.get("sure_m", self.s["plan_error_m"]) for m in self.marks.values() if m.get("ground")] + [c["known"]["x"][1] for c in self.pics if _over(c) and "x" in c.get("known", {})], default=0)
         for k in self.marks:
             j, own, all_ = self.where["mark", k], 0, 0
             for i, g in (j, (1, 0, my - at[k][1])), (j + 1, (0, 1, at[k][0] - mx)):
                 moves = sum(a * b * v for a, row in zip(g, whole) for b, v in zip(g, row))
                 own, all_ = own + C[i][i] - 2 * sum(a * t[i] for a, t in zip(g, tied)) + moves, all_ + moves
-            out[k] = wide * TWO_WAYS * math.sqrt(max(0, own)), wide * TWO_WAYS * math.sqrt(max(0, all_))
+            out[k] = wide * TWO_WAYS * math.sqrt(max(0, own)), max(wide * TWO_WAYS * math.sqrt(max(0, all_)), TWO_WAYS * best)
         return out
 
     def _seat(self, k, L, now):
@@ -1023,7 +1025,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     not be placed (`left`: too few marks known in them; `aside`: they contradict the others), the gap of every click, and `misfit`, all gaps together: of two ways to name the posts of a fence, the
     right one has the smaller. With `control`, each photo and each support is left out in turn: how
     far that moves a mark among the others is its margin, which tells more than what the clicks alone promise; `whole_m` is how
-    far the plan itself may be shifted or turned. A mark known on the plan to
+    far the plan itself may be shifted or turned, and `ground_margin_m` of a mark counts both. A mark known on the plan to
     `check` holds nothing: how far from there the photos put it, `off_m`, judges the work from outside.
     The last result is where it starts from; when what comes out does not hold together, that may be why: the photos in
     doubt start once more from nothing, all of them when they are half or when a known place has moved, and the better of
@@ -1091,7 +1093,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
                 moved[k] = max(moved[k], (abs(a + b * complex(*q[:2]) - complex(*at[k][:2])), what), key=lambda t: t[0])
     by, out, lost, disputed = {c["id"]: c for c in done}, [], [], n.disputed(names)
     for m in given:
-        m = {k: v for k, v in m.items() if k not in ("x", "y", "z", "top", "margin_m", "views", "sure", "by", "off_m")}
+        m = {k: v for k, v in m.items() if k not in ("x", "y", "z", "top", "margin_m", "ground_margin_m", "views", "sure", "by", "off_m")}
         if (k := m["id"]) in at and not m.get("ground") and (k in disputed or max(sd[k], moved[k][0]) > s["mark_lost_m"]):
             lost.append(k)  # no place at all is better than one that misleads
         elif k in at:
@@ -1099,7 +1101,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
             margin, held = math.hypot(TWO_WAYS * s["outline_shape_m"], max(sd[k], moved[k][0])), views[k] + bool(m.get("ground") and not m.get("check"))
             if m.get("check"):
                 m["off_m"] = round(math.dist(at[k][:2], m["ground"]), 2)
-            m.update(zip(("x", "y", "z", "top"), (round(v, 3) for v in at[k])), margin_m=round(margin, 2), views=views[k])
+            m.update(zip(("x", "y", "z", "top"), (round(v, 3) for v in at[k])), margin_m=round(margin, 2), ground_margin_m=round(math.hypot(margin, whole[k]), 2), views=views[k])
             if control:
                 m["sure"] = held >= s["mark_sure_views"] and margin <= s["mark_sure_m"]
                 if moved[k][1]:
@@ -1551,7 +1553,7 @@ def errors(kept, P=()):
     num, point, out = sitefile._num, sitefile._point, []
     if not isinstance(kept, dict) or set(kept) - {"marks", "ties"} or not all(isinstance(kept.get(k, []), list) for k in ("marks", "ties")):
         return ["the marks are not an object with marks and ties"]
-    seen, names, above = set(), set(), {"sure_m", "margin_m"}
+    seen, names, above = set(), set(), {"sure_m", "margin_m", "ground_margin_m"}
     for n, m in enumerate(kept.get("marks", [])):
         w = f"mark {n + 1}"
         if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not re.fullmatch(r"[\w-]{1,60}", m["id"]) or not isinstance(m.get("name"), str) or not m["name"].strip():
@@ -1562,9 +1564,9 @@ def errors(kept, P=()):
             out.append(f"{w}: two marks have this name or this id: two things need two names")
         seen.add(m["id"])
         names.add(m["name"].strip().lower())
-        if unknown := set(m) - {"id", "name", "ground", "sure_m", "outline", "raised", "height_m", "x", "y", "z", "top", "margin_m", "views", "sure", "by", "check", "off_m"}:
+        if unknown := set(m) - {"id", "name", "ground", "sure_m", "outline", "raised", "height_m", "x", "y", "z", "top", "margin_m", "ground_margin_m", "views", "sure", "by", "check", "off_m"}:
             out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
-        if "ground" in m and not point(m["ground"]) or not all(num(m[k]) and (k not in above or m[k] >= (.001 if k == "sure_m" else 0)) for k in ("sure_m", "height_m", "x", "y", "z", "top", "margin_m", "views", "off_m") if k in m) or ("x" in m) != ("y" in m):
+        if "ground" in m and not point(m["ground"]) or not all(num(m[k]) and (k not in above or m[k] >= (.001 if k == "sure_m" else 0)) for k in ("sure_m", "height_m", "x", "y", "z", "top", "margin_m", "ground_margin_m", "views", "off_m") if k in m) or ("x" in m) != ("y" in m):
             out.append(f"{w}: ground is [x, y]; sure_m, height_m and the rest are numbers")
         if m.get("check", True) is not True or "check" in m and "ground" not in m:
             out.append(f"{w}: only a mark known on the plan (ground) can be a check, and check can only be true")

@@ -251,7 +251,17 @@ class AdjustTest(unittest.TestCase):
         a, b = net._onto_plan({m["id"]: (m["x"], m["y"]) for m in r["marks"]}, TRUE)
         for m in r["marks"]:
             self.assertLessEqual(abs(a + b * complex(m["x"], m["y"]) - complex(*TRUE[m["id"]])), m["margin_m"] + .005, m)
+            self.assertLessEqual(math.dist((m["x"], m["y"]), TRUE[m["id"]]), m["ground_margin_m"] + .005, m)
         self.assertGreater(sum(m["sure"] for m in r["marks"]), 8)
+
+    def test_two_outlines_off_together_are_worth_no_more_than_one(self):
+        P, marks, ties = ground()
+        for n, m in enumerate(m for m in marks if "ground" in m):
+            m.update(ground=[m["ground"][0] + .1, m["ground"][1] + .1], outline="ab"[n % 2], sure_m=.1)
+        r = net.adjust(P, marks, ties, control=False)
+        self.assertGreaterEqual(r["whole_m"], .17)
+        for m in r["marks"]:
+            self.assertLessEqual(math.dist((m["x"], m["y"]), TRUE[m["id"]]), m["ground_margin_m"] + .005, m)
 
     def test_a_photo_put_aside_comes_back_once_the_others_agree(self):
         P, marks, ties = ground()
