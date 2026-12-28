@@ -174,7 +174,7 @@ def answer(h, b):
     return {"jsonrpc": "2.0", "id": b["id"], "result": r}
 
 
-SAID = ("kept", "why", "known_contradicted", "lens_looks", "known_moved", "put_aside", "odd", "sure", "to_confirm", "gaps", "erased", "from")  # of an answer: why the work goes as it does
+SAID = ("kept", "why", "known_contradicted", "lens_looks", "known_moved", "put_aside", "odd", "row_may_be_shifted", "sure", "to_confirm", "gaps", "erased", "from")  # of an answer: why the work goes as it does
 
 
 def _noted(h, name, b):
@@ -1182,6 +1182,12 @@ def _adjust(h, b):
     moved = [{**{k: v for k, v in o.items() if k != "kind"}, "name": o["name"] if o["kind"] == "outline" else _named(h, [{"mark": o["name"]}])[0]["mark"], **({"photo": _named(h, [o])[0]["photo"]} if "photo" in o else {})} for o in r["strayed"]]
     if r["contradicted"]:  # a tape misread, or two marks taken for one another: without this, the photos would be blamed
         bent["known_contradicted"] = [{**{k: v for k, v in t.items() if k not in ("marks", "photo")}, "marks": [name.get(k, k) for k in t["marks"]]} for t in r["contradicted"]]
+    if r["shiftable"]:
+        both = {}
+        for o in r["shiftable"]:
+            both.setdefault((tuple(o["marks"]), tuple(o["photos"])), []).append(o)
+        bent["row_may_be_shifted"] = {"rows": [{"row": f"{name[row[0]]} to {name[row[-1]]}", "photos": [name[k] for k in pics], "fits_as_well": [f"one place {'farther' if o['by'] > 0 else 'back'}{', better even' if o['gap'] < -8 else ''}" for o in L]} for (row, pics), L in both.items()],
+                                      "then": "in these photos the things of the row, all alike, may be counted from the wrong one, and no gap would show it. Click there two or three other things that another photo shows too, best near the row; or find in them one thing of the row that is not like the others (the end, a gate, what stands beside)"}
     if o := r["lens_looks"]:
         bent["lens_looks"] = {"photo": name[o["photo"]], "kind": o["kind"], "then": "its clicks fit this kind of lens much better: lens with this kind and confirm, then adjust"}
     if "kept" not in r and moved:
