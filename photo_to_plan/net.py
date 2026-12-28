@@ -675,13 +675,18 @@ def start(pics, marks, ties, s):
             low = cost
             done, at = n.pictures(), n.places()
             for c in done:  # a photo that turns its back on what it shows was placed too early: once more, with more marks
-                M = [p for p in c.get("marks", []) if p["mark"] in at and not p.get("at")]
-                if c["id"] not in again and not _over(c) and 2 * sum(photos.eye(c).project(*at[p["mark"]][:3]) is None for p in M) > len(M):
+                if c["id"] not in again and _turned(c, at):
                     again.append(c["id"])
                     done = [d for d in done if d is not c]
                     left.append(next(p for p in pics if p["id"] == c["id"]))
                     break
     return done, at, [c["id"] for c in left], [c["id"] for c in aside]
+
+
+def _turned(c, at):
+    """Whether a photo turns its back on most of what it shows."""
+    M = [p for p in c.get("marks", []) if p["mark"] in at and not p.get("at")]
+    return not _over(c) and 2 * sum(photos.eye(c).project(*at[p["mark"]][:3]) is None for p in M) > len(M)
 
 
 def _pointed(pics, marks):
@@ -752,6 +757,9 @@ def _agreed(pics, done, at, left, aside, every, ties, s):
     _high(n, s)
     n.wrong = s["click_wrong_margins"]
     n, names = _mended(n.run(), every, ties, s)
+    if back := {c["id"] for c in n.pictures() if _turned(c, n.places())}:  # nothing holds it any more, and nothing would tell how sure the rest is
+        n, names = _mended(Net([c for c in done if c["id"] not in back], every, ties, n.places(), s, n.wrong).run(), every, ties, s)
+        aside += back
     for k in list(aside):  # it may have been judged by marks that were not in their place yet
         if m := _joined(n, next(c for c in pics if c["id"] == k), every, ties, s):
             n, more = m
