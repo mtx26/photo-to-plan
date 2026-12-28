@@ -40,7 +40,7 @@ header{padding:6px 10px}#file{flex:1;min-width:0;margin:0;overflow:hidden;text-o
 "use strict";
 const $ = id => document.getElementById(id), FR = navigator.language.startsWith("fr");
 const L = { // [English, French]
-  photos: ["1 Photos", "1 Photos"], plan: ["2 Plan", "2 Plan"], walk: ["3 Walking", "3 Marche"], cameras: ["4 Cameras", "4 Caméras"], solid: ["5 3D", "5 3D"], object: ["6 Object", "6 Objet"], theAi: ["The AI", "L'IA"], allAis: ["All", "Toutes"], hasZone: ["It changes only what is in its zone, drawn on the plan.", "Elle ne modifie que sa zone, tracée sur le plan."], freeZone: ["free", "libre"], hasLeft: ["It has not worked for a while: its zone is free, the next AI takes it.", "Elle ne travaille plus : sa zone est libre, la prochaine IA la prend."], hasAll: ["It has the whole plan.", "Elle a tout le plan."], objectHint: ["Each object an AI has made, alone. Drag to turn it.", "Chaque objet qu'une IA a fabriqué, seul. Glisse pour le tourner."], objectNone: ["No object was made for this plan yet: these are those of the catalogue.", "Aucun objet fabriqué pour ce plan : voici ceux du catalogue."], objectParts: ["shapes", "formes"], objectMade: ["Made for this plan", "Fabriqués pour ce plan"], objectAll: ["The catalogue", "Le catalogue"],
+  photos: ["1 Photos", "1 Photos"], plan: ["2 Plan", "2 Plan"], walk: ["3 Walking", "3 Marche"], cameras: ["4 Cameras", "4 Caméras"], solid: ["5 3D", "5 3D"], object: ["6 Object", "6 Objet"], theAi: ["The AI", "L'IA"], allAis: ["All", "Toutes"], hasZone: ["It changes only what is in its zone, drawn on the plan.", "Elle ne modifie que sa zone, tracée sur le plan."], freeZone: ["free", "libre"], hasLeft: ["It has not worked for a while: its zone is free, the next AI takes it.", "Elle ne travaille plus : sa zone est libre, la prochaine IA la prend."], hasAll: ["It has the whole plan.", "Elle a tout le plan."], objectHint: ["Each object an AI has made, alone. Drag to turn it.", "Chaque objet qu'une IA a fabriqué, seul. Glisse pour le tourner."], objectNone: ["No object was made for this plan yet: these are those of the catalogue.", "Aucun objet fabriqué pour ce plan : voici ceux du catalogue."], objectParts: ["shapes", "formes"], objectWanted: ["Asked for, not made yet", "Demandés, pas encore faits"], askedBy: ["asked by", "demandé par"], objectMade: ["Made for this plan", "Fabriqués pour ce plan"], objectAll: ["The catalogue", "Le catalogue"],
   select: ["Select / move", "Sélectionner / déplacer"], enclosed: ["Enclosed space", "Espace clos"], line: ["Line nobody crosses", "Ligne infranchissable"], closed: ["Area nobody crosses", "Surface infranchissable"],
   go_around: ["Area to go around", "Surface à contourner"], covered: ["Covered area", "Surface couverte"], ground: ["Ground", "Sol"], movable: ["Movable area", "Surface mobile"],
   opening: ["Opening", "Ouverture"], space: ["Outdoor space", "Espace extérieur"], camera: ["Camera", "Caméra"], scale: ["Set its scale", "Régler son échelle"], way: ["Try a way", "Essayer un trajet"],
@@ -1066,7 +1066,7 @@ async function live() {
   if (!r.ok !== away) { away = !r.ok; if (away) status(r.errors.join("; "), true); else refresh() }
   if (r.ok && !saving && !mine && !ours && was === version) {
     pillow = r.pillow; if ("step" in r && !dirty && JSON.stringify(todo) !== JSON.stringify(r.step)) { todo = r.step; if (mode === "photos" && idle()) panel() } if (busy !== r.busy) { busy = r.busy; livePanel() }
-    if (busy) active = Date.now(); if (JSON.stringify([zones, left]) !== JSON.stringify([r.zones || {}, r.free || []])) { zones = r.zones || {}; left = r.free || []; draw(); panel() } working = r.working || [];
+    if (busy) active = Date.now(); if (JSON.stringify([zones, left, wanted]) !== JSON.stringify([r.zones || {}, r.free || [], r.wanted || {}])) { zones = r.zones || {}; left = r.free || []; wanted = r.wanted || {}; draw(); panel() } working = r.working || [];
     const now = r.doing && { ...r.doing, from: doing?.since === r.doing.since ? doing.from : Date.now() }, news = r.acts?.length || now?.since !== doing?.since; doing = now; if (r.acts?.length) acts = [...acts, ...r.acts].slice(-200);
     if (heard) for (const a of (r.acts || []).filter(theirs4)) if (a.on && !a.error) later.push({ plan: a.on }); else if (a.tool === "camera" && !a.error) later.push({ camera: a.about || [] }); if (news && heard) { active = Date.now(); } handShown();
     lastLook ||= r.look ?? 1; /* what was looked at before this page was opened is past */ for (const l of r.looks) { lastLook = l.n; if (theirs4(l)) later.push(l) }
@@ -1082,9 +1082,10 @@ function watchIt(l) { // what the AI does waits its turn: each is given the time
   active = Date.now(); if (chosen) return livePanel(); if (!hand) { asked = seenAt = null; seeing = follow = true } if (!follow || !idle() || asked || seenAt != null || l.given && !seeing) return livePanel();
   scenes = [...scenes, l].slice(-12); livePanel(); if (!scene?.on) play();
 }
-const screenOf = l => l.plan ? "plan" : l.camera ? "cameras" : l.given && /^(heights|raise|make_model)$/.test(l.given.tool) && !S3.wrong ? "solid" : "photos";
+const madeIn = o => o.tool === "make_model" && (o.about || []).find(k => models[k]); // or else it only asks for one
+const screenOf = l => l.plan ? "plan" : l.camera ? "cameras" : l.given && (/^(heights|raise)$/.test(l.given.tool) || madeIn(l.given)) && !S3.wrong ? "solid" : "photos";
 function stageFor(l) {
-  const on = screenOf(l), made = l.given?.tool === "make_model" && (l.given.about || []).find(k => models[k]); alone3(made || ""); const was = document.body.classList.contains("live"); document.body.classList.add("live"); if (!was || mode !== on) { sel = null; big = false; setMode(on) }
+  const on = screenOf(l), made = l.given && madeIn(l.given); alone3(made || ""); const was = document.body.classList.contains("live"); document.body.classList.add("live"); if (!was || mode !== on) { sel = null; big = false; setMode(on) }
   $("watch").hidden = !!(l.plan || l.camera); $("watch").className = ""; if (made) S3.fresh = true; else whole(); if (made && S3.data && S3.at === version) { S3.fresh = false; whole(); whole3() } else if (on === "solid") { S3.look = thingOf(l.given.about); near3() }
 }
 const thingOf = L => (L || []).map(k => find(k) ? k : site.elements.find(e => k === e.name || k === `${e.name} (${e.id})`)?.id).find(Boolean);
@@ -1137,7 +1138,7 @@ function show(id, image) { // a photo, close to one place of it
 // The very pictures an AI gets, with what is drawn on them: as they come, gone back to, or asked by the page for a photo, a mark or a thing.
 const sawName = id => { const s = find(id); return s ? site[s.part][s.i].name : id };
 function sawShow(o) {
-  const L = asked?.list || given, n = L.indexOf(o), [en, fr, ...K] = SAW[o.tool] || SAW[o.tool === "raise" ? "heights" : ""] || [o.tool, o.tool], about = (o.about || []).slice(0, 3).map(sawName).join(", ");
+  const L = asked?.list || given, n = L.indexOf(o), [en, fr, ...K] = SAW[o.tool === "make_model" && !madeIn(o) ? "look" : o.tool] || SAW[o.tool === "raise" ? "heights" : ""] || [o.tool, o.tool], about = (o.about || []).slice(0, 3).map(sawName).join(", ");
   $("watch").hidden = false; $("watch").innerHTML = `<div class="saw"><img src="${esc(o.src || o.href)}" alt="${esc(FR ? fr : en)} ${esc(about)}"></div><div class="cap"><div class="row"><span><b>${FR ? fr : en}</b>${about ? ` : ${esc(about)}` : ""}${o.t ? ` <small>${new Date(o.t * 1000).toLocaleTimeString()}</small>` : ""}</span><span class="keys" ${hand ? "" : "hidden"}>${L.length > 1 ? `<button data-saw="-1" title="${t("sawPrev")}" aria-label="${t("sawPrev")}" ${n > 0 ? "" : "disabled"}>‹</button><button data-saw="1" title="${t("sawNext")}" aria-label="${t("sawNext")}" ${n < L.length - 1 ? "" : "disabled"}>›</button>` : ""}<button data-saw="big" aria-pressed="${sawBig}">${t("sawBig")}</button><button data-saw="off">${t("sawOff")}</button></span></div>${hand && asked?.with.bare != null ? `<label><input type="checkbox" id="sawlines" ${asked.with.bare ? "" : "checked"}> ${t("sawLines")}</label>` : ""}${asked?.with.bare ? "" : `<p>${K.map(([c, en, fr]) => `<span><i style="background:${c}"></i>${FR ? fr : en}</span>`).join("")}</p>`}${asked && dirty ? `<p>${t("sawSaved")}</p>` : ""}</div>`;
   $("watch").querySelector("img").onerror = ev => { ev.target.replaceWith(t("sawGone")) }; $("watch").classList.toggle("big", sawBig);
 }
@@ -1177,7 +1178,7 @@ $("live").addEventListener("click", ev => { if (ev.target.id === "saw") { if (ev
 addEventListener("pointerdown", ev => { if (ev.target.closest("#followai")) return; if (!hand && ev.isTrusted && ev.target.closest("header") && (!$("watch").hidden || atWork())) return stay(true); if (follow && ev.isTrusted && document.body.classList.contains("live") && ev.target.closest("header")) { follow = false; leave() } }, true); // who takes a tool is no longer led
 // Watching: what the AI does, one line after the other, each with the picture it got; and what is known of the thing touched.
 const actPicture = a => given.findLast(o => o.tool === a.tool && (o.who || "") === (a.who || "") && o.t <= a.t + .1 && o.t >= a.t - a.took_s - .5);
-const actWords = a => { const e = { ...a, about: a.about?.map(sawName) }; return actSaid(e) || [toolSaid(a.tool) + (e.about?.length ? `${say(":", " :")} ${list(e.about, e.about.length, 3)}` : ""), ""] };
+const actWords = a => { const e = { ...a, about: a.about?.map(sawName) }; return actSaid(e) || [(a.asked ? say("Asks for an object", "Demande un objet") : toolSaid(a.tool)) + (e.about?.length ? `${say(":", " :")} ${list(e.about, e.about.length, 3)}` : ""), ""] };
 function watchPanel() {
   const o = cur(), part = sel?.part; let h = ""; $("bigshot").hidden = true;
   h += teamRow(); const doing = working.findLast(theirs4) || null;
@@ -1385,7 +1386,7 @@ function paint3() {
   said3.innerHTML = (L[S3.on] ? label(L[S3.on], called(L[S3.on]), 15) : "") + L.map((o, i) => i !== S3.on && o.state === "missing" ? label(o, `? ${called(o)}`, 13) : "").join("") + L.map((o, i) => i !== S3.on && o.does === "enclosed" && o.state !== "missing" && !named.has(o.id) && named.add(o.id) ? label(o, called(o), 13) : "").join("");
 }
 // Several AIs on one plan: each has its colour, and one of them can be followed alone. A tool told without a name is of "the AI".
-let only = null, zones = {}, left = [], working = []; const HUES = ["#0a84ff", "#e07a00", "#9b51e0", "#0b8f4d", "#c2185b", "#6d4c41"], hues = new Map();
+let only = null, zones = {}, left = [], wanted = {}, working = []; const HUES = ["#0a84ff", "#e07a00", "#9b51e0", "#0b8f4d", "#c2185b", "#6d4c41"], hues = new Map();
 const hueOf = w => { if (left.includes(w)) return "#8a8f8a"; if (!hues.has(w)) hues.set(w, HUES[hues.size % HUES.length]); return hues.get(w) }, named4 = w => w || t("theAi"), theirs4 = o => only == null || (o.who || "") === only;
 const team = () => [...new Set([...acts, ...working].map(a => a.who || "").concat(Object.keys(zones)))].sort();
 function teamRow() { const L = team(); if (L.length < 2) return ""; const chip = (w, said) => `<button data-only="${w == null ? "" : esc(w)}" ${w == null ? "data-all" : ""} aria-pressed="${only === w}">${w == null ? "" : `<i class="hue" style="background:${hueOf(w)}"></i>`}${esc(said)}</button>`; return `<div class="row wrap team">${chip(null, t("allAis"))}${L.map(w => chip(w, named4(w))).join("")}</div>` + (only != null ? `<p class="hint">${t(left.includes(only) ? "hasLeft" : zones[only] ? "hasZone" : "hasAll")}</p>` : "") }
@@ -1397,9 +1398,10 @@ let models = {}; // made for this plan, by an AI
 function alone3(name) { // one object and nothing else, or the whole plan again
   if (name) S3.last = name; if ((S3.thing || "") === name) return; S3.thing = name; S3.on = S3.data = null; S3.fresh = true; if (!name) whole(); if (mode === "solid") { load3(); panel(); livePanel(); for (const b of $("modes").children) b.setAttribute("aria-pressed", b.dataset.m === (name ? "object" : "solid")) }
 }
+const wantedList = () => { const W = Object.entries(wanted).filter(([, o]) => theirs4(o)); return W.length ? `<h2>${t("objectWanted")} (${W.length})</h2><ul class="wanted">${W.map(([k, o]) => `<li><b>${esc(k.replaceAll("_", " "))}</b> <small><i class="hue" style="background:${hueOf(o.who || "")}"></i>${t("askedBy")} ${esc(named4(o.who))}</small><br>${esc(o.about)}</li>`).join("")}</ul>` : "" };
 function objects3() { // which object, and what it is
   const m = models[S3.thing], row = L => `<div class="row wrap">${L.map(k => `<button data-object="${esc(k)}" aria-pressed="${k === S3.thing}">${esc(THINGS[k][+FR])}</button>`).join("")}</div>`, own = Object.keys(models), rest = Object.keys(THINGS).filter(k => !models[k]);
-  return `<h2>${esc(THINGS[S3.thing]?.[+FR] || S3.thing)}</h2>` + (m ? `<p>${m.size.map(v => v.toFixed(2).replace(".", FR ? "," : ".")).join(" × ")} m, ${t("objectParts")} : ${m.parts}</p>` : "") + (led() ? "" : `<p class="hint">${t(own.length ? "objectHint" : "objectNone")}</p>` + (own.length ? `<h2>${t("objectMade")}</h2>${row(own)}` : "") + `<h2>${t("objectAll")}</h2>${row(rest)}`);
+  return `<h2>${esc(THINGS[S3.thing]?.[+FR] || S3.thing)}</h2>` + (m ? `<p>${m.size.map(v => v.toFixed(2).replace(".", FR ? "," : ".")).join(" × ")} m, ${t("objectParts")} : ${m.parts}</p>` : "") + wantedList() + (led() ? "" : `<p class="hint">${t(own.length ? "objectHint" : "objectNone")}</p>` + (own.length ? `<h2>${t("objectMade")}</h2>${row(own)}` : "") + `<h2>${t("objectAll")}</h2>${row(rest)}`);
 }
 $("side").addEventListener("click", ev => { const k = ev.target.dataset.object; if (k) alone3(k) });
 async function load3() { // one at a time: a plan that changes all the time is asked for again once this one is shown, never given up

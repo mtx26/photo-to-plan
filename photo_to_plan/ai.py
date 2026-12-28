@@ -55,7 +55,7 @@ place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y d
 AT = {"foot": None, "high": None}  # how a click on the point itself is kept, on the ground or above it
 START = """Photos in, an exact plan out. You recognise things; the program does the geometry and says how sure each place is.
 A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
-1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models: bench, statue, barbecue...), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. When none fits an object that matters, make_model makes one from what the photos show; else keep its plain shape.
+1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models: bench, statue, barbecue...), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. When none fits an object that matters, make_model makes one from what the photos show; else keep its plain shape. When several AIs work, one makes the models for all: the others ask it for them (make_model, `ask`), draw the plain shape meanwhile, and give it its `thing` once it is made. That one looks at what is `wanted` (models) and makes each under the name asked.
 Heights and the 3D: heights, then raise, which also tells water below the ground (`deep_m`), a bare tree (part crown, look wood), a frame alone (`open`), hoops from post to post (`part` with `points`) and another season (`plan`). Do it all with the tools, never in the files: the person sees, and can take back, only what goes through them.
 When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
 Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. Each AI has a zone (zones): it changes all it wants in there, and nothing outside, so that adjust, which moves everything, needs the whole plan. The first to come has the whole plan, or the zone it says; it gives the next ones a zone as large as its own, or smaller. To go on with the work of an AI that was stopped, give its name.
@@ -248,6 +248,8 @@ def _shown_on_plan(name, b, out):
         return {"on": {"lines": [{"between": [out["a"], out["b"]], "said": f"{out['metres']:.2f} m" + (f" +-{out['margin_m']}" if out.get("margin_m") is not None else "")}], "marks": []}}
     if name == "next":
         return {"on": {"lines": [], "marks": list(dict.fromkeys(o["mark"] for k in ("doubtful", "clicks") for o in out.get(k) or [] if isinstance(o, dict) and "mark" in o))[:40]}}
+    if name == "make_model" and b.get("ask"):
+        return {"asked": True}
     if name == "add_photos":
         return {"about": [o["name"] for o in out["added"]][:12]}
     return {}
@@ -278,7 +280,7 @@ def _noted(h, name, b):
 def _files(h):
     """The files that hold the work, each under the name it has in a step."""
     folder = Path(photos.folder(h.path_of_site))
-    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name != "zones.json"}  # who works where is not a change of the plan
+    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name not in ("zones.json", "wanted.json")}  # who works where, and what is asked for, are no change of the plan
 
 
 def _same(a, b):
@@ -342,7 +344,7 @@ def _kept(h, name, b):
             out = globals()["_" + name](h, b)
             far = zone and _outside_zone(to, _files(h), zone)
         except Exception:
-            if name in BRIEF and mine:  # stopped halfway, or what it did could not be checked: nothing of it stays
+            if name in BRIEF and (mine or "back_to" in b):  # stopped halfway, or what it did could not be checked: nothing of it stays
                 put_back()
             raise
         if far:
@@ -366,6 +368,18 @@ def _zoned(h):
     """{name of an AI: the outline it may change things in, None for the whole plan}."""
     p = Path(photos.folder(h.path_of_site), "zones.json")
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def _wanted(h):
+    """{name of a model that an AI asked for: who, about, and where a photo shows it}: gone once it is made."""
+    p = Path(photos.folder(h.path_of_site), "wanted.json")
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def _wanted_kept(h, wanted):
+    path = os.path.join(photos.folder(h.path_of_site), "wanted.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    sitefile.write(path, json.dumps(wanted))
 
 
 def _zones_kept(h, zones):
@@ -704,7 +718,7 @@ def _status(h, b):
              "drawn": lambda: [{"name": e["name"], "id": e["id"], "does": e["does"], **{k: e[k] for k in ("thing", "front_deg") if k in e}, **({"points": e["shape"]["points"]} if e["shape"]["form"] == "points" else e["shape"])} for e in s["elements"]] + [{"name": o["name"], "id": o["id"], "does": "opening", "at": [o["x"], o["y"]]} for o in s["openings"]]}
     asked = b.get("list", [])
     out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
-           "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
+           "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), "models_wanted": list(_wanted(h)), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
     if asked:
         out = {k: whole[k]() for k in asked}
