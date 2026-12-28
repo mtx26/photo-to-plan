@@ -318,7 +318,8 @@ class AiTest(unittest.TestCase):
         swap = [{"photo": "north", "mark": "s1", "is": "s2"}, {"photo": "north", "mark": "s2", "is": "s1"}]
         now, good, less, kind, wrong = self.tool("adjust", tries=[{"clicks": swap}, {"without": ["north", "s5"]}, {"lens": [{"photo": "west", "kind": "cylinder"}]}, {"clicks": [{"photo": "north", "mark": "s1", "at": "top"}]}])["tries"]
         self.assertEqual(now["tried"], "as_is")
-        self.assertLess(good["gaps"], .5 * now["gaps"])
+        self.assertEqual((now["doubtful"], good["doubtful"]), (2, 0))  # worked out with the right names, the two clicks still have the wrong ones
+        self.assertAlmostEqual(good["gaps"], now["gaps"], delta=.05)
         self.assertLess(good["checks_off_m"]["s1"], .15)
         self.assertEqual((less["marks_placed"], less["clicks"] < now["clicks"]), (13, True))
         self.assertGreater(kind["gaps"], now["gaps"])
