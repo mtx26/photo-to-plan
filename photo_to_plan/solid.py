@@ -152,6 +152,8 @@ def _ridge(Q, form):
 
 def _cross(p, q, a, b):
     """Whether p-q goes over a-b, its ends a little inside: what stands on a wall is on both sides of it."""
+    if max(p[0], q[0]) < min(a[0], b[0]) or max(a[0], b[0]) < min(p[0], q[0]) or max(p[1], q[1]) < min(a[1], b[1]) or max(a[1], b[1]) < min(p[1], q[1]):
+        return False  # beside it, as nearly all walls are: asked millions of times for one plan
     side = lambda a, b, p: (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
     p, q = _mid(p, q, .02), _mid(p, q, .98)
     return side(a, b, p) * side(a, b, q) < 0 and side(p, q, a) * side(p, q, b) < 0
