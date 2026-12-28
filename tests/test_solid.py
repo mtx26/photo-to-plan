@@ -391,6 +391,19 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(("chair (height unknown)" in first[1], "chair (height unknown)" in summer[1]), (False, True))
         self.assertEqual(self.call("GET", "/api/solid.glb?plan=other")[0], 400)
 
+    def test_the_3d_of_who_is_followed_holds_its_zone_only(self):
+        self.plan()
+        s = sitefile.load(self.file)
+        post = s["elements"][0]
+        x, y = post["shape"]["x"], post["shape"]["y"]
+        s["elements"].append({**post, "id": "p2", "name": "far", "shape": {**post["shape"], "x": x + 6}})
+        sitefile.save(self.file, s)
+        self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[x - 1, y - 1], [x + 1, y - 1], [x + 1, y + 1], [x - 1, y + 1]]}])
+        told = {q: self.call("GET", "/api/solid.glb" + q)[1] for q in ("", "?zone=trees", "?zone=chief", "?zone=nobody")}
+        names = {q: {o["extras"]["id"] for o in json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])["nodes"] if "id" in o.get("extras", {})} for q, b in told.items()}
+        self.assertEqual(names, {"": {"p", "p2"}, "?zone=trees": {"p"}, "?zone=chief": {"p", "p2"}, "?zone=nobody": {"p", "p2"}})
+        self.assertLess(len(told["?zone=trees"]), len(told[""]))
+
     def test_openings_and_heights_are_told_apart(self):
         m, at = self.plan()
         k, (x, y) = next(iter(at.items()))
