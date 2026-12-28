@@ -1226,12 +1226,16 @@ def _draw(h, b):
                 if len(P) < (least := 2 if t["does"] == "line" else 3) and not t.get("round"):
                     raise ValueError(f"{t['name']}: {least} points or more are needed for {t['does']}, not {len(P)}; nothing was drawn")
                 shape = {"form": "points", "points": [[round(v, 3) for v in p[:2]] for p in P]}
+                if old and old["shape"]["form"] == "rectangle" and (kept := net.squared([p[:2] for p in P])):
+                    shape = kept
                 if middle:
                     shape = {"form": "ellipse", "x": round(P[0][0], 3), "y": round(P[0][1], 3), "length_m": t["width_m"], "width_m": t["width_m"], "angle_deg": 0}
                 elif t.get("round"):
                     shape = {"form": "ellipse", **dict(zip(("x", "y", "length_m", "width_m", "angle_deg"), (round(v, 3) for v in net.rounded([p[:2] for p in P], t["round"] == "circle"))))}
                 new = {**(old or {}), **new, "does": t["does"], "look": t.get("look") or (old or {}).get("look") or {"enclosed": "building", "line": "wood", "closed": "leaves", "go_around": "earth", "covered": "wood", "ground": "grass", "movable": "gravel"}[t["does"]],
                        "shape": shape}
+                if old:
+                    new = net.carried(new, old)
             s[part] = [new if o is old else o for o in s[part]] if old else [*s[part], new]
             mine.add(new["id"])
             told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") else {})})

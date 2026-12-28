@@ -1367,6 +1367,28 @@ def rounded(P, circle=False):
     return [x0 + r * u, y0 + r * v, *(2 * r * math.sqrt(k / w) for w in axes), math.degrees(turn)]
 
 
+def squared(P):
+    """The rectangle whose corners, in turn, are these four points, to 5 cm; None when they make another form."""
+    if len(P) != 4:
+        return None
+    x, y = (sum(p[k] for p in P) / 4 for k in (0, 1))
+    u, v = ([(P[b][k] - P[a][k] + P[c][k] - P[d][k]) / 2 for k in (0, 1)] for a, b, c, d in ((0, 1, 2, 3), (1, 2, 3, 0)))
+    length, width, turn = math.hypot(*u), math.hypot(*v), math.atan2(u[1], u[0])
+    form = {"form": "rectangle", "x": round(x, 3), "y": round(y, 3), "length_m": round(length, 3), "width_m": round(width, 3), "angle_deg": round(math.degrees(turn), 2)}
+    side = 1 if u[0] * v[1] - u[1] * v[0] > 0 else -1
+    there = [(x + a * length / 2 * math.cos(turn) - b * side * width / 2 * math.sin(turn), y + a * length / 2 * math.sin(turn) + b * side * width / 2 * math.cos(turn)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    return form if min(length, width) > 0 and max(map(math.dist, there, P)) < .05 else None
+
+
+def carried(e, old):
+    """A thing drawn that moved, with what is drawn over it: the crown of a tree goes with its trunk."""
+    middle = lambda s: [sum(p[k] for p in s["points"]) / len(s["points"]) for k in (0, 1)] if s["form"] == "points" else [s["x"], s["y"]]
+    if "crown" not in e or e["shape"] == old["shape"]:
+        return e
+    c, (dx, dy) = e["crown"], (b - a for a, b in zip(middle(old["shape"]), middle(e["shape"])))
+    return {**e, "crown": {**c, "points": [[round(x + dx, 3), round(y + dy, 3)] for x, y in c["points"]]} if c["form"] == "points" else {**c, "x": round(c["x"] + dx, 3), "y": round(c["y"] + dy, 3)}}
+
+
 def follow(elements, before, after):
     """What was drawn on a mark goes where the mark goes: the points of a free shape, the middle of a rectangle or of an
     ellipse (a post, a trunk). Returns the elements moved, the others as they are."""
@@ -1379,7 +1401,7 @@ def follow(elements, before, after):
             s = {**s, "points": [new(p) for p in s["points"]]}
         elif (at := new(here := [s["x"], s["y"]])) != here:
             s = {**s, "x": at[0], "y": at[1]}
-        out.append({**e, "shape": s})
+        out.append(carried({**e, "shape": s}, e))
     return out
 
 
