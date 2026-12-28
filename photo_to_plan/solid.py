@@ -592,7 +592,7 @@ class Scene:
         P, low = t["points"], t["low_m"]
         x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
         for r in self.things if t["does"] == "closed" and slender(t) else ():
-            if r["id"] != t["id"] and r["under_m"] is not None and r["form"] in ("flat", "lean") and r["low_m"] is not None and r["high_m"] is not None:
+            if r["id"] != t["id"] and r["does"] == "covered" and r["under_m"] is not None and r["form"] in ("flat", "lean") and r["low_m"] is not None and r["high_m"] is not None:
                 near = 0 if inside(r["points"], x, y) else min(math.dist((x, y), _mid(a, b, max(0, min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (math.dist(a, b) ** 2 or 1))))) for a, b in zip(r["points"], r["points"][1:] + r["points"][:1]))
                 z = self.beneath(r, x, y)
                 if near < .3 and abs(z - low) < .6:
