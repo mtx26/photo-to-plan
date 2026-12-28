@@ -33,7 +33,7 @@ PAGE = Path(__file__).with_name("editor.html")
 PILLOW = importlib.util.find_spec("PIL") is not None  # without it, images are kept as they come and nothing sets them right
 MONTH = 30 * 86400  # seconds: how far back Frigate is asked
 TRIED = 5  # ways to put an image together tried closely before a real one is kept as it is
-LOOKS = 50  # where an AI looked is kept in memory only, the latest
+LOOKS = 2000  # where an AI looked is kept in memory only, the latest: it looks at all its photos, then clicks in them
 LOCAL = ("127.0.0.1", "localhost")
 PICTURES = {"image/jpeg": b"\xff\xd8", "image/png": b"\x89PNG"}  # how each begins
 PICTURE_BYTES = 50_000_000
@@ -264,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
         with self.lock:
             if self.version() != before:
                 raise ValueError("the files changed during the adjustment: nothing was written, ask again")
+            if e := photos.errors(r["photos"]):  # before the marks are written: both or none
+                raise ValueError("; ".join(e))
             net.save(self.path_of_site, {"marks": r["marks"], "ties": kept["ties"]})
             photos.save(self.path_of_site, r["photos"])
             if r["elements"] != site["elements"]:

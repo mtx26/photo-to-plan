@@ -290,7 +290,7 @@ def spots(c, pixels, marks=(), settings=None):
             if not (g := e.ground(*uv, z)):
                 break
             z = height(*g[:2])
-        worth = 0 if c.get("view") == "above" or not g else math.dist(g[:2], (c["x"], c["y"])) ** 2 * max(c["image"]) * s["photo_click_share"] / (c["focal_px"] * c["height_m"])
+        worth = 0 if c.get("view") == "above" or not g else math.dist(g[:2], (c["x"], c["y"])) ** 2 * max(c["image"]) * s["photo_click_share"] / (c["focal_px"] * max(.1, c["height_m"] - z))
         out.append(g and [round(g[0], 2), round(g[1], 2), round(worth, 2)])
     return out
 
@@ -301,7 +301,7 @@ def lay(c, extent, settings=None, height=lambda x, y: 0):
     s, e, (W, H) = {**sitefile.SETTINGS, **(settings or {})}, eye(c), c["image"]
     step, far = s["photo_step_m"], math.inf
     if c.get("view") != "above":
-        far = math.sqrt(s["photo_vague_m"] * c["focal_px"] * c["height_m"] / (max(W, H) * s["photo_click_share"]))
+        far = math.sqrt(s["photo_vague_m"] * c["focal_px"] * max(.1, c["height_m"] - height(c["x"], c["y"])) / (max(W, H) * s["photo_click_share"]))
     x0, y0, x1, y1 = 0, 0, extent["width_m"], extent["height_m"]
     if far < math.inf:
         x0, y0, x1, y1 = max(x0, c["x"] - 2 * far), max(y0, c["y"] - 2 * far), min(x1, c["x"] + 2 * far), min(y1, c["y"] + 2 * far)
@@ -353,7 +353,7 @@ def errors(P):
             out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
         if c.get("view", "above") != "above" or c.get("hidden", True) is not True or c.get("cropped", True) is not True or not isinstance(c.get("settled", True), bool):
             out.append(f"{w}: view can only be above, hidden and cropped true, settled true or false")
-        out += [f"{w}: {k} is not a number, or out of reach" for k in (*FOUND, *ABOVE, "opacity") if k in c and not (num(c[k]) and (k not in ("height_m", "focal_px", "metres_px") or c[k] > 0) and (k != "opacity" or 0 <= c[k] <= 1))]
+        out += [f"{w}: {k} is not a number, or out of reach" for k in (*FOUND, *ABOVE, "opacity") if k in c and not (num(c[k]) and (k not in ("focal_px", "metres_px") or c[k] > 0) and (k != "opacity" or 0 <= c[k] <= 1))]
         point = sitefile._point
         M, K = c.get("marks", []), c.get("known", {})
         if not isinstance(M, list) or not all(isinstance(p, dict) and not set(p) - {"mark", "image", "at", "px"} and isinstance(p.get("mark"), str) and point(p.get("image")) and p.get("at", "top") in ("top", "side") and num(p.get("px", 1)) and p.get("px", 1) > 0 for p in M):

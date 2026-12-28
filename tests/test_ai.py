@@ -533,6 +533,44 @@ class AiTest(unittest.TestCase):
             self.assertIn(said, self.tool("click", clicks=[{"mark": "Lamp", "photo": "south", "image": [100, 100]}, wrong])[1])
             self.assertEqual(f(), before)  # none is kept
 
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_a_hundred_places_can_be_looked_at_before_they_are_clicked(self):
+        self.scene()
+        self.tool("look", photo="south", centre=[1000, 700], wide=300)
+        first = self.srv.RequestHandlerClass.looks[-1]["n"]
+        for k in range(10):
+            self.tool("look", views=[{"photo": "west", "centre": [600 + 10 * k, 500 + 10 * j], "wide": 300} for j in range(10)])
+        self.tool("click", clicks=[{"mark": "Lamp", "view": first, "image": [600, 450]}])
+        self.assertEqual([c["id"] for c in photos.load(self.file) for p in c["marks"] if p["image"] == [1000, 700]], ["south"])
+
+    def test_a_result_that_cannot_be_kept_leaves_the_marks_as_they_were(self):
+        self.scene()
+        before, real = (photos.load(self.file), net.load(self.file)), net.adjust
+
+        def wrong(*args):
+            r = real(*args)
+            r["photos"][0]["focal_px"] = -1
+            return r
+        with unittest.mock.patch.object(net, "adjust", wrong):
+            self.assertIn("focal_px", self.tool("adjust")[1])
+        self.assertEqual((photos.load(self.file), net.load(self.file)), before)
+
+    def test_a_mark_without_a_place_tells_which_click_looks_elsewhere(self):
+        self.scene()
+        self.tool("adjust")
+        P, kept = photos.load(self.file), net.load(self.file)
+        m = next(m for m in kept["marks"] if m["id"] == "s1")
+        for k in ("x", "y", "z", "top"):
+            m.pop(k, None)
+        seen = [c for c in P if any(p["mark"] == "s1" for p in c["marks"])][:2]
+        for c in P:
+            c["marks"] = [p for p in c["marks"] if p["mark"] != "s1" or c in seen]
+        p = next(p for p in seen[1]["marks"] if p["mark"] == "s1")
+        p.update(at="side", image=[p["image"][0] + 300, p["image"][1]])
+        photos.save(self.file, P)
+        net.save(self.file, kept)
+        self.assertIn(f"at side in {seen[1]['name']} looks", self.tool("compare", mark="s1")["no_place_because"])
+
     def test_what_is_known_can_be_left_out_of_a_try_and_what_makes_marks_less_sure_is_told(self):
         self.scene()
         self.tool("adjust")
