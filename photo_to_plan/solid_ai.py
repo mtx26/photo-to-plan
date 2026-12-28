@@ -1,6 +1,7 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
 import hashlib
+import io
 import itertools
 import json
 import math
@@ -425,6 +426,13 @@ def _models(h, b):
     if Image is None:
         return [{**out, "pictures": PILLOW}]
     return [out, *(_sides(s, n) for n in names)]
+
+
+def pictured(text, name):
+    """An object as the list of the page shows it, a PNG file. text: its model, as JSON, for one of this plan."""
+    f = io.BytesIO()
+    _seen(catalogued({"things": {name: json.loads(text)}} if text else {}, name), 240, 30, 25).save(f, "PNG")
+    return f.getvalue()
 
 
 def _sides(s, n):
