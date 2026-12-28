@@ -396,6 +396,33 @@ class AdjustTest(unittest.TestCase):
             self.assertEqual("x" in m, placed)
         self.assertLess(math.dist((m["x"], m["y"], m["z"]), window["w2"]), .2)
 
+    def test_a_window_on_a_known_wall_needs_one_photo_only(self):
+        P, marks, ties = ground()
+        eye = Camera({"x": 11, "y": 23, "height_m": 1.6, "yaw_deg": 5, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]})
+        P[0]["marks"].append({"mark": "w", "image": eye.project(12.4, 13, 2.2)})
+        marks.append({"id": "w", "name": "w", "raised": True})
+        for known, placed in (([], False), ([{"kind": "line", "marks": ["c3", "w", "c4"]}], True)):
+            m = next(m for m in net.adjust(P, marks, ties + known)["marks"] if m["id"] == "w")
+            self.assertEqual("x" in m, placed)
+        self.assertLess(math.dist((m["x"], m["y"], m["z"]), (12.4, 13, 2.2)), .15)
+        along = net._met(eye, [1000, 750], [11, 13], [11.2, 5])
+        self.assertIsNone(along)  # a wall seen end on tells nothing
+
+    def test_a_height_shared_by_several_is_supposed_once(self):
+        P, marks, _ = ground(slope=lambda x, y: .8)
+        level = {"kind": "level", "marks": ["s2", "s6", "hidden"]}
+        marks = [{k: v for k, v in m.items() if k not in ("ground", "outline")} for m in marks]
+        n = lambda marks, ties: net.Net(P[:0], marks, ties, {m["id"]: [1, 1, .8, 2] for m in marks}, {**net.sitefile.SETTINGS, "ground_level_m": .5})
+        pull = lambda q: sum(d[i] ** 2 for e, d, who in q.known(q.x) for k in level["marks"][:2] for i in [q.where["mark", k] + 2] if i in d and len(d) == 1)
+        two = [m for m in marks if m["id"] in level["marks"]]
+        loose, tied = n(two, []), n(two, [{**level, "marks": level["marks"][:2]}])
+        for q in (loose, tied):
+            q.shown = {"s2", "s6"}
+        self.assertAlmostEqual(pull(tied), pull(loose) / 2)
+        q = n([*two, {"id": "hidden", "name": "hidden"}], [level])
+        i = q.where["mark", "hidden"] + 2
+        self.assertAlmostEqual(next(e for e, d, _ in q.known(q.x) if list(d) == [i]), 0)  # nothing shows it: not drawn to the zero of the plan
+
     def test_a_right_angle_and_its_slopes(self):
         t, _ = {"kind": "square", "marks": ["c1", "c2", "s4"]}, 0
         n = net.Net([], ground()[1], [t], {k: [*TRUE[k], 0, 1] for k in t["marks"]}, net.sitefile.SETTINGS)
