@@ -230,7 +230,7 @@ class AiTest(unittest.TestCase):
 
     def test_the_base_shows_before_anything_is_adjusted_and_the_ground_may_slope(self):
         self.scene()
-        self.tool("base", level=False)
+        self.assertIn("not level", self.tool("base", level=False)["ground"])
         self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .5)
         self.tool("base", level=True)
         self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .05)
@@ -613,6 +613,43 @@ class AiTest(unittest.TestCase):
         self.assertEqual([t["metres"] for t in net.load(self.file)["ties"] if t["kind"] == "apart"], [3.5])
         self.tool("known", sizes=[{"kind": "apart", "marks": ["p1", "p2"], "remove": True}])
         self.assertEqual(len(net.load(self.file)["ties"]), n)
+
+    def test_a_row_clicked_one_too_far_is_renamed_at_once(self):
+        self.scene()
+        at = lambda k="south": {(p["mark"], p.get("at")): p["image"] for c in photos.load(self.file) if c["id"] == k for p in c["marks"]}
+        old, west = at(), at("west")
+        shift = [{"photo": "south", "mark": a, "is": b} for a, b in (("p1", "p2"), ("p2", "p3"), ("p3", "p4"))]
+        self.assertIn("already clicked", self.tool("click", clicks=shift)[1])  # p4 still has its own
+        self.assertIn("without image", self.tool("click", clicks=[{**shift[0], "image": [5, 5]}])[1])
+        self.assertIn("not clicked", self.tool("click", clicks=[{"photo": "south", "mark": "p1", "is": "p9"}] * 2)[1])
+        self.assertEqual(at(), old)
+        r = self.tool("click", clicks=[*shift, {"photo": "south", "mark": "p4", "is": "Gate post"}, {"photo": "south", "mark": "p1", "image": [44, 900]}])["clicks"]
+        self.assertEqual([(o["mark"], o.get("was"), o.get("new", False)) for o in r], [("p2", "p1", False), ("p3", "p2", False), ("p4", "p3", False), ("Gate post", "p4", True), ("p1", None, False)])
+        now, gate = at(), next(m["id"] for m in net.load(self.file)["marks"] if m["name"] == "Gate post")
+        for how in (None, "top"):
+            for a, b in (("p1", "p2"), ("p2", "p3"), ("p3", "p4"), ("p4", gate)):
+                self.assertEqual(now.get((b, how)), old.get((a, how)))
+        self.assertEqual((now["p1", None], at("west")), ([44, 900], west))
+        self.tool("click", photo="south", clicks=[{"mark": "p2", "is": "p3"}, {"mark": "p3", "is": "p2"}])
+        self.assertEqual((at()["p2", None], at()["p3", None]), (now["p3", None], now["p2", None]))
+
+    def test_a_mark_taken_off_leaves_no_click_behind(self):
+        self.scene()
+        r = self.tool("click", photo="west", clicks=[{"mark": "p1", "remove": True}, {"mark": "p2", "at": "top", "remove": True}])["clicks"]
+        self.assertEqual(r[0]["removed"], ["foot", "top"])
+        west = next(c for c in photos.load(self.file) if c["id"] == "west")["marks"]
+        self.assertEqual([(p["mark"], p.get("at")) for p in west if p["mark"] in ("p1", "p2")], [("p2", None)])
+
+    def test_a_size_outlives_one_of_its_marks(self):
+        self.scene()
+        row = {"kind": "line", "marks": ["p1", "p2", "p3", "p4"], "even": True}
+        net.save(self.file, {**net.load(self.file), "ties": [{"kind": "tall", "marks": list(POSTS), "metres": 1.8}, row, {"kind": "apart", "marks": ["p3", "p4"], "metres": 2.5}]})
+        r = self.tool("erase", name="p4")
+        self.assertEqual(r["sizes_gone_with_it"], [{"kind": "apart", "marks": ["p3", "p4"], "metres": 2.5}])
+        self.assertEqual(net.load(self.file)["ties"], [{"kind": "tall", "marks": ["p1", "p2", "p3"], "metres": 1.8}, {**row, "marks": ["p1", "p2", "p3"]}])
+        self.assertIsNone(ai._shrunk({**row, "marks": ["p1", "p2", "p3"]}, {"p2"}))
+        self.assertNotIn("even", ai._shrunk(row, {"p2"}))
+        self.assertNotIn("sizes_gone_with_it", self.tool("erase", name="s6"))
 
     def test_a_request_that_means_nothing_is_answered(self):
         self.scene()
