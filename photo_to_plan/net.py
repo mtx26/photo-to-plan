@@ -1137,8 +1137,8 @@ def _rows(marks, ties, at):
     by their names (post-3, post-4) when their places are evenly spaced too. Returns lists of marks, in their order."""
     out, named = [t["marks"] for t in ties if t.get("even")], {}
     for m in marks:
-        if q := re.fullmatch(r"(.*?)(\d+)\D*", m["name"]):
-            named.setdefault(q[1], {})[int(q[2])] = m["id"]
+        if q := re.search(r"(?<!\d)\d{1,9}(?=\D{0,20}$)", m["name"]):  # bounded: a name may come from anywhere
+            named.setdefault(m["name"][:q.start()], {})[int(q[0])] = m["id"]
     for L in named.values():
         run = []
         for n in sorted(L):
