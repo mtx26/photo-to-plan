@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -43,6 +44,10 @@ class EditorTest(unittest.TestCase):
                 return f.status, f.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
+
+    def test_no_function_of_the_page_takes_the_place_of_another(self):
+        names = re.findall(r"^(?:async )?function (\w+)", editor.PAGE.read_text(encoding="utf-8"), re.M)
+        self.assertEqual(sorted(names), sorted(set(names)))
 
     def test_new_file_starts_empty_and_is_saved_as_the_engine_reads_it(self):
         code, body = self.call("GET", "/api/site")
@@ -113,8 +118,8 @@ class EditorTest(unittest.TestCase):
             b.run("clearInterval(busy3)")
             until("S3.loading == null")
             for answer, said in (("new Response('', { status: 502, statusText: 'Bad Gateway' })", "502"), ("null.nothing", "")):
-                b.run(f"window.fetch = async (u, o) => {{ if (String(u).startsWith('/api/solid.glb')) return {answer}; return real(u, o) }}; S3.data = null; load3()")
-                self.assertFalse(b.run("!!$('again3')"))  # what went wrong before is not said while it is tried again
+                b.run(f"window.fetch = async (u, o) => {{ if (String(u).startsWith('/api/solid.glb')) return {answer}; return real(u, o) }}; S3.data = null; load3(); window.early = !!$('again3')")
+                self.assertFalse(b.run("early"))  # what went wrong before is not said while it is tried again
                 until("$('again3')")
                 self.assertIn(said, b.run("$('wait3').textContent"))
                 b.run("window.fetch = real; $('again3').click()")

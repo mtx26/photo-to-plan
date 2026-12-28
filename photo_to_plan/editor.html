@@ -794,7 +794,7 @@ function setTool(x) {
   for (const b of $("modes").children) b.setAttribute("aria-pressed", b.dataset.m === mode);
   draw(); panel();
 }
-function setMode(m, keep) { mode = m; asking = null; if (!keep || !CAN[m].includes(sel?.part)) sel = null; const s = sel; setTool("select"); sel = s; draw(); if (m === "solid" && (S3.at !== version || !S3.data)) load3(); wait3(); panel() }
+function setMode(m, keep) { mode = m; asking = null; if (!keep || !CAN[m].includes(sel?.part)) sel = null; const s = sel; setTool("select"); sel = s; draw(); if (m === "solid" && (S3.at !== version || !S3.data)) load3(); tell3(); panel() }
 function add(part, o, label) { let n = 1; while (find(`${BASE[part]}-${n}`)) n++; site[part].push({ id: `${BASE[part]}-${n}`, name: `${label} ${n}`, ...o }); setTool("select"); sel = { part, i: site[part].length - 1 }; changed(); panel() }
 function finish() {
   const does = tool, f = form(), [a, b] = draft, cancel = () => { draft = []; hover = null; draw() };
@@ -1361,11 +1361,11 @@ function paint3() {
   said3.innerHTML = (L[S3.on] ? label(L[S3.on], called(L[S3.on]), 15) : "") + L.map((o, i) => i !== S3.on && o.state === "missing" ? label(o, `? ${called(o)}`, 13) : "").join("") + L.map((o, i) => i !== S3.on && o.does === "enclosed" && o.state !== "missing" && !named.has(o.id) && named.add(o.id) ? label(o, called(o), 13) : "").join("");
 }
 async function load3() { // one at a time: a plan that changes all the time is asked for again once this one is shown, never given up
-  const plan = S3.plan || "", v = version; if (S3.loading === plan) return void (S3.again = true);
-  const n = ++S3.asked; S3.loading = plan; S3.again = false; wait3(); let later = 0;
+  const plan = S3.plan || "", v = version; if (S3.loading === plan) return void (S3.more = true);
+  const n = ++S3.asked; S3.loading = plan; S3.more = false; tell3(); let later = 0;
   try {
     const r = await fetch(file3(), { priority: "high", signal: AbortSignal.timeout(60000) }).catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) }); if (n !== S3.asked) return; // before the photos, which it does not wait for
-    if (r.status === 400 && plan) { S3.plan = ""; S3.again = true; return } // that plan was taken away
+    if (r.status === 400 && plan) { S3.plan = ""; S3.more = true; return } // that plan was taken away
     if (!r.ok) { later = r.status === 400 ? 0 : 5000; throw Error((await r.json().catch(() => ({ errors: [`${r.status} ${r.statusText}`] }))).errors.join("; ")) }
     const data = readGlb(await r.arrayBuffer().catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) })); if (n !== S3.asked) return;
     const id = S3.data?.things[S3.on]; S3.data = data; S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
@@ -1373,9 +1373,9 @@ async function load3() { // one at a time: a plan that changes all the time is a
     try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (S3.g?.gl.isContextLost()) { S3.g = null; S3.wrong = t("lost3") } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
     draw3(); near3();
   } catch (e) { if (n !== S3.asked) return; S3.wrong = e.message; if (e.message === t("away")) later = 5000; if (later) setTimeout(() => n === S3.asked && load3(), later) } // it may come back by itself
-  finally { if (n === S3.asked) { S3.loading = null; wait3(); if (mode === "solid") panel(); if (S3.again) load3() } }
+  finally { if (n === S3.asked) { S3.loading = null; tell3(); if (mode === "solid") panel(); if (S3.more) load3() } }
 }
-function wait3() { // nothing to see yet, or no more: what is waited for, or what went wrong
+function tell3() { // nothing to see yet, or no more: what is waited for, or what went wrong
   const bare = !S3.data || !S3.g; $("wait3").hidden = mode !== "solid" || !bare; $("wait3").innerHTML = S3.wrong && S3.loading == null ? `<p>${esc(S3.wrong)}</p><button id="again3">${t("again3")}</button>` : `<p>${t("load3")}</p>`;
 }
 $("wait3").onclick = ev => { if (ev.target.id === "again3") load3() };
@@ -1420,7 +1420,7 @@ for (const k of ["pointerup", "pointercancel"]) eye3.addEventListener(k, drop3);
 eye3.addEventListener("contextmenu", ev => ev.preventDefault());
 eye3.addEventListener("wheel", ev => { ev.preventDefault(); if (S3.data) zoom3(Math.exp(ev.deltaY * (ev.deltaMode ? .05 : .0015)), ev.offsetX, ev.offsetY) }, { passive: false });
 eye3.addEventListener("keydown", ev => { const a = { ArrowLeft: () => spin3(-.12, 0), ArrowRight: () => spin3(.12, 0), ArrowUp: () => spin3(0, -.08), ArrowDown: () => spin3(0, .08), "+": () => zoom3(.85, eye3.clientWidth / 2, eye3.clientHeight / 2), "-": () => zoom3(1.18, eye3.clientWidth / 2, eye3.clientHeight / 2) }[ev.key]; if (a && S3.data) { ev.preventDefault(); a() } });
-eye3.addEventListener("webglcontextlost", ev => { ev.preventDefault(); S3.g = null; S3.busy = false; S3.wrong = t("lost3"); wait3() }); eye3.addEventListener("webglcontextrestored", () => load3());
+eye3.addEventListener("webglcontextlost", ev => { ev.preventDefault(); S3.g = null; S3.busy = false; S3.wrong = t("lost3"); tell3() }); eye3.addEventListener("webglcontextrestored", () => load3());
 const told3 = o => { const cm = v => `${v.toFixed(2).replace(".", FR ? "," : ".")} m`; return [["high_m", o.form === "flat" || o.form === "round" ? "top3h" : "ridge3h"], ...(o.form === "flat" || o.form === "round" ? [] : [["low_m", "eaves3h"]]), ["under_m", "under3h"]].filter(([k]) => o[k] != null).map(([k, n]) => `<div class="row"><span>${t(n)}</span><b>${cm(o[k])}</b></div>`).join("") };
 function panel3() {
   if (!S3.data) return S3.wrong ? `<p class="bad">${esc(S3.wrong)}</p>` : `<p>${t("load3")}</p>`; // without 3D on this browser, the heights are still read
