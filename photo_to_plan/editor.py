@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import ai, best, fixed, lens, net, photos
 from . import site as sitefile
-from .camera import Camera, bent, curve, unbent
+from .camera import bent, curve, unbent
 from .fit import fit
 from .ground import Ground
 from .walk import outline
@@ -153,43 +153,74 @@ class Handler(BaseHTTPRequestHandler):
             del self.looks[:-LOOKS]
 
     def clicks(self, b):
-        """Marks clicked in one photo, or taken off it, or said not to be seen in it, without sending all the rest. A mark
-        is told by its id or its name; a name nobody has makes a new mark."""
+        """Marks clicked in photos, or taken off them, or said not to be seen in them, without sending all the rest: all are kept, or
+        none. A mark is told by its id or its name; a name nobody has makes a new mark. `at`: high is a point above the ground. `is`: the
+        click stays where it is, under this other name; without `at`, all those of the mark, and `remove` takes them all off too."""
         with self.lock:
             P, kept = photos.load(self.path_of_site), net.load(self.path_of_site)
-            c, out = next((c for c in P if c["id"] == b["photo"]), None), []
-            if c is None:
-                raise ValueError(f"no photo {b['photo']}")
-            for q in b["clicks"]:
-                name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot") else {}
+            by, out, renamed = {c["id"]: c for c in P}, [None] * len(b["clicks"]), []
+
+            def named(name, new=None):
+                name = str(name).strip()
                 m = next((m for m in kept["marks"] if m["id"] == name), None) or next((m for m in kept["marks"] if m["name"].strip().lower() == name.lower()), None)
+                if m or new is None:
+                    return m
+                used = {o["id"] for o in kept["marks"]}
+                kept["marks"].append({"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name, **new})
+                return kept["marks"][-1]
+            # what is taken off leaves its name to a click renamed, which leaves its own to a new one
+            for n, q in sorted(enumerate(b["clicks"]), key=lambda o: 0 if o[1].get("remove") else 1 if "is" in o[1] else 2):
+                if not (c := by.get(q["photo"])):
+                    raise ValueError(f"no photo {q['photo']}")
+                name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot", "high") else {}
+                m = named(name)
                 if new := m is None:
-                    if q.get("remove") or q.get("unseen") or not name:
+                    if q.get("remove") or q.get("unseen") or "is" in q or not name:
                         raise ValueError(f"no mark {name}")
-                    used = {o["id"] for o in kept["marks"]}
-                    m = {"id": next(k for k in (f"mark-{n}" for n in range(1, len(used) + 2)) if k not in used), "name": name}
-                    kept["marks"].append(m)
+                    m = named(name, {})
+                if "is" in q:
+                    moved = [p for p in c.get("marks", []) if p["mark"] == m["id"] and ("at" not in q or p.get("at") == at.get("at"))]
+                    if not moved:
+                        raise ValueError(f"{name} is not clicked in {c['name']}{', or was already renamed' if renamed else ''}: nothing was kept")
+                    new = named(q["is"]) is None
+                    to = named(q["is"], {"raised": True} if m.get("raised") else {})
+                    c["marks"] = [p for p in c["marks"] if p not in moved]
+                    renamed += [(c, {**p, "mark": to["id"]}, to["name"]) for p in moved]
+                    out[n] = {"mark": to["id"], "name": to["name"], "was": m["name"], **at, **({"new": True} if new else {})}
+                    continue
+                off = [p.get("at", "foot") for p in c.get("marks", []) if p["mark"] == m["id"]] if q.get("remove") and "at" not in q else []
                 # told by its side, its foot is hidden: the two clicks of one mark cannot both hold
-                foot = (None, "side") if at.get("at") in (None, "side") and not q.get("remove") and not q.get("unseen") else (at.get("at"),)
+                foot = (None, "side", "top") if q.get("remove") and "at" not in q else (None, "side") if at.get("at") in (None, "side") and not q.get("remove") and not q.get("unseen") else (at.get("at"),)
                 for k in ("marks", "unseen"):
                     c[k] = [p for p in c.get(k, []) if p["mark"] != m["id"] or p.get("at") not in foot]
                 if q.get("unseen"):
                     c["unseen"].append({"mark": m["id"], **at})
                 elif not q.get("remove"):
+                    if q.get("at") in ("foot", "high"):
+                        m.pop("raised", None)
+                        m.update({"raised": True} if q["at"] == "high" else {})
                     c["marks"].append({"mark": m["id"], "image": q["image"], **at, **({"px": q["px"]} if "px" in q else {})})
                     if not all(0 <= v <= size for v, size in zip(q["image"], c["image"])):
                         raise ValueError(f"{name}: {q['image']} is not in the image, {c['image'][0]} x {c['image'][1]}")
-                out.append({"mark": m["id"], "name": m["name"], **at, **({"new": True} if new else {})})
-            for k in ("marks", "unseen"):
-                if not c[k]:
-                    del c[k]
+                out[n] = {"mark": m["id"], "name": m["name"], **at, **({"new": True} if new else {}), **({"removed": off} if len(off) > 1 else {})}
+            for c, p, name in renamed:  # all have left their old names: two of them can change places
+                slot = lambda p: (p["mark"], p.get("at") == "top")
+                if any(slot(q) == slot(p) for q in c["marks"]):
+                    raise ValueError(f"{name} is already clicked in {c['name']}: rename or remove that click in the same call; nothing was kept")
+                c["marks"].append(p)
+                c["unseen"] = [q for q in c.get("unseen", []) if slot(q) != slot(p)]
+            for c in P:
+                for k in ("marks", "unseen"):
+                    if k in c and not c[k]:
+                        del c[k]
             site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else {}
             if e := photos.errors(P) or net.errors(kept, P):
                 raise ValueError("; ".join(e))
             net.save(self.path_of_site, kept)
             photos.save(self.path_of_site, P)
-        for g in net.seen(c, kept["marks"], site.get("settings")):  # where the last adjustment expected it
-            for o in out:
+        seen = {k: net.seen(by[k], kept["marks"], site.get("settings")) for k in {q["photo"] for q in b["clicks"]}}
+        for q, o in zip(b["clicks"], out):
+            for g in seen[q["photo"]]:  # where the last adjustment expected it
                 if (o["mark"], o.get("at")) == (g["mark"], g.get("at")):
                     sure = next(m for m in kept["marks"] if m["id"] == g["mark"]).get("sure")  # one that is not sure yet is no judge
                     o.update({k: g[k] for k in ("px", "cm", "doubt") if k in g and (k != "doubt" or sure)})
@@ -238,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
             if r["elements"] != site["elements"]:
                 sitefile.save(self.path_of_site, {**site, "elements": r["elements"]})
         return {"sure": len(M) - len(weak), "to_confirm": [{k: m[k] for k in ("id", "name", "margin_m", "views", "by") if k in m} for m in weak], "not_placed": [m["id"] for m in r["marks"] if "x" not in m],
-                "photos_not_placed": r["left"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
+                "photos_not_placed": r["left"], "whole_m": r["whole_m"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
                 "doubtful": [{"photo": k, **g} for k, G in r["clicks"].items() for g in G if g["doubt"]], "version": self.version()}
 
     def following(self, b):
@@ -544,9 +575,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self.reply(415, {"errors": ["JSON expected"]})
         try:
-            return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            data = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            b = json.loads(data)
+            if re.search(r"\\u[dD][89a-fA-F]", data):  # half a character: it could be neither kept nor told back
+                json.dumps(b, ensure_ascii=False).encode()
         except (ValueError, RecursionError):
-            return self.reply(400, {"errors": ["not JSON"]})
+            b = None
+        return self.reply(400, {"errors": ["not JSON, or nothing in it"]}) if b is None else b
 
     def sent(self, b):
         """The photos, the marks and the site of a request; what is not sent is read from the files."""
@@ -699,6 +734,8 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/photo/([\w-]{1,60})", self.path)
         if not m:
             return self.reply(404, {"errors": ["not a photo"]})
+        if m[1] == "steps":  # where the changes of an AI are kept
+            return self.reply(400, {"errors": ["a photo cannot be named steps"]})
         path = os.path.join(photos.folder(self.path_of_site), m[1])
         kind = lambda d: next((k for k, start in PICTURES.items() if d.startswith(start)), None)
         if data is not None:
@@ -779,7 +816,15 @@ class Remote(Handler):
 
     def timely(self, name, asked, work):
         """A long calculation goes on when its answer would come too late: the same call, made again
-        by the same caller, gives it."""
+        by the same caller, gives it, and says so when the files changed since."""
+        def run():
+            before = self.version()
+            out = work()
+            return out, self.version() if "undo" in out[0] else before  # undo: it wrote something itself
+
+        def told(r):
+            out, version = r
+            return out if version == self.version() else [{**out[0], "out_of_date": f"the photos, the marks or the plan changed since this was worked out: call {name} again for them to count"}, *out[1:]]
         key = self.caller, name, json.dumps(asked, sort_keys=True)
         with self.lock:
             if not (job := self.jobs.get(key)):
@@ -788,12 +833,12 @@ class Remote(Handler):
                     raise ValueError(f"{self.at_once} calculations are still running: call one of them again for its answer first")
                 for k in [k for k in mine if self.jobs[k].done()][:-self.at_once]:  # answers nobody came back for
                     del self.jobs[k]
-                job = self.jobs[key] = self.pool.submit(work)
+                job = self.jobs[key] = self.pool.submit(run)
         try:
-            return job.result(self.within)
+            return told(job.result(self.within))
         except concurrent.futures.TimeoutError:
             if job.done():  # just finished, or the tool's own error
-                return job.result()
+                return told(job.result())
             return [{"running": True, "then": f"still calculating: call {name} again, the same way, for its answer"}]
         finally:
             with self.lock:

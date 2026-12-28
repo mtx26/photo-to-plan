@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import statistics
+import threading
 import time
 from pathlib import Path
 
@@ -45,9 +46,10 @@ edges = {"type": "array", "items": {"type": "array", "items": two, "minItems": 2
 at = {"type": "string", "enum": ["foot", "top", "side", "high"], "description": "foot: a point on the ground (default). high: a point above the ground, said once (corner of a window or of a roof, sill, step): two photos or more find its height; for a low one (sill, step) one photo will do, with its `height_m` in known. top: the top of a post whose foot is this mark. side: the foot of a trunk or a post is hidden, click its middle at any height: only left from right is told; it replaces the foot, and the foot replaces it"}
 place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo, or {"view": number, "image": [x, y]}, in pixels of that picture of look', "type": "object",
          "properties": {"mark": text, "plan": two, "photo": text, "image": two, "view": {"type": "integer"}}}
+AT = {"foot": None, "high": None}  # how a click on the point itself is kept, on the ground or above it
 START = """Photos in, an exact plan out. You recognise things; the program does the geometry and says how sure each place is.
 A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
-1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust, set right what it tells, then next, until the marks are sure. 6. draw on marks.
+1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks.
 When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
 Pixels are those of the full photo, as the ruler of look shows them. Places are [x, y] in metres, y down the plan. Names, not identifiers. Do not guess: a wrong click harms more than a missing one."""
 
@@ -86,7 +88,7 @@ TOOLS = {
                   photo=text, views={**_list("Several looks in one call, a picture each: all the photos at first, all the places to check later", ["photo"], photo=text, centre=two, wide=number), "maxItems": 10}, files=_with(texts, "Instead of photo: paths of files or folders; nothing is added"), centre=_with(two, "Middle of the part, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), bare=_with(yes, "Only the ruler drawn over it")),
     "click": _tool("Puts marks in a photo. One name for one exact thing (\"fence post 3 from the gate\"), the same in all photos. Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a sharp corner or edge close by, not taken by itself: click again with its `image` only if it is on the very thing you mean, not on its shadow or on one in front. Only what you recognise for certain. For a round thing, standing or flat (trunk, post, pot, round stepping stone), give its `sides`, for a slab its `corners`: the mark is its middle. To draw a slab, give draw its four corners as seen in one placed photo, or make a mark of each. All photos in one call, each click with its `photo`: a picture comes back for each.", ["clicks"], photo=_with(text, "Of all these clicks, when they are in one"),
                    clicks=_list("", ["mark"], mark=text, photo=text, image=_with(two, "[x, y] in pixels of the full photo, decimals allowed; with `view`, in pixels of that picture"), view=_with({"type": "integer"}, "The `view` number of a picture given by look, 1200 pixels wide: all the pixels of this click are then those of that picture. The closer the picture, the more exact the click: never a whole photo"), sides={"type": "array", "items": two, "minItems": 2, "maxItems": 2, "description": "Instead of image: its left and its right edge at the level of the ground, where its foot is widest: halfway between its near and its far edge, not at the near one"},
-                                corners={"type": "array", "items": two, "minItems": 4, "maxItems": 4, "description": "Instead of image: the four corners in turn"}, at=at, px=_with(number, "How many pixels it may be off, when it is not sharp"), remove=yes, unseen=_with(yes, "It cannot be seen in this photo: never proposed again"))),
+                                corners={"type": "array", "items": two, "minItems": 4, "maxItems": 4, "description": "Instead of image: the four corners in turn"}, at=at, px=_with(number, "How many pixels it may be off, when it is not sharp"), remove=_with(yes, "All its clicks in this photo, or only the one `at`"), **{"is": _with(text, "Its true name: the click stays where it is and changes name. A row clicked one post too far is set right in one call, all its marks together")}, unseen=_with(yes, "It cannot be seen in this photo: never proposed again"))),
     "compare": _tool("A mark in all the photos where it is clicked: the place on the ground each of them alone gives it, how far that is from the others (`off_m`), and why it has no place if it has none. To find the wrong click. With `photo`: where it should be in that photo (circle), beside where it was clicked in others, at one scale. To find the same thing.", ["mark"], mark=text, photo=text, at=at),
     "lens": _tool("Sets a photo right: what is straight in reality must be straight in it. For a photo whose lens is not known yet, or that still looks bent. Answers with the photo and the edges found in it, numbered: green, they agree on one lens; orange, they do not. Show one to three long straight things by their two ends: the edge between is followed by itself. All photos of the device are set right together, and their clicks follow.", ["photo"], photo=text,
                   straight=_with(edges, "Each: the two ends [x, y] of one long edge straight in reality (roof, wall, kerb), or a few points along it, to about ten pixels"), upright=_with(edges, "The same for edges upright in reality"),
@@ -94,8 +96,8 @@ TOOLS = {
                   kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"], "description": "When it is known: it stands. cylinder: a panorama or a camera where upright things are straight and level ones bow"},
                   confirm=_with(yes, "Its straight things look straight: take the best lens found, though the lines do not settle it"), undo=_with(yes, "Back to the image as it was taken"), device=_with(text, "What took it, when the file did not say: photos of one device share one lens"), photos=_with(texts, "With device: others taken with it, at the same zoom"),
                   cropped=_with(yes, "Cut out of a larger image: adjust works out the middle of its lens, from six marks or more")),
-    "adjust": _tool("Places all photos and marks together, from the clicks and what is known; about a minute for thirty photos. `kept` false: a photo spoils the rest (`looks_like`: names it seems to mix up), or the clicks move what is known for certain (`known_moved`); set that right and adjust again. `put_aside`: photos that contradict the others, left out; correct their names. `gaps`: 1 or less is good, above 3 something is wrong. `doubtful`: clicks to look at again; with `is`, the mark it looks to be: look, and if so click both again under their right names. `margins_worse`: what makes marks less sure than before. `hang_on`: what many unsure marks hang on; check it first, then tie them to something else (a photo, a size). `only_lack_a_photo`: one more photo makes them sure. `photos_held_in_line`: click a mark away from that line. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway=_with(yes, "Keep the result even so"),
-                    tries=_list("Each is one change, all else as it is; told beside `as_is`. The better one has smaller checks_off_m and gaps", (), without=_with(texts, "Photos or marks left out"), without_known={"type": "array", "items": texts, "description": "Each: one mark, whose known place is left out; or several, and the known sizes between them are"}, clicks=_list("", ["photo", "mark"], photo=text, mark=text, at=at, **{"is": _with(text, "The mark it would be instead; without it, the click is left out")}),
+    "adjust": _tool("Places all photos and marks together, from the clicks and what is known; about a minute for thirty photos. `kept` false: a photo spoils the rest (`looks_like`: names it seems to mix up), or the clicks move what is known for certain (`known_moved`); set that right and adjust again. `put_aside`: photos that contradict the others, left out; correct their names. Margins (+-) are between marks of the plan; `whole_plan_may_be_off_m`: how far all of it may be shifted or turned together, which no photo tells, only a surer known place: say both. `gaps`: 1 or less is good, above 3 something is wrong. `doubtful`: clicks to look at again; with `is`, the mark it looks to be: look, and if so click both again under their right names. `margins_worse`: what makes marks less sure than before. `hang_on`: what many unsure marks hang on; check it first, then tie them to something else (a photo, a size). `only_lack_a_photo`: one more photo makes them sure. `photos_held_in_line`: click a mark away from that line. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway=_with(yes, "Keep the result even so"),
+                    tries=_list("Each is one change, all else as it is; told beside `as_is`. The better one has smaller checks_off_m and gaps. How sure the marks become is not told: only adjust itself works it out (`margins_worse`), and undo goes back", (), without=_with(texts, "Photos or marks left out"), without_known={"type": "array", "items": texts, "description": "Each: one mark, whose known place is left out; or several, and the known sizes between them are"}, clicks=_list("", ["photo", "mark"], photo=text, mark=text, at=at, **{"is": _with(text, "The mark it would be instead; without it, the click is left out")}),
                                 lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin.", ["a", "b"], a=place, b=place),
@@ -125,12 +127,15 @@ def _wrong(v, s, name):
     kind = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}.get(s.get("type"))
     if kind and (not isinstance(v, kind) or isinstance(v, bool) != (kind is bool)):
         return f"{name}: {s['type']} expected"
+    if kind in (int, (int, float)) and not abs(v) <= 1e12:  # no pixel, metre or map coordinate is that large; drawing would fail on it
+        return f"{name}: too large a number"
     if "enum" in s and v not in s["enum"]:
         return f"{name}: one of {', '.join(s['enum'])}"
     if kind is dict:
         has = s.get("properties", {})
         if more := [k for k in v if k not in has]:
-            return f"{name}: no {', '.join(more)} here; there is {', '.join(has) or 'nothing to give'}"
+            goes = next((f"; {k} is a {p}: {json.dumps({p: k})}" for k in more for p, o in has.items() if k in o.get("enum", ())), "")
+            return f"{name}: no {', '.join(more)} here; there is {', '.join(has) or 'nothing to give'}{goes}"
         if lack := [k for k in s.get("required", ()) if k not in v]:
             return f"{name}: {', '.join(lack)} missing"
         return next((e for k in v if (e := _wrong(v[k], has[k], k if name in TOOLS else f"{name}.{k}"))), None)
@@ -152,7 +157,7 @@ def answer(h, b):
         r = {}
     elif ask == "tools/list":
         r = {"tools": [{"name": k, **v} for k, v in TOOLS.items() if k != "camera_image" or h.frigate]}
-    elif ask == "tools/call" and p.get("name") in TOOLS:
+    elif ask == "tools/call" and isinstance(p.get("name"), str) and p["name"] in TOOLS:
         asked = p.get("arguments") or {}
         try:
             if isinstance(asked, dict):  # null: not given
@@ -179,6 +184,7 @@ def _files(h):
 
 def _same(a, b):
     """One file in the place of another. An image is never written over, only replaced: a second name for it is enough, and takes no room."""
+    b = Path(os.path.realpath(b))  # through a link, the file it points to
     if b.exists() and os.path.samefile(a, b):
         return
     new = b.with_name(b.name + ".new")
@@ -214,15 +220,17 @@ def _done(h, name, b):
             _same(p, to / k)
         (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k))]), "when": time.time()}), encoding="utf-8")
         before = stamp()
+        mine, others = sitefile.WATCH[threading.get_ident()] = set(), set()
     try:
         out = globals()["_" + name](h, b)
     finally:
         with h.lock:
-            if same := stamp() == before:
+            del sitefile.WATCH[threading.get_ident()]
+            if same := not mine and "back_to" not in b or stamp() == before:  # what someone else wrote meanwhile is not a change of this tool
                 shutil.rmtree(to)
             else:
-                about = json.loads((to / "about.json").read_text(encoding="utf-8"))
-                sitefile.write(str(to / "about.json"), json.dumps({**about, "left": _now(h)}))
+                about, files = json.loads((to / "about.json").read_text(encoding="utf-8")), _files(h)
+                sitefile.write(str(to / "about.json"), json.dumps({**about, "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
             for p in [] if same else old[:1 - STEPS]:
                 shutil.rmtree(p, ignore_errors=True)
     return out if same else [{**out[0], "undo": f"erase, back_to {n}"}, *out[1:]]
@@ -264,11 +272,14 @@ def _back(h, n):
         for e in [*sorted(p for p in d.parent.glob("[0-9]*") if int(p.name) >= n), None]:  # between two changes of the tools, nothing should have moved
             here = _now(h) if e is None else {what: hashlib.sha1((e / k).read_bytes()).hexdigest() for what, k in KEPT if (e / k).exists()}
             others |= {what for what in {**(left or {}), **here} if left is not None and left.get(what) != here.get(what)}
-            left = json.loads((e / "about.json").read_text(encoding="utf-8")).get("left") if e and (e / "about.json").exists() else None
+            about = json.loads((e / "about.json").read_text(encoding="utf-8")) if e and (e / "about.json").exists() else {}
+            left, others = about.get("left"), others | set(about.get("others", []))
+        named = {f"site.photos/{c['id']}{end}" for c in photos.load(h.path_of_site) for end in ("", ".asis")}
         for k in kept:
             _same(d / k, Path(h.path_of_site) if k == "site.json" else Path(photos.folder(h.path_of_site), k.split("/", 1)[1]))
         for k in live.keys() - set(kept):
-            live[k].unlink()
+            if k.endswith(".json") or k in named:  # another image was just sent by the page, which has not saved its list yet
+                live[k].unlink()
     return [{"back_to": n, "now": _state(h.path_of_site), **({"also_undone": f"someone else, on the page perhaps, had changed {', '.join(sorted(others))} since then: that is undone too. Tell the person, or take this back with `undo`"} if others else {})}]
 
 
@@ -590,11 +601,12 @@ def _known(h, b):
                     m[k] = q[k]
                 else:
                     m.pop(k, None)
+        same_size = lambda t: (t["kind"], sorted(t["marks"]) if t["kind"] in ("apart", "tall") else t["marks"])  # told in any order
         flat = lambda q: [{**{k: v for k, v in q.items() if k != "size"}, "kind": "apart", "marks": [q["marks"][i], q["marks"][j]], "metres": round(m, 4)} for i, j, m in zip((0, 2, 1, 3, 0, 1), (1, 3, 2, 0, 2, 3), (q["size"][0],) * 2 + (q["size"][1],) * 2 + (math.hypot(*q["size"]),) * 2)]
         square = lambda q: [{**{k: v for k, v in q.items() if k != "size"}, "kind": "square", "marks": [q["marks"][i] for i in c]} for c in ((0, 1, 2), (1, 2, 3), (2, 3, 0))]
         for q in [r for q in b.get("sizes", []) for r in ([q] if q["kind"] != "rectangle" else flat(q) if "size" in q else flat({**q, "size": (1, 1)}) + square(q) if q.get("remove") else square(q))]:
             t = {"kind": "line" if q["kind"] == "even" else q["kind"], "marks": [mark(n)["id"] for n in q["marks"]], **({"even": True} if q["kind"] == "even" else {}), **{k: q[k] for k in ("metres", "sure_m") if k in q}, **({"photo": _find(photos.load(h.path_of_site), q["photo"], "photo")["id"]} if q.get("photo") else {})}
-            kept["ties"] = [o for o in kept["ties"] if (o["kind"], o["marks"]) != (t["kind"], t["marks"])] + ([] if q.get("remove") else [t])
+            kept["ties"] = [o for o in kept["ties"] if same_size(o) != same_size(t)] + ([] if q.get("remove") else [t])
         if sizes == len(kept["ties"]) and b.get("sizes") and all(q.get("remove") for q in b["sizes"]):
             raise ValueError("no such size is known, nothing was changed: known without anything lists them")
         if b.get("marks") or b.get("sizes"):  # only asked: nothing is written, the page has nothing to read again
@@ -617,12 +629,16 @@ def _base(h, b):
         except FileNotFoundError:
             origin = {}
         origin.update({k: b[k] for k in ("place", "plan", "turn_deg") if k in b})
+        s, save = _site(h), []  # nothing is written before all is read and right
         if "extent" in b:
-            sitefile.save(h.path_of_site, {**_site(h), "extent": dict(zip(("width_m", "height_m"), b["extent"]))})
+            s = {**s, "extent": dict(zip(("width_m", "height_m"), b["extent"]))}
         if "level" in b:
-            s = _site(h)
-            sitefile.save(h.path_of_site, {**s, "settings": {**s.get("settings", {}), "ground_level_m": sitefile.SETTINGS["ground_level_m"] if b["level"] else .5}})
-        extent, sure = _site(h)["extent"], b.get("sure_m", .3)
+            s = {**s, "settings": {**s.get("settings", {}), "ground_level_m": sitefile.SETTINGS["ground_level_m"] if b["level"] else .5}}
+        if e := sitefile.errors(s):
+            raise ValueError("; ".join(e))
+        if {"extent", "level"} & set(b):
+            save.append(lambda: sitefile.save(h.path_of_site, s))
+        extent, sure = s["extent"], b.get("sure_m", .3)
         if {"outlines", "heights", "aerial"} & set(b) and not {"place", "plan"} <= set(origin):
             raise ValueError("where is the plan? give place, in the coordinates of these files, and plan, the point it falls on")
         if "outlines" in b:
@@ -631,11 +647,14 @@ def _base(h, b):
             if not any(-extent["width_m"] < m["ground"][0] < 2 * extent["width_m"] and -extent["height_m"] < m["ground"][1] < 2 * extent["height_m"] for m in r["marks"]):
                 raise ValueError("these outlines fall beside the plan: is the place told in the same coordinates?")
             new = {m["id"] for m in r["marks"]}
-            net.save(h.path_of_site, {**kept, "marks": [m for m in kept["marks"] if m["id"] not in new] + r["marks"]})
+            kept["marks"] = [m for m in kept["marks"] if m["id"] not in new] + r["marks"]
+            if e := net.errors(kept):
+                raise ValueError("; ".join(e))
+            save.append(lambda: net.save(h.path_of_site, kept))
             out["outlines"] = [{"name": o["name"], "corners": [m["name"] for m in r["marks"] if m["outline"] == o["name"]], "points": [[round(v, 2) for v in p] for p in o["points"]]} for o in r["outlines"]]
         if "heights" in b:
             g = net.survey(read(b["heights"]), origin, extent)
-            net.keep_heights(h.path_of_site, g)
+            save.append(lambda: net.keep_heights(h.path_of_site, g))
             Z = [v - g["zero"] for r in g["rows"] for v in r]
             out["heights"] = {"lowest_m": round(min(Z), 2), "highest_m": round(max(Z), 2), "every_m": g["step_m"]}
         if "aerial" in b:
@@ -651,13 +670,16 @@ def _base(h, b):
             if old and old["image"] != list(im.size):
                 raise ValueError(f"another photo is named {name}: rename the file of the aerial image and its world file")
             c = {"points": [], **(old or {"id": next(f"aerial-{n}" for n in range(1, 999) if all(c["id"] != f"aerial-{n}" for c in P))}), "name": name, "image": list(im.size), **lies}
-            os.makedirs(folder, exist_ok=True)
-            _store(im, folder, c)
-            photos.save(h.path_of_site, [c if o is old else o for o in P] if old else [*P, c])
+            P = [c if o is old else o for o in P] if old else [*P, c]
+            if e := photos.errors(P):
+                raise ValueError("; ".join(e))
+            save += [lambda: _store(im, folder, c), lambda: photos.save(h.path_of_site, P)]
             out["aerial"] = {"photo": name, "wide_m": round(im.width * lies["metres_px"], 1), "cm_a_pixel": round(100 * lies["metres_px"], 1)}
         os.makedirs(folder, exist_ok=True)
+        for f in save:
+            f()
         sitefile.write(path, json.dumps(origin))
-    return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {_site(h).get('settings', {}).get('ground_level_m', sitefile.SETTINGS['ground_level_m'])} m", **out}, *_status(h, {})[1:]]
+    return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {up} m" if (up := _site(h).get("settings", {}).get("ground_level_m", sitefile.SETTINGS["ground_level_m"])) <= sitefile.SETTINGS["ground_level_m"] else f"not level, as told: the photos find how high each mark is, about {up} m more or less", **out}, *_status(h, {})[1:]]
 
 
 def _above(h, b):
@@ -751,6 +773,10 @@ def _look(h, b):
 
 def _middle(q):
     """A click told by the sides of a round thing, or by the four corners of a flat one: its middle, as the photo shows it."""
+    if "is" in q:
+        if more := {"image", "sides", "corners", "remove", "unseen"} & set(q):
+            raise ValueError(f"{q['mark']}: `is` renames a click where it stands, without {', '.join(sorted(more))}; none of these clicks was kept")
+        return q
     if "sides" in q:
         a, b = q["sides"]
         q = {**q, "image": [round((a[k] + b[k]) / 2, 2) for k in (0, 1)]}
@@ -794,19 +820,24 @@ def _click(h, b):
     for q in b["clicks"]:  # all of them are right before any is kept
         if m := _same_name(kept, q["mark"]):
             q = {**q, "mark": m["name"]}
+        if "is" in q and (m := _same_name(kept, q["is"])):
+            q = {**q, "is": m["name"]}
         given = _in_photo(h, q)
         if not (name := given.get("photo") or b.get("photo")):
             raise ValueError(f"{q['mark']}: in which photo? No click was kept")
         c, q = _find(P, name, "photo"), _middle(given)
-        if (q.get("remove") or q.get("unseen")) and q["mark"].strip().lower() not in known:
+        if (q.get("remove") or q.get("unseen") or "is" in q) and q["mark"].strip().lower() not in known:
             _find(kept, q["mark"], "mark")
         if "image" in q and not all(0 <= v <= size for v, size in zip(q["image"], c["image"])):
             raise ValueError(f"{q['mark']}: {q['image']} is not in the image of {c['name']}, {c['image'][0]} x {c['image'][1]}; no click was kept")
+        if not q.get("px", 1) > 0:
+            raise ValueError(f"{q['mark']}: px is how many pixels the click may be off, more than 0; no click was kept")
         by.setdefault(c["id"], []).append((q, given))
-    out, sheets = [], []
+    told, out, sheets = iter(h.clicks({"clicks": [{**q, "photo": k} for k, L in by.items() for q, _ in L]})["clicks"]), [], []
+    told = {k: [next(told) for _ in L] for k, L in by.items()}
     for c in P:
         if c["id"] in by:
-            r, sheet = _clicked(h, c, kept, *zip(*by[c["id"]]))
+            r, sheet = _clicked(h, c, told[c["id"]], *zip(*by[c["id"]]))
             out += [{**({"photo": c["name"]} if len(by) > 1 else {}), **o} for o in r]
             sheets += sheet
     bent = {i for c in P if c["id"] in by for i in (photos.step([c], sitefile.EMPTY, Image is not None) or {"photos": ()})["photos"]}
@@ -823,21 +854,11 @@ def _top_known(h, c, k):
     return any(p["mark"] == k and p.get("at") == "top" for o in photos.load(h.path_of_site) if o["id"] != c["id"] for p in o.get("marks", []))
 
 
-def _clicked(h, c, kept, asked, clicks):
-    """The clicks of one photo: what is told of each, and the picture that shows them enlarged."""
-    high = {q["mark"].strip().lower(): q.get("at") == "high" for q in asked if q.get("at") in ("high", "foot")}
-    r = h.clicks({"photo": c["id"], "clicks": [{k: v for k, v in q.items() if k != "photo" and (k, v) != ("at", "high")} for q in asked]})["clicks"]
-    if high:
-        with h.lock:
-            now, ids = net.load(h.path_of_site), {o["mark"]: high[o["name"].strip().lower()] for o in r if o["name"].strip().lower() in high}
-            for m in now["marks"]:
-                if m["id"] in ids and ids[m["id"]] != m.get("raised", False):
-                    m.pop("raised", None)
-                    m.update({"raised": True} if ids[m["id"]] else {})
-            net.save(h.path_of_site, now)
+def _clicked(h, c, r, asked, clicks):
+    """The clicks just kept in one photo: what is told of each, and the picture that shows them enlarged."""
     had = {p["mark"]: p.get("at", "foot") for p in c.get("marks", []) if p.get("at") != "top"}
     for q, o in zip(asked, r):
-        if not q.get("remove") and not q.get("unseen") and (now := o.get("at", "foot")) != "top" and had.get(o["mark"], now) != now:
+        if "image" in q and not q.get("remove") and not q.get("unseen") and (now := o.get("at", "foot")) != "top" and had.get(o["mark"], now) != now:
             o["replaces"] = f"its {had[o['mark']]} in this photo"
     shown = [(q, o, given) for q, o, given in zip(asked, r, clicks) if "image" in q and not q.get("remove") and not q.get("unseen")]
     for o in r:
@@ -944,7 +965,7 @@ def _everywhere(h, P, marks, m):
     if "x" not in m:
         far = max((math.dist(a, b) for a in feet for b in feet), default=0)
         out["no_place_because"] = ("it is clicked in no photo" if not rows else "none of these photos has a place yet: a photo needs three marks that have one, then adjust" if not feet and not lines else
-                                   f"these photos put it up to {far:.1f} m apart: not the same thing in all of them. Click it again where off_m is large" if far > s["mark_lost_m"] else
+                                   f"these photos put it up to {far:.1f} m apart: not the same thing in all of them, or its foot is hidden and was guessed. Where off_m is large, click it again, or `at` side if its foot cannot be seen" if far > s["mark_lost_m"] else
                                    "it is seen from one side only and its foot is not clicked: click it in a photo taken from elsewhere" if not feet and not crossed else
                                    f"adjust was not run since it was clicked; or else its place would be good to more than {s['mark_lost_m']} m only: click it in one more photo, closer, from another side")
     if Image is None or not rows:
@@ -966,7 +987,7 @@ def _everywhere(h, P, marks, m):
 
 
 def _compare(h, b):
-    P, how, marks = photos.load(h.path_of_site), b.get("at") if b.get("at") != "foot" else None, net.load(h.path_of_site)["marks"]
+    P, how, marks = photos.load(h.path_of_site), AT.get(b.get("at"), b.get("at")), net.load(h.path_of_site)["marks"]
     m, c = _find(marks, b["mark"], "mark"), _find(P, b["photo"], "photo") if b.get("photo") else None
     if not c or "x" not in m or not photos.laid(c):  # nothing says where it should be: what is known of it is told instead
         return _everywhere(h, P, marks, m)
@@ -1042,10 +1063,20 @@ def _hang(h, weak):
     return {**({"hang_on": [{**_support(name, kept, *k), "holds": len(M), "marks": M[:5]} for k, M in most[:5] if len(M) > 1]} if most and len(most[0][1]) > 1 else {}), **({"only_lack_a_photo": _some(short)} if short else {})}
 
 
+def _shrunk(t, gone):
+    """What a size still says without some of its marks, or None: a fence is still as tall, or in line, without one post."""
+    left = [k for k in t["marks"] if k not in gone]
+    if t.get("photo") in gone or len(left) < len(t["marks"]) and (t["kind"] not in ("tall", "line") or len(left) < (3 if t["kind"] == "line" else 1 if "metres" in t else 2)):
+        return None
+    first = t["marks"].index(left[0])
+    whole = left == t["marks"][first:first + len(left)]  # a gap in the row: no longer evenly spaced
+    return {**{k: v for k, v in t.items() if k != "even" or whole}, "marks": left}
+
+
 def _taken_off(P, kept, gone):
     """The photos, and the marks with what ties them, without those of these identifiers."""
     clean = lambda c: {**c, **{k: [p for p in c[k] if p["mark"] not in gone] for k in ("marks", "unseen") if k in c}}
-    return [clean(c) for c in P if c["id"] not in gone], {"marks": [m for m in kept["marks"] if m["id"] not in gone], "ties": [t for t in kept["ties"] if t.get("photo") not in gone and not gone & set(t["marks"])]}
+    return [clean(c) for c in P if c["id"] not in gone], {"marks": [m for m in kept["marks"] if m["id"] not in gone], "ties": [s for t in kept["ties"] if (s := _shrunk(t, gone))]}
 
 
 def _changed(P, kept, t):
@@ -1065,7 +1096,7 @@ def _changed(P, kept, t):
                     o.update({"lens": q["kind"]}, **({"distortion": 0} if "distortion" in o else {}))
     swaps = {}
     for q in t.get("clicks", []):
-        swaps[_find(P, q["photo"], "photo")["id"], mark(q["mark"]), None if q.get("at") == "foot" else q.get("at")] = mark(q["is"]) if "is" in q else None
+        swaps[_find(P, q["photo"], "photo")["id"], mark(q["mark"]), AT.get(q.get("at"), q.get("at"))] = mark(q["is"]) if "is" in q else None
     for k, i, how in swaps:
         c = next(c for c in P if c["id"] == k)
         if all((p["mark"], p.get("at")) != (i, how) for p in c.get("marks", [])):
@@ -1116,7 +1147,7 @@ def _adjust(h, b):
         return [{**bent, "kept": False, "why": "the clicks move what is known for certain", "known_moved": moved, **({"odd": odd} if odd else {}), "then": "look again at the clicks of that photo, first those on what is known; or give what is known its true margin (sure_m)"}]
     if "kept" not in r:
         return [{**bent, "kept": False, "why": f"all agree but for {odd['photo']}: look at it again", **odd, "then": "remove the wrong clicks, click them under the right names, adjust again"}]
-    return [{**bent, "sure": r["sure"], "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),
+    return [{**bent, "sure": r["sure"], "whole_plan_may_be_off_m": r["whole_m"], "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),
              "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": {name[k]: v for k, v in r["checks"].items()}} if r["checks"] else {})}]
 
 
@@ -1228,11 +1259,14 @@ def _erase(h, b):
             also = [what for what, L in (("a photo", P), ("a mark", kept["marks"])) if any(e["name"].lower() == b["name"].lower() for e in L)]
             return [{"erased": o["name"], "from": "the plan", **({"still_there": f"{' and '.join(also)} of this name: call again to erase it too"} if also else {})}]
         o = next((c for c in P if c["name"].lower() == b["name"].lower()), None) or _find(kept["marks"], b["name"], "mark, photo or thing drawn named")
+        name = {m["id"]: m["name"] for m in kept["marks"]}
+        lost = [{**{k: v for k, v in t.items() if k != "photo"}, "marks": [name[i] for i in t["marks"]]} for t in kept["ties"] if not _shrunk(t, {o["id"]})]
+        lost = {"sizes_gone_with_it": lost} if lost else {}
         P, kept = _taken_off(P, kept, {o["id"]})
         photos.save(h.path_of_site, P)
         net.save(h.path_of_site, kept)
         if "image" not in o:
-            return [{"erased": o["name"], "from": "all photos"}]
+            return [{"erased": o["name"], "from": "all photos", **lost}]
         for end in ("", ".asis"):
             Path(photos.folder(h.path_of_site), o["id"] + end).unlink(missing_ok=True)
-        return [{"erased": o["name"], "from": "the photos"}]
+        return [{"erased": o["name"], "from": "the photos", **lost}]

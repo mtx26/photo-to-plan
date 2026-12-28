@@ -3,9 +3,13 @@ import io
 import json
 import math
 import os
+import shutil
 import threading
+import time
 import unittest
 import unittest.mock
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from photo_to_plan import ai, editor, net, photos
@@ -226,7 +230,7 @@ class AiTest(unittest.TestCase):
 
     def test_the_base_shows_before_anything_is_adjusted_and_the_ground_may_slope(self):
         self.scene()
-        self.tool("base", level=False)
+        self.assertIn("not level", self.tool("base", level=False)["ground"])
         self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .5)
         self.tool("base", level=True)
         self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .05)
@@ -282,6 +286,7 @@ class AiTest(unittest.TestCase):
         aside, = r["put_aside"]
         self.assertTrue(aside["farthest_clicks"])
         self.assertLess(r["gaps"], 3)
+        self.assertTrue(0 < r["whole_plan_may_be_off_m"] < 1)  # what the margins of the marks leave out
         self.assertEqual((aside["photo"], {q["clicked_as"]: q["is"] for q in aside["looks_like"]}), ("north", {v: k for k, v in wrong.items()}))
         self.assertFalse(photos.laid(photos.load(self.file)[2]))
 
@@ -402,7 +407,11 @@ class AiTest(unittest.TestCase):
         c, = photos.load(self.file)
         self.assertLess(math.dist(photos.eye(c).ground(100, 100)[:2], (10, 10)), .001)
         self.assertEqual(self.tool("above", at={"plan": [12, 11]}, wide_m=6)["photos"], ["sky"])
-        self.assertIn("beside the plan", self.tool("base", place=[10, 45], outlines=f"{d}/registry.geojson")[1])
+        state = lambda: (self.call("GET", "/api/site"), net.load(self.file))
+        before = state()
+        self.assertIn("beside the plan", self.tool("base", place=[10, 45], extent=[50, 60], outlines=f"{d}/registry.geojson")[1])
+        self.assertIn("nowhere", self.tool("base", level=False, outlines=f"{d}/registry.geojson", aerial=f"{d}/nowhere.jpg", edges=[0, 0, 1, 1])[1])
+        self.assertEqual(state(), before)  # nothing is half done
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_placed_photos_are_seen_from_above_at_one_scale(self):
@@ -471,6 +480,9 @@ class AiTest(unittest.TestCase):
         m = next(m for m in net.load(self.file)["marks"] if m["name"] == "Window")
         self.assertLess(math.dist((m["x"], m["y"], m["z"]), (*POSTS["p2"], 1.8)), .15)
         self.assertRegex(self.tool("status", list=["marks"])["marks"]["Window"], r"1\.[78]\d m high")
+        k, other = [k for k, q in top.items() if q][:2]
+        self.assertIn(other, self.tool("compare", mark="Window", photo=k, at="high")["clicked_elsewhere"])
+        self.assertNotIn("failed", self.tool("adjust", tries=[{"clicks": [{"photo": k, "mark": "Window", "at": "high"}]}])["tries"][1])
         k, (x, y, yaw) = next(iter(FROM.items()))
         sill = [round(v) for v in Camera({"x": x, "y": y, "height_m": 1.6, "yaw_deg": yaw, "pitch_deg": 10, "roll_deg": 1.5, "focal_px": 1450, "distortion": -.04, "image": [2000, 1500]}).project(*TRUE["s5"], .4)]
         self.tool("click", photo=k, clicks=[{"mark": "Sill", "image": sill, "at": "high"}])  # one photo, and its height
@@ -517,7 +529,7 @@ class AiTest(unittest.TestCase):
         self.tool("adjust", anyway=True)
         self.assertEqual(self.tool("measure", a={"view": n, "image": [600, 450]}, b={"photo": "west", "image": [1000, 700]})["metres"], 0)
         before = f()
-        for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark")):
+        for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark"), ({"mark": "Lamp", "photo": "west", "image": [9, 9], "px": 0}, "more than 0"), ({"mark": " ", "photo": "west", "image": [9, 9]}, "no mark")):
             self.assertIn(said, self.tool("click", clicks=[{"mark": "Lamp", "photo": "south", "image": [100, 100]}, wrong])[1])
             self.assertEqual(f(), before)  # none is kept
 
@@ -555,6 +567,104 @@ class AiTest(unittest.TestCase):
         said = self.tool("erase", back_to=2)["also_undone"]
         self.assertIn("the plan", said)
         self.assertNotIn("marks", said)
+
+    def test_what_the_page_writes_while_a_tool_works_is_not_lost_in_silence(self):
+        self.scene()
+        real, on = net.adjust, []
+
+        def meanwhile(*a, **k):  # the person clicks on the page during the calculation
+            P = photos.load(self.file)
+            if on:
+                P[0].setdefault("unseen", []).append({"mark": on.pop()})
+                self.assertEqual(self.call("PUT", "/api/photos", P)[0], 200)
+            return real(*a, **k)
+        with unittest.mock.patch.object(net, "adjust", meanwhile):
+            for args in ({"tries": [{"without": ["south"]}]}, {}):
+                on.append("s5" if args else "s6")
+                r = self.tool("adjust", **args)
+                self.assertNotIn("undo", r if args else {})
+                self.assertEqual(self.tool("erase", steps=True)["steps"], [])
+        self.assertIn("files changed", r[1])
+
+        def lens_told(h, b):
+            self.call("PUT", "/api/marks", {**net.load(self.file), "ties": []})
+            photos.save(self.file, [{**c, "device": "phone"} for c in photos.load(self.file)])
+            return [{}]
+        with unittest.mock.patch.object(ai, "_lens", lens_told):
+            self.assertIn("back_to 1", self.tool("lens", photo="south")["undo"])
+        self.assertIn("the marks", self.tool("erase", back_to=1)["also_undone"])
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_an_image_the_page_just_sent_outlives_going_back(self):
+        self.scene()
+        self.tool("known", marks=[{"mark": "s1", "plan": [7, 12]}])
+        folder = Path(photos.folder(self.file))
+        shutil.copy(folder / "south", folder / "photo-page")  # its list is not saved yet
+        self.tool("erase", back_to=1)
+        self.assertTrue((folder / "photo-page").exists())
+        photos.save(self.file, [*photos.load(self.file), {"id": "photo-page", "name": "new", "image": [2000, 1500], "points": []}])
+        self.tool("erase", back_to=1)
+        self.assertFalse((folder / "photo-page").exists())
+
+    def test_a_size_is_the_same_in_any_order(self):
+        self.scene()
+        n = len(net.load(self.file)["ties"])
+        for marks, metres in ((["p1", "p2"], 2.5), (["p2", "p1"], 3.5)):
+            self.tool("known", sizes=[{"kind": "apart", "marks": marks, "metres": metres}])
+        self.assertEqual([t["metres"] for t in net.load(self.file)["ties"] if t["kind"] == "apart"], [3.5])
+        self.tool("known", sizes=[{"kind": "apart", "marks": ["p1", "p2"], "remove": True}])
+        self.assertEqual(len(net.load(self.file)["ties"]), n)
+
+    def test_a_row_clicked_one_too_far_is_renamed_at_once(self):
+        self.scene()
+        at = lambda k="south": {(p["mark"], p.get("at")): p["image"] for c in photos.load(self.file) if c["id"] == k for p in c["marks"]}
+        old, west = at(), at("west")
+        shift = [{"photo": "south", "mark": a, "is": b} for a, b in (("p1", "p2"), ("p2", "p3"), ("p3", "p4"))]
+        self.assertIn("already clicked", self.tool("click", clicks=shift)[1])  # p4 still has its own
+        self.assertIn("without image", self.tool("click", clicks=[{**shift[0], "image": [5, 5]}])[1])
+        self.assertIn("not clicked", self.tool("click", clicks=[{"photo": "south", "mark": "p1", "is": "p9"}] * 2)[1])
+        self.assertEqual(at(), old)
+        r = self.tool("click", clicks=[*shift, {"photo": "south", "mark": "p4", "is": "Gate post"}, {"photo": "south", "mark": "p1", "image": [44, 900]}])["clicks"]
+        self.assertEqual([(o["mark"], o.get("was"), o.get("new", False)) for o in r], [("p2", "p1", False), ("p3", "p2", False), ("p4", "p3", False), ("Gate post", "p4", True), ("p1", None, False)])
+        now, gate = at(), next(m["id"] for m in net.load(self.file)["marks"] if m["name"] == "Gate post")
+        for how in (None, "top"):
+            for a, b in (("p1", "p2"), ("p2", "p3"), ("p3", "p4"), ("p4", gate)):
+                self.assertEqual(now.get((b, how)), old.get((a, how)))
+        self.assertEqual((now["p1", None], at("west")), ([44, 900], west))
+        self.tool("click", photo="south", clicks=[{"mark": "p2", "is": "p3"}, {"mark": "p3", "is": "p2"}])
+        self.assertEqual((at()["p2", None], at()["p3", None]), (now["p3", None], now["p2", None]))
+
+    def test_a_mark_taken_off_leaves_no_click_behind(self):
+        self.scene()
+        r = self.tool("click", photo="west", clicks=[{"mark": "p1", "remove": True}, {"mark": "p2", "at": "top", "remove": True}])["clicks"]
+        self.assertEqual(r[0]["removed"], ["foot", "top"])
+        west = next(c for c in photos.load(self.file) if c["id"] == "west")["marks"]
+        self.assertEqual([(p["mark"], p.get("at")) for p in west if p["mark"] in ("p1", "p2")], [("p2", None)])
+
+    def test_a_size_outlives_one_of_its_marks(self):
+        self.scene()
+        row = {"kind": "line", "marks": ["p1", "p2", "p3", "p4"], "even": True}
+        net.save(self.file, {**net.load(self.file), "ties": [{"kind": "tall", "marks": list(POSTS), "metres": 1.8}, row, {"kind": "apart", "marks": ["p3", "p4"], "metres": 2.5}]})
+        r = self.tool("erase", name="p4")
+        self.assertEqual(r["sizes_gone_with_it"], [{"kind": "apart", "marks": ["p3", "p4"], "metres": 2.5}])
+        self.assertEqual(net.load(self.file)["ties"], [{"kind": "tall", "marks": ["p1", "p2", "p3"], "metres": 1.8}, {**row, "marks": ["p1", "p2", "p3"]}])
+        self.assertIsNone(ai._shrunk({**row, "marks": ["p1", "p2", "p3"]}, {"p2"}))
+        self.assertNotIn("even", ai._shrunk(row, {"p2"}))
+        self.assertNotIn("sizes_gone_with_it", self.tool("erase", name="s6"))
+
+    def test_a_request_that_means_nothing_is_answered(self):
+        self.scene()
+        ask = lambda **p: self.call("POST", "/mcp", {"id": 1, "method": "tools/call", "params": p})
+        self.assertIn("error", json.loads(ask(name=["look"])[1]))
+        self.assertEqual(ask(name="look", arguments={"photo": "\ud800"})[0], 400)
+        self.assertIn("too large", self.tool("look", photo="south", centre=[1e300, 5])[1])
+        for path in ("/mcp", "/api/adjust"):
+            r = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_port}{path}", b"null", {"Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(r)
+            self.assertEqual(e.exception.code, 400)
+            e.exception.close()
+        self.assertEqual(self.call("PUT", "/api/photo/steps", {}, {"Content-Type": "image/png"})[0], 400)
 
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]
@@ -628,6 +738,16 @@ class RemoteTest(unittest.TestCase):
         for tokens, files in (([], self.files), ([""], self.files), ([self.TOKEN], None), ([self.TOKEN], "/nowhere")):
             with self.assertRaises(ValueError):
                 editor.remote(self.srv, "127.0.0.1", 0, tokens, files)
+
+    def test_an_answer_worked_out_before_the_last_changes_says_so(self):
+        self.serve(.05)
+        real = ai._status
+        with unittest.mock.patch.object(ai, "_status", lambda h, b: (real(h, b), time.sleep(.4))[0]):
+            self.assertIn("running", self.tool("status")[1])
+            net.save(self.file, {"marks": [{"id": "a", "name": "a"}], "ties": []})
+            time.sleep(.6)
+            self.assertIn("out_of_date", self.tool("status")[1])
+        self.assertNotIn("out_of_date", self.tool("status")[1])
 
     def test_nothing_is_read_outside_its_folder(self):
         self.serve()

@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import threading
 
 VERSION = 1
 # What an element does to someone walking. Its look is only how it is drawn.
@@ -234,6 +235,9 @@ def load(path):
     return site
 
 
+WATCH = {}  # by thread, while a tool of an AI works: the files it wrote, and those written meanwhile by someone else
+
+
 def write(path, said):
     """A file written whole or not at all: a stop or a full disk halfway leaves the one that was there."""
     path = os.path.realpath(path)  # through a link, the file it points to
@@ -242,6 +246,8 @@ def write(path, said):
     if os.path.exists(path):
         shutil.copymode(path, path + ".new")
     os.replace(path + ".new", path)
+    for who, (mine, others) in list(WATCH.items()):
+        (mine if who == threading.get_ident() else others).add(path)
 
 
 def save(path, site):
