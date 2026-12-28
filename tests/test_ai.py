@@ -215,6 +215,16 @@ class AiTest(unittest.TestCase):
             self.tool("erase", name="p4")
         self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
 
+    def test_one_wrong_click_does_not_lose_the_others_of_its_call(self):
+        self.scene()
+        at = lambda name: [p for c in photos.load(self.file) if c["id"] == "south" for p in c["marks"] if p["mark"] == name]
+        r = self.tool("click", photo="south", clicks=[{"mark": "tub", "image": [700, 900]}, {"mark": "tree", "image": [-10, 900]}, {"mark": "tub", "image": [710, 900], "at": "side"}])
+        self.assertEqual(([o["mark"] for o in r["refused"]], len(r["clicks"]), len(r["given_twice"])), (["tree"], 2, 1))
+        self.assertNotIn("kept", r["refused"][0]["why"])
+        ids = {m["name"]: m["id"] for m in net.load(self.file)["marks"]}
+        self.assertEqual(([p["image"] for p in at(ids["tub"])], "tree" in ids), ([[710, 900]], False))
+        self.assertIn("no click was kept", self.tool("click", photo="south", clicks=[{"mark": "tree", "image": [-10, 900]}, {"mark": "bush", "image": [1, -1]}])[1])
+
     def test_a_place_that_no_photo_shows_is_told_to_rest_on_what_was_said(self):
         r = self.tool("known", marks=[{"mark": "supposed", "plan": [3, 4]}, {"mark": "corner", "plan": [5, 6], "outline": "house"}])
         self.assertEqual(r["no_photo_shows"]["marks"], ["supposed"])
@@ -544,7 +554,7 @@ class AiTest(unittest.TestCase):
         self.assertEqual(self.tool("measure", a={"view": n, "image": [600, 450]}, b={"photo": "west", "image": [1000, 700]})["metres"], 0)
         before = f()
         for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark"), ({"mark": "Lamp", "photo": "west", "image": [9, 9], "px": 0}, "more than 0"), ({"mark": " ", "photo": "west", "image": [9, 9]}, "no mark")):
-            self.assertIn(said, self.tool("click", clicks=[{"mark": "Lamp", "photo": "south", "image": [100, 100]}, wrong])[1])
+            self.assertIn(said, self.tool("click", clicks=[wrong])[1])
             self.assertEqual(f(), before)  # none is kept
 
     @unittest.skipUnless(Image, "pictures need Pillow")

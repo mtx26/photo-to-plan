@@ -263,6 +263,14 @@ class AdjustTest(unittest.TestCase):
         for m in r["marks"]:
             self.assertLessEqual(math.dist((m["x"], m["y"]), TRUE[m["id"]]), m["ground_margin_m"] + .005, m)
 
+    def test_choices_shared_between_processes_give_the_same_and_one_that_fails_is_told(self):
+        P, marks, ties = ground()
+        works = [(P, marks, ties, None, False, None), (P[:3], marks, ties, None, False, None), ([], marks, ties, None, False, None)]
+        with unittest.mock.patch.object(net, "MANY", 1):
+            one, two = net.choices(works), net.choices(works, 2)
+        self.assertEqual(one, two)
+        self.assertIsInstance(one[2], str)
+
     def test_a_wrong_size_that_moves_what_is_known_is_named_and_not_a_photo(self):
         P, marks, ties = ground()
         marks = [{**m, "sure_m": .02} if "ground" in m else m for m in marks]

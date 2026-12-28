@@ -1021,6 +1021,24 @@ def _each(whats, workers, *work):
             raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
 
 
+def _choice(work):
+    try:
+        return adjust(*work)
+    except ValueError as e:
+        return str(e)
+
+
+def choices(works, workers=1):
+    """Several adjustments (what `adjust` is given), shared between processes. Returns the result of each, or why it failed."""
+    if min(workers, len(works)) < 2 or len(works[0][0]) < MANY:
+        return [_choice(w) for w in works]
+    with ProcessPoolExecutor(min(workers, len(works)), multiprocessing.get_context("spawn")) as pool:
+        try:
+            return list(pool.map(_choice, works))
+        except BrokenProcessPool:
+            raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
+
+
 def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1):
     """Places all the photos and marks together. Returns the photos and marks with their places, the photos that could
     not be placed (`left`: too few marks known in them; `aside`: they contradict the others), the gap of every click, and `misfit`, all gaps together: of two ways to name the posts of a fence, the

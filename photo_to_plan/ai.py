@@ -851,7 +851,9 @@ def _click(h, b):
     known = {str(m[k]).strip().lower() for m in kept for k in ("id", "name")} | {q["mark"].strip().lower() for q in b["clicks"] if not q.get("remove") and not q.get("unseen")}
     if b.get("photo"):
         _find(P, b["photo"], "photo")
-    for q in b["clicks"]:  # all of them are right before any is kept
+    refused, twice, seen = [], [], {}
+
+    def put(q):
         if m := _same_name(kept, q["mark"]):
             q = {**q, "mark": m["name"]}
         if "is" in q and (m := _same_name(kept, q["is"])):
@@ -866,7 +868,22 @@ def _click(h, b):
             raise ValueError(f"{q['mark']}: {q['image']} is not in the image of {c['name']}, {c['image'][0]} x {c['image'][1]}; no click was kept")
         if not q.get("px", 1) > 0:
             raise ValueError(f"{q['mark']}: px is how many pixels the click may be off, more than 0; no click was kept")
+        if "image" in q and q.get("at") != "top":
+            if (key := (c["id"], q["mark"].strip().lower())) in seen:
+                twice.append(f"{q['mark']} in {c['name']}: {seen[key]}, then {q.get('at', 'foot')}")
+            seen[key] = q.get("at", "foot")
         by.setdefault(c["id"], []).append((q, given))
+
+    whole = any("is" in q for q in b["clicks"])  # names exchanged go together, or not at all
+    for q in b["clicks"]:
+        try:
+            put(q)
+        except ValueError as e:
+            if whole or len(b["clicks"]) == 1:
+                raise
+            refused.append({"mark": q["mark"], "why": re.sub(r"[;.] (no|nothing)[ \w]* was kept", "", str(e), flags=re.I)})
+    if not by:
+        raise ValueError("; ".join(o["why"] for o in refused) + "; no click was kept")
     told, out, sheets = iter(h.clicks({"clicks": [{**q, "photo": k} for k, L in by.items() for q, _ in L]})["clicks"]), [], []
     told = {k: [next(told) for _ in L] for k, L in by.items()}
     for c in P:
@@ -875,7 +892,7 @@ def _click(h, b):
             out += [{**({"photo": c["name"]} if len(by) > 1 else {}), **o} for o in r]
             sheets += sheet
     bent = {i for c in P if c["id"] in by for i in (photos.step([c], sitefile.EMPTY, Image is not None) or {"photos": ()})["photos"]}
-    return [{**(_first(h, "lens") if bent else {}), "clicks": out}, *sheets]
+    return [{**(_first(h, "lens") if bent else {}), "clicks": out, **({"refused": refused, "kept": "all the others"} if refused else {}), **({"given_twice": twice, "then": "a mark has one click in a photo, beside its top: only the last was kept"} if twice else {})}, *sheets]
 
 
 def _top_known(h, c, k):
@@ -1153,12 +1170,18 @@ def _changed(P, kept, t):
 def _tried(h, tries):
     P, kept, out, there = photos.load(h.path_of_site), net.load(h.path_of_site), [], {}
     name = {o["id"]: o["name"] for o in P + kept["marks"]}
-    for t in [{}, *tries]:
+    all_, works = [{}, *tries], {}
+    for n, t in enumerate(all_):
         try:
             Q, K = _changed(P, kept, t)
-            r = h.adjust({"photos": Q, **K, "control": False})
+            works[n] = (Q, K["marks"], K["ties"], _site(h).get("settings"), False, net.heights(h.path_of_site))
         except ValueError as e:
-            out.append({"tried": t or "as_is", "failed": str(e)})
+            works[n] = str(e)
+    done = dict(zip([n for n, w in works.items() if not isinstance(w, str)], net.choices([w for w in works.values() if not isinstance(w, str)], h.workers)))
+    for n, t in enumerate(all_):
+        r = done.get(n, works[n])
+        if isinstance(r, str):
+            out.append({"tried": t or "as_is", "failed": r})
             continue
         at = {m["id"]: (m["x"], m["y"]) for m in r["marks"] if "x" in m}
         moved = sorted(((math.dist(at[k], p), k) for k, p in there.items() if k in at), reverse=True)
