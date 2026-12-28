@@ -1,13 +1,17 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
+import hashlib
 import json
 import math
+import os
 import re
+from pathlib import Path
 
-from . import model, photos, shapes, solid, things
+from . import beside, model, photos, shapes, solid, things
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, WIDE, Image, _cross, _drawn, _find, _in_photo, _list, _open, _part, _picture, _site, _some, _tool, _with, _write, number, text, texts, two, yes
 from .ground import Ground
+from .walk import inside, near, outline
 
 if Image:
     from PIL import ImageDraw
@@ -468,6 +472,127 @@ def _make_model(h, b):
     beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") else []
     stood, over = placed(h, [e["id"] for e in users][:3])
     return [{**out, **{k: v for k, v in stood.items() if k != "then"}}, _sides(s, name), *beside, *over]
+
+
+PLAIN = 150  # pixels a thing has in a picture of `beside` for it to be seen there: some 12 x 12
+_made, _told = {}, {}  # by plan, the last one: what its 3D is made of, and what was checked
+
+
+def _prints(h):
+    """What each thing is, in short: another one as soon as anything of it changes."""
+    s, high = _site(h), {}
+    for o in solid.load(h.path_of_site):
+        high.setdefault(o["id"], []).append(o)
+    return {e["id"]: hashlib.sha1(json.dumps([e, high.get(e["id"]), s.get("things", {}).get(e.get("thing"))], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
+
+
+def _alike(h):
+    p = Path(photos.folder(h.path_of_site), "alike.json")
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def _within(zone, e):
+    return zone is None or all(inside(zone, *p) or near([*zone, zone[0]], *p) < .05 for p in outline(e["shape"]))
+
+
+def _laid(h):
+    return sum(photos.laid(c) for c in photos.load(h.path_of_site))
+
+
+def _state(h):
+    """What was seen beside a photo as it is now, and what none of the photos placed shows: two sets of identifiers."""
+    prints, n = _prints(h), _laid(h)
+    L = [(i, o) for i, o in _alike(h).items() if prints.get(i) == o["print"]]
+    return {i for i, o in L if "no_photo" not in o}, {i for i, o in L if o.get("no_photo") == n}  # one more photo may show it
+
+
+def checked(h, zones):
+    """How much is drawn and checked, in all and in each zone. Asked every second, worked out when a file changes."""
+    p = Path(photos.folder(h.path_of_site), "alike.json")
+    now = h.version(), p.stat().st_mtime_ns if p.exists() else 0, json.dumps(zones)
+    if _told.get(h.path_of_site, (None,))[0] != now:
+        alike, none = _state(h)
+        E = [e for e in _site(h)["elements"] if e["look"] != "invisible"]
+
+        def count(zone):
+            ids = {e["id"] for e in E if _within(zone, e)}
+            return {"drawn": len(ids), "alike": len(ids & alike), "no_photo": len(ids & none), "left": len(ids - alike - none)}
+        _told[h.path_of_site] = now, {"all": count(None), "zones": {w: count(P) for w, P in zones.items()}}
+    return _told[h.path_of_site][1]
+
+
+def _beside(h, b):
+    from . import ai
+    if Image is None:
+        raise ValueError(PILLOW)
+    s, prints = _site(h), _prints(h)
+    E, zone, keep = {e["id"]: e for e in s["elements"]}, ai._zoned(h).get(h.who), {}
+    mine = lambda e: _within(zone, e)
+    for e in [_which(s, n) for n in b.get("alike", [])]:
+        if not mine(e):
+            raise ValueError(f"{e['name']} is outside the zone of {h.who}; nothing was kept")
+        if h.shown.get(e["id"]) != prints.get(e["id"]):
+            raise ValueError(f"{e['name']}: no picture has shown it since it was last changed: look at it with beside first; nothing was kept")
+        keep[e["id"]] = {}
+    out, bare, asked = [], [], [_which(s, n) for n in b.get("things", [])]
+    done = {*keep}.union(*_state(h))
+    if not asked and not b.get("photo") and not keep:
+        asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
+    if asked or b.get("photo"):
+        with h.making:  # some seconds after a change, then kept
+            if _made.get(h.path_of_site, (None,))[0] != (now := h.version()):
+                S = _scene(h)
+                _made[h.path_of_site] = now, model.parts(S), {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
+            _, parts, tall = _made[h.path_of_site]
+        solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")}
+
+        def show(name, uv, w, of=None):
+            """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
+            c = ai._find(photos.load(h.path_of_site), name, "photo")
+            if not photos.laid(c) or c.get("view") == "above":
+                raise ValueError(f"{name} is not a placed photo taken from the ground")
+            (u, v), (W, H) = uv, c["image"]
+            w = max(40, min(W, w))
+            box = max(0, min(W - w, u - w / 2)), max(0, min(H - w * H / W, v - w * H / W / 2)), w, w * H / W
+            size, data, count = beside.seen(parts, photos.eye(c), box)
+            shows = [i for i, n in sorted(count.items(), key=lambda q: -q[1]) if n >= PLAIN and i in prints]
+            if of and of not in shows:
+                return False
+            both, k = Image.new("RGB", (WIDE, round(WIDE / 2 * size[1] / size[0]))), WIDE // 2
+            both.paste(_part(_open(h, c), box, k)[0].resize((k, both.height)), (0, 0))
+            both.paste(Image.frombytes("RGB", size, data).resize((k, both.height)), (k, 0))
+            _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
+            _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
+            h.shown.update({i: prints[i] for i in shows})
+            h.looked(c, "/api/photo/" + c["id"], box[:3])
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows]}, _picture(both)])
+            return True
+        for e in asked:
+            if e["id"] not in solid_there:
+                bare.append(e["name"])
+                continue
+            (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*outline(e["shape"])))
+            up, n = max(0, tall.get(e["id"], 0)), 0
+            wide = 1.5 * max(x1 - x0, y1 - y0, 1.3 * up, .4)
+            for k, _, uv, name in ai._sides(h, (x0 + x1) / 2, (y0 + y1) / 2, up / 2, math.dist((x0, y0), (x1, y1)) / 2)[:8]:
+                n += show(name, uv, wide * k, e["id"])
+                if n == (3 if len(asked) < 3 else 2):
+                    break
+            if not n:
+                keep[e["id"]] = {"no_photo": _laid(h)}
+        if b.get("photo"):
+            c = ai._find(photos.load(h.path_of_site), b["photo"], "photo")
+            show(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]))
+    if keep:
+        with h.lock:
+            kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}
+            path = os.path.join(photos.folder(h.path_of_site), "alike.json")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            sitefile.write(path, json.dumps(kept))
+    (alike, none), L = _state(h), [e for e in s["elements"] if e["id"] in prints and mine(e)]
+    left = [e["name"] for e in L if e["id"] not in alike | none]
+    told = {"drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"no_height_yet": bare} if bare else {})}
+    return [{**told, **(out[0] if out else {})}, *out[1:]]
 
 
 def placed(h, ids):

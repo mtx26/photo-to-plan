@@ -129,6 +129,15 @@ class ThingsTest(unittest.TestCase):
         for bad in (None, [], {"parts": None}, {"parts": [None, 3, {"box": None}, {"bar": [], "r": []}, {"lathe": "x"}, {"plate": [[1]]}]}, {"parts": [{"box": [1, 1, 1], "at": 1, "turn": {}, "repeat": 4, "mirror": [], "sides": []}]}):
             self.assertTrue(things.errors(bad, sitefile.MADE))
 
+    def test_a_model_that_hangs_starts_from_its_underside(self):
+        P = {"form": "rectangle", "x": 9, "y": 8, "length_m": .4, "width_m": .4, "angle_deg": 0}
+        S, _ = standing("stool", P, 2.4, {"stool": STOOL}, front_deg=0)
+        t = S.things[0]
+        t["under_m"] = t["ground_m"] + 2
+        Z = [p[2] for _, f, _ in dressed(S, t) for p in f]
+        self.assertAlmostEqual(min(Z), t["under_m"], delta=.02)
+        self.assertAlmostEqual(max(Z), t["low_m"], delta=.02)
+
     def test_a_place_has_models_of_its_own_that_other_programs_are_spared(self):
         S, F = standing("stool", {"form": "rectangle", "x": 9, "y": 8, "length_m": .4, "width_m": .4, "angle_deg": 0}, .45, {"stool": STOOL}, front_deg=0)
         self.assertGreater(len(F), 20)

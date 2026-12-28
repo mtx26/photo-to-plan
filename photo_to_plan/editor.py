@@ -621,7 +621,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 after, acted, given = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0]), float(q.get("given", ["inf"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0],
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "zones": (zones := ai._zoned(self)), "free": ai._free(self, zones)[0], "checked": ai.solid_ai.checked(self, zones),
                                  "given": [{k: v for k, v in o.items() if k != "data"} for o in self.given if o["n"] > given]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
@@ -909,7 +909,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "making": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "shown": {}, "making": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
 def remote(local, host, port, tokens, files, within=50, cameras=False):
