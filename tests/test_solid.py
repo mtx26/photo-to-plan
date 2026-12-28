@@ -391,6 +391,15 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(("chair (height unknown)" in first[1], "chair (height unknown)" in summer[1]), (False, True))
         self.assertEqual(self.call("GET", "/api/solid.glb?plan=other")[0], 400)
 
+    def test_a_roof_overhead_is_seen_though_the_lens_cannot_show_all_of_it(self):
+        eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1.6, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 5, "focal_px": 1500, "distortion": .01})
+        roof = {"told": {"id": "roof"}, "fill": "#808080", "triangles": [[(-4, 1, 2.5), (4, 1, 2.5), (4, -5, 2.5)], [(-4, 1, 2.5), (4, -5, 2.5), (-4, -5, 2.5)]]}
+        self.assertIsNone(eye.project(4, -.1, 2.5))
+        (W, H), data, n = beside.seen([roof], eye, (0, 0, 2000, 1500))
+        self.assertNotEqual(tuple(data[3 * W // 2:3 * W // 2 + 3]), beside.SKY)  # right above, no sky
+        self.assertEqual(tuple(data[-3:]), beside.SKY)
+        self.assertGreater(n["roof"], .15 * W * H)
+
     def test_the_3d_beside_a_photo_is_the_same_from_several_processes(self):
         self.plan()
         S = solid.scene(self.file)
