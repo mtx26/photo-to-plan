@@ -1,5 +1,5 @@
-"""What small things look like: a model is data, never code. `things.json` holds those anybody may use; those made for one place are in
-its site file, under `things`. A few plain shapes, in metres at the usual size of the thing: x to its right, y to its front, z up. The
+"""What small things look like: a model is data, never code. each is made for one place, by an AI, and is in
+its site file, under `things`. `things.json` names what the program draws by itself. A few plain shapes, in metres at the usual size of the thing: x to its right, y to its front, z up. The
 model is then stretched to the outline and the height the plan tells, so that it never goes past them. See docs/design.md, "Models"."""
 import json
 import math
@@ -235,11 +235,18 @@ def view(model):
     return {"size": [round(b - a, 3) for a, b in zip(lo, hi)], "seen": out}
 
 
-THINGS = json.loads(Path(__file__).with_name("things.json").read_text(encoding="utf-8"))
+THINGS, FORMER = (json.loads(Path(__file__).with_name(k + ".json").read_text(encoding="utf-8")) for k in ("things", "former"))
+
+
+def kept(site):
+    """A plan drawn when the tool had models of its own keeps those it uses: they are now among its own."""
+    own = site.get("things", {}) if isinstance(site, dict) else None
+    used = {n for e in site.get("elements", []) if isinstance(e, dict) and isinstance(n := e.get("thing"), str) and n in FORMER and n not in own} if isinstance(own, dict) and isinstance(site.get("elements", []), list) else ()
+    return {**site, "things": {**own, **{n: FORMER[n] for n in FORMER if n in used}}} if used else site
 
 
 def of(site, name):
-    """The model of this name, that of the place or the one anybody may use; None when it has none."""
+    """The model of this name, None when the program draws it by itself, or does not know it."""
     m = site.get("things", {}).get(name) or THINGS.get(name)
     return m if m and "parts" in m else None
 

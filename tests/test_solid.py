@@ -469,10 +469,10 @@ class ToolsTest(unittest.TestCase):
         pond = {**thing([[2, 2], [12, 2], [12, 12], [2, 12]], "go_around", "water"), "id": "pond"}
         square = lambda x, y, r=.4: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]]
         kept = [{"id": "pond", "flat": True, "deep_m": .6}]
-        for more in ({"thing": "ducks"}, {"thing": "table"}, {}):
+        for more in ({"thing": "duck"}, {"thing": "table"}, {}):
             with self.subTest(more):
                 for x, foot in ((7, -.6), (16, 0), (12, 0)):  # on it, beside it, over its edge
-                    s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [pond, thing(square(x, 7), "closed", "wood", height_m=.5, **more)]}
+                    s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [pond, thing(square(x, 7), "closed", "wood", height_m=.5, **more)], "things": {"duck": {"parts": [{"ball": [.3, .2, .2]}]}}}
                     S = solid.Scene(s, [], [], kept)
                     t = next(t for t in S.things if t["id"] == "t")
                     Z = [p[2] for _, f, _ in shapes.dressed(S, t) for p in f]
