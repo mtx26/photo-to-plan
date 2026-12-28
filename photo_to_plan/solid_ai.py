@@ -29,7 +29,7 @@ TOOLS = {
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), remove=_with(yes, "Its height is no longer known"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), remove=_with(yes, "Its height is no longer known"))),
 }
 
 
@@ -228,7 +228,7 @@ def _said(S, t):
     up = lambda k: f"{t[k + '_m'] - t['ground_m']:.2f} m +-{t['margins_m'].get(k, 0):.2f}"
     parts = [f"{k} {up(k)}" for k in ("low", "high", "under") if t.get(k + "_m") is not None and not (k == "high" and t["form"] in ("flat", "round"))]
     reads = [f"{r['what']} in {S.photos[r['photo']]['name'] if r['photo'] in S.photos else '?'}: {r['above'] if t.get('follows') else r['z'] - t['ground_m']:.2f}" for r in t["reads"] if "photo" in r and r.get("z") is not None]
-    return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
+    return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"posts": "none drawn: say posts if one is seen at each corner"} if t["does"] == "covered" and not t["posts"] else {}), **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
 
 
 TREE = "a tree: part crown, form round, with top, under and sides (its trunk then goes up to it); a mere post: top"
@@ -338,7 +338,7 @@ def _raise(h, b):
                 continue
             reads = [_in_tile(h, c, P, who) for c in q.get("clicks", [])]
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
-            if not reads and not q.get("flat") and not (old and {"ridge", "form"} & set(q)):
+            if not reads and not q.get("flat") and not (old and {"ridge", "form", "posts"} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
             if q.get("add"):  # what its marks already told counts as read
                 reads = (old.get("reads", []) if old else [] if part else _scene(h, []).of_marks(e)) + reads
@@ -349,7 +349,7 @@ def _raise(h, b):
             need = {"flat": {"top"}, "round": {"top", "high", "under", "sides"}}.get(form, {"low", "high"})
             if {r["what"] for r in reads} - {"foot"} and not need & {r["what"] for r in reads} and form != "flat":
                 raise ValueError(f"{who}: {form} is told by {' and '.join(sorted(need))}; nothing was kept")
-            kept.append({"id": e["id"], **({"part": part} if part else {}), **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or (old or {}).get("ridge")) else {}), "reads": reads or (old or {}).get("reads", [])})})
+            kept.append({"id": e["id"], **({"part": part} if part else {}), **({"posts": True} if q.get("posts", old and "posts" in old and (q.get("add") or not reads)) else {}), **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or (old or {}).get("ridge")) else {}), "reads": reads or (old or {}).get("reads", [])})})
         if e := solid.errors(kept):
             raise ValueError("; ".join(e))
         S = _scene(h, kept)  # first: what cannot be worked out is not kept

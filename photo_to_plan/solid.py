@@ -35,11 +35,11 @@ def errors(L):
         return ["the heights are not a list"]
     for o in L:
         w = f"height of {o.get('id')}"
-        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "form", "ridge", "flat", "shape", "reads"}:
-            out.append(f"{w}: needs an id; can hold part, form, ridge, flat, shape and reads")
+        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "form", "ridge", "flat", "posts", "shape", "reads"}:
+            out.append(f"{w}: needs an id; can hold part, form, ridge, flat, posts, shape and reads")
             continue
-        if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or o.get("flat", True) is not True:
-            out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat can only be true")
+        if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or not o.get("flat", True) is o.get("posts", True) is True:
+            out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat and posts can only be true")
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
@@ -344,7 +344,7 @@ class Scene:
         P = [list(p) for p in outline(o.get("shape") or e["shape"])]
         line, form = e["does"] == "line" and not o.get("part"), o.get("form", "flat")
         mid = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
-        base = {"id": e["id"], "name": e["name"], "part": o.get("part", ""), "does": e["does"], "look": e["look"], "points": P, "form": form if o.get("reads") or o.get("form") else None}
+        base = {"id": e["id"], "name": e["name"], "part": o.get("part", ""), "does": e["does"], "look": e["look"], "posts": "posts" in o, "points": P, "form": form if o.get("reads") or o.get("form") else None}
         G = [self.ground(*p) for p in P]
         S = self._sides(e, o)
         foot = [r for r in (self._read(r, S) for r in o.get("reads", []) if r["what"] == "foot") if r.get("z") is not None]
@@ -556,12 +556,12 @@ class Scene:
                 z = lambda p: low
             tops, ends = [[[*p, z(p)] for p in P]], {}
         out, side = [("top", f) for f in tops], "curve" if len(P) == 24 else "wall"  # the side of a round thing has no edges
-        if t["does"] == "covered":  # a roof on posts
+        if t["does"] == "covered":  # a roof with nothing under it; its posts are drawn only once seen, for it may be the end of the roof of a shed
             thick = (low - under) if under is not None else self.set["roof_thick_m"]
             thick = max(.02, thick)
             out += [("wall", [[*p, z(p) - thick], [*q, z(q) - thick], [*q, z(q)], *([ends[i]] if i in ends else []), [*p, z(p)]]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
             h = self.set["post_width_m"] / 2
-            for x, y in P[::6] if len(P) == 24 else P:
+            for x, y in () if not t["posts"] else P[::6] if len(P) == 24 else P:
                 C = [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]]
                 out += [("post", [[*p, g(x, y)], [*q, g(x, y)], [*q, z((x, y)) - thick], [*p, z((x, y)) - thick]]) for p, q in zip(C, C[1:] + C[:1])]
             return out

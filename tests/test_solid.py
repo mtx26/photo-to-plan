@@ -264,6 +264,12 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "post", "remove": True}])
         self.assertEqual({t["state"] for t in solid.scene(self.file).things}, {"missing"})
 
+    def test_no_post_is_drawn_that_was_not_seen(self):
+        clicks, roof = [("top", "south", 10, 11, 2), ("under", "south", 10, 11, 1.8)], thing([[9, 9], [11, 9], [11, 11], [9, 11]], "covered", "wood")
+        kinds = lambda S: {k for k, _ in S.faces(S.things[0])}
+        self.assertNotIn("post", kinds(told(clicks, e=roof)))
+        self.assertIn("post", kinds(told(clicks, e=roof, posts=True)))
+
     def test_what_is_carried_is_open_below_and_as_thick_everywhere(self):
         S = told([("low", "south", 10, 11, 2), ("high", "north", 10, 9, 3), ("under", "south", 10, 11, 1.8)], form="lean", e=thing([[9, 9], [11, 9], [11, 11], [9, 11]], "movable", "paving"))
         self.assertEqual({round(max(z) - min(z), 1) for x, y in S.things[0]["points"] if (z := [p[2] for _, f in S.faces(S.things[0]) for p in f if math.dist(p[:2], (x, y)) < .01])}, {.2})
