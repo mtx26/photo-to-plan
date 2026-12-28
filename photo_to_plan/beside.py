@@ -1,0 +1,74 @@
+"""The 3D as a photo should show it: the same place, the same lens, the same frame, to be put beside that photo. Each pixel tells which
+thing it is of, so that what an AI says it has checked is what it had before its eyes."""
+import math
+
+SKY, WIDE = (214, 228, 238), 480  # the colour of what has none, and pixels across
+CLOSE = .1  # metres before the lens, where faces are cut
+
+
+def _cut(P, ahead):
+    """The part of a face that is before the lens."""
+    out = []
+    for p, q, a, b in zip(P, P[1:] + P[:1], ahead, ahead[1:] + ahead[:1]):
+        if a >= CLOSE:
+            out.append(p)
+        if (a >= CLOSE) != (b >= CLOSE):
+            k = (CLOSE - a) / (b - a)
+            out.append(tuple(i + (j - i) * k for i, j in zip(p, q)))
+    return out
+
+
+def seen(parts, eye, box):
+    """This part of the photo ([left, top, wide, high]) as the 3D: its size, its pixels in RGB, and how many of them each thing has."""
+    left, top, wide, high = box
+    W, H = WIDE, max(1, round(WIDE * high / wide))
+    k = W / wide
+    depth, colour, whose = [0.0] * (W * H), [SKY] * (W * H), [None] * (W * H)
+    known = {}
+
+    def on(p):  # its place in the picture, and the inverse of how far it is: that one goes evenly across a face
+        if p not in known:
+            far, uv = eye._ahead(*p)[0], eye.project(*p)
+            known[p] = uv and ((uv[0] - left) * k, (uv[1] - top) * k, 1 / far)
+        return known[p]
+    for o in parts:
+        id = o["told"].get("id")
+        for q in o.get("painted", [o]):
+            fill, glass = [int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1) < 1
+            for tri in q["triangles"]:
+                P = [tuple(p) for p in tri]
+                ahead = [eye._ahead(*p)[0] for p in P]
+                if max(ahead) < CLOSE:
+                    continue
+                Q = [on(p) for p in (P if min(ahead) >= CLOSE else _cut(P, ahead))]
+                if None in Q or len(Q) < 3 or max(p[0] for p in Q) < 0 or min(p[0] for p in Q) > W or max(p[1] for p in Q) < 0 or min(p[1] for p in Q) > H:
+                    continue
+                u, v = ([b - a for a, b in zip(P[0], P[i])] for i in (1, 2))
+                n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+                size = math.hypot(*n) or 1
+                lit = .62 + .38 * abs(.35 * n[0] + .5 * n[1] + .8 * n[2]) / size
+                shade = tuple(min(255, int(c * lit)) for c in fill)
+                for a, b, c in ((Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)):
+                    area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+                    if abs(area) < 1e-9:
+                        continue
+                    across = ((b[2] - a[2]) * (c[1] - a[1]) - (c[2] - a[2]) * (b[1] - a[1])) / area
+                    down = ((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / area
+                    for y in range(max(0, math.ceil(min(a[1], b[1], c[1]) - .5)), min(H, math.ceil(max(a[1], b[1], c[1]) - .5))):
+                        at = y + .5
+                        X = [p[0] + (at - p[1]) / (q[1] - p[1]) * (q[0] - p[0]) for p, q in ((a, b), (b, c), (c, a)) if (p[1] <= at) != (q[1] <= at)]
+                        if len(X) < 2:
+                            continue
+                        x0, x1 = max(0, math.ceil(min(X) - .5)), min(W, math.ceil(max(X) - .5))
+                        near = a[2] + across * (x0 + .5 - a[0]) + down * (at - a[1])
+                        for i in range(y * W + x0, y * W + x1):
+                            if near > depth[i] and not (glass and (i + y) % 2):  # through glass and mesh, every other pixel
+                                depth[i], colour[i], whose[i] = near, shade, id
+                            near += across
+    count = {}
+    for i, id in enumerate(whose):
+        if id is not None:
+            count[id] = count.get(id, 0) + 1
+        if i % W and whose[i - 1] != id or i >= W and whose[i - W] != id:  # where one thing ends and the next begins
+            colour[i] = tuple(c * 6 // 10 for c in colour[i])
+    return (W, H), bytes(v for c in colour for v in c), count

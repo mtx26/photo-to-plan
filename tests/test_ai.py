@@ -792,6 +792,58 @@ class AiTest(unittest.TestCase):
         self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": [{"plan": p} for p in ([1, 1], [2, 1], [2, 2])]}]))
         self.assertEqual(list(json.loads(Path(self.file).read_text(encoding="utf-8"))["things"]), ["bench"])
 
+    def test_a_thing_is_checked_once_seen_beside_its_photo_and_until_it_changes(self):
+        self.scene()
+        self.tool("adjust")
+        box = lambda x, y: [{"plan": p} for p in ([x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1])]
+        count = lambda k=None: (lambda c: c["zones"][k] if k else c["all"])(json.loads(self.call("GET", "/api/live")[1])["checked"])
+        self.tool("draw", who="chief", things=[{"name": "Near", "does": "closed", "points": box(8, 8)}, {"name": "Far", "does": "closed", "points": box(14, 14)}])
+        self.tool("raise", who="chief", things=[{"thing": k, "height_m": 1} for k in ("Near", "Far")])
+        self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[7, 7], [10, 7], [10, 10], [7, 10]]}])
+        self.assertIn("no picture has shown it", self.tool("beside", who="trees", alike=["Near"])[1])
+        r = self.tool("beside", who="trees")
+        self.assertIn("Near", r["shows"])
+        self.assertTrue(self.pictures)
+        self.assertEqual((r["drawn"], r["next"]), (1, ["Near"]))
+        self.tool("beside", who="chief", things=["Far"])
+        photo = r["photo"]
+        self.assertNotIn("Near", self.tool("beside", who="chief", photo=photo, without=["Near"])["shows"])
+        self.assertIn("Near", self.tool("beside", who="chief", photo=photo, without=["Far"])["shows"])
+        self.assertIn("outside the zone of trees", self.tool("beside", who="trees", alike=["Near", "Far"])[1])
+        self.assertIn("has a zone", self.tool("beside", who="nobody", alike=["Near"])[1])
+        self.assertEqual(count()["alike"], 0)  # nothing was kept
+        self.assertEqual(self.tool("beside", who="trees", alike=["Near"])["left_to_check"], 0)
+        self.assertEqual((count("trees")["left"], count()["left"]), (0, 1))
+        self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1.5}])
+        self.assertEqual(count("trees")["left"], 1)
+        self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])
+
+    def test_a_thing_no_photo_shows_is_told_until_one_more_is_placed(self):
+        self.scene()
+        self.tool("adjust")
+        self.tool("draw", things=[{"name": "Lost", "does": "closed", "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9])]}])
+        self.tool("raise", things=[{"thing": "Lost", "height_m": 1}])
+        with unittest.mock.patch.object(ai, "_sides", return_value=[]):
+            r = self.tool("beside", things=["Lost"])
+        self.assertEqual((r["in_no_photo"], r["left_to_check"]), (["Lost"], 0))
+        with unittest.mock.patch.object(ai.solid_ai, "_laid", return_value=99):
+            self.assertEqual(self.tool("beside", things=["Lost"])["in_no_photo"], [])
+
+    def test_a_point_in_the_air_is_measured_from_two_sides(self):
+        self.scene()
+        self.tool("adjust")
+        P = [c for c in photos.load(self.file) if photos.laid(c)]
+        at = lambda x, y, z: [{"photo": c["name"], "image": uv} for c in P if (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"]))]
+        top = at(10, 10, 2)
+        self.assertGreater(len(top), 1)
+        r = self.tool("measure", a={"clicks": top})
+        self.assertAlmostEqual(r["a"]["above_ground_m"], 2, delta=.05)
+        r = self.tool("measure", a={"plan": [10, 10]}, b={"clicks": at(11, 10, 2)})
+        self.assertAlmostEqual(r["up_m"], 2, delta=.05)
+        self.assertAlmostEqual(r["level_m"], 1, delta=.05)
+        self.assertIn("one side only", self.tool("measure", a={"clicks": [top[0], top[0]]})[1])
+        self.assertIn("doubtful", self.tool("measure", a={"clicks": [{**top[0], "image": [top[0]["image"][0] + 150, top[0]["image"][1]]}, *top[1:]]}))
+
     def test_a_tool_that_fails_halfway_leaves_all_as_it_was(self):
         self.scene()
         self.tool("draw", who="chief", things=[{"name": k, "does": "closed", "points": [{"plan": p} for p in ([x, 1], [x + 1, 1], [x + 1, 2])]} for k, x in (("Near", 1), ("Far", 15))])

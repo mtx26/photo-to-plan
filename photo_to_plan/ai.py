@@ -40,7 +40,7 @@ SHEETS = 4  # sheets in one answer: a larger folder is looked at in parts
 GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
 STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
-READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights")  # these change nothing
+READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside")  # these change nothing
 BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -52,10 +52,11 @@ edges = {"type": "array", "items": {"type": "array", "items": two, "minItems": 2
 at = {"type": "string", "enum": ["foot", "top", "side", "high"], "description": "foot: a point on the ground (default). high: a point above the ground, said once (corner of a window or of a roof, sill, step): two photos or more find its height; for a low one (sill, step) one photo will do, with its `height_m` in known. top: the top of a post whose foot is this mark. side: the foot of a trunk, a post or the corner of a box is hidden, click its middle, or that edge, at any height: only left from right is told; it replaces the foot, and the foot replaces it"}
 place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo, or {"view": number, "image": [x, y]}, in pixels of that picture of look', "type": "object",
          "properties": {"mark": text, "plan": two, "photo": text, "image": two, "view": {"type": "integer"}}}
+airy = {**place, "description": place["description"] + '; {"clicks": [{"photo": name, "image": [x, y]}, {"view": number, "image": [x, y]}, ...]}, a point in the air', "properties": {**place["properties"], "clicks": {"type": "array", "items": {"type": "object", "properties": {"photo": text, "view": {"type": "integer"}, "image": two}, "required": ["image"]}, "minItems": 2}}}
 AT = {"foot": None, "high": None}  # how a click on the point itself is kept, on the ground or above it
 START = """Photos in, an exact plan out. You recognise things; the program does the geometry and says how sure each place is.
 A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
-1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. The models are those of this plan: when none is the very object the photos show and it matters, make_model makes it; else keep its plain shape. To model an object, its place on the plan is enough: look with `at` shows it from every side, with the scale; measure, then make_model. When several AIs work, one makes the models for all: the others ask it for them (make_model, `ask`), draw the plain shape meanwhile, and give it its `thing` once it is made. That one looks at what is `wanted` (models) and makes each under the name asked.
+1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. The models are those of this plan: when none is the very object the photos show and it matters, make_model makes it; else keep its plain shape. beside shows the photos beside the 3D: what is drawn is finished once it looks like them. To model an object, its place on the plan is enough: look with `at` shows it from every side, with the scale; measure, then make_model.
 Heights and the 3D: heights, then raise, which also tells water below the ground (`deep_m`), a bare tree (part crown, look wood), a frame alone (`open`), hoops from post to post (`part` with `points`) and another season (`plan`). Do it all with the tools, never in the files: the person sees, and can take back, only what goes through them.
 When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
 Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. Each AI has a zone (zones): it changes all it wants in there, and nothing outside, so that adjust, which moves everything, needs the whole plan. The first to come has the whole plan, or the zone it says; it gives the next ones a zone as large as its own, or smaller. To go on with the work of an AI that was stopped, give its name.
@@ -109,7 +110,9 @@ TOOLS = {
                     tries=_list("Each is one change, all else as it is; told beside `as_is`. The better one has smaller checks_off_m and gaps. How sure the marks become is not told: only adjust itself works it out (`margins_worse`), and undo goes back", (), without=_with(texts, "Photos or marks left out"), without_known={"type": "array", "items": texts, "description": "Each: one mark, whose known place is left out; or several, and the known sizes between them are"}, clicks=_list("", ["photo", "mark"], photo=text, mark=text, at=at, **{"is": _with(text, "The mark it would be instead; without it, the click is left out")}),
                                 lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
-    "measure": _tool("The distance between two places, with its margin.", ["a", "b"], a=place, b=place),
+    "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides.", ["a"], a=airy, b=airy),
+    "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
+                    things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn")),
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
                   front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270"),
@@ -184,7 +187,7 @@ def _advised(e):
     return "; ".join([said, *(do for words, do in ADVICE.items() if words in said)])
 
 
-SHOWS = ("models", "look", "above", "compare", "measure", "heights")  # what the page asks to see what an AI would: they change nothing, and read no file
+SHOWS = ("models", "look", "above", "compare", "measure", "heights", "beside")  # what the page asks to see what an AI would: they change nothing, and read no file
 DOES = ("raise", "erase")  # what the person does on the page with the tool of the AI
 
 
@@ -245,7 +248,7 @@ def _shown_on_plan(name, b, out):
     if name == "known":
         L = [{"between": o["marks"], **({"said": f"{o['metres']} m"} if o.get("metres") else {})} for o in b.get("sizes") or [] if o.get("marks")]
         return {"on": {"lines": L[:12], "marks": [o["mark"] for o in (b.get("marks") or [])][:40]}} if L or b.get("marks") else {}
-    if name == "measure" and "a" in out:
+    if name == "measure" and "b" in out and isinstance(out["a"], list):
         return {"on": {"lines": [{"between": [out["a"], out["b"]], "said": f"{out['metres']:.2f} m" + (f" +-{out['margin_m']}" if out.get("margin_m") is not None else "")}], "marks": []}}
     if name == "next":
         return {"on": {"lines": [], "marks": list(dict.fromkeys(o["mark"] for k in ("doubtful", "clicks") for o in out.get(k) or [] if isinstance(o, dict) and "mark" in o))[:40]}}
@@ -279,7 +282,7 @@ def _noted(h, name, b):
 def _files(h):
     """The files that hold the work, each under the name it has in a step."""
     folder = Path(photos.folder(h.path_of_site))
-    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name != "zones.json"}  # who works where is not a change of the plan
+    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name not in ("zones.json", "alike.json")}  # who works where, and what was checked, are no change of the plan
 
 
 def _same(a, b):
@@ -1051,31 +1054,34 @@ def _look(h, b):
     return [out, _picture(im)]
 
 
-def _around(h, b):
-    """An object told by its place alone, in the photos that show it: who models it needs all its sides, and the scale of each picture."""
-    s, wide, best = _site(h), float(b.get("wide_m") or 2), []
-    if not .05 <= wide <= 50:
-        raise ValueError("wide_m is 0.05 to 50 metres")
-    x, y, _ = _spot(h, b["at"])
-    z, g = photos.relief(net.load(h.path_of_site)["marks"])(x, y), _ground(json.dumps(s))
+def _sides(h, x, y, up, reach):
+    """The placed photos that show what is `up` above a place, one of each side first, then the closest ones: [(pixels a metre takes there,
+    the side it is seen from, its pixel, the photo)]. What is drawn there goes as far as `reach` round it, and does not hide itself."""
+    z, g, best = photos.relief(net.load(h.path_of_site)["marks"])(x, y), _ground(json.dumps(_site(h))), []
     for c in photos.load(h.path_of_site):
         if not photos.laid(c) or c.get("view") == "above":
             continue
         far = math.dist((x, y, z), (c["x"], c["y"], z + c["height_m"]))
-        uv = photos.eye(c).project(x, y, z + wide / 5)
-        if far > .3 and uv and all(0 < v < w for v, w in zip(uv, c["image"])) and not g.hides(c, x, y, wide / 5):
+        uv = photos.eye(c).project(x, y, z + up)
+        if far > .3 and uv and all(0 < v < w for v, w in zip(uv, c["image"])) and not g.hides(c, *(p + (q - p) * min(1, reach / far) for p, q in ((x, c["x"]), (y, c["y"]))), up):
             best.append((c["focal_px"] / far, math.degrees(math.atan2(c["y"] - y, c["x"] - x)) % 360, uv, c["name"]))
-    if not best:
-        raise ValueError("no placed photo shows this place: adjust first, or look at the photos one by one")
     best.sort(key=lambda q: -q[0])
     sides = [int(q[1] // 45) for q in best]
-    rank = sorted(range(len(best)), key=lambda i: (sides[:i].count(sides[i]), i))  # one of each side first, then the closest ones
-    out = []
-    for i in rank[:8]:
-        k, way, uv, name = best[i]
+    return [best[i] for i in sorted(range(len(best)), key=lambda i: (sides[:i].count(sides[i]), i))]
+
+
+def _around(h, b):
+    """An object told by its place alone, in the photos that show it: who models it needs all its sides, and the scale of each picture."""
+    wide, out = float(b.get("wide_m") or 2), []
+    if not .05 <= wide <= 50:
+        raise ValueError("wide_m is 0.05 to 50 metres")
+    x, y, _ = _spot(h, b["at"])
+    if not (best := _sides(h, x, y, wide / 5, wide / 2)):
+        raise ValueError("no placed photo shows this place: adjust first, or look at the photos one by one")
+    for k, way, uv, name in best[:8]:
         said, im = _look(h, {"photo": name, "centre": [round(v, 1) for v in uv], "wide": round(max(40, wide * k)), "bare": b.get("bare")})
         out += [{**said, "seen_from_deg": round(way), "pixels_per_metre": round(k, 1)}, im]
-    out[0] = {"place": [round(x, 2), round(y, 2)], "how": "seen_from_deg: on which side of the object the photo was taken, 0 along x, 90 down the plan, as front_deg. pixels_per_metre: of the full photo, at that place, for a size across the view; measure gives a distance on the ground", **({"also_in": [best[i][3] for i in rank[8:]]} if len(rank) > 8 else {}), **out[0]}
+    out[0] = {"place": [round(x, 2), round(y, 2)], "how": "seen_from_deg: on which side of the object the photo was taken, 0 along x, 90 down the plan, as front_deg. pixels_per_metre: of the full photo, at that place, for a size across the view; measure gives a distance on the ground", **({"also_in": [q[3] for q in best[8:]]} if len(best) > 8 else {}), **out[0]}
     return out
 
 
@@ -1542,7 +1548,39 @@ def _next(h, _b):
     return [{**_first(h), **r, "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), **{k: _named(h, r[k]) for k in ("clicks", "shots")}}]
 
 
+def _aloft(h, q):
+    """A point of the air clicked in several photos: x, y, its height, and how far from it the sights pass."""
+    P, sights = photos.load(h.path_of_site), []
+    for k in q["clicks"]:
+        k = _in_photo(h, k)
+        c = _find(P, k.get("photo", ""), "photo")
+        if not photos.laid(c) or c.get("view") == "above":
+            raise ValueError(f"{c['name']} is not a placed photo taken from the ground: click in others")
+        sights.append((photos.eye(c), k["image"]))
+    if len({(e.x, e.y) for e, _ in sights}) < 2 or not (at := net._crossed(sights)):
+        raise ValueError("these photos see it from one side only: click the same point in one taken from another side")
+    seen = [e.project(*at) for e, _ in sights]
+    if None in seen:
+        raise ValueError("these clicks are not of the same point: their sights do not meet before the photos")
+    off = max(math.dist(uv, s) * math.dist(at, (e.x, e.y, e.height)) / e.focal for (e, uv), s in zip(sights, seen))
+    return *at, off
+
+
 def _measure(h, b):
+    if "clicks" in b["a"] or "clicks" in b.get("b", {}) or "b" not in b:
+        ground = photos.relief(net.load(h.path_of_site)["marks"])
+
+        def at(q):
+            if "clicks" in q:
+                return _aloft(h, q)
+            x, y, off = _spot(h, q)
+            return x, y, ground(x, y), off
+        P = [at(b[k]) for k in ("a", "b") if k in b]
+        out = {k: {"at": [round(v, 2) for v in p[:2]], "above_ground_m": round(p[2] - ground(*p[:2]), 2), **({"margin_m": round(p[3], 2)} if p[3] is not None else {})} for k, p in zip("ab", P)}
+        if len(P) > 1:
+            p, q = P
+            out = {"metres": round(math.dist(p[:3], q[:3]), 3), "level_m": round(math.dist(p[:2], q[:2]), 3), "up_m": round(q[2] - p[2], 3), **out}
+        return [{**out, **({"doubtful": "the photos do not agree on a point: look closer, and click the very same one"} if any((p[3] or 0) > .15 for p in P) else {}), **_outside(h, P)}]
     p, q = _spot(h, b["a"]), _spot(h, b["b"])
     return [{"metres": round(math.dist(p[:2], q[:2]), 3), "margin_m": None if None in (p[2], q[2]) else round(math.hypot(p[2], q[2]), 2), "a": [round(v, 2) for v in p[:2]], "b": [round(v, 2) for v in q[:2]], **_outside(h, [p, q])}]
 
@@ -1722,6 +1760,6 @@ def _erase(h, b):
 from . import solid_ai  # noqa: E402  last: it is made of what is above
 
 TOOLS.update(solid_ai.TOOLS)
-_heights, _raise, _models, _make_model =  solid_ai._heights, solid_ai._raise, solid_ai._models, solid_ai._make_model
+_heights, _raise, _models, _make_model, _beside = solid_ai._heights, solid_ai._raise, solid_ai._models, solid_ai._make_model, solid_ai._beside
 for _t in TOOLS.values():
     _t["inputSchema"]["properties"]["who"] = _with(text, "Your short name, the same at each call")
