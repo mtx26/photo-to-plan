@@ -97,13 +97,14 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
         buttons = "[...document.querySelectorAll('button, select, input')].filter(e => e.checkVisibility()).map(e => e.id || e.textContent).join()"
         with self.page(hand=False) as (b, until):
-            self.assertEqual(b.run(buttons).split(",")[-2:], ["hand", "under"])
+            self.assertIn(",hand,under,", b.run(buttons))
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [4, 5]}}}})
             until("mode === 'plan' && plan.textContent.includes('5.00 m')")
-            self.assertEqual(b.run(buttons), "")
+            self.assertEqual(b.run(buttons).split(",")[6:], ["followai"])  # the six screens, and the button that leads
             b.run("byHand(true)")
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [1, 3]}}}})
-            until("!hand && plan.textContent.includes('2.00 m')")  # the AI takes the page back
+            until("acts.length === 2")
+            self.assertEqual(b.run("[hand, plan.textContent.includes('2.00 m')].join()"), "true,false")  # who edits by hand is left alone
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_the_3d_shows_while_the_plan_keeps_changing_and_says_why_when_it_does_not_come(self):
@@ -137,11 +138,17 @@ class EditorTest(unittest.TestCase):
             time.sleep(2.2)
             self.assertEqual(b.run("[seen.length, mode].join()"), "0,solid")
             measure(3)
-            until("seen.length && $('followai')")
+            until("seen.length && !$('followai').hidden")
             self.assertEqual(b.run("mode"), "solid")
             b.run("$('followai').click()")
             measure(4)
             until("mode === 'plan' && plan.textContent.includes('3.00 m')")
+            b.run("alone(); document.querySelector('[data-m=object]').click()")
+            self.assertEqual(b.run("document.querySelectorAll('[data-object]').length - Object.keys(THINGS).length"), 0)  # all of them
+            measure(5)
+            until("acts.length === 3")
+            b.run("document.querySelector('[data-m=plan]').click(); $('side').querySelector('[data-drawn]').click()")
+            self.assertEqual(b.run("[mode, cur().id, chosen].join()"), f"plan,{SITE['elements'][0]['id']},true")
 
     @unittest.skipUnless(editor.PILLOW and any(map(shutil.which, BROWSERS)), "needs Pillow, and Chromium or Chrome")
     def test_the_page_says_what_comes_first_and_sends_the_kind_of_lens(self):
