@@ -1,5 +1,6 @@
 import contextlib
 import io
+import gzip
 import json
 import os
 import re
@@ -44,6 +45,16 @@ class EditorTest(unittest.TestCase):
                 return f.status, f.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
+
+    def test_answers_are_compressed_for_who_can_read_it_and_photos_are_not(self):
+        plain, small = self.call("GET", "/")[1], self.call("GET", "/", headers={"Accept-Encoding": "gzip"})[1]
+        self.assertEqual(gzip.decompress(small), plain)
+        self.assertLess(len(small), len(plain) / 2)
+        photo = b"\xff\xd8" + bytes(5000)
+        folder = Path(photos.folder(self.file))
+        folder.mkdir(exist_ok=True)
+        (folder / "p1").write_bytes(photo)
+        self.assertEqual(self.call("GET", "/api/photo/p1", headers={"Accept-Encoding": "gzip"})[1], photo)
 
     def test_no_function_of_the_page_takes_the_place_of_another(self):
         names = re.findall(r"^(?:async )?function (\w+)", editor.PAGE.read_text(encoding="utf-8"), re.M)

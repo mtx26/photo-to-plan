@@ -7,6 +7,7 @@ It listens on this machine only; `Remote` gives the tools of an AI, and nothing 
 import base64
 import concurrent.futures
 import functools
+import gzip
 import hashlib
 import hmac
 import importlib.util
@@ -573,7 +574,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, code, body, kind="application/json", tag=None):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        small = len(data) > 1000 and kind not in PICTURES and "gzip" in self.headers.get("Accept-Encoding", "")  # photos are compressed already
+        if small:
+            data = gzip.compress(data, 5)
         self.send_response(code)
+        if small:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         if code != 304:  # what is said here would replace what the browser kept with the image
             self.send_header("Content-Type", kind + "; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))

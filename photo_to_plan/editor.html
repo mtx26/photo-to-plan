@@ -9,7 +9,7 @@ header b{margin-right:8px}#status{margin-left:auto;font-size:14px}#status.bad{co
 button,select,input{font:inherit;color:inherit}button{min-height:36px;padding:4px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--bg);cursor:pointer}button:disabled{opacity:.4;cursor:default}
 button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:light-dark(#fff,#0c140f)}button.main{font-weight:700;border-color:var(--accent)}button.link{min-height:0;padding:0;border:0;background:none;text-align:left;text-decoration:underline;color:inherit}
 :focus-visible{outline:3px solid #e6a700;outline-offset:1px}header select{width:auto;min-height:36px}
-main{flex:1;display:flex;min-height:0}#stage{flex:1;min-width:0;min-height:0;position:relative}#plan{width:100%;height:100%;display:block;background:light-dark(#dfe3dc,#0f1210);touch-action:none}
+main{flex:1;display:flex;min-height:0}#stage{flex:1;min-width:0;min-height:0;position:relative;overflow:hidden}#plan{transform-origin:0 0;will-change:transform;width:100%;height:100%;display:block;background:light-dark(#dfe3dc,#0f1210);touch-action:none}
 aside{width:340px;overflow:auto;padding:10px;background:var(--panel);border-left:1px solid var(--line)}
 h2{font-size:16px;margin:14px 0 6px}h2:first-child{margin-top:0}label{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;margin:4px 0}
 input[type=text],input[type=number],select{width:100%;min-height:32px;padding:2px 6px;border:1px solid var(--edge);border-radius:4px;background:var(--bg)}
@@ -273,7 +273,12 @@ function marksSvg(u, live) { // openings, and the names of the spaces
   return h;
 }
 
-const frame = () => plan.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.w * plan.clientHeight / plan.clientWidth}`); // enough when only the place changes
+let framed = null, settling = 0; // the view the plan was last drawn for
+const frame = () => { clearTimeout(settling); plan.style.transform = ""; framed = { ...view }; plan.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.w * plan.clientHeight / plan.clientWidth}`) }; // enough when only the place changes
+function glide() { // under the finger the drawing is moved as one picture, which a small tablet can follow; it is drawn sharp once it stops
+  if (!framed) return frame(); const k = plan.clientWidth / view.w;
+  plan.style.transform = `translate(${(framed.x - view.x) * k}px, ${(framed.y - view.y) * k}px) scale(${framed.w / view.w})`; clearTimeout(settling); settling = setTimeout(draw, 160);
+}
 let dueDraw = false;
 const drawSoon = () => { if (!dueDraw) { dueDraw = true; requestAnimationFrame(() => { dueDraw = false; draw() }) } }; // fingers move several times in a picture
 function draw() {
@@ -866,7 +871,7 @@ plan.addEventListener("pointerdown", ev => {
 plan.addEventListener("pointermove", ev => {
   if (draft.length) { hover = snapPt(at(ev)); return draw() }
   if (!drag) return;
-  if (drag.pan) { const u = view.w / plan.clientWidth; view.x -= (ev.clientX - drag.pan[0]) * u; view.y -= (ev.clientY - drag.pan[1]) * u; drag.pan = [ev.clientX, ev.clientY]; return frame() }
+  if (drag.pan) { const u = view.w / plan.clientWidth; view.x -= (ev.clientX - drag.pan[0]) * u; view.y -= (ev.clientY - drag.pan[1]) * u; drag.pan = [ev.clientX, ev.clientY]; return glide() }
   const o = cur(), s = o.shape;
   if (drag.v != null) { s.points[drag.v] = snapPt(at(ev), sel.i); drag.moved = true; return draw() }
   const p = at(ev).map(snap), dx = p[0] - drag.last[0], dy = p[1] - drag.last[1]; if (!dx && !dy) return; drag.last = p; drag.moved = true;
@@ -889,7 +894,7 @@ function twice(ev) {
   for (let k = 0; k < ring.length - 1; k++) { const [x1, y1] = ring[k], [x2, y2] = ring[k + 1], l = (x2 - x1) ** 2 + (y2 - y1) ** 2, s = l ? Math.max(0, Math.min(1, ((p[0] - x1) * (x2 - x1) + (p[1] - y1) * (y2 - y1)) / l)) : 0, e = Math.hypot(p[0] - x1 - s * (x2 - x1), p[1] - y1 - s * (y2 - y1)); if (e < best[0]) best = [e, k] }
   P.splice(best[1] + 1, 0, p.map(snap)); changed(); return true;
 }
-function nearer(k, p, q = p) { view.x = p[0] - (q[0] - view.x) * k; view.y = p[1] - (q[1] - view.y) * k; view.w *= k; frame(); drawSoon() } // the same for the plan
+function nearer(k, p, q = p) { view.x = p[0] - (q[0] - view.x) * k; view.y = p[1] - (q[1] - view.y) * k; view.w *= k; glide() } // the same for the plan
 plan.addEventListener("wheel", ev => { ev.preventDefault(); nearer(ev.deltaY > 0 ? 1.2 : 1 / 1.2, at(ev)) }, { passive: false });
 addEventListener("keydown", ev => {
   if (ev.key === "Enter" && ev.target.id === "markname") return $("markclick")?.click();
