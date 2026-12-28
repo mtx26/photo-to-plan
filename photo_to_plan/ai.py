@@ -33,7 +33,8 @@ KINDS = ("JPEG", "PNG")  # nothing else is opened, whatever its name
 PROOF = 50  # pixels of the photo shown around a click just made, to judge it
 PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255, 159, 10)
 PILLOW = "pictures need Pillow: ask the person to run pip install pillow, then to start the editor again"
-SHEET = 36  # images shown at once
+SHEET = 36  # images on one sheet
+SHEETS = 4  # sheets in one answer: a larger folder is looked at in parts
 STEPS = 100  # changes that can be taken back, the latest
 READS = ("status", "look", "above", "compare", "measure", "next", "export")  # these change nothing
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
@@ -76,7 +77,7 @@ TOOLS = {
     "base": _tool("Lays the sure ground everything grows from, out of official files: outlines of a land registry or a survey (each corner becomes a known mark), an aerial image that comes with its place, the heights of the ground. First, when there is any: sloping ground comes out several times more accurate with an aerial image and heights. `place` and `plan` say once where the plan is; they are kept. In the aerial image, click only what lies on the ground: roofs lean.", (),
                   place=_with(two, "A place in the coordinates of the files: [longitude, latitude], or [east, north] in metres"), plan=_with(two, "The point [x, y] of the plan it falls on"), turn_deg=_with(number, "How much the plan is turned clockwise from north up"),
                   extent=_with(two, "Width and height of the plan, in metres"), outlines=_with(text, "Path of a GeoJSON file"), heights=_with(text, "Path of an ESRI ASCII grid (.asc), in metres"), level=_with(yes, "Without a heights file: false when the ground slopes or has steps, so that the photos find how high each mark is"),
-                  aerial=_with(text, "Path of a JPEG or PNG; the world file beside it (.jgw, .pgw, .wld) says where it lies"), edges=_with(four, "[west, south, east, north] of the aerial image, without a world file"), sure_m=_with(number, "How far off these files may be (0.3)")),
+                  aerial=_with(text, "Path of a JPEG or PNG; the world file beside it (.jgw, .pgw, .wld) says where it lies"), edges=_with(four, "[west, south, east, north] of the aerial image, without a world file"), sure_m=_with(number, "How far off the files of this call may be (0.3): one call for each when they differ")),
     "above": _tool("Placed photos seen from right above, side by side at one scale: the same slab or post foot looks alike in all of them. To recognise a point from one photo to another, or to check that photos agree. Only the ground is true: what stands on it leans outwards.", ["at", "wide_m"],
                    at=place, wide_m=_with(number, "Metres shown across: 3 to 10"), photos=_with(texts, "Without it, those that see the place best")),
     "known": _tool("Says what is known for certain: the place of marks, real sizes (they give the scale). Without anything, lists it. `new_marks` in the answer: names no mark had, a slip perhaps.", (),
@@ -122,6 +123,15 @@ ADVICE = {"do not hold the photo": "click more: each photo needs three marks or 
           "no mark ": "status with list marks gives their names"}
 
 
+def _listed(v, s):
+    """The same argument, one thing given alone where several may be being a list of one."""
+    if s.get("type") == "array":
+        v = [v] if isinstance(v, {"string": str, "object": dict}.get(s["items"].get("type"), ())) else v
+        return [_listed(o, s["items"]) for o in v] if isinstance(v, list) else v
+    has = s.get("properties", {})
+    return {k: _listed(o, has[k]) if k in has else o for k, o in v.items()} if isinstance(v, dict) else v
+
+
 def _wrong(v, s, name):
     """What is wrong in an argument, from what its tool says of it: a word misspelt must not be passed in silence."""
     kind = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}.get(s.get("type"))
@@ -134,7 +144,7 @@ def _wrong(v, s, name):
     if kind is dict:
         has = s.get("properties", {})
         if more := [k for k in v if k not in has]:
-            goes = next((f"; {k} is a {p}: {json.dumps({p: k})}" for k in more for p, o in has.items() if k in o.get("enum", ())), "")
+            goes = next((f"; {k} is a {p}: {json.dumps({p: k})}" for k in more for p, o in has.items() if k in o.get("enum", ())), "; compare shows a mark closely, in each photo" if name == "look" and "mark" in more else "")
             return f"{name}: no {', '.join(more)} here; there is {', '.join(has) or 'nothing to give'}{goes}"
         if lack := [k for k in s.get("required", ()) if k not in v]:
             return f"{name}: {', '.join(lack)} missing"
@@ -161,7 +171,7 @@ def answer(h, b):
         asked = p.get("arguments") or {}
         try:
             if isinstance(asked, dict):  # null: not given
-                asked = {k: v for k, v in asked.items() if v is not None}
+                asked = _listed({k: v for k, v in asked.items() if v is not None}, TOOLS[p["name"]]["inputSchema"])
             if e := _wrong(asked, TOOLS[p["name"]]["inputSchema"], p["name"]):
                 raise ValueError(e)
             out = h.timely(p["name"], asked, lambda: _noted(h, p["name"], asked))
@@ -426,7 +436,7 @@ def _spot(h, p):
         raise ValueError(f"{c['name']} is not placed yet: click in it three marks or more that have a place, then adjust")
     q = photos.spots(c, [p["image"]], kept, _site(h).get("settings"))[0]
     if q is None:
-        raise ValueError(f"{p['image']} in {c['name']} is not on the ground: it is above the horizon of this photo")
+        raise ValueError(f"{p['image']} in {c['name']} is not on the ground: it is above the horizon of this photo. If its foot does show there, this photo is placed or tilted wrong, or the ground rises: click other marks in it, then adjust")
     held = sorted(m["margin_m"] for m in kept if "margin_m" in m and m["id"] in {k["mark"] for k in c.get("marks", [])})
     return q[0], q[1], math.hypot(q[2], held[len(held) // 2] if held else 0)  # the click, and what holds the photo itself
 
@@ -468,7 +478,7 @@ def _status(h, b):
              "marks": lambda: {m["name"]: _said(m) for m in M}, "files": lambda: files if h.files else "any file of this computer can be read, by its path",
              "drawn": lambda: [{"name": e["name"], "id": e["id"], "does": e["does"], **({"points": e["shape"]["points"]} if e["shape"]["form"] == "points" else e["shape"])} for e in s["elements"]] + [{"name": o["name"], "id": o["id"], "does": "opening", "at": [o["x"], o["y"]]} for o in s["openings"]]}
     asked = b.get("list", [])
-    out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]),
+    out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
            "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
     if asked:
@@ -569,29 +579,33 @@ def _add_photos(h, b):
     P = {c["id"]: c for c in photos.load(h.path_of_site)}
     how = lambda r: ("set right" if r["corrected"] else "straight already") if r["settled"] else "not known: too few straight things found, see lens"
     alone = [c["name"] for c in added if "device" not in c]
-    return [{**({"device_not_told": alone, "then": "which of them come from the same camera? say it with lens (device, photos)"} if len(alone) > 1 else {}), "added": [{"name": c["name"], "size": P[c["id"]]["image"], "device": c.get("device"), "focal_px": P[c["id"]].get("known", {}).get("focal_px", [None])[0], "lens": how(done[c["id"]])} for c in added]}, _sheet([(c["name"], os.path.join(photos.folder(h.path_of_site), c["id"])) for c in added])]
+    return [{**({"device_not_told": alone, "then": "which of them come from the same camera? say it with lens (device, photos)"} if len(alone) > 1 else {}), "added": [{"name": c["name"], "size": P[c["id"]]["image"], "device": c.get("device"), "focal_px": P[c["id"]].get("known", {}).get("focal_px", [None])[0], "lens": how(done[c["id"]])} for c in added]}, *_sheets([(c["name"], os.path.join(photos.folder(h.path_of_site), c["id"])) for c in added])]
 
 
-def _sheet(L):
-    """All these images, (name, path), on one picture, each under its name: what a large batch shows, at one glance."""
-    n = max(2, min(6, math.ceil(math.sqrt(len(L)))))
-    w = WIDE // n
-    sheet = Image.new("RGB", (WIDE, math.ceil(min(SHEET, len(L)) / n) * w))
-    d = ImageDraw.Draw(sheet)
-    for i, (name, path) in enumerate(L[:SHEET]):
-        im = Image.open(path, formats=KINDS)
-        im.draft("RGB", (w, w))
-        im.thumbnail((w - 6, w - 6))
-        sheet.paste(ImageOps.exif_transpose(im), (i % n * w, i // n * w))
-        _write(d, (i % n * w + 5, i // n * w + 4), name, (255, 255, 255), 14)
-    return _picture(sheet)
+def _sheets(L):
+    """All these images, (name, path), on as few pictures as can be, each under its name: what a large batch shows, at one glance."""
+    out = []
+    for first in range(0, min(len(L), SHEET * SHEETS), SHEET):
+        part = L[first:first + SHEET]
+        n = max(2, min(6, math.ceil(math.sqrt(len(part)))))
+        w = WIDE // n
+        sheet = Image.new("RGB", (WIDE, math.ceil(len(part) / n) * w))
+        d = ImageDraw.Draw(sheet)
+        for i, (name, path) in enumerate(part):
+            im = Image.open(path, formats=KINDS)
+            im.draft("RGB", (w, w))
+            im.thumbnail((w - 6, w - 6))
+            sheet.paste(ImageOps.exif_transpose(im), (i % n * w, i // n * w))
+            _write(d, (i % n * w + 5, i // n * w + 4), name, (255, 255, 255), 14)
+        out.append(_picture(sheet))
+    return out
 
 
 def _unadded(h, b):
     """Files looked at before any is added: all on one sheet, or one of them closely, in the pixels it will have once added."""
     files = _pictures(h, b["files"])
     if len(files) > 1:
-        return [{"files": [os.path.basename(p) for p in files[:SHEET]], **({"not_shown": [os.path.basename(p) for p in files[SHEET:]]} if len(files) > SHEET else {}), "then": "look with one file to see it closely; add_photos adds those chosen"}, _sheet([(os.path.basename(p), p) for p in files])]
+        return [{"files": [os.path.basename(p) for p in files[:SHEET * SHEETS]], **({"not_shown": [os.path.basename(p) for p in files[SHEET * SHEETS:]]} if len(files) > SHEET * SHEETS else {}), "then": "look with one file to see it closely; add_photos adds those chosen"}, *_sheets([(os.path.basename(p), p) for p in files])]
     im, told = lens.read(files[0])
     (W, H), w = im.size, max(8, min(im.width, float(b.get("wide") or im.width)))
     u, v = b.get("centre") or (W / 2, H / 2)
@@ -832,9 +846,11 @@ def _in_photo(h, q):
     if "view" not in q:
         return q
     who = q.get("mark", "a place")
-    o = next((o for o in h.looks if o["n"] == q["view"]), None)
-    if not o or not (c := next((c for c in photos.load(h.path_of_site) if [c["id"], c["image"], c.get("was")] == [o["id"], *o.get("taken", ())]), None)):
-        raise ValueError(f"{who}: view {q['view']} is no longer kept, or the photo was set right since: look again and give its number; nothing was kept")
+    o = next((o for o in h.looks if o["n"] == q["view"] and "taken" in o), None)
+    if not o:
+        raise ValueError(f"{who}: no picture kept has the number {q['view']}: it is the `view` of a picture given by look, and they are forgotten when the editor starts again; look again; nothing was kept")
+    if not (c := next((c for c in photos.load(h.path_of_site) if [c["id"], c["image"], c.get("was")] == [o["id"], *o.get("taken", ())]), None)):
+        raise ValueError(f"{who}: the photo of view {q['view']} was set right or changed since, its pixels are others: look again and give its number; nothing was kept")
     if "photo" in q:
         _find([c], q["photo"], f"view {q['view']} of")
     (x, y, w), (W, H) = o["box"], c["image"]
@@ -915,7 +931,7 @@ def _flat(c, uv, s):
     z = c["height_m"] - s["photo_height_m"]  # the ground where the photo was taken
     at, *beside = eye.ground(*uv, z), eye.ground(uv[0], uv[1] + px, z), eye.ground(*uv, z + .1)
     if not at:
-        return "above the horizon of this photo, where no foot on the ground can be"
+        return "above the horizon of this photo as it is placed now. If the foot does show there, the photo is placed or tilted wrong, or the ground rises: click other marks in it, then adjust"
     far = [math.dist(at[:2], q[:2]) if q else math.inf for q in beside]
     return f"seen nearly level, {at[2]:.0f} m away: this photo alone may put it {far[0]:.1f} m off for one click's worth of pixels, {far[1]:.1f} m if it stands 10 cm higher" if max(far) > s["mark_lost_m"] / 2 else None
 
@@ -1102,7 +1118,7 @@ def _alone(h, clicks):
 def _left(h, ids):
     """Why a photo has no place: how many of its marks have one."""
     at = {m["id"]: m["name"] for m in net.load(h.path_of_site)["marks"] if "x" in m or "ground" in m}
-    return [{"photo": c["name"], "marks_with_a_place": [at[p["mark"]] for p in c.get("marks", []) if p["mark"] in at and p.get("at") != "side"], "needs": 2 if c.get("view") == "above" else 3} for c in photos.load(h.path_of_site) if c["id"] in ids]
+    return [{"photo": c["name"], "marks_with_a_place": [at[p["mark"]] for p in c.get("marks", []) if p["mark"] in at and p.get("at") != "side"], "needs": 2 if c.get("view") == "above" else 3, **({"not_counted": f"{n} at side: such a click does not hold a photo, one at foot, top or high does"} if (n := sum(p.get("at") == "side" for p in c.get("marks", []))) else {})} for c in photos.load(h.path_of_site) if c["id"] in ids]
 
 
 def _support(name, kept, kind, k):
