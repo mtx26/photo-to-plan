@@ -74,6 +74,18 @@ class Land:
                     out += [(c[0], c[k], c[k + 1]) for k in range(1, len(c) - 1)]
         return out
 
+    def _crossing(self, a, b):
+        """The part of a line over the ground, by its two ends."""
+        t0, t1 = 0, 1
+        for k, size in ((0, self.nx * self.sx), (1, self.ny * self.sy)):
+            d, lo, hi = b[k] - a[k], self.corner[k] - a[k], self.corner[k] + size - a[k]
+            if not d:
+                if lo > 0 or hi < 0:
+                    return None
+                continue
+            t0, t1 = max(t0, min(lo / d, hi / d)), min(t1, max(lo / d, hi / d))
+        return [[a[k] + (b[k] - a[k]) * t for k in (0, 1)] for t in (t0, t1)] if t0 < t1 else None
+
     def line(self, P, lift, dashed=False):
         """The edges of an outline, laid on the ground; in dashes, of the size of those of the plan."""
         out = []
@@ -81,6 +93,10 @@ class Land:
             if not (l := math.dist(a[:2], b[:2])):
                 continue
             step, drawn = (.4, .25) if dashed else (l / math.ceil(l / self.step * 2),) * 2
+            if l > 2 * (self.nx * self.sx + self.ny * self.sy):  # it goes far beyond the ground: only what crosses it is drawn
+                ends = self._crossing(a, b)
+                out += self.line(ends, lift, dashed) if ends else []
+                continue
             at = lambda d: (lambda x, y: (x, y, self.at(x, y) + lift))(*(a[k] + (b[k] - a[k]) * min(1, d / l) for k in (0, 1)))
             out += [(at(i * step), at(i * step + drawn)) for i in range(math.ceil(l / step - 1e-9))]
         return out

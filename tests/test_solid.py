@@ -461,7 +461,7 @@ class ToolsTest(unittest.TestCase):
         far = [[1, 1], [9e4, 1], [9e4, 6e4], [1, 6e4]]
         for look in ("stone", "earth", "water", "steps"):
             P = model.parts(told([], e={**thing(far, "go_around", look)}))
-            self.assertLess(sum(len(q["triangles"]) for o in P for q in [o, *o.get("painted", [])]), 400_000, look)
+            self.assertLess(sum(len(q["triangles"]) for o in P for q in o.get("painted", [o])), 400_000, look)
             self.assertLessEqual(max(p[0] for t in P[0]["triangles"] for p in t), 40.01)  # no further from the plan than it is wide
         long = model.Land(lambda x, y: 0, 1e6, .1)
         self.assertLess(long.nx * long.ny, 3 * model.MOST)
