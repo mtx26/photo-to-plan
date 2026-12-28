@@ -134,7 +134,8 @@ def _wrong(v, s, name):
     if kind is dict:
         has = s.get("properties", {})
         if more := [k for k in v if k not in has]:
-            return f"{name}: no {', '.join(more)} here; there is {', '.join(has) or 'nothing to give'}"
+            goes = next((f"; {k} is a {p}: {json.dumps({p: k})}" for k in more for p, o in has.items() if k in o.get("enum", ())), "")
+            return f"{name}: no {', '.join(more)} here; there is {', '.join(has) or 'nothing to give'}{goes}"
         if lack := [k for k in s.get("required", ()) if k not in v]:
             return f"{name}: {', '.join(lack)} missing"
         return next((e for k in v if (e := _wrong(v[k], has[k], k if name in TOOLS else f"{name}.{k}"))), None)
@@ -678,7 +679,7 @@ def _base(h, b):
         for f in save:
             f()
         sitefile.write(path, json.dumps(origin))
-    return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {_site(h).get('settings', {}).get('ground_level_m', sitefile.SETTINGS['ground_level_m'])} m", **out}, *_status(h, {})[1:]]
+    return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {up} m" if (up := _site(h).get("settings", {}).get("ground_level_m", sitefile.SETTINGS["ground_level_m"])) <= sitefile.SETTINGS["ground_level_m"] else f"not level, as told: the photos find how high each mark is, about {up} m more or less", **out}, *_status(h, {})[1:]]
 
 
 def _above(h, b):

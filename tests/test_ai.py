@@ -230,7 +230,7 @@ class AiTest(unittest.TestCase):
 
     def test_the_base_shows_before_anything_is_adjusted_and_the_ground_may_slope(self):
         self.scene()
-        self.tool("base", level=False)
+        self.assertIn("not level", self.tool("base", level=False)["ground"])
         self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .5)
         self.tool("base", level=True)
         self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["settings"]["ground_level_m"], .05)
