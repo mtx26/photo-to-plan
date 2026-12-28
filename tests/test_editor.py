@@ -199,20 +199,22 @@ class EditorTest(unittest.TestCase):
             b.run("document.querySelector('[data-m=solid]').click(); $('allplan').click()")
             until(f"mode === 'plan' && only == null && {drawn} === {every}")
             b.run(follow % "chief" + ".click(); $('direct').click()")
-            if b.run("!S3.wrong"):  # a browser with WebGL 2
-                tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
-                until("S3.thing === 'frog' && mode === 'solid' && S3.data")
-                self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
-                b.run("S3.sought = null; view = { x: 500, y: 500, w: 1 }; draw3()")  # wherever the view was left, the object comes back in the middle
-                until("!lost3()")
-                tool("chief", "zones", set=[{"who": "maker", "objects": True}])
-                tool("maker", "status")
-                until("zones.maker?.length === 0 && " + follow % "maker")
-                b.run(follow % "maker" + ".click()")
-                until("S3.thing === 'frog' && mode === 'solid'")  # the last object made, by whom it may be: never the plan
-                self.assertEqual(b.run("[area(), countRow()].join()"), ",")
-                b.run(follow % "chief" + ".click(); $('direct').click()")
-            b.run("start3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
+            tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
+            until("S3.thing === 'frog' && mode === 'solid' && S3.data")
+            self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
+            b.run("S3.sought = null; view = { x: 500, y: 500, w: 1 }; draw3()")  # wherever the view was left, the object comes back in the middle
+            until("!lost3()")
+            # without WebGL 2, the processor paints it on a canvas of its own
+            b.run("window.sheet = document.createElement('canvas').getContext('2d'); sheet.canvas.width = eye3.width; sheet.canvas.height = eye3.height; eye3.getContext = () => sheet; window.soft = soft3(); delete eye3.getContext; soft.fill(S3.data); soft.draw(S3.data, turn3(), where3(), -1)")
+            self.assertGreater(b.run("sheet.getImageData(0, 0, eye3.width, eye3.height).data.filter((v, i) => i % 4 === 3 && v).length"), 1000)
+            tool("chief", "zones", set=[{"who": "maker", "objects": True}])
+            tool("maker", "status")
+            until("zones.maker?.length === 0 && " + follow % "maker")
+            b.run(follow % "maker" + ".click()")
+            until("S3.thing === 'frog' && mode === 'solid'")  # the last object made, by whom it may be: never the plan
+            self.assertEqual(b.run("[area(), countRow()].join()"), ",")
+            b.run(follow % "chief" + ".click(); $('direct').click()")
+            b.run("start3 = soft3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
             tool("chief", "make_model", name="toad", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
             until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")
             self.assertEqual(b.run("[$('watch').hidden, $('watch').clientWidth >= $('stage').clientWidth - 2].join()"), "false,true")
