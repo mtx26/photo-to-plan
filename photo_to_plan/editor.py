@@ -22,7 +22,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, best, fixed, lens, model, net, photos, solid
+from . import ai, best, fixed, lens, model, net, photos, solid, things
 from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
@@ -41,7 +41,9 @@ PICTURE_BYTES = 50_000_000
 
 def page():
     """The page of the editor, one file, with what draws the plan in detail in it."""
-    return PAGE.read_text(encoding="utf-8").replace("/* DRAWING */", PAGE.with_name("drawing.js").read_text(encoding="utf-8"), 1)
+    said = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+    labels = {k: [m["en"], m["fr"]] for k, m in things.THINGS.items()}
+    return PAGE.read_text(encoding="utf-8").replace("/* THINGS */", said(labels), 1).replace("/* DRAWING */", f"const VIEWS = {said(things.views())};\n" + PAGE.with_name("drawing.js").read_text(encoding="utf-8"), 1)
 
 
 def twins(site):

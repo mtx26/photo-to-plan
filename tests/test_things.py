@@ -1,0 +1,101 @@
+import copy
+import json
+import math
+import re
+import unittest
+
+from photo_to_plan import model, solid, things
+from photo_to_plan import site as sitefile
+from photo_to_plan.shapes import dressed
+from photo_to_plan.walk import inside
+
+MODELS = {k: m for k, m in things.THINGS.items() if "parts" in m}
+STOOL = {"parts": [{"lathe": [[.2, .4], [.2, .45]]}, {"bar": [[.1, .1, 0], [.1, .1, .4]], "mirror": "xy"}]}
+
+
+def standing(name, shape, high=1.3, own=None, **more):
+    """The faces of a thing of this outline and height, on the plan."""
+    e = {"id": "t", "name": "t", "does": "closed", "look": "wood", "thing": name, "height_m": high, "shape": shape, **more}
+    s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [e], **({"things": own} if own else {})}
+    assert not sitefile.errors(s), sitefile.errors(s)
+    S = solid.Scene(s, [], [], [])
+    return S, dressed(S, S.things[0])
+
+
+class ThingsTest(unittest.TestCase):
+    def test_every_model_is_right_light_and_named_in_both_languages(self):
+        for name, m in things.THINGS.items():
+            with self.subTest(name):
+                self.assertTrue(m["en"] and m["fr"] and m["about"])
+                if "parts" in m:
+                    self.assertEqual(things.errors(m, sitefile.MADE), [])
+                    self.assertEqual(things.count(m), sum(len(f) - 2 for *_, f in things.built(m)))
+
+    def test_a_model_stays_in_its_outline_and_its_height_and_is_the_same_each_time(self):
+        shapes = ({"form": "rectangle", "x": 9, "y": 8, "length_m": 1.6, "width_m": .7, "angle_deg": 30}, {"form": "ellipse", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 0},
+                  {"form": "points", "points": [[8, 8], [9, 8], [9.4, 8.6], [8.2, 9]]})
+        for name in MODELS:
+            for shape in shapes:
+                with self.subTest(name, shape=shape["form"]):
+                    S, F = standing(name, shape)
+                    P = S.things[0]["points"]
+                    c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+                    Z = [p[2] for _, f, _ in F for p in f]
+                    self.assertAlmostEqual(min(Z), 0)
+                    self.assertAlmostEqual(max(Z), 1.3)
+                    self.assertTrue(all(inside(P, *(c[k] + (p[k] - c[k]) * .999 for k in (0, 1))) for _, f, _ in F for p in f))
+                    self.assertEqual(F, standing(name, shape)[1])
+                    self.assertLessEqual(sum(len(q["triangles"]) for o in model.parts(S) for q in o.get("painted", [])), things.MOST)
+
+    def test_the_outside_of_every_shape_is_outside(self):
+        for p in ({"box": [1, 2, 3], "top": [.5, .5]}, {"ball": [1, 1, 1]}, {"lathe": [[.5, 0], [.2, 1]]}, {"bar": [[0, 0, 0], [0, .3, 1], [1, 1, 1]], "r": .1}, {"plate": [[0, 0], [0, 1], [1, 0]]}):
+            for more in ({}, {"mirror": "x"}, {"mirror": "xy", "turn": [20, 30, 40], "repeat": {"n": 2, "step": [9, 0, 0], "turn": 20}}):
+                with self.subTest(p, more=more):
+                    volume = 0
+                    for *_, f in things.built({"parts": [{**p, "at": [3, 3, 0], **more}]}):
+                        for a, b, c in ((f[0], f[i], f[i + 1]) for i in range(1, len(f) - 1)):
+                            volume += sum(a[i] * (b[j] * c[k] - b[k] * c[j]) for i, j, k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)))
+                    self.assertGreater(volume, 0)
+
+    def test_the_front_looks_where_it_is_said(self):
+        arrow = {"arrow": {"parts": [{"box": [1, 1, .1]}, {"box": [.1, .1, 1], "at": [0, .45, 0], "look": "metal"}]}}
+        for shape in ({"form": "rectangle", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 10}, {"form": "points", "points": [[8.5, 7.5], [8.5, 8.5], [9.5, 8.5], [9.5, 7.5]]}):
+            for deg in (0, 90, 180, 270, -90, 460):
+                with self.subTest(shape["form"], deg=deg):
+                    F = [f for _, f, k in standing("arrow", shape, own=arrow, front_deg=deg)[1] if k == "metal"]
+                    x, y = (sum(p[k] for f in F for p in f) / sum(map(len, F)) for k in (0, 1))
+                    off = (math.degrees(math.atan2(y - 8, x - 9)) - deg + 180) % 360 - 180
+                    self.assertLess(abs(off), 11)
+
+    def test_what_is_wrong_with_a_model_is_said(self):
+        for change, said in (({"parts": []}, "1 to 64"), ({"parts": [{"sphere": 1}]}, "holds one of"), ({"parts": [{"box": [1, 1]}]}, r"box is \[length"), ({"parts": [{"box": [1, 1, 1], "r": 2}]}, "does not take r"),
+                             ({"parts": [{"box": [1, 1, 1], "look": "<script>"}]}, "look is one of"), ({"parts": [{"ball": [1, 1, 1], "sides": 24, "repeat": {"n": 9}}]}, r"triangles, 600 at most.*part is the 1"),
+                             ({"parts": [{"box": [1, 1, 1], "repeat": [{"n": 300}, {"n": 300}]}]}, "more than 300"), ({"parts": [{"box": [1, 1, 0]}]}, "no height"), ({"parts": [{"bar": [[0, 0, 0], [0, 0, 1]], "r": [1]}]}, "r is a radius"),
+                             ({"parts": [{"box": [1, 1, float("nan")]}]}, "box is"), ({"parts": [{"box": [1, 1, 1], "above": False}]}, "from above"), ({"run": "x"}, "a model holds")):
+            with self.subTest(said):
+                self.assertRegex("; ".join(things.errors({**STOOL, **change}, sitefile.MADE)), said)
+        for bad in (None, [], {"parts": None}, {"parts": [None, 3, {"box": None}, {"bar": [], "r": []}, {"lathe": "x"}, {"plate": [[1]]}]}, {"parts": [{"box": [1, 1, 1], "at": 1, "turn": {}, "repeat": 4, "mirror": [], "sides": []}]}):
+            self.assertTrue(things.errors(bad, sitefile.MADE))
+
+    def test_a_place_has_models_of_its_own_that_other_programs_are_spared(self):
+        S, F = standing("stool", {"form": "rectangle", "x": 9, "y": 8, "length_m": .4, "width_m": .4, "angle_deg": 0}, .45, {"stool": STOOL}, front_deg=0)
+        self.assertGreater(len(F), 20)
+        self.assertIn("stool", things.views(S.site))
+        out = sitefile.export(S.site)
+        self.assertNotIn("things", out)
+        self.assertFalse({"thing", "front_deg"} & set(out["elements"][0]))
+        wrong = copy.deepcopy(S.site)
+        wrong["things"]["stool"]["parts"] = [{}]
+        self.assertTrue(any("model stool" in m for m in sitefile.errors(wrong)))
+        self.assertTrue(sitefile.errors({**S.site, "things": {"<b>": STOOL}}))
+
+    def test_a_colour_of_its_own_is_painted(self):
+        S, _ = standing("pot", {"form": "rectangle", "x": 9, "y": 8, "length_m": .4, "width_m": .4, "angle_deg": 0}, .45, {"pot": {"parts": [{"box": [1, 1, 1], "look": "#a0c020"}]}})
+        q, = next(o["painted"] for o in model.parts(S) if "painted" in o)
+        self.assertEqual((q["fill"], q["look"]), ("#a0c020", "frame"))
+        self.assertTrue(re.fullmatch("#[0-9a-f]{6}", q["edge"]))
+        json.dumps(things.views(S.site))
+
+
+if __name__ == "__main__":
+    unittest.main()

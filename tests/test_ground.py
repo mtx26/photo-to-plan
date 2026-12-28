@@ -6,6 +6,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+from photo_to_plan import editor
 from photo_to_plan import site as sitefile
 from photo_to_plan.camera import Camera
 from photo_to_plan.fit import fit
@@ -318,8 +319,10 @@ class SiteTest(unittest.TestCase):
 
     def test_the_page_knows_every_look_and_thing(self):
         page = Path("photo_to_plan/editor.html").read_text(encoding="utf-8")
-        for name in (*sitefile.LOOKS, *sitefile.THINGS):
+        for name in sitefile.LOOKS:
             self.assertRegex(page, rf'\b{name}: \["[A-Z]', name)
+        for name in sitefile.THINGS:
+            self.assertRegex(editor.page(), rf'"{name}":\["[A-Z]', name)
 
     def test_a_setting_of_another_program_is_kept_and_told(self):
         s = {**SITE, "settings": {"stride_m": .9, "other_m": 2}}

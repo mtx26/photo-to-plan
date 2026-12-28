@@ -232,6 +232,33 @@ A test loads an export with the real code of footprint-map and compares where bo
 
 `drawing.js` draws the plan as footprint-map draws its live map: roofs with their slopes, plants, stones, planks, water. The editor, the page that follows a work and the exported SVG all use it. It makes one picture, drawn again only when something changed, since hundreds of pieces would slow a weak machine; while a thing is dragged, it alone is drawn plainly. The photos under the drawing would be hidden by it: they are shown on screen 2 with "Photos under" only, and the plan is then its outlines.
 
+### Models of things
+
+What a thing looks like is data, never code (`things.py`): a short list of plain shapes, from which both the 3D and the view from above of the detailed plan are worked out. The models anybody may use are in `things.json`, with their name in both languages and what they are, for an AI to choose from (`about`). Those made for one place are in its site file, private like the rest of it, under `things`: `{"things": {"gnome": {"about": "...", "parts": [...]}}}`; an element is then of that `thing`. One of the same name as a model of the tool holds before it.
+
+A model is written in metres, at the usual size of the thing: `x` to its right, `y` to its front, `z` up. It is then stretched to the outline and to the height the plan tells, and made smaller where a corner would go past an outline that is not a rectangle: wherever it is put, it cannot go past them. Only its proportions count.
+
+| A part holds one of | |
+|---|---|
+| `box` | `[length, width, height]`; `top` `[length, width]` when it gets narrower or wider: a hood, a roof |
+| `ball` | `[length, width, height]`; `sides` |
+| `lathe` | `[[radius, z], ...]`, a profile turned around: a pot, a cone, a pillar, a trunk; `sides` |
+| `bar` | `[[x, y, z], ...]`, along these places; `r` one radius or one for each; `sides`, 2 for a ribbon as a blade of grass |
+| `plate` | `[[x, y], ...]`, a form cut in a sheet as thick as `thick`; it lies flat until it is turned |
+
+| And can hold | |
+|---|---|
+| `at` | `[x, y, z]`, where the middle of its foot goes |
+| `turn` | `[around x, around y, around z]` in degrees, done before `at` |
+| `look` | a material of the plan, or `brick`, `slats`, `timber`, `pane`, `frame`, or a colour as `#c04040`; without it, what the thing itself is made of |
+| `repeat` | `{n, step, turn, about, size}`: `n` in all, each moved by `step`, turned by `turn` degrees around `about` and `size` times as large as the one before; a list of them for a grid |
+| `mirror` | `x`, `y` or `xy`: the same again on the other side |
+| `above` | `false` leaves it out of the view from above: the hood that hides the grill |
+
+`things.errors` says what is wrong with a model in words that tell how to right it. A model has 600 triangles at most, about 300 for a common thing, for a garden holds dozens and a weak tablet shows them.
+
+`front_deg` of an element says where its front looks: 0 along `x`, 90 down the plan; the closest side is taken. Without it, the longer side of the model goes along the longer one of the outline; in 3D, `back_deg` of `raise` does as well. `site.export`, for programs that read the plan, leaves out the models, `front_deg` and the names of things they may not know.
+
 ### The plan in 3D
 
 The plan drawn on screen 2, standing up: plain shapes in its own colours, never a photo. Photos only serve to read heights.
