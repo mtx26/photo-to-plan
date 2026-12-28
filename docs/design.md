@@ -240,12 +240,14 @@ flowchart LR
   P --> S
   D[(Plan)] --> S
   S -- "its lines over the photos" --> A
+  W[Person, screen 5] -- "the same picture,<br>the same clicks" --> K
   S --> G["model: one GLB file"]
   G --> E[Screen 5]
   G --> O[Other programs]
 ```
 
 - **One way to tell the height of anything**: an outline of the plan, from the ground or from an underside, up to a top that is `flat`, has one slope (`lean`), two (`gable`), four (`hip`), or is `round` (leaves). A covered area is a roof alone: posts are drawn at its corners only once they are said to be seen (`posts`), for nothing invented is drawn. A roof that goes beyond the walls of a building (`roof.over`, written by `draw` with `roof_to`) is one with it: the same slopes, further, and no post. A house that is not a rectangle is split into wings whose roofs meet.
+- **The person reads and corrects a height on screen 5** with the tools of the AI: the picture is that of `heights`, the clicks go to `raise`, and the pink lines tell at once whether it is right. All that was kept is there to be changed: the clicks, a height measured on site, the form, the openings, the materials; what is saved replaces it all (`only`). It works without WebGL too, from the list of what stands.
 - **A thing looks like what the plan says it is** (`shapes.py`): its `thing` (a table has legs, a tunnel is round, a swing seat hangs in its frame, a conifer is a cone), its look (wire mesh and glass are seen through, water stays in its rim) and its roof (cover, solar panels). A bed whose `thing` is a tunnel is one under bare hoops: its height is that of the hoops, and how many there are is not counted. What nobody told stays a plain box: a chair, until `back_deg` says which side its back is on. With `raise`, `glass` says walls of glass, `round_top` a top rounded along its length, `open` that only the frame is there (beams of a pergola, hoops of an arch), `braces` that slanting ones go from the posts to the roof, `stack` how many chairs are stacked; `look` and `cover` tell what its sides and its roof are made of when the plan does not. A `roof.over` smaller than the walls is a cover laid on a part of the roof.
 - **Windows, doors, garage doors and roof windows** are two opposite corners clicked in one photo (`window`, `door`, `gate`, `skylight` in `raise`): the sights of both are followed to the nearest wall, or slope of the roof, of that thing. They are drawn level, and a door goes down to the ground. One photo is enough, so nothing checks them: click where the wall is seen squarest.
 - **Other plans of the same place** (another season) are files in `SITE.photos/plans/NAME.json`, written by hand or copied from the site file; the 3D screen then lets one choose, `GET /api/solid.glb?plan=NAME` gives them. Photos, marks and heights are common; what was told with `plan` holds for that plan only.
@@ -300,6 +302,7 @@ A script can use the same requests as the page, on this machine only:
 | `POST /api/best` | The images proposed for a `camera`, numbered; with `choice`, takes that one as a photo, or in the place of the image of `photo` |
 | `GET /api/best/CAMERA/N` | Image N of those just proposed |
 | `POST /api/camera` | Places the `camera` (its name) from a placed `photo`, for an `image` size, a `part` of it, a `range_m`. Writes nothing, unless `keep`. `undo`: puts it back where it was |
+| `POST /api/do` | A tool of the AI used by the person: `tool` (`raise`, `erase`), `with` its arguments. Answers as `/api/see`, with the part of each photo a picture shows (`tiles`). Sent nothing, it changes nothing: the page asks so whether a proxy lets it write, and says it only shows when it is refused (403) |
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
 | `GET /api/solid.glb` | The plan in 3D, as it was last saved; with `?plan=NAME`, another plan of the same place |
 | `POST /api/export` | The site sent, as another program reads it |

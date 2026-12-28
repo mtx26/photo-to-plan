@@ -5,6 +5,7 @@ import shutil
 import struct
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 
 from photo_to_plan import ai, model, net, photos, shapes, solid
@@ -387,6 +388,31 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual((o["look"], [r["what"] for r in o["reads"]], o["reads"][1]["image"][0][0]), ("brick", ["top", "window"], x - 3))
         self.tool("raise", things=[{"thing": "post", "height_m": 1.3}])
         self.assertEqual({r["what"]: r.get("metres") for r in solid.load(self.file)[0]["reads"]}, {"top": 1.3, "window": None})
+
+    def test_what_is_told_can_be_all_there_is(self):
+        m, at = self.plan()
+        k, (x, y) = next(iter(at.items()))
+        self.tool("raise", things=[{"thing": "post", "height_m": 1.2, "look": "brick", "glass": True, "clicks": [{"what": "window", "photo": k, "image": [[x - 5, y], [x + 5, y + 9]]}]}])
+        self.tool("raise", things=[{"thing": "post", "height_m": 1.3, "only": True}])
+        self.assertEqual(solid.load(self.file), [{"id": "p", "form": "flat", "reads": [{"what": "top", "metres": 1.3}]}])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_the_person_reads_a_height_on_the_page_with_the_same_tools(self):
+        self.plan()
+        do = lambda b: (lambda code, r: (code, json.loads(r)))(*self.call("POST", "/api/do", b))
+        self.assertEqual(do({}), (200, {}))  # only asked whether this page may change things
+        code, r = self.call("GET", "/api/see?" + urllib.parse.urlencode({"tool": "heights", "with": json.dumps({"things": ["p"]})}))
+        r = json.loads(r)
+        self.assertEqual((code, r["kept"], len(r["pictures"]), len(r["tiles"])), (200, [], 1, 2))
+        for o in r["tiles"]:
+            left, top, w, h, x, y, wide = o["tile"]
+            self.assertTrue(left in (0, ai.WIDE // 2) and w > 0 and wide > 0, o)
+        code, r = do({"tool": "raise", "with": {"things": [{"thing": "p", "height_m": 1.2}]}})
+        self.assertEqual((code, len(r["pictures"]), solid.load(self.file)[0]["reads"][0]["metres"]), (200, 1, 1.2))
+        self.assertEqual(json.loads(self.call("GET", "/api/live?after=0&given=0&acted=0")[1])["given"], [])
+        self.assertEqual(do({"tool": "erase", "with": {"back_to": int(r["told"][0]["undo"].split()[-1])}})[0], 200)
+        self.assertEqual(solid.load(self.file), [])
+        self.assertEqual([do({"tool": k, "with": b})[0] for k, b in (("click", {"photo": "south", "clicks": []}), ("add_photos", {"files": ["/etc/passwd"]}), ("nothing", {}))], [400] * 3)
 
     def test_water_stays_in_what_holds_it_and_a_bed_under_hoops_is_open(self):
         F = self.shaped(look="water", thing="hot_tub")
