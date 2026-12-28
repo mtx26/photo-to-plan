@@ -28,6 +28,7 @@ LOOKS = ("look", "cover", "back_deg", "stack", "deep_m")  # what it is made of, 
 SHARE = .7  # of the places where the ground is known, those that its margin must hold for
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
+ASIDE = .5  # metres: the edge of a roof goes that far beyond the walls drawn; a click farther beside a thing is on something else
 STANDS = ("enclosed", "line", "closed", "go_around", "covered", "movable")  # what has a height; the ground is drawn as it lies
 
 
@@ -423,6 +424,9 @@ class Scene:
                 r["z"] = ground + r["above"]
         off = max((abs(r["z"] - ground) for r in foot), default=0)
         out = {**base, "follows": follows, "ridge": None, "reads": low + under + foot, "under_m": None, "margins_m": {}, "form": form}
+        half = max(math.dist(mid, p) for p in P) if len(S) == 1 else 0  # read over its middle: its sides are that far
+        if form != "round" and (r := next((r for r in (*low, *under, *(self._read(r, S) for r in high)) if r.get("beside_m", 0) > ASIDE + half + r["margin_m"]), None)):
+            out["unsure"] = f"{r['what']} was clicked {r['beside_m']:.1f} m beside it in {self.photos[r['photo']]['name']}: on another thing, or its outline is not where it stands. If the click is right, give its place on the plan too (at)"
         if off > max(self.set["height_sure_m"], *(r["margin_m"] for r in foot), 0) and max(math.dist(a, b) for a in P for b in P) < 2:
             out["unsure"] = f"its foot was clicked {off:.2f} m off the ground there: what hides it was taken for it, perhaps"
         worst = None
