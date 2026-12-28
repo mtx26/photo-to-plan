@@ -280,10 +280,11 @@ function shownLayers() {
   const heights = site.marks.filter(m => m.z != null && !m.raised).map(m => [m.x, m.y, m.z]);
   return all.sort((a, b) => (b[1].view === "above") - (a[1].view === "above")).map(([kind, o, url, opacity]) => { // what is seen from above goes under the rest
     const name = `${kind} ${o.id}`, key = JSON.stringify([url, site.extent, site.settings, ...FITTED.map(k => o[k]), o.view === "above" || heights]), l = layers[name] ||= {};
-    if (l.key !== key) { l.key = key; layIt(l, key, kind, o, url) }
+    if (l.key !== key) { l.key = key; laying = laying.then(() => l.key === key && (mode === "plan" || mode === "photos" ? layIt(l, key, kind, o, url) : l.key = null)).catch(e => status(e.message, true)) }
     return l.url && { ...l, opacity };
   }).filter(Boolean);
 }
+let laying = Promise.resolve(); // one after the other, and none while another screen is looked at: each keeps the page busy
 async function layIt(l, key, kind, o, url) {
   const [net, img] = await Promise.all([api("POST", "/api/lay", { site: bare(), marks: site.marks, [kind]: kind === "photo" ? o : o.id }), picture(url).catch(() => null)]);
   if (l.key !== key) return; // moved again meanwhile
@@ -1128,7 +1129,8 @@ function paint3() {
   said3.innerHTML = (L[S3.on] ? label(L[S3.on], called(L[S3.on]), 15) : "") + L.map((o, i) => i !== S3.on && o.state === "missing" ? label(o, `? ${called(o)}`, 13) : "").join("") + L.map((o, i) => i !== S3.on && o.does === "enclosed" && o.state !== "missing" && !named.has(o.id) && named.add(o.id) ? label(o, called(o), 13) : "").join("");
 }
 async function load3() {
-  const n = ++S3.asked, v = version, r = await fetch("/api/solid.glb").catch(() => null); if (n !== S3.asked) return;
+  const n = ++S3.asked, v = version, r = await fetch("/api/solid.glb", { priority: "high" }).catch(() => null); if (n !== S3.asked) return; // before the photos, which it does not wait for
+  if (!r) setTimeout(() => n === S3.asked && load3(), 2000); // the network went away for a moment
   if (!r?.ok) { S3.data = null; S3.wrong = r ? (await r.json().catch(() => ({ errors: [r.statusText] }))).errors.join("; ") : t("away"); panel(); return }
   const id = S3.data?.things[S3.on]; S3.data = readGlb(await r.arrayBuffer()); S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
   const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;

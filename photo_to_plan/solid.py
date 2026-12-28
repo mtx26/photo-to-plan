@@ -302,7 +302,9 @@ class Scene:
         return [{k: v for k, v in r.items() if k != "from"} for r in self._of_marks(e, outline(e["shape"]))]
 
     def _of_marks(self, e, P):
-        """What the marks of a thing already tell of its top: a known height, or their top clicked in photos."""
+        """What the plan or the marks of a thing already tell of its top: a known height, or their top clicked in photos."""
+        if e.get("height_m"):
+            return [{"what": "top", "metres": e["height_m"], "from": "the plan"}]
         out, ids = [], {m["id"]: m for m in self.marks if "x" in m and not m.get("raised")}
         on = [m for m in ids.values() if min(math.dist((m["x"], m["y"]), p) for p in P) < .12 or e["shape"]["form"] == "ellipse" and math.dist((m["x"], m["y"]), (e["shape"]["x"], e["shape"]["y"])) < .12]
         for m in on:
@@ -369,7 +371,10 @@ class Scene:
         for r in low + under:
             if r["z"] is None:
                 r["z"] = ground + r["above"]
+        off = max((abs(r["z"] - ground) for r in foot), default=0)
         out = {**base, "follows": follows, "ridge": None, "reads": low + under + foot, "under_m": None, "margins_m": {}, "form": form}
+        if off > max(self.set["height_sure_m"], *(r["margin_m"] for r in foot), 0) and max(math.dist(a, b) for a in P for b in P) < 2:
+            out["unsure"] = f"its foot was clicked {off:.2f} m off the ground there: what hides it was taken for it, perhaps"
         worst = None
         if low:
             v, m, worst = self._together(low, "above" if follows else "z")

@@ -635,7 +635,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"errors": [str(e)]})
         elif self.path == "/api/solid.glb":  # the plan in 3D, as it was last saved
             try:
-                self.reply(200, model.glb(solid.scene(self.path_of_site)), "model/gltf-binary")
+                survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
+                now = self.version(), os.path.exists(survey) and os.stat(survey).st_mtime_ns
+                made = self.model.get(now)
+                if made is None:  # some seconds of work for a large plan: once for all who look at it
+                    made = model.glb(solid.scene(self.path_of_site))
+                    self.model.clear()
+                    self.model[now] = made
+                self.reply(200, made, "model/gltf-binary")
             except (ArithmeticError, LookupError, OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e) or type(e).__name__]})
         elif self.path.startswith("/api/photo/"):
@@ -857,7 +864,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "model": {}, "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
 def remote(local, host, port, tokens, files, within=60, cameras=False):

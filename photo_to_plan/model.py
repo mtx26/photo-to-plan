@@ -52,7 +52,17 @@ class Land:
         out = []
         for t in triangles(P):
             t = [P[k][:2] for k in t]
+            (ax, ay), (bx, by), (cx, cy) = t
+            turn = 1 if (bx - ax) * (cy - ay) > (by - ay) * (cx - ax) else -1
+            sides = [(-(q[1] - p[1]) * turn, (q[0] - p[0]) * turn, ((q[1] - p[1]) * p[0] - (q[0] - p[0]) * p[1]) * turn) for p, q in zip(t, t[1:] + t[:1])]
             for k in self._under(t):
+                x, y = k[0] * self.sx, k[1] * self.sy
+                off = [[u * i + v * j + w for i in (x, x + self.sx) for j in (y, y + self.sy)] for u, v, w in sides]
+                if any(max(L) <= 0 for L in off):  # the whole cell is beside it
+                    continue
+                if all(min(L) >= 0 for L in off):  # or in it
+                    out += [tuple((*c[:2], c[2] + lift) for c in T) for T in self.cells[k]]
+                    continue
                 for T in self.cells[k]:
                     c = [(*p, _on(T, *p) + lift) for p in _within(t, T)]
                     out += [(c[0], c[k], c[k + 1]) for k in range(1, len(c) - 1)]

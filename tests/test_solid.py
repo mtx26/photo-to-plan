@@ -113,6 +113,14 @@ class HeightTest(unittest.TestCase):
         self.assertEqual(t["state"], "doubtful")
         self.assertIn("Click its foot", t["why"])
 
+    def test_a_height_the_plan_gives_is_taken_and_a_foot_too_high_is_doubted(self):
+        post = [[9.8, 9.8], [10.2, 9.8], [10.2, 10.2], [9.8, 10.2]]
+        t = told([], e=thing(post, "closed", "wood", height_m=1.8)).things[0]
+        self.assertAlmostEqual(t["low_m"] - t["ground_m"], 1.8, delta=.01)
+        top = [("top", "south", 10, 10, 2), ("top", "west", 10, 10, 2)]
+        self.assertEqual(told([*top, ("foot", "south", 10, 10, 0)], e=thing(post, "closed", "wood")).things[0]["state"], "done")
+        self.assertIn("its foot", told([*top, ("foot", "south", 10, 10, 0), ("foot", "west", 10, 10, 1)], e=thing(post, "closed", "wood")).things[0]["why"])
+
     def test_leaves_whose_width_nobody_clicked_are_doubtful(self):
         e = thing([[9.9, 9.9], [10.1, 9.9], [10.1, 10.1], [9.9, 10.1]], "go_around", "wood")
         t = told([(w, k, 10, 10, z) for k in ("south", "west") for w, z in (("top", 5), ("under", 2))], "round", e, part="crown").things[-1]
@@ -223,6 +231,16 @@ class ToolsTest(unittest.TestCase):
         s = {**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [thing(), crate]}
         S = solid.Scene(s, [{**eye("south"), "marks": []}], marks(), [])
         self.assertEqual([k for k, _ in ai.solid_ai._Best(s, S).photos(S.things[0])], ["south"])
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_two_things_of_one_name_are_told_apart(self):
+        m, at = self.plan()
+        s = sitefile.load(self.file)
+        s["elements"].append({**s["elements"][0], "id": "p2", "shape": {**s["elements"][0]["shape"], "x": m["x"] + .5}})
+        sitefile.save(self.file, s)
+        self.assertEqual(sorted(self.tool("heights")["no_height"]), ["post (p)", "post (p2)"])
+        self.tool("raise", things=[{"thing": "post (p2)", "height_m": 1}])
+        self.assertEqual([o["id"] for o in solid.load(self.file)], ["p2"])
 
     def test_a_click_added_leaves_what_the_marks_told(self):
         m, at = self.plan()

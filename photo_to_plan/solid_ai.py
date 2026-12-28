@@ -236,7 +236,20 @@ ASK = {"enclosed": "flat roof: top. Sloping roof: its form, then low and high", 
 
 
 def _scene(h, solids=None):
-    return solid.scene(h.path_of_site, _site(h), solids)
+    """The things, told by their name and, when several have the same, by their identifier too."""
+    S = solid.scene(h.path_of_site, _site(h), solids)
+    named = {t["id"]: t["name"] for t in S.things}
+    for t in S.things:
+        if list(named.values()).count(named[t["id"]]) > 1:
+            t["name"] = f"{named[t['id']]} ({t['id']})"
+    return S
+
+
+def _which(s, name):
+    """The thing drawn that is told so by these tools."""
+    name = re.sub(r" (wing \d|crown)$", "", name)
+    e = next((e for e in s["elements"] if name.endswith(f"({e['id']})")), None)
+    return e or _drawn(s, name, ("elements",)) or _find(s["elements"], name, "thing drawn")
 
 
 def _size(t):
@@ -260,7 +273,7 @@ def _heights(h, b):
     best, count = _Best(s, S), lambda k: sum(t["state"] == k for t in S.things)
     out = {"done": count("done"), "doubtful": _some([f"{t['name']} {t['part']}".strip() + f": {t['why']}" for t in S.things if t["state"] == "doubtful"], 15), "no_height": _some([f"{t['name']} {t['part']}".strip() for t in S.things if t["state"] == "missing"], 30)}
     if b.get("things"):
-        ids = [_drawn(s, n, ("elements",)) or _find(s["elements"], n, "thing drawn") for n in b["things"]]
+        ids = [_which(s, n) for n in b["things"]]
         L = [t for e in ids for t in S.things if t["id"] == e["id"]]
         out = {}
     else:
@@ -312,7 +325,7 @@ def _raise(h, b):
     with h.lock:
         kept = solid.load(h.path_of_site)
         for q in b["things"]:
-            e = _drawn(s, re.sub(r" wing \d$", "", q["thing"]), ("elements",)) or _find(s["elements"], q["thing"], "thing drawn")
+            e = _which(s, q["thing"])
             if e["does"] not in solid.STANDS:
                 raise ValueError(f"{e['name']} is a ground: it lies as the ground does; nothing was kept")
             who, part = e["name"], q.get("part", "")
