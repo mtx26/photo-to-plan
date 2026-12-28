@@ -67,6 +67,7 @@ SETTINGS = {
     "height_sure_m": 0.2,      # the height of a thing is settled when it is good to this
     "leaves_m": 0.4,            # the top, the underside or the side of leaves is read to this at best
     "roof_thick_m": 0.1,        # a roof on posts is drawn this thick while its underside is not read
+    "water_bed_m": 0.5,         # a pond or a stream that says nothing else is this deep, going down from its edge as much as along
     "roof_over_m": 0.6,         # a roof goes at most this far beyond its walls: a ridge clicked at its end may be that much nearer
     "camera_point_m": 0.3,      # a camera placed from its image keeps as known points the marks on the ground sure to this
     "click_sharper_px": 5,      # a corner or an edge this close to a click is proposed in its place

@@ -4,10 +4,11 @@ import json
 import math
 import re
 import struct
+from functools import lru_cache
 from pathlib import Path
 
 from . import things
-from .shapes import THIN, boulders, dressed, growing, hooped, normal, stones, within
+from .shapes import THIN, _area, boulders, dressed, growing, hooped, normal, stones, within
 from .walk import core, crosses, inside, near, outline, touches
 
 # [fill, outline] of each look: told once, where the plan is drawn
@@ -16,7 +17,7 @@ LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "
 LOOK |= {"panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
 PAPER, CONTOUR = "#fbfcfa", "#e3e8df"
 RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line")  # what is drawn over what, as on the plan
-BANK_M = .8  # how far beside water that lies deep the ground starts to go down
+CLEAR = .7  # water over its bed: how much of its colour stays, in tenths, as for what is `THIN`
 CELL = 1  # metres between two heights of the ground, which is cut besides along walls and deep water
 SEAM = .02  # metres: two grounds closer than this touch
 MOST = 40000  # cells: a larger site has larger ones
@@ -116,6 +117,18 @@ def _on(T, x, y):
     return sum(s * p[2] for s, p in zip(_shares(T, x, y), T))
 
 
+def _mean(P):
+    return [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+
+
+def _dry(L, over):
+    """What is not under this water, of triangles or lines cut along its shore."""
+    for Q in over:
+        x0, x1, y0, y1 = (f(p[k] for p in Q) + d for k in (0, 1) for f, d in ((min, -1e-6), (max, 1e-6)))
+        L = [f for f in L if not (x0 <= f[0][0] <= x1 and y0 <= f[0][1] <= y1 and inside(Q, *_mean(f)))]
+    return L
+
+
 def _split(T, a, b, l, ground):
     """A triangle of the ground cut by a wall: along it, each piece has the height of its own side."""
     n, u = (-(b[1] - a[1]) / l, (b[0] - a[0]) / l), ((b[0] - a[0]) / l, (b[1] - a[1]) / l)
@@ -169,6 +182,22 @@ def edges(faces):
     return [(L[0][2], L[0][3]) for L in seen.values() if len(L) == 1 or not all(k == "curve" for k, *_ in L) and abs(sum(u * v for u, v in zip(L[0][1], L[1][1]))) < .97]
 
 
+@lru_cache(maxsize=64)  # the plan is drawn again after each change, and few of them are of a pond
+def bed(P, shore, deep):
+    """The bed of this part of a pond, as triangles of places and how far each is under the water: as much as from the shore, `deep` at most."""
+    size = max(min(core(shore, .1)[1] / 2, deep), math.sqrt(_area(P)) / 20, sum(math.dist(p, q) for p, q in zip(P, P[1:] + P[:1])) / 200)
+    todo, out = [tuple(P[k] for k in t) for t in triangles(P)], []
+    while todo:
+        a, b, c = max(((T[k - 2], T[k - 1], T[k]) for T in [todo.pop()] for k in range(3)), key=lambda T: math.dist(*T[:2]))
+        if math.dist(a, b) <= size:
+            out.append((a, b, c))
+        else:  # a side too long is cut in its middle, for both the triangles that share it: no gap opens between them
+            m = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+            todo += [(a, m, c), (m, b, c)]
+    under = {p: min(deep, near([*shore, shore[0]], *p)) for T in out for p in T}
+    return [[(*p, under[p]) for p in T] for T in out]
+
+
 _painted = {}  # {(thing, part): (its faces, what they are drawn with)}: a change of the plan is seldom one of more than a few things
 
 
@@ -198,31 +227,53 @@ def parts(S, zone=None):
     if zone:
         (x0, W), (y0, H) = ((min(p[k] for p in zone), max(p[k] for p in zone)) for k in (0, 1))
     seen = lambda L: L if zone is None else [l for l in L if x0 <= (l[0][0] + l[1][0]) / 2 <= W and y0 <= (l[0][1] + l[1][1]) / 2 <= H]
-    deep = [(P, t["deep_m"]) for t in S.things if "lies" in t and t["deep_m"] for P in [known[t["id"]]]]
-    dug = lambda x, y: max((d * (1 if inside(P, x, y) else max(0, 1 - near([*P, P[0]], x, y) / BANK_M)) for P, d in deep), default=0)
-    land = Land(lambda x, y: S.ground(x, y) - dug(x, y), W - x0, H - y0, [*S.walls, *(w for P, _ in deep for w in zip(P, [*P[1:], P[0]]))], (x0, y0))
-    out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": land.laid(zone, 0) if zone else land.whole(), "lines": land.line([*zone, zone[0]] if zone else [(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
     up = {t["id"] for t in S.things if t["id"] in here and "lies" not in t and S.faces(t)}
+    lies = {t["id"]: t for t in S.things if "lies" in t}
+    # the water that is not held above the ground: its outline, how far below its banks its surface is, how deep it is
+    ponds = {q["id"]: ([tuple(p) for p in known[q["id"]]], t.get("deep_m") or 0, t.get("bed_m") or S.set["water_bed_m"]) for q in s["elements"] if q["look"] == "water" and q["does"] != "line" and q["id"] in here and (q["id"] in lies or q["does"] in ("ground", "go_around") and q["id"] not in up) for t in [lies.get(q["id"], {})]}
+    dug = lambda x, y: max((d for P, d, _ in ponds.values() if d and inside(P, x, y)), default=0)
+    wet = lambda P: [Q for Q, *_ in ponds.values() if _gap(P, Q) < 0]
+    land = Land(S.ground, W - x0, H - y0, [*S.walls, *(w for P, *_ in ponds.values() for w in zip(P, [*P[1:], P[0]]))], (x0, y0))
+    for k in {k for P, deep, _ in ponds.values() if deep for k in land._under(P)}:  # cut along the shore, each piece is the ground or the surface of the water
+        land.cells[k] = [tuple((*p[:2], p[2] - d) for p in T) for T in land.cells[k] for d in [dug(*_mean(T))]]
+    out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": _dry(land.laid(zone, 0) if zone else land.whole(), [P for P, *_ in ponds.values()]), "lines": land.line([*zone, zone[0]] if zone else [(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
     E = {q["id"]: q for q in s["elements"]}
     open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
     flat = [{**q, "does": "ground"} if q["id"] in up else q for q in sorted(s["elements"], key=lambda q: RANK.index(q["does"])) if (q["id"] not in up or q["id"] in open_below) and q["look"] != "invisible" and q["id"] in here]
-    lying, laid = {t["id"] for t in S.things if "lies" in t}, []
+    laid = []
     for q in flat:
         P, line = [tuple(p) for p in outline(q["shape"])], q["does"] == "line"
         # one level above what it covers, and no higher: the grounds side by side are level, and nothing shows between them
-        laid.append((q, P, line, q["does"] == "ground" or q["id"] in lying, 1 + max((n for _, Q, other, _, n in laid if not other and _over(P, Q, line)), default=-1)))
-    for q, P, line, lies, n in laid:
+        laid.append((q, P, line, q["does"] == "ground" or q["id"] in lies, 1 + max((n for _, Q, other, _, n in laid if not other and _over(P, Q, line)), default=-1)))
+    for i, (q, P, line, lying, n) in enumerate(laid):
         (fill, edge), lift = LOOK[q["look"]], .012 + .004 * min(n, 20)
         rings = stones(P) if q["look"] == "steps" and len(P) == 4 and not line else [P]
         look = q["look"] if rings[0] is P else "concrete"  # each stone is of one piece
-        same = [[*Q, Q[0]] for o, Q, other, there, _ in laid if o is not q and lies and there and not line and not other and rings[0] is P and o["look"] == q["look"] and _gap(P, Q) < SEAM]
+        same = [[*Q, Q[0]] for o, Q, other, there, _ in laid if o is not q and lying and there and not line and not other and rings[0] is P and o["look"] == q["look"] and _gap(P, Q) < SEAM]
         bare = lambda L: [l for l in L if not any(inside(Q[:-1], x, y) or near(Q, x, y) < SEAM for x, y in [[(l[0][k] + l[1][k]) / 2 for k in (0, 1)]] for Q in same)]  # no edge between two grounds of one material
-        out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, "triangles": [] if line else [f for R in rings for f in land.laid(R, lift)], "lines": bare(seen([b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lies)])), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
+        over = [Q for o, Q, *_ in laid[i + 1:] if o["id"] in ponds and _gap(P, Q) < 0]  # its part under water is not seen, as on the plan: the bed is
+        out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), "triangles": [] if line else _dry([f for R in rings for f in land.laid(R, lift)], over), "lines": _dry(bare(seen([b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lying)])), over), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lying else "missing"}})
+    for i, (P, deep, under) in ponds.items():
+        if len(part := within(P, [(x0, y0), (W, y0), (W, H), (x0, H)])) < 3:
+            continue
+        F = [[(x, y, S.ground(x, y) - deep - d) for x, y, d in T] for T in bed(tuple(part), tuple(P), under)]
+        for a, b in zip(part, part[1:] + part[:1]) if deep else ():  # its banks, upright: what stands beside the water stands on the ground
+            l = math.dist(a, b) or 1
+            n = math.ceil(l / land.step)
+            C = [[a[k] + (b[k] - a[k]) * m / n for k in (0, 1)] for m in range(n + 1)]
+            for p, q in zip(C, C[1:]):
+                x, y = _mean([p, q])
+                rise = deep - min(dug(x + g * (b[1] - a[1]) / l * SEAM, y - g * (b[0] - a[0]) / l * SEAM) for g in (1, -1))  # none where the plan ends, or in deeper water
+                if rise > 0:
+                    A, B = ((*c, S.ground(*c) - deep) for c in (p, q))
+                    F += [(A, B, (*q, B[2] + rise)), (A, (*q, B[2] + rise), (*p, A[2] + rise))]
+        out.append({"name": E[i]["name"] + " (bed)", "look": "earth", "fill": LOOK["earth"][0], "edge": LOOK["earth"][1], "triangles": F, "lines": [], "told": {"id": i, "does": E[i]["does"], "state": "flat"}})
+    at = lambda P: S.ground if any(not all(inside(Q, *p) for p in P) for Q in wet(P)) else land.at  # what goes past the edge of water is on its bank, what lies whole on it on its surface
     grown, water = {}, [known[q["id"]] for q in s["elements"] if q["look"] == "water"]
     top = lambda k: lambda x, y: next(t["low_m"] for t in S.things if t["id"] == k)  # what grows in a raised bed
     free = lambda x, y: not any(inside(P, x, y) for P in water)
     for q in s["elements"]:
-        F = [] if q["id"] not in here or things.of(s, q.get("thing")) else [("curve", f, "stone") for f in boulders(known[q["id"]], land.at)] if q["look"] == "water" and q["does"] == "go_around" else growing(known[q["id"]], q["look"], land.at if q["id"] not in up or q["id"] in open_below else top(q["id"]), free) if q["does"] == "go_around" else []
+        F = [] if q["id"] not in here or things.of(s, q.get("thing")) else [("curve", f, "stone") for f in boulders(known[q["id"]], S.ground)] if q["look"] == "water" and q["does"] == "go_around" else growing(known[q["id"]], q["look"], at(known[q["id"]]) if q["id"] not in up or q["id"] in open_below else top(q["id"]), free) if q["does"] == "go_around" else []
         if F:
             grown[q["id"]] = {"id": q["id"], "name": q["name"], "part": "", "does": q["does"], "form": "flat", "state": "flat", "margins_m": {}, "ground_m": 0}, F
     for t, F in [*((t, dressed(S, t)) for t in S.things if t["id"] in up), *grown.values()]:

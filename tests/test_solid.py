@@ -544,12 +544,31 @@ class ToolsTest(unittest.TestCase):
     def test_water_that_lies_deep_is_below_its_banks_even_past_the_edge_of_the_plan(self):
         S = told([], e=thing([[-4, 5], [30, 5], [30, 7], [-4, 7]], "go_around", "water"), flat=True, deep_m=1)
         land, water = (next(o for o in model.parts(S) if o["told"].get(k) == v and "triangles" in o) for k, v in (("does", "land"), ("id", "t")))
-        high = lambda x, y: next(model._on(T, x, y) for T in land["triangles"] if min(model._shares(T, x, y)) >= -1e-9)
+        high = lambda o, x, y: next(model._on(T, x, y) for T in o["triangles"] if min(model._shares(T, x, y)) >= -1e-9)
         self.assertLess(max(abs(p[2] + 1) for T in water["triangles"] for p in T), .1)
-        self.assertAlmostEqual(high(-3, 6), -1, delta=.01)
-        self.assertAlmostEqual(high(10, 9), 0, delta=.01)
+        self.assertAlmostEqual(high(water, -3, 6), -1, delta=.05)
+        self.assertAlmostEqual(high(land, 10, 7.1), 0, delta=.01)
         self.assertTrue(solid.errors([{"id": "t", "flat": True, "deep_m": 0}]))
         self.assertTrue(solid.errors([{"id": "t", "flat": True, "look": "invisible"}]))  # the 3D has no colour for it
+
+    def test_the_bed_of_a_pond_goes_down_from_its_edge_under_water_that_is_seen_through(self):
+        pond = {**thing([[4, 4], [12, 4], [12, 12], [8, 9], [4, 12]], "go_around", "water"), "id": "pond"}
+        lawn = {**thing([[0, 0], [20, 0], [20, 20], [0, 20]], "ground", "grass"), "id": "lawn"}
+        stone = {**thing([[12.1, 7], [13, 7], [13, 8], [12.1, 8]], "closed", "stone", height_m=.3), "id": "stone"}
+        for told_, surface, most in ({}, 0, .5), ({"deep_m": .4, "bed_m": 1.2}, -.4, 1.2):
+            S = solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [lawn, pond, stone]}, [], [], [{"id": "pond", "flat": True, **told_}])
+            P = model.parts(S)
+            water, = (o for o in P if o["told"].get("id") == "pond" and "thin" in o)
+            self.assertTrue(all(abs(p[2] - surface) < .1 for T in water["triangles"] if shapes._area(T) > 1e-6 for p in T))
+            bed = lambda x, y: min(model._on(T, x, y) for o in P if o["name"] == "thing (bed)" for T in o["triangles"] if min(model._shares(T, x, y)) >= -1e-9)
+            self.assertAlmostEqual(bed(4.3, 6), surface - .3, delta=.1)
+            self.assertAlmostEqual(bed(6, 6), surface - most, delta=.15)
+            for o in P:  # neither the land nor the grass hides the bed; both go up to the shore, level, where the stone stands
+                if o["told"]["does"] in ("land", "ground"):
+                    self.assertFalse([T for T in o["triangles"] if min(model._shares(T, 6, 6)) >= 0 and shapes._area(T) > 1e-6])
+                    self.assertTrue(all(abs(p[2]) < .05 for T in o["triangles"] for p in T))
+                    self.assertTrue([T for T in o["triangles"] if min(model._shares(T, 12.05, 6.01)) >= 0 and shapes._area(T) > 1e-6])
+        self.assertTrue(solid.errors([{"id": "t", "flat": True, "bed_m": 0}]))
 
     def test_what_lies_whole_on_deep_water_floats_on_it_and_what_goes_over_it_does_not(self):
         pond = {**thing([[2, 2], [12, 2], [12, 12], [2, 12]], "go_around", "water"), "id": "pond"}
