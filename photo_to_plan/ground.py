@@ -193,7 +193,7 @@ class Ground:
                 k = self.free(p["x"] - s * side * math.sin(a), p["y"] + s * side * math.cos(a), .5)
                 p["joins"].append(self.zone.get(k))
                 p["sides"].append(None if k is None else [round(v, 2) for v in self.xy(k)])
-            if site["spaces"] and p["id"] not in known and (None in p["joins"] or p["joins"][0] == p["joins"][1]):
+            if self.site["spaces"] and p["id"] not in known and (None in p["joins"] or p["joins"][0] == p["joins"][1]):
                 a, b = (names.get(z, "?") for z in p["joins"])
                 self.problems.append({"id": p["id"], "en": f"{p['name']} does not join two named spaces: {a} and {b}; this only matters to know where people can walk", "fr": f"{p['name']} ne relie pas deux espaces nommés : {a} et {b} ; cela ne compte que pour savoir où on peut marcher"})
 
