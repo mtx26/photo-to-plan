@@ -987,6 +987,22 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[{"name": "Seat", "thing": "none"}])
         self.assertFalse({"thing", "front_deg"} & set(seat()))
 
+    @unittest.skipUnless(Image, "Pillow draws the pictures")
+    def test_an_object_is_seen_from_all_sides_from_its_place_alone(self):
+        self.scene()
+        self.tool("adjust")
+        P = {c["name"]: c for c in json.loads(self.call("GET", "/api/photos")[1])["photos"]}
+        r = self.tool("look", at={"plan": [12, 12]}, wide_m=1.5)
+        self.assertEqual(r["place"], [12, 12])
+        c, n = P[r["photo"]], len(self.pictures)
+        self.assertGreater(n, 1)
+        self.assertAlmostEqual(math.cos(math.radians(r["seen_from_deg"]) - math.atan2(c["y"] - 12, c["x"] - 12)), 1, delta=.001)
+        a, z = (photos.eye(c).project(12 + dx, 12 + dy, .5) for s in (-.5, .5) for t in [math.radians(r["seen_from_deg"] + 90)] for dx, dy in [(s * math.cos(t), s * math.sin(t))])
+        self.assertAlmostEqual(math.dist(a, z) / r["pixels_per_metre"], 1, delta=.1)  # one metre across the view
+        self.assertAlmostEqual(r["shown"]["wide"] / r["pixels_per_metre"], 1.5, delta=.05)
+        self.assertIn("no placed photo", self.tool("look", at={"plan": [900, 900]})[1])
+        self.assertIn("0.05 to 50", self.tool("look", at={"plan": [12, 12]}, wide_m=0.001)[1])
+
     def test_an_ai_makes_a_model_of_its_own_then_draws_with_it(self):
         self.scene()
         self.tool("adjust")
