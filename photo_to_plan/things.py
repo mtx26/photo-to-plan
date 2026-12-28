@@ -30,7 +30,7 @@ def errors(model, looks):
     if not isinstance(model, dict) or set(model) - {"en", "fr", "about", "look", "parts"} or not all(isinstance(model.get(k, ""), str) for k in ("en", "fr", "about")):
         return ["a model holds parts, and can hold en, fr (its name), about and look"]
     good = lambda v: isinstance(v, str) and (v in looks or len(v) == 7 and v[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in v[1:]))
-    out = [] if good(model.get("look", looks[0])) else ["look: unknown"]
+    out = [] if model.get("look", looks[0]) in looks else [f"look, what it is mostly made of, is one of {', '.join(looks)}"]
     if not isinstance(model.get("parts"), list) or not 1 <= len(model["parts"]) <= 64:
         return [*out, "parts is a list of 1 to 64 shapes"]
     for i, p in enumerate(model["parts"]):
@@ -221,7 +221,7 @@ def view(model):
     F = built(model, None)
     lo, hi = ([f(p[k] for *_, g in F for p in g) for k in (0, 1)] for f in (min, max))
     out, F = [], built({"parts": [p for p in model["parts"] if "above" not in p]}, None)
-    for kind, look, f in sorted(F, key=lambda q: sum(p[2] for p in q[2]) / len(q[2])):
+    for kind, look, f in sorted(F, key=lambda q: min(p[2] for p in q[2])):
         n = [sum((a[i] - b[i]) * (a[j] + b[j]) for a, b in zip(f, f[1:] + f[:1])) for i, j in ((1, 2), (2, 0), (0, 1))]
         m = math.hypot(*n) or 1
         if n[2] / m < .08:

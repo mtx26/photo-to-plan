@@ -14,7 +14,7 @@ LOOKS = ("building", "wood", "mesh", "leaves", "grass", "gravel", "gravel_dark",
          "asphalt", "concrete", "setts", "stone", "steps", "logs", "crops", "metal", "glass", "tarp", "invisible")
 # What an area of its own is, when its material and its form do not tell it: a program that draws the plan can then draw that thing.
 THINGS = tuple(_MODELS)  # named in things.json; a plan can have models of its own, under `things`
-MADE = (*LOOKS[:-1], "brick", "slats", "timber", "pane", "frame")  # what a part of a model can be made of
+MADE = (*LOOKS[:-1], "brick", "slats", "timber", "pane", "panel", "frame")  # what a part of a model can be made of
 WALKS = ("closed", "step_over", "free")  # what a correction can say
 SETTINGS = {
     "step_m": 0.1,              # size of a cell of the ground grid
