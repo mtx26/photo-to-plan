@@ -783,6 +783,15 @@ class AiTest(unittest.TestCase):
         self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])
         self.assertIn("sure", self.tool("adjust", who="trees"))
 
+    def test_an_old_plan_gets_its_models_from_an_ai_that_has_a_zone(self):
+        self.scene()
+        s = json.loads(self.call("GET", "/api/site")[1])["site"]
+        seat = {"id": "s", "name": "Seat", "does": "closed", "look": "wood", "thing": "bench", "shape": {"form": "rectangle", "x": 20, "y": 20, "length_m": 1, "width_m": 1, "angle_deg": 0}}
+        Path(self.file).write_text(json.dumps({**s, "elements": [seat]}), encoding="utf-8")  # as the tool wrote it when it had a bench
+        self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
+        self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": [{"plan": p} for p in ([1, 1], [2, 1], [2, 2])]}]))
+        self.assertEqual(list(json.loads(Path(self.file).read_text(encoding="utf-8"))["things"]), ["bench"])
+
     def test_a_tool_that_fails_halfway_leaves_all_as_it_was(self):
         self.scene()
         self.tool("draw", who="chief", things=[{"name": k, "does": "closed", "points": [{"plan": p} for p in ([x, 1], [x + 1, 1], [x + 1, 2])]} for k, x in (("Near", 1), ("Far", 15))])
