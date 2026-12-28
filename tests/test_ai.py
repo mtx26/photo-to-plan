@@ -215,6 +215,22 @@ class AiTest(unittest.TestCase):
             self.tool("erase", name="p4")
         self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
 
+    def test_a_foot_seen_nearly_level_and_a_thing_very_near_are_told(self):
+        self.scene()
+        self.tool("adjust", anyway=True)
+        c = next(c for c in photos.load(self.file) if c["id"] == "south")
+        eye = photos.eye(c)
+        yaw = math.radians(c["yaw_deg"])
+        spot = lambda d: [round(v, 1) for v in eye.project(c["x"] + d * math.sin(yaw), c["y"] - d * math.cos(yaw))]
+        far, close = self.tool("click", photo="south", clicks=[{"mark": "far tree", "image": spot(40)}, {"mark": "tub", "image": spot(5)}])["clicks"]
+        self.assertIn("nearly level", far["foot"])
+        self.assertNotIn("foot", close)
+        self.assertNotIn("foot", self.tool("click", photo="south", clicks=[{"mark": "far tree", "image": spot(40), "at": "side"}])["clicks"][0])
+        self.assertNotIn("very_near", self.tool("adjust", anyway=True))
+        self.tool("known", marks=[{"mark": "chair", "plan": [round(c["x"] + .5 * math.sin(yaw), 2), round(c["y"] - .5 * math.cos(yaw), 2)]}])
+        self.tool("click", photo="south", clicks=[{"mark": "chair", "image": [1000, 1450], "at": "side"}])
+        self.assertEqual(self.tool("adjust", anyway=True)["very_near"]["clicks"], ["chair in south"])
+
     def test_one_wrong_click_does_not_lose_the_others_of_its_call(self):
         self.scene()
         at = lambda name: [p for c in photos.load(self.file) if c["id"] == "south" for p in c["marks"] if p["mark"] == name]

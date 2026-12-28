@@ -906,12 +906,31 @@ def _top_known(h, c, k):
     return any(p["mark"] == k and p.get("at") == "top" for o in photos.load(h.path_of_site) if o["id"] != c["id"] for p in o.get("marks", []))
 
 
+def _flat(c, uv, s):
+    """How far the place of a foot goes when its click is a click's worth lower, or its ground 10 cm higher, when that is much: a foot
+    seen nearly level tells its place from one photo only as well as that. None when it is seen well."""
+    if not photos.laid(c) or c.get("view") == "above":
+        return None
+    eye, px = photos.eye(c), net._worth(c, s)
+    z = c["height_m"] - s["photo_height_m"]  # the ground where the photo was taken
+    at, *beside = eye.ground(*uv, z), eye.ground(uv[0], uv[1] + px, z), eye.ground(*uv, z + .1)
+    if not at:
+        return "above the horizon of this photo, where no foot on the ground can be"
+    far = [math.dist(at[:2], q[:2]) if q else math.inf for q in beside]
+    return f"seen nearly level, {at[2]:.0f} m away: this photo alone may put it {far[0]:.1f} m off for one click's worth of pixels, {far[1]:.1f} m if it stands 10 cm higher" if max(far) > s["mark_lost_m"] / 2 else None
+
+
 def _clicked(h, c, r, asked, clicks):
     """The clicks just kept in one photo: what is told of each, and the picture that shows them enlarged."""
     had = {p["mark"]: p.get("at", "foot") for p in c.get("marks", []) if p.get("at") != "top"}
     for q, o in zip(asked, r):
         if "image" in q and not q.get("remove") and not q.get("unseen") and (now := o.get("at", "foot")) != "top" and had.get(o["mark"], now) != now:
             o["replaces"] = f"its {had[o['mark']]} in this photo"
+    s = {**sitefile.SETTINGS, **_site(h).get("settings", {})}
+    raised = {m["name"] for m in net.load(h.path_of_site)["marks"] if m.get("raised")}
+    for q, o in zip(asked, r):
+        if "image" in q and not (q.get("remove") or q.get("unseen") or o.get("at") or o["name"] in raised) and (told := _flat(c, q["image"], s)):
+            o["foot"] = told + ". Is its foot really seen, not hidden by grass or a crest? If not: `at` side, or top. On a terrace or a step: `at` high. Else click it in a photo taken closer"
     shown = [(q, o, given) for q, o, given in zip(asked, r, clicks) if "image" in q and not q.get("remove") and not q.get("unseen")]
     for o in r:
         o["id"], o["mark"] = o["mark"], o.pop("name")
@@ -1104,6 +1123,13 @@ def _worse(h, before):
     return {"margins_worse": _some([{"moves_most_without": _support(name, kept, *k), "marks": _some(M, 5)} for k, M in sorted(on.items(), key=lambda q: -len(q[1]))], 5)} if on else {}
 
 
+def _very_near(h):
+    """What was clicked less than a metre from who took the photo: the smallest slip, or a window in between, bends the plan the most there."""
+    at = {m["id"]: m for m in net.load(h.path_of_site)["marks"] if "x" in m}
+    near = [f"{at[p['mark']]['name']} in {c['name']}" for c in photos.load(h.path_of_site) if photos.laid(c) and c.get("view") != "above" for p in c.get("marks", []) if p["mark"] in at and math.dist([c["x"], c["y"]], [at[p["mark"]][k] for k in "xy"]) < 1]
+    return {"very_near": {"clicks": _some(list(dict.fromkeys(near))), "then": "less than a metre from who took the photo: if gaps or margins grew, take these off first (click, remove), above all through a window. Things a few metres away hold the photo better"}} if near else {}
+
+
 def _hang(h, weak):
     """What the unsure marks hang on: what moves the most of them when it is left out comes first. One look there tells about all."""
     kept, s = net.load(h.path_of_site), {**sitefile.SETTINGS, **_site(h).get("settings", {})}
@@ -1220,7 +1246,7 @@ def _adjust(h, b):
     if "kept" not in r:
         return [{**bent, "kept": False, "why": f"all agree but for {odd['photo']}: look at it again", **odd, "then": "remove the wrong clicks, click them under the right names, adjust again"}]
     return [{**bent, "sure": r["sure"], "whole_plan_may_be_off_m": r["whole_m"], "margins": "+- is beside the other marks, where a distance on the plan counts; on the ground, add how far the whole plan may be off: status gives both", "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),
-             "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": {name[k]: v for k, v in r["checks"].items()}} if r["checks"] else {}), **_told_only(net.load(h.path_of_site)["marks"])}]
+             "photos_not_placed": _left(h, r["photos_not_placed"]), "doubtful": _worst(h, r["doubtful"]), **_alone(h, r["doubtful"]), "gaps": round(r["misfit"] / 2 / max(1, r["clicks"]), 1), **({"photos_held_in_line": [name[i] for i in r["in_line"]]} if r["in_line"] else {}), **({"odd": odd} if odd else {}), **({"put_aside": [told(a) for a in r["aside"]]} if r["aside"] else {}), **({"known_moved": moved} if moved else {}), **({"checks_off_m": {name[k]: v for k, v in r["checks"].items()}} if r["checks"] else {}), **_told_only(net.load(h.path_of_site)["marks"]), **_very_near(h)}]
 
 
 def _next(h, _b):
