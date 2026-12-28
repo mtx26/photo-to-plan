@@ -4,6 +4,7 @@ One way to say it for everything: a thing is its outline on the plan, from the g
 up to a top that is flat, has one slope or two (`FORMS`). What is kept is what was clicked, in `SITE.photos/solids.json`: the
 heights are worked out again from the photos as they are placed now. The plan itself never changes.
 """
+import itertools
 import json
 import math
 import os
@@ -243,7 +244,12 @@ class Scene:
         return {**r, "place": [round(v, 3) for v in q], "beside_m": round(beside, 2), "z": z, "above": z - self.ground(*q), "margin_m": margin}
 
     def _together(self, R, key):
-        """Several readings of one height: their mean, each for what it is worth, and how far off it may be. The worst says so."""
+        """Several readings of one height: their mean, each for what it is worth, and how far off it may be. The worst says so. When they
+        disagree by more than they are worth, the middle: what the ground does between two sides of a thing is not known, and each
+        photo is right on its own side."""
+        low, high = (f(R, key=lambda r: r[key]) for f in (min, max))
+        if high[key] - low[key] > 2 * math.hypot(low["margin_m"], high["margin_m"], .1):
+            return (low[key] + high[key]) / 2, (high[key] - low[key]) / 2, high
         W = [1 / r["margin_m"] ** 2 for r in R]
         z = sum(w * r[key] for w, r in zip(W, R)) / sum(W)
         off = max(abs(r[key] - z) for r in R)
@@ -266,9 +272,13 @@ class Scene:
         own = [o for o in self.kept if o["id"] == e["id"]]
         parts = [t for o in own if o.get("part") for t in self._part(e, o)]
         plain = next((o for o in own if not o.get("part")), {"id": e["id"]})
+        crown = None
         if not plain.get("reads") and (crown := next((t for t in parts if t["form"] == "round" and t["under_m"] is not None), None)):  # a trunk goes up to its crown
             plain = {**plain, "reads": [{"what": "top", "metres": max(.1, crown["under_m"] - crown["ground_m"]), "sure_m": crown["margins_m"]["under"], "from": "the leaves over it"}]}
-        return [*self._part(e, plain), *parts]
+        trunk = self._part(e, plain)
+        if crown and crown["state"] == "doubtful":
+            trunk = [{**t, "state": "doubtful", "why": "it goes up to its leaves, which are doubtful"} for t in trunk]
+        return [*trunk, *parts]
 
     def _sides(self, e, o):
         """The segments of the plan a click on a thing may be on: its middle when it is slender or round."""
@@ -381,12 +391,19 @@ class Scene:
             L[0].update(points=tried[0][2], ridge=tried[0][3])
             if tried[1][0] - tried[0][0] < .3:
                 L[0]["unsure"] = f"the ridge is taken along the {tried[0][1]} side: the clicks do not tell; say ridge long or short"
+        ways = []
         for r in high:
-            R = [(self._top(r, t["ridge"]), t) for t in L]
-            R = [q for q in R if "lost" not in q[0]]
+            R = [q for q in ((self._top(r, t["ridge"]), t) for t in L) if "lost" not in q[0]]
             if R:
-                q, t = min(R, key=lambda q: q[0].get("beside_m", 0))
-                t["H"].append(q)
+                close = min(q.get("beside_m", 0) for q, _ in R)
+                ways.append([q for q in R if q[0].get("beside_m", 0) <= close + .3])
+
+        def odd(way):  # wings of one house have about the same slope, and one height for each ridge
+            Z = [[q["z"] for q, o in way if o is t and q["z"] is not None] for t in L]
+            steep = [(sum(z) / len(z) - t["low_m"]) / math.dist(t["points"][1], t["points"][2]) for t, z in zip(L, Z) if z and t.get("low_m") is not None]
+            return sum(max(z) - min(z) for z in Z if z) + 3 * (max(steep) - min(steep) if steep else 0)
+        for q, t in min(itertools.product(*ways), key=odd) if math.prod(map(len, ways)) <= 256 else [w[0] for w in ways]:
+            t["H"].append(q)
         slope = lambda t: (t["high_m"] - t["low_m"]) / (math.dist(t["points"][1], t["points"][2]) / 2 or 1)
         for n, t in enumerate(L):
             H = t.pop("H")
@@ -440,7 +457,7 @@ class Scene:
         single = [k for k, L in seen.items() if len(L) < 2]
         wide = max(M.values(), default=0)
         why = f"{' and '.join(need)} not read yet" if need else t.get("unsure") or (
-            f"its readings disagree: {worst['what']} in {self.photos[worst['photo']]['name']} is the farthest from the others" + (". Click two corners of its top in one photo: if one is lower, it slopes (form lean); if not, one of these photos is loosely placed" if t["form"] == "flat" and t["does"] in ("enclosed", "covered") else "") if worst and "photo" in worst and wide > s and len(t["reads"]) > 1 else f"good to {wide:.2f} m only: a closer photo is needed" if wide > s else
+            f"its readings disagree: {worst['what']} in {self.photos[worst['photo']]['name']} is the farthest from the others" + (". Keep them all if its top looks level (rows of bricks, windows): the ground slopes there more than the marks tell, and the middle is the best there is. Only if one photo shows one side of the top lower is it a lean" if t["form"] == "flat" and t["does"] in ("enclosed", "covered") else "") if worst and "photo" in worst and wide > s and len(t["reads"]) > 1 else f"good to {wide:.2f} m only: a closer photo is needed" if wide > s else
             f"{' and '.join(single)} read in one photo only: nothing checks it" if single else None)
         return {**t, "state": "missing" if t.get("low_m") is None or t.get("high_m") is None else "doubtful" if why else "done", **({"why": why} if why else {})}
 

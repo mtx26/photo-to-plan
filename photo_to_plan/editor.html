@@ -20,7 +20,7 @@ input[type=text],input[type=number],select{width:100%;min-height:32px;padding:2p
 .ext{fill:#fbfcfa;stroke:var(--line);vector-effect:non-scaling-stroke}.sel{stroke:#e6007a!important}.view{fill:#0a84ff;fill-opacity:.1;stroke:#0a84ff;stroke-width:1px;vector-effect:non-scaling-stroke;pointer-events:none}
 .over *{fill-opacity:.12}#loupe{position:fixed;width:180px;height:180px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #000,0 4px 14px #0008;overflow:hidden;pointer-events:none;background:#111;z-index:9}#loupe[hidden],#aim[hidden]{display:none}#aim{position:fixed;width:25px;height:25px;margin:-12.5px 0 0 -12.5px;pointer-events:none;z-index:10}#aim svg{display:block}#loupe circle,#loupe rect{fill-opacity:.35}body.slow *{cursor:none!important}#loupe svg{width:100%;height:100%;display:block}
 .way{fill:none;stroke:#e6007a;vector-effect:non-scaling-stroke;pointer-events:none}.draft{fill:none;stroke:#e6007a;stroke-width:2px;vector-effect:non-scaling-stroke;stroke-dasharray:6 4;pointer-events:none}
-text{pointer-events:none}.ico{width:20px;height:16px;vertical-align:-3px;margin-right:5px}#tools i{font-style:normal;font-size:13px;opacity:.7;margin:0 2px 0 8px}
+#solid,#solidsaid{position:absolute;inset:0;width:100%;height:100%}#solid{touch-action:none;cursor:grab}#solid[hidden],#solidsaid[hidden]{display:none}#solidsaid{pointer-events:none;overflow:hidden}#solidsaid text{font-weight:700;text-anchor:middle;fill:#111;stroke:#fff;stroke-width:4px;paint-order:stroke}text{pointer-events:none}.ico{width:20px;height:16px;vertical-align:-3px;margin-right:5px}#tools i{font-style:normal;font-size:13px;opacity:.7;margin:0 2px 0 8px}
 ol{margin:4px 0;padding-left:20px}ol li{margin:4px 0}.sw{display:inline-block;width:22px;height:12px;margin-right:8px;border:1px solid var(--line);vertical-align:-1px}#plan.drawing{cursor:crosshair}
 #live{position:absolute;left:10px;bottom:10px;padding:6px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;max-width:calc(100% - 20px)}#live[hidden],#watch[hidden]{display:none}#live p{flex-basis:100%;margin:0}
 .count{display:flex;gap:6px;align-items:center}.count svg{width:20px;height:16px}.count progress{width:70px;accent-color:var(--accent)}.dot{width:14px;height:14px;border-radius:50%;background:var(--line)}.dot.now{background:#e6007a;animation:beat 1s infinite alternate}.dot.busy{background:none;border:3px solid var(--line);border-top-color:#e6007a;animation:turn 1s linear infinite}
@@ -32,16 +32,20 @@ header{padding:6px 10px}#file{flex:1;min-width:0;margin:0;overflow:hidden;text-o
 @media(pointer:coarse){button,select,label.file,input[type=text],input[type=number]{min-height:44px}select,input[type=text],input[type=number]{font-size:16px}#undo,#redo{min-width:44px}.row button.link,.row label{min-height:44px}.row label{min-width:36px;justify-content:center;align-items:center}p .link{padding:6px 0}input[type=checkbox]{width:24px;height:24px}.row input[type=range]{height:44px}}
 </style></head><body>
 <header><b id="file">photo-to-plan</b><span id="modes"></span><span id="tools"></span><select id="form"></select><button id="undo">↶</button><button id="redo">↷</button><button id="export"></button><button id="save" class="main"></button><span id="status" role="status"></span></header>
-<div id="loupe" hidden></div><div id="aim" hidden><svg width="25" height="25" fill="none"><path stroke="#fff" stroke-width="3.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/><path stroke="#e6007a" stroke-width="1.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/></svg></div><main><div id="stage"><svg id="plan" role="img"></svg><div id="bigshot" hidden></div><div id="watch" hidden></div><div id="live" hidden></div></div><aside id="side"></aside></main>
+<div id="loupe" hidden></div><div id="aim" hidden><svg width="25" height="25" fill="none"><path stroke="#fff" stroke-width="3.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/><path stroke="#e6007a" stroke-width="1.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/></svg></div><main><div id="stage"><svg id="plan" role="img"></svg><canvas id="solid" tabindex="0" role="img" hidden></canvas><svg id="solidsaid" aria-hidden="true" hidden></svg><div id="bigshot" hidden></div><div id="watch" hidden></div><div id="live" hidden></div></div><aside id="side"></aside></main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id), FR = navigator.language.startsWith("fr");
 const L = { // [English, French]
-  photos: ["1 Photos", "1 Photos"], plan: ["2 Plan", "2 Plan"], walk: ["3 Walking", "3 Marche"], cameras: ["4 Cameras", "4 Caméras"],
+  photos: ["1 Photos", "1 Photos"], plan: ["2 Plan", "2 Plan"], walk: ["3 Walking", "3 Marche"], cameras: ["4 Cameras", "4 Caméras"], solid: ["5 3D", "5 3D"],
   select: ["Select / move", "Sélectionner / déplacer"], enclosed: ["Enclosed space", "Espace clos"], line: ["Line nobody crosses", "Ligne infranchissable"], closed: ["Area nobody crosses", "Surface infranchissable"],
   go_around: ["Area to go around", "Surface à contourner"], covered: ["Covered area", "Surface couverte"], ground: ["Ground", "Sol"], movable: ["Movable area", "Surface mobile"],
   opening: ["Opening", "Ouverture"], space: ["Outdoor space", "Espace extérieur"], camera: ["Camera", "Caméra"], scale: ["Set its scale", "Régler son échelle"], way: ["Try a way", "Essayer un trajet"],
   points: ["Free shape", "Forme libre"], rectangle: ["Rectangle", "Rectangle"], ellipse: ["Ellipse", "Ellipse"], form: ["Shape to draw", "Forme à dessiner"],
+  top3: ["From above", "Vu de dessus"], side3: ["From the side", "Vu de côté"], whole3: ["All of it", "Tout voir"], mouse3: ["Drag to turn, right button or Shift to move, wheel to zoom, click a thing to know its height.", "Fais glisser pour tourner, bouton droit ou Maj pour déplacer, molette pour zoomer, clique une chose pour connaître sa hauteur."], touch3: ["One finger turns, two fingers move and zoom, a tap on a thing tells its height.", "Un doigt tourne, deux doigts déplacent et zooment, touche une chose pour connaître sa hauteur."],
+  top3h: ["Its top", "Son dessus"], ridge3h: ["Its highest edge", "Son bord le plus haut"], eaves3h: ["Bottom of its roof", "Bas du toit"], under3h: ["Its underside", "Son dessous"], margin3: ["Above the ground, give or take", "Au-dessus du sol, à plus ou moins"], doubt3: ["To be confirmed: one photo only, or photos that disagree", "À confirmer : une seule photo, ou des photos qui ne sont pas d'accord"], flat3: ["It lies on the ground.", "C'est posé à plat sur le sol."],
+  missing3: ["Nobody read its height in a photo: only its outline is drawn.", "Sa hauteur n'a été lue sur aucune photo : seul son contour est dessiné."], missingT: ["Height unknown", "Hauteur inconnue"], missingH: ["A dashed outline on the ground, with a question mark.", "Un contour en pointillé au sol, avec un point d'interrogation."], doubtT: ["Height to confirm", "Hauteur à confirmer"], doubtH: ["Paler, with dashed edges.", "Plus pâle, avec des arêtes en pointillé."],
+  file3: ["3D file", "Fichier 3D"], file3h: ["For another program (GLB). It holds the plan's shapes and colours, and no photo.", "Pour un autre logiciel (GLB). Il contient les formes et les couleurs du plan, et aucune photo."], save3: ["Download the 3D", "Télécharger la 3D"], no3d: ["This browser cannot show 3D (WebGL 2).", "Ce navigateur ne peut pas afficher la 3D (WebGL 2)."],
   building: ["Building", "Bâtiment"], wood: ["Wood", "Bois"], mesh: ["Wire mesh", "Grillage"], leaves: ["Leaves", "Feuillage"], grass: ["Grass", "Herbe"], gravel: ["Gravel", "Gravier"], gravel_dark: ["Dark gravel", "Gravier foncé"], paving: ["Paving", "Dalles"], water: ["Water", "Eau"], earth: ["Earth", "Terre"], asphalt: ["Asphalt", "Asphalte"], concrete: ["Concrete", "Béton"], setts: ["Setts", "Pavés"], stone: ["Stones", "Pierres"], steps: ["Stepping stones", "Pas japonais"], logs: ["Logs", "Bûches"], crops: ["Vegetable garden", "Potager"], metal: ["Metal", "Métal"], glass: ["Glass", "Verre"], tarp: ["Tarp", "Bâche"], invisible: ["Invisible", "Invisible"],
   d_enclosed: ["A place people enter by openings, like a building or a shed with a door. Nobody crosses its outline; inside, only the way in and the way out are noted.", "Un lieu où l'on entre par des ouvertures, comme un bâtiment ou un abri avec une porte. On ne traverse pas son contour ; à l'intérieur, seules l'entrée et la sortie sont notées."],
   d_line: ["Like a fence, a wall or a railing: nobody crosses it, except through an opening.", "Comme une clôture, un mur ou une rambarde : on ne la traverse pas, sauf par une ouverture."],
@@ -136,8 +140,8 @@ const THINGS = { table: ["Table", "Table"], chair: ["Chair", "Chaise"], armchair
 const FIRST = { enclosed: "building", line: "wood", closed: "leaves", go_around: "earth", covered: "wood", ground: "grass", movable: "gravel" }; // look of a new element
 const RANK = { ground: 0, movable: 1, go_around: 2, covered: 3, closed: 4, enclosed: 5, line: 6 }; // what is drawn over what
 const HOME = "#a23ad6"; // a home, on the walking screen
-const MODES = { photos: ["select"], plan: ["select", ...DOES, "opening", "space"], walk: ["select", "way"], cameras: ["select", "camera"] };
-const CAN = { photos: ["photos", "marks"], plan: ["elements", "openings", "spaces"], walk: ["elements", "openings"], cameras: ["cameras"] }; // what each screen selects
+const MODES = { photos: ["select"], plan: ["select", ...DOES, "opening", "space"], walk: ["select", "way"], cameras: ["select", "camera"], solid: ["select"] };
+const CAN = { photos: ["photos", "marks"], plan: ["elements", "openings", "spaces"], walk: ["elements", "openings"], cameras: ["cameras"], solid: [] }; // what each screen selects
 const box = (a, more = "") => `<rect x="2" y="3" width="16" height="10" ${a}/>${more}`, post = [[2, 3], [18, 3], [18, 13], [2, 13]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.6" fill="#333"/>`).join("");
 const ICON = { // a small drawing of each tool
   select: `<path d="M5 2v11l3-3 2 5 2-1-2-5h4z" fill="currentColor"/>`, enclosed: box(`fill="#cdbba5" stroke="#5b4a3a" stroke-width="2.5"`), line: `<path d="M2 12 9 5l9 5" fill="none" stroke="#7a5226" stroke-width="2.5"/>`,
@@ -226,7 +230,7 @@ function draw() {
   plan.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.w * plan.clientHeight / plan.clientWidth}`);
   let h = `<rect class="ext" width="${e.width_m}" height="${e.height_m}"/>`;
   for (const l of under) h += `<image href="${l.url}" x="${l.x}" y="${l.y}" width="${l.w}" height="${l.h}" opacity="${l.opacity}" preserveAspectRatio="none" style="pointer-events:none"/>`;
-  h += `<g class="${under.length ? "over" : ""}" opacity="${mode === "plan" || mode === "photos" ? 1 : .4}">${planSvg(u, true)}</g>`;
+  h += `<g class="${under.length ? "over" : ""}" opacity="${["plan", "photos", "solid"].includes(mode) ? 1 : .4}">${planSvg(u, true)}</g>`;
   if (mode === "walk" || mode === "cameras") {
     if (grid) h += `<image href="${grid.url}" width="${grid.w}" height="${grid.h}" preserveAspectRatio="none" style="image-rendering:pixelated;pointer-events:none"/>`;
     for (const e of site.elements) if (e.home) h += `<polygon points="${pts(corners(e.shape))}" fill="${HOME}" fill-opacity=".3" style="pointer-events:none"/>`;
@@ -263,7 +267,7 @@ function draw() {
   }
   (way.ways || []).forEach((w, n) => h += `<polyline class="way" stroke-width="${n ? 1.5 : 4}" stroke-opacity="${n ? .6 : 1}" points="${pts(w.points)}"/>`);
   way.pts.forEach(p => h += `<circle cx="${p[0]}" cy="${p[1]}" r="${6 * u}" fill="#e6007a" stroke="#fff" stroke-width="${2 * u}"/>`);
-  plan.innerHTML = h;
+  plan.innerHTML = h; draw3();
 }
 
 // The images laid under the drawing: the server gives a net (which pixel each place of the plan shows), the page fills it.
@@ -427,7 +431,7 @@ function panel() {
     // Nothing selected: what the tool in hand does and how to use it, then what the screen is for.
     const gesture = tool === "scale" ? "scaleHint" : DOES.includes(tool) ? (form() === "points" ? "drawHint" : "boxHint") : tool === "select" ? null : "clickOnce";
     if (mode === "photos") h += stepNow();
-    if (mode !== "walk" && !(mode === "photos" && tool === "select")) h += `<h2>${icon(tool)}${t(tool)}</h2><p>${t("d_" + tool)}</p>` + (gesture ? `<p><b>${t(gesture)}</b></p>` : "") + (tool === "select" ? "" : `<div class="row">${gesture === "drawHint" ? `<button id="drawend" class="main">${t("drawEnd")}</button>` : ""}<button data-t="select">${t("cancel")}</button></div>`); // nothing moves on the walking screen
+    if (mode === "solid") h += panel3(); else if (mode !== "walk" && !(mode === "photos" && tool === "select")) h += `<h2>${icon(tool)}${t(tool)}</h2><p>${t("d_" + tool)}</p>` + (gesture ? `<p><b>${t(gesture)}</b></p>` : "") + (tool === "select" ? "" : `<div class="row">${gesture === "drawHint" ? `<button id="drawend" class="main">${t("drawEnd")}</button>` : ""}<button data-t="select">${t("cancel")}</button></div>`); // nothing moves on the walking screen
     if (mode === "photos") {
       h += bestFirst() + `<p class="hint">${t("photosIntro")}</p><label class="file main">${t("addPhoto")}<input type="file" id="addphotos" accept="image/*" multiple></label><p class="hint">${t("photosLocal")}</p>`
         + (site.photos.map((p, i) => `<div class="row"><label><input type="checkbox" data-showphoto="${i}" aria-label="${t("show")} ${esc(p.name)}" ${p.hidden ? "" : "checked"}></label><button class="link" data-photo="${i}">${esc(p.name)}</button>${lensUnknown(p) ? `<span class="bad" title="${t("lensUnknown")}">${t("lensShort")}</span>` : isLaid(p) ? `<input type="range" min="0" max="1" step=".05" value="${p.opacity ?? .8}" data-seephoto="${i}" aria-label="${t("opacity")} ${esc(p.name)}">` : `<span class="hint">${t("notLaid")}</span>`}</div>`).join("") || `<p>${t("noPhoto")}</p>`);
@@ -740,7 +744,7 @@ function setTool(x) {
   for (const b of $("modes").children) b.setAttribute("aria-pressed", b.dataset.m === mode);
   draw(); panel();
 }
-function setMode(m, keep) { mode = m; asking = null; if (!keep || !CAN[m].includes(sel?.part)) sel = null; const s = sel; setTool("select"); sel = s; draw(); panel() }
+function setMode(m, keep) { mode = m; asking = null; if (!keep || !CAN[m].includes(sel?.part)) sel = null; const s = sel; setTool("select"); sel = s; draw(); if (m === "solid" && (S3.at !== version || !S3.data)) load3(); panel() }
 function add(part, o, label) { let n = 1; while (find(`${BASE[part]}-${n}`)) n++; site[part].push({ id: `${BASE[part]}-${n}`, name: `${label} ${n}`, ...o }); setTool("select"); sel = { part, i: site[part].length - 1 }; changed(); panel() }
 function finish() {
   const does = tool, f = form(), [a, b] = draft, cancel = () => { draft = []; hover = null; draw() };
@@ -1030,7 +1034,7 @@ async function reread() {
     if (drawn.length && !clicked.length) { scenes = []; $("watch").hidden = true; document.body.classList.add("live"); if (mode !== "plan") setMode("plan"); whole() }
     if (drawn.length || went) { const t0 = performance.now(), step = t => { moving = { from, drawn: new Set(drawn), k: Math.min(1, (t - t0) / 1500), t: (t - t0) / 1000 }; if (t - t0 > 3000) moving = null; draw(); if (moving) requestAnimationFrame(step) }; requestAnimationFrame(step) }
   }
-  livePanel(); refresh(); panel();
+  livePanel(); refresh(); panel(); if (mode === "solid") load3();
 }
 function goTo(id) { const s = find(id); if (!s) return; if (!CAN[mode].includes(s.part)) mode = s.part === "cameras" ? "cameras" : CAN.photos.includes(s.part) ? "photos" : "plan"; sel = s; big = false; setMode(mode, true) }
 function show(id, image) { // a photo, close to one place of it
@@ -1051,9 +1055,128 @@ $("tools").onclick = ev => { const b = ev.target.closest("[data-t]"); if (b) set
 $("modes").onclick = ev => ev.target.dataset.m && setMode(ev.target.dataset.m, true);
 $("form").onchange = () => { draft = []; draw(); panel() };
 
+// --- The plan in 3D: the file the export gives (GLB), drawn without a library. Seen flat on, along no perspective, as the plan is: from
+// right above it is the plan itself that shows. What nobody read the height of stays an outline on the ground.
+const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: 0, asked: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
+const isTop = () => S3.tilt > FLAT - .001 && Math.abs(Math.sin(S3.yaw / 2)) < .001;
+function readGlb(buffer) { // only what model.py writes
+  const v = new DataView(buffer), n = v.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, n))), from = 28 + n;
+  const web = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
+  const read = (a, T, k) => { const o = j.accessors[a], b = j.bufferViews[o.bufferView]; return new T(buffer, from + b.byteOffset, o.count * k) };
+  const T = [], E = [], things = j.nodes.map((o, i) => {
+    const kind = { land: 1, missing: 2, doubtful: 3 }[o.extras.does === "land" ? "land" : o.extras.state] || 0, th = { name: j.meshes[o.mesh].name, ...o.extras, from: T.length / 9, low: Infinity, box: [Infinity, Infinity, -Infinity, -Infinity], top: -Infinity };
+    for (const p of j.meshes[o.mesh].primitives) {
+      const P = read(p.attributes.POSITION, Float32Array, 3), I = read(p.indices, Uint32Array, 1), c = j.materials[p.material].pbrMetallicRoughness.baseColorFactor.slice(0, 3).map(web), out = p.mode === 4 ? T : E;
+      for (const k of I) { const [x, z, y] = P.subarray(3 * k); out.push(x, y, z, ...c, kind, i); th.top = Math.max(th.top, z); th.low = Math.min(th.low, z); th.box = [Math.min(th.box[0], x), Math.min(th.box[1], y), Math.max(th.box[2], x), Math.max(th.box[3], y)] }
+    }
+    return th;
+  });
+  return { things, T: new Float32Array(T), E: new Float32Array(E) };
+}
+const SHADE = `#version 300 es
+precision highp float;uniform vec4 turn,view;uniform vec2 size;uniform float on;
+vec3 seen(vec3 p){vec2 d=p.xy-view.xy;vec2 q=vec2(d.x*turn.x+d.y*turn.y,-d.x*turn.y+d.y*turn.x);float z=p.z-view.w;
+return vec3(q.x*2./view.z,-(q.y*turn.w-z*turn.z)*2.*size.x/(view.z*size.y),-(q.y*turn.z+z*turn.w)/1000.);}`;
+const FACES = [SHADE + `layout(location=0)in vec3 p;layout(location=1)in vec3 c;layout(location=2)in vec2 k;out vec3 at,ink;flat out vec2 kind;
+void main(){gl_Position=vec4(seen(p),1);at=p;ink=c;kind=k;}`, `#version 300 es
+precision highp float;in vec3 at,ink;flat in vec2 kind;uniform float on;out vec4 o;
+void main(){vec3 n=normalize(cross(dFdx(at),dFdy(at)));if(n.z<0.)n=-n;float side=dot(n.xy,vec2(-.45,.3)),l=kind.x==1.?1.+.9*side:.82+.18*n.z+.2*side;
+vec3 c=kind.x==2.?mix(ink,vec3(1),.55):kind.x==3.?mix(ink,vec3(1),.3):ink;if(kind.y==on)c=mix(c,vec3(.9,0,.48),.25);o=vec4(c*l,1);}`];
+const LINES = [SHADE + `layout(location=0)in vec3 a;layout(location=1)in vec3 c;layout(location=2)in vec2 k;layout(location=3)in vec3 b;uniform float wide;out vec3 ink;out float along;flat out vec2 kind;
+void main(){vec3 A=seen(a),B=seen(b);vec2 h=size*.5,d=(B.xy-A.xy)*h;float l=max(length(d),.001);d/=l;float e=float(gl_VertexID/2),s=float(gl_VertexID%2)*2.-1.;
+vec3 q=mix(A,B,e);q.xy+=(vec2(-d.y,d.x)*s+d*(e*2.-1.)*.5)*wide*.5/h;gl_Position=vec4(q.xy,q.z-.00004,1);ink=c;kind=k;along=e*l/wide;}`, `#version 300 es
+precision highp float;in vec3 ink;in float along;flat in vec2 kind;uniform float on;out vec4 o;
+void main(){if(kind.x==3.&&mod(along,6.)>3.5)discard;o=vec4(kind.y==on?vec3(.9,0,.48):ink,1);}`];
+function start3() {
+  const gl = eye3.getContext("webgl2", { antialias: true }); if (!gl) return null;
+  const make = L => { const p = gl.createProgram(); L.forEach((s, i) => { const h = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h) }); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw Error(gl.getProgramInfoLog(p)); return { p, u: Object.fromEntries(["turn", "view", "size", "on", "wide"].map(k => [k, gl.getUniformLocation(p, k)])) } };
+  const g = { gl, faces: make(FACES), lines: make(LINES), T: gl.createBuffer(), E: gl.createBuffer() };
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+  const attribute = (i, n, stride, from, each) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride, from); gl.vertexAttribDivisor(i, each) };
+  g.fill = d => { gl.bindBuffer(gl.ARRAY_BUFFER, g.T); gl.bufferData(gl.ARRAY_BUFFER, d.T, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, g.E); gl.bufferData(gl.ARRAY_BUFFER, d.E, gl.STATIC_DRAW) };
+  g.draw = (d, turn, v, on, dpr) => {
+    gl.viewport(0, 0, eye3.width, eye3.height); gl.clearColor(...getComputedStyle(plan).backgroundColor.match(/[\d.]+/g).slice(0, 3).map(c => c / 255), 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    for (const { p, u } of [g.faces, g.lines]) { gl.useProgram(p); gl.uniform4fv(u.turn, turn); gl.uniform4fv(u.view, v); gl.uniform2f(u.size, eye3.width, eye3.height); gl.uniform1f(u.on, on); if (u.wide) gl.uniform1f(u.wide, 1.4 * dpr) }
+    gl.useProgram(g.faces.p); gl.bindBuffer(gl.ARRAY_BUFFER, g.T); [[0, 3, 0], [1, 3, 12], [2, 2, 24]].forEach(([i, n, f]) => attribute(i, n, 32, f, 0)); gl.disableVertexAttribArray(3); gl.drawArrays(gl.TRIANGLES, 0, d.T.length / 8);
+    gl.useProgram(g.lines.p); gl.bindBuffer(gl.ARRAY_BUFFER, g.E); [[0, 3, 0], [1, 3, 12], [2, 2, 24], [3, 3, 32]].forEach(([i, n, f]) => attribute(i, n, 64, f, 1)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, d.E.length / 16);
+  };
+  return g;
+}
+const turn3 = () => [Math.cos(S3.yaw), Math.sin(S3.yaw), Math.cos(S3.tilt), Math.sin(S3.tilt)];
+function where3() { return [view.x + view.w / 2, view.y + view.w * plan.clientHeight / plan.clientWidth / 2, view.w, S3.z0] } // the middle of the view, as on the plan
+function on3(x, y, z) { // a place on the screen, in pixels, and how close it is
+  const [c, s, k, n] = turn3(), [X, Y, w, z0] = where3(), u = eye3.clientWidth / w, a = (x - X) * c + (y - Y) * s, b = (y - Y) * c - (x - X) * s;
+  return [eye3.clientWidth / 2 + a * u, eye3.clientHeight / 2 + (b * n - (z - z0) * k) * u, b * k + (z - z0) * n];
+}
+const called = o => site.elements.find(e => e.id === o.id)?.name || o.name; // a wing or a crown is called as its thing
+let due3 = false;
+const draw3 = () => { if (!due3) { due3 = true; requestAnimationFrame(() => { due3 = false; paint3() }) } };
+function paint3() {
+  const on = mode === "solid" && S3.data && S3.g; for (const e of [said3, eye3]) e.toggleAttribute("hidden", mode !== "solid"); if (!on) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.round(eye3.clientWidth * dpr), H = Math.round(eye3.clientHeight * dpr); if (eye3.width !== W || eye3.height !== H) { eye3.width = W; eye3.height = H }
+  if (!S3.moving && $("top3")) $("top3").setAttribute("aria-pressed", isTop());
+  eye3.style.opacity = isTop() ? 0 : 1; if (isTop()) { said3.innerHTML = ""; return } // the plan itself, under it
+  S3.g.draw(S3.data, turn3(), where3(), S3.on ?? -1, dpr);
+  const label = (o, s, big) => { const [x, y] = on3((o.box[0] + o.box[2]) / 2, (o.box[1] + o.box[3]) / 2, o.top); return `<text x="${x}" y="${y - 6}" font-size="${big ? 15 : 13}">${esc(s)}</text>` }, named = new Set();
+  said3.innerHTML = S3.data.things.map((o, i) => i === S3.on ? label(o, called(o), true) : o.state === "missing" ? label(o, "?", true) : o.does === "enclosed" && !named.has(o.id) && named.add(o.id) ? label(o, called(o)) : "").join("");
+}
+async function load3() {
+  const n = ++S3.asked, v = version, r = await fetch("/api/solid.glb").catch(() => null); if (n !== S3.asked) return;
+  if (!r?.ok) { S3.data = null; S3.wrong = r ? (await r.json().catch(() => ({ errors: [r.statusText] }))).errors.join("; ") : t("away"); panel(); return }
+  const id = S3.data?.things[S3.on]; S3.data = readGlb(await r.arrayBuffer()); S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
+  const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
+  try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
+  panel(); draw3();
+}
+function pick3(px, py) { // the closest face under a place of the screen
+  const T = S3.data.T; let best = null, close = -Infinity;
+  for (let i = 0; i < T.length; i += 24) {
+    const a = on3(T[i], T[i + 1], T[i + 2]), b = on3(T[i + 8], T[i + 9], T[i + 10]), c = on3(T[i + 16], T[i + 17], T[i + 18]), d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (!d) continue;
+    const u = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / d, v = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / d; if (u < 0 || v < 0 || u + v > 1) continue;
+    const near = a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]); if (near > close) { close = near; best = T[i + 7] }
+  }
+  return best && S3.data.things[best].does !== "ground" ? best : null; // the first one is the ground itself
+}
+function to3(yaw, tilt) { // turns there, unless movement is not wanted
+  const y0 = S3.yaw, k0 = S3.tilt, y1 = y0 + Math.atan2(Math.sin(yaw - y0), Math.cos(yaw - y0)), t0 = performance.now(), me = S3.moving = {}; if (matchMedia("(prefers-reduced-motion:reduce)").matches) { S3.moving = null; [S3.yaw, S3.tilt] = [yaw, tilt]; return draw3() }
+  const step = now => { if (S3.moving !== me) return; const k = Math.min(1, (now - t0) / 450), e = k * k * (3 - 2 * k); S3.yaw = y0 + (y1 - y0) * e; S3.tilt = k0 + (tilt - k0) * e; if (k < 1) requestAnimationFrame(step); else { S3.moving = null; S3.yaw = yaw } draw3() }; requestAnimationFrame(step);
+}
+function spin3(dx, dy) { S3.moving = null; S3.yaw = Math.atan2(Math.sin(S3.yaw - dx), Math.cos(S3.yaw - dx)); S3.tilt = Math.max(.12, Math.min(FLAT, S3.tilt + dy)); draw3() }
+function slide3(dx, dy) { const [c, s, , n] = turn3(), u = view.w / eye3.clientWidth, a = dx * u, b = dy * u / Math.max(.3, n); view.x -= a * c - b * s; view.y -= a * s + b * c; draw() } // draw also draws this
+function zoom3(k, px, py) { // what is under the fingers stays there
+  const w = Math.max(2, Math.min(400, view.w * k)), dx = px - eye3.clientWidth / 2, dy = py - eye3.clientHeight / 2, r = plan.clientHeight / plan.clientWidth; k = w / view.w;
+  view.x += view.w * (1 - k) / 2; view.y += view.w * r * (1 - k) / 2; view.w = w; slide3(dx * (1 - 1 / k), dy * (1 - 1 / k));
+}
+const held3 = new Map(); let tap3 = null;
+eye3.addEventListener("pointerdown", ev => { eye3.setPointerCapture(ev.pointerId); held3.set(ev.pointerId, [ev.offsetX, ev.offsetY]); tap3 = held3.size === 1 ? [ev.offsetX, ev.offsetY] : null; eye3.focus({ preventScroll: true }) });
+eye3.addEventListener("pointermove", ev => {
+  const was = held3.get(ev.pointerId), now = [ev.offsetX, ev.offsetY]; if (!was || !S3.data) return;
+  if (tap3 && Math.hypot(now[0] - tap3[0], now[1] - tap3[1]) < 5) return; tap3 = null; held3.set(ev.pointerId, now);
+  if (held3.size === 1) return ev.buttons & 6 || ev.shiftKey ? slide3(now[0] - was[0], now[1] - was[1]) : spin3((now[0] - was[0]) * .008, (now[1] - was[1]) * .006);
+  if (held3.size > 2) return;
+  const other = [...held3].find(([k]) => k !== ev.pointerId)[1], far = p => Math.hypot(p[0] - other[0], p[1] - other[1]) || 1, mid = p => [(p[0] + other[0]) / 2, (p[1] + other[1]) / 2], a = mid(was), b = mid(now);
+  slide3(b[0] - a[0], b[1] - a[1]); zoom3(far(was) / far(now), ...b);
+});
+const drop3 = ev => { held3.delete(ev.pointerId); if (ev.type === "pointerup" && tap3 && S3.data) { S3.on = pick3(ev.offsetX, ev.offsetY); panel(); draw3() } tap3 = null };
+for (const k of ["pointerup", "pointercancel"]) eye3.addEventListener(k, drop3);
+eye3.addEventListener("contextmenu", ev => ev.preventDefault());
+eye3.addEventListener("wheel", ev => { ev.preventDefault(); if (S3.data) zoom3(Math.exp(ev.deltaY * (ev.deltaMode ? .05 : .0015)), ev.offsetX, ev.offsetY) }, { passive: false });
+eye3.addEventListener("keydown", ev => { const a = { ArrowLeft: () => spin3(-.12, 0), ArrowRight: () => spin3(.12, 0), ArrowUp: () => spin3(0, -.08), ArrowDown: () => spin3(0, .08), "+": () => zoom3(.85, eye3.clientWidth / 2, eye3.clientHeight / 2), "-": () => zoom3(1.18, eye3.clientWidth / 2, eye3.clientHeight / 2) }[ev.key]; if (a && S3.data) { ev.preventDefault(); a() } });
+eye3.addEventListener("webglcontextlost", ev => { ev.preventDefault(); S3.g = null }); eye3.addEventListener("webglcontextrestored", () => load3());
+function panel3() {
+  if (S3.wrong) return `<p class="bad">${esc(S3.wrong)}</p>`; if (!S3.data) return `<p>${t("computing")}</p>`;
+  const L = S3.data.things.map((o, i) => [o, i]), cm = v => `${v.toFixed(2).replace(".", FR ? "," : ".")} m`, row = ([o, i]) => `<div class="row"><button class="link" data-solid="${i}">${esc(called(o))}</button></div>`, one = s => { const seen = new Set(); return L.filter(([o]) => o.state === s && !seen.has(o.id) && seen.add(o.id)) }, missing = one("missing"), doubtful = one("doubtful"), o = S3.data.things[S3.on];
+  const told = o && [["high_m", o.form === "flat" || o.form === "round" ? "top3h" : "ridge3h"], ...(o.form === "flat" || o.form === "round" ? [] : [["low_m", "eaves3h"]]), ["under_m", "under3h"]].filter(([k]) => o[k] != null).map(([k, n]) => `<div class="row"><span>${t(n)}</span><b>${cm(o[k])}</b></div>`).join("");
+  return `<div class="row"><button id="top3" aria-pressed="${isTop()}">${t("top3")}</button><button id="back3">${t("side3")}</button><button id="whole3">${t("whole3")}</button></div><p class="hint">${t(matchMedia("(pointer:coarse)").matches ? "touch3" : "mouse3")}</p>`
+    + (o ? `<h2>${esc(called(o))}</h2>` + (o.state === "missing" ? `<p>${t("missing3")}</p>` : o.state === "flat" ? `<p>${t("flat3")}</p>` : told + `<p class="hint">${t("margin3")} ${cm(o.margin_m)}${o.state === "doubtful" ? `. ${t("doubt3")}` : ""}</p>`) : "")
+    + (missing.length ? `<h2>${t("missingT")} (${missing.length})</h2><p class="hint">${t("missingH")}</p>` + missing.map(row).join("") : "") + (doubtful.length ? `<h2>${t("doubtT")} (${doubtful.length})</h2><p class="hint">${t("doubtH")}</p>` + doubtful.map(row).join("") : "")
+    + `<h2>${t("file3")}</h2><p class="hint">${t("file3h")}</p><p><a href="/api/solid.glb" download="${esc($("file").textContent.replace(/\.json$/, ""))}.glb">${t("save3")}</a></p>`;
+}
+$("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") whole(); if (d.solid != null) { S3.on = +d.solid; const b = S3.data.things[S3.on].box; view.x = (b[0] + b[2] - view.w) / 2; view.y = (b[1] + b[3] - view.w * plan.clientHeight / plan.clientWidth) / 2; panel(); draw() } });
+
 (async () => {
   document.documentElement.lang = FR ? "fr" : "en";
-  for (const k of ["save", "export"]) $(k).textContent = t(k);
+  for (const k of ["save", "export"]) $(k).textContent = t(k); eye3.setAttribute("aria-label", `${t("solid").slice(2)}. ${t("mouse3")}`);
   for (const k of ["undo", "redo"]) { $(k).title = t(k); $(k).setAttribute("aria-label", t(k)) }
   $("form").innerHTML = FORMS.map(f => `<option value="${f}">${t(f)}</option>`).join(""); $("form").setAttribute("aria-label", t("form")); $("form").value = "rectangle";
   $("modes").innerHTML = Object.keys(MODES).map(m => `<button data-m="${m}">${t(m)}</button>`).join(" ");

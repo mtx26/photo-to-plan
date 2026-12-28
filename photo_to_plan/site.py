@@ -56,7 +56,7 @@ SETTINGS = {
     "mark_sure_views": 3,       # and when it is held by this many: photos, or its place on the plan
     "click_checked_share": 0.1, # photos adjusted together: a click of which the others check less than this share is said to be checked by nothing
     "above_click_m": 0.15,      # a mark clicked in a view from above is good to this
-    "height_sure_m": 0.25,      # the height of a thing is settled when it is good to this
+    "height_sure_m": 0.2,      # the height of a thing is settled when it is good to this
     "leaves_m": 0.4,            # the top, the underside or the side of leaves is read to this at best
     "roof_thick_m": 0.1,        # a roof on posts is drawn this thick while its underside is not read
     "roof_over_m": 0.6,         # a roof goes at most this far beyond its walls: a ridge clicked at its end may be that much nearer
