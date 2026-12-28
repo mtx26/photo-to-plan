@@ -67,8 +67,8 @@ class EditorTest(unittest.TestCase):
         self.assertEqual({p["id"]: p["angle_deg"] % 180 for p in r["passages"]}, {"gate": 0, "front-door": 0, "back-door": 0})
 
     @contextlib.contextmanager
-    def page(self):
-        """The page in a browser, and how to wait for something in it."""
+    def page(self, hand=True):
+        """The page in a browser, tools out unless it only watches, and how to wait for something in it."""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
             b = Browser(next(filter(None, map(shutil.which, BROWSERS))), profile, (900, 700), 1)
             self.addCleanup(b.close)
@@ -83,7 +83,22 @@ class EditorTest(unittest.TestCase):
                     time.sleep(.1)
                 self.fail(what)
             until("fresh")
+            if hand:
+                b.run("$('hand').click()")
             yield b, until
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_the_page_watches_an_ai_without_a_button_and_shows_what_it_does_on_the_plan(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        buttons = "[...document.querySelectorAll('button, select, input')].filter(e => e.checkVisibility()).map(e => e.id || e.textContent).join()"
+        with self.page(hand=False) as (b, until):
+            self.assertEqual(b.run(buttons).split(",")[-1], "hand")
+            self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [4, 5]}}}})
+            until("mode === 'plan' && plan.textContent.includes('5.00 m')")
+            self.assertEqual(b.run(buttons), "")
+            b.run("byHand(true)")
+            self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [1, 3]}}}})
+            until("!hand && plan.textContent.includes('2.00 m')")  # the AI takes the page back
 
     @unittest.skipUnless(editor.PILLOW and any(map(shutil.which, BROWSERS)), "needs Pillow, and Chromium or Chrome")
     def test_the_page_says_what_comes_first_and_sends_the_kind_of_lens(self):
