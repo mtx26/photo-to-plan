@@ -243,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError(f"no photo {b['photo']}")
             r = lens.settle(photos.folder(self.path_of_site), P, c, b)
             photos.save(self.path_of_site, P)
-        self.looked(c, "/api/photo/" + c["id"], (0, 0, c["image"][0]), lines=[{"points": L["points"], "agrees": L["agrees"]} for L in r["found"]])
+        self.looked(c, "/api/photo/" + c["id"], (0, 0, c["image"][0]), lines=[{"points": L["points"], "agrees": L["agrees"]} for L in r["found"]], **{k: r[k] for k in ("bent_px", "left_px") if k in r})
         return {**r, "version": self.version()}
 
     def timely(self, _name, _asked, work):
@@ -655,6 +655,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, made, "model/gltf-binary")
             except (ArithmeticError, LookupError, OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e) or type(e).__name__]})
+        elif m := re.fullmatch(r"/api/photo/([\w-]{1,60})/taken", self.path):  # as it was taken, before it was set right
+            try:
+                data = Path(photos.folder(self.path_of_site), m[1] + ".asis").read_bytes()
+                self.reply(200, data, next(k for k, start in PICTURES.items() if data.startswith(start)))
+            except (OSError, StopIteration):
+                self.reply(404, {"errors": ["this photo is as it was taken"]})
         elif self.path.startswith("/api/photo/"):
             self.photo()
         elif m := re.fullmatch(r"/api/(best/)?given/(\d{1,12})", self.path):  # a picture given to an AI

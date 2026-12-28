@@ -33,7 +33,6 @@ const snap = v => Math.round(v * 20) / 20, pts = P => P.map(p => p.join(",")).jo
 let site = null, view = null;
 /* DRAWING */
 
-const cm = m => m >= 1 ? `${m.toFixed(1).replace(".", FR ? "," : ".")} m` : `${Math.round(m * 100)} cm`, lasted = s => s < 60 ? `${Math.max(0, Math.round(s))} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`;
 const KIND = { apart: ["distance", "distance"], tall: ["height", "hauteur"], level: ["as high as each other", "à la même hauteur"], line: ["in line", "alignés"], square: ["right angle", "angle droit"], camera: ["place of a camera", "place d'une caméra"] };
 const known = o => `${KIND[o.kind]?.[+FR] ?? o.kind} ${o.marks.slice(0, 4).join(" – ")}${o.marks.length > 4 ? "…" : ""}${o.metres != null ? ` = ${String(o.metres).replace(".", FR ? "," : ".")} m` : ""}`;
 const inPhotos = f => f.what.length === 1 ? say(` in ${q(f.what[0].in)}`, ` dans ${q(f.what[0].in)}`) : say(` in ${f.what.length} photos`, ` dans ${f.what.length} photos`), clicks = f => f.what.flatMap(o => o.marks);
