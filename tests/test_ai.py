@@ -754,7 +754,7 @@ class AiTest(unittest.TestCase):
                            ("raise", {"things": [{"thing": "Far", "height_m": 1}]}), ("known", {"marks": [{"mark": far, "plan": [1, 1]}]}), ("erase", {"name": far})):
             self.assertIn("outside the zone of trees", self.tool(name, who="trees", **args)[1], (name, args))
             self.assertEqual(saved(), was)
-        self.assertIn("whole plan", self.tool("adjust", who="trees")[1])
+        self.assertIn("larger than the zone", self.tool("adjust", who="trees")[1])
         self.assertIn("give `who`", self.tool("erase", name="Near")[1])
         give = lambda who, name, **zone: self.tool("zones", who=who, set=[{"who": name, **zone}])
         self.assertIn("that is you", give("trees", "trees", whole=True)[1])
