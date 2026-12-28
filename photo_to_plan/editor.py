@@ -129,6 +129,8 @@ def _when(t):
 class Handler(BaseHTTPRequestHandler):
     path_of_site = None
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
+    quiet = False  # the page asks for itself: not told to who follows
+    given = None  # the last pictures given to an AI
     acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
     files = None  # the only folder an AI that calls from elsewhere can read
     workers = 1  # processes that share a long calculation
@@ -148,10 +150,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def looked(self, c, href, box, **more):
         """A script or an AI looks at a part of an image, [left, top, width]: who follows on the page sees the same, and the
-        AI has nothing to do for it. What the page itself asks is not told."""
-        if self.headers.get("X-From") != "page":
-            self.looks.append({"n": self.looks[-1]["n"] + 1 if self.looks else int(time.time()), "id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more})
+        AI has nothing to do for it. What the page itself asks is not told: its look has no number."""
+        look = {"id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more}
+        if not self.quiet and self.headers.get("X-From") != "page":
+            look["n"] = self.looks[-1]["n"] + 1 if self.looks else int(time.time())
+            self.looks.append(look)
             del self.looks[:-LOOKS]
+        return look
 
     def clicks(self, b):
         """Marks clicked in photos, or taken off them, or said not to be seen in them, without sending all the rest: all are kept, or
@@ -604,8 +609,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-                after, acted = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None)})
+                after, acted, given = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0]), float(q.get("given", ["inf"])[0])
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None),
+                                 "given": [{k: v for k, v in o.items() if k != "data"} for o in self.given if o["n"] > given]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
         elif self.path.startswith(("/api/shot.svg", "/api/pair.svg")):
@@ -649,6 +655,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"errors": [str(e) or type(e).__name__]})
         elif self.path.startswith("/api/photo/"):
             self.photo()
+        elif m := re.fullmatch(r"/api/(best/)?given/(\d{1,12})", self.path):  # a picture given to an AI
+            if o := next((o for o in self.given if o["href"] == self.path), None):
+                self.reply(200, o["data"], next(k for k, start in PICTURES.items() if o["data"].startswith(start)))
+            else:
+                self.reply(404, {"errors": ["this picture is no longer kept"]})
+        elif self.path.startswith("/api/see?"):  # the pictures an AI would get, asked by the page: ?tool=NAME&with=JSON
+            try:
+                self.quiet, q = True, dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                self.reply(200, ai.shown(self, q.get("tool"), json.loads(q.get("with", "{}"))))
+            except (ArithmeticError, AttributeError, LookupError, OSError, StopIteration, TypeError, ValueError) as e:
+                self.reply(400, {"errors": [ai._advised(e)]})
         elif m := re.fullmatch(r"/api/best/([\w.-]+)/(\d{1,3})(\?\d+)?", self.path):  # an image proposed, not taken yet
             try:
                 data = self.proposal(m[1], int(m[2]))["image"]
@@ -866,7 +883,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "model": {}, "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "model": {}, "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
 def remote(local, host, port, tokens, files, within=60, cameras=False):
