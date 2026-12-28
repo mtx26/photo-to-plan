@@ -986,10 +986,12 @@ def outlines(geo, origin, name, sure_m):
         rings = {"LineString": [C], "Polygon": C, "MultiLineString": C, "MultiPolygon": [r for p in C or [] for r in p] if kind == "MultiPolygon" else None}.get(kind) or []
         for ring in rings:
             n, label = len(shapes) + 1, str(props.get("name") or f"{name} {len(shapes) + 1}")
+            if label.lower() in {s["name"].lower() for s in shapes}:  # two buildings of one name, a courtyard: two outlines
+                label = f"{label} ({n})"
             closed = len(ring) > 3 and ring[0] == ring[-1]
             P = [put(p) for p in (ring[:-1] if closed else ring)]
             shapes.append({"name": label, "closed": closed, "points": P})
-            marks += [{"id": f"{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') or 'outline'}-{n}-{i + 1}", "name": f"{label}, {i + 1}", "ground": p, "outline": label, "sure_m": sure_m} for i, p in enumerate(P)]
+            marks += [{"id": f"{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')[:40] or 'outline'}-{n}-{i + 1}", "name": f"{label}, {i + 1}", "ground": p, "outline": label, "sure_m": sure_m} for i, p in enumerate(P)]
     if not marks:
         raise ValueError("no line and no outline in this file: GeoJSON is expected")
     return {"marks": marks, "outlines": shapes}
@@ -1013,7 +1015,7 @@ def survey(text, origin, extent, zero=None):
     a, b, c, d = max(0, a - 2), min(w - 1, b + 2), max(0, c - 2), min(h - 1, d + 2)  # only the site is kept
     if a >= b or c >= d:
         raise ValueError("this survey does not cover the plan: check the place and the point of the plan it falls on")
-    rows = [[None if (v := V[(h - 1 - j) * w + i]) == none else v for i in range(a, b + 1)] for j in range(c, d + 1)]  # from the south up
+    rows = [[None if (v := V[(h - 1 - j) * w + i]) == none or v != v else v for i in range(a, b + 1)] for j in range(c, d + 1)]  # from the south up
     empty = {(i, j) for j, r in enumerate(rows) for i, v in enumerate(r) if v is None}
     if len(empty) == len(rows) * len(rows[0]):
         raise ValueError("this survey has no height on the plan")
@@ -1104,11 +1106,8 @@ def save(site_path, kept):
     if e := errors(kept):
         raise ValueError("; ".join(e))
     os.makedirs(photos.folder(site_path), exist_ok=True)
-    path = os.path.join(photos.folder(site_path), "marks.json")
     lines = ",\n".join(f' "{k}": [\n  ' + ",\n  ".join(json.dumps(v, ensure_ascii=False) for v in kept.get(k, [])) + "\n ]" for k in ("marks", "ties"))
-    with open(path + ".new", "w", encoding="utf-8") as f:
-        f.write("{\n" + lines + "\n}\n")
-    os.replace(path + ".new", path)
+    sitefile.write(os.path.join(photos.folder(site_path), "marks.json"), "{\n" + lines + "\n}\n")
 
 
 def keep_heights(site_path, grid):
@@ -1118,6 +1117,4 @@ def keep_heights(site_path, grid):
             os.remove(path)
         return
     os.makedirs(photos.folder(site_path), exist_ok=True)
-    with open(path + ".new", "w", encoding="utf-8") as f:
-        json.dump(grid, f)
-    os.replace(path + ".new", path)
+    sitefile.write(path, json.dumps(grid))

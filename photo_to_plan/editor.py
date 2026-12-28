@@ -101,7 +101,7 @@ def view(site, c, height=lambda x, y: 0):
             P = outline(e["shape"])
             P, piece = (P if e["does"] == "line" else P + P[:1]), []
             for a, b in zip(P, P[1:]):
-                n = max(1, int(math.dist(a, b) / .25))
+                n = min(4000, max(1, int(math.dist(a, b) / .25)))  # a kilometre at most: a point placed far away by mistake
                 for i in range(n + 1):
                     x, y = a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n
                     uv = eye.project(x, y, height(x, y)) if math.dist((x, y), (c["x"], c["y"])) < far else None
@@ -140,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
         for path in (self.path_of_site, os.path.join(folder, "photos.json"), os.path.join(folder, "marks.json")):
             try:
                 st = os.stat(path)
-                seen.append((st.st_mtime_ns, st.st_size))
+                seen.append((st.st_ino, st.st_mtime_ns, st.st_size))  # two saves in one tick of the clock: another file each time
             except FileNotFoundError:
                 seen.append(None)
         return hashlib.sha1(repr(seen).encode()).hexdigest()[:12]
@@ -450,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError(f"the camera turned between the two images, by {off:.0f} pixels: add this one as another photo" if off else "too little is seen in both images to know whether the camera turned: add this one as another photo")
                 lens.replace(folder, c, im, o["joins"])
             else:
-                c = {"id": next(i for n in range(len(P) + 1, 9999) if (i := f"photo-{n}") not in {c["id"] for c in P}), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
+                c = {"id": photos.new_id(self.path_of_site, P), "name": when, "image": list(im.size), "points": [], "device": b["camera"], **({"joins": o["joins"]} if o["joins"] else {})}
                 os.makedirs(folder, exist_ok=True)
                 path = os.path.join(folder, c["id"])
                 im.save(path + ".new", "JPEG", quality=95)
@@ -545,7 +545,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(415, {"errors": ["JSON expected"]})
         try:
             return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        except ValueError:
+        except (ValueError, RecursionError):
             return self.reply(400, {"errors": ["not JSON"]})
 
     def sent(self, b):
@@ -603,7 +603,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(404, {"errors": [str(e)]})
         elif self.path == "/api/site":
             p = self.path_of_site
-            self.reply(200, {"file": os.path.basename(p), "site": sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY})
+            try:
+                self.reply(200, {"file": os.path.basename(p), "site": sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY})
+            except (OSError, ValueError) as e:
+                self.reply(400, {"errors": [str(e)]})
         else:
             self.reply(404, {"errors": ["not found"]})
 
@@ -688,7 +691,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"ways": Ground(b["site"]).between(b["a"], b["b"])})
             else:
                 self.reply(404, {"errors": ["not found"]})
-        except (KeyError, OSError, TypeError, ValueError, StopIteration) as e:
+        except (ArithmeticError, AttributeError, LookupError, OSError, TypeError, ValueError, StopIteration) as e:
             self.reply(400, {"errors": [str(e) or type(e).__name__]})
 
     def photo(self, data=None):
@@ -711,9 +714,7 @@ class Handler(BaseHTTPRequestHandler):
                 im.save(f, "JPEG", quality=95)
                 data, told["image"] = f.getvalue(), list(im.size)
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path + ".new", "wb") as f:  # replaced, never written over: a step of an AI may hold the same file
-                f.write(data)
-            os.replace(path + ".new", path)
+            sitefile.write(path, data)
             return self.reply(200, {"errors": [], **told})
         try:
             with open(path, "rb") as f:
@@ -730,10 +731,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local():
             return
         if self.path.startswith("/api/photo/"):  # an image type makes a browser refuse a request sent by another site's page
-            size = int(self.headers.get("Content-Length", 0))
-            if self.headers.get("Content-Type") not in PICTURES or size > PICTURE_BYTES:
+            size = self.headers.get("Content-Length", "")
+            if self.headers.get("Content-Type") not in PICTURES or not size.isdecimal() or int(size) > PICTURE_BYTES:
                 return self.reply(415, {"errors": ["a photo is a JPEG or a PNG, of 50 MB at most"]})
-            return self.photo(self.rfile.read(size))
+            data = self.rfile.read(int(size))
+            return self.photo(data) if len(data) == int(size) else self.reply(400, {"errors": ["the photo did not arrive whole"]})
         if (b := self.body()) is None:
             return
         save = {"/api/photos": photos.save, "/api/marks": net.save, "/api/site": fixed.save}.get(self.path)
