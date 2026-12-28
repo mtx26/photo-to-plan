@@ -752,7 +752,13 @@ def _status(h, b):
         return [out]
     k = min(1000 / s["extent"]["width_m"], 1000 / s["extent"]["height_m"])
     im = Image.new("RGB", (round(s["extent"]["width_m"] * k), round(s["extent"]["height_m"] * k)), (245, 246, 243))
-    d, on = ImageDraw.Draw(im), lambda p: (p[0] * k, p[1] * k)
+    d, on, taken = ImageDraw.Draw(im), lambda p: (p[0] * k, p[1] * k), []
+
+    def name(x, y, said, fill):  # left out where another one is: all of them are in the answer, and none could be read
+        box = d.textbbox((x, y), said)
+        if not any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in taken):
+            taken.append(box)
+            d.text((x, y), said, fill=fill)
     step = next(v for v in (1, 2, 5, 10, 20, 50, 100, 1000) if v * k >= 60)
     for g in range(0, 10000, step):
         if g * k > max(im.size):
@@ -764,16 +770,16 @@ def _status(h, b):
     for e in sorted(s["elements"], key=lambda e: e["does"] != "ground"):
         pts = [on(p) for p in outline(e["shape"])]
         d.line(pts + ([] if e["does"] == "line" else pts[:1]), fill=(70, 90, 70), width=3 if e["does"] in ("line", "enclosed") else 1)
-        d.text((sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)), e["name"], fill=(70, 90, 70))
+        name(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts), e["name"], (70, 90, 70))
     for o in s["openings"]:
         x, y = on((o["x"], o["y"]))
         d.ellipse((x - 4, y - 4, x + 4, y + 4), fill=(200, 60, 40))
-        d.text((x + 6, y + 4), o["name"], fill=(200, 60, 40))
+        name(x + 6, y + 4, o["name"], (200, 60, 40))
     for c in P:
         if photos.laid(c) and c.get("view") != "above":
             a, (x, y) = math.radians(c["yaw_deg"]), on((c["x"], c["y"]))
             d.polygon([(x, y)] + [(x + 22 * math.sin(a + t), y - 22 * math.cos(a + t)) for t in (-.5, .5)], outline=(10, 100, 220))
-            d.text((x + 4, y + 4), c["name"], fill=(10, 100, 220))
+            name(x + 4, y + 4, c["name"], (10, 100, 220))
     shapes = {}
     for m in kept["marks"]:
         if "ground" in m:
@@ -786,7 +792,7 @@ def _status(h, b):
         if "x" in m:
             (x, y), r, col = on((m["x"], m["y"])), max(3, m.get("margin_m", 0) * k), (11, 143, 77) if m.get("sure") else (224, 122, 0)
             d.ellipse((x - r, y - r, x + r, y + r), outline=col, width=2)
-            d.text((x + r + 2, y - 6), m["name"], fill=col)
+            name(x + r + 2, y - 6, m["name"], col)
     return [out, _picture(im)]
 
 
@@ -989,8 +995,14 @@ def _base(h, b):
     return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {up} m" if (up := _site(h).get("settings", {}).get("ground_level_m", sitefile.SETTINGS["ground_level_m"])) <= sitefile.SETTINGS["ground_level_m"] else f"not level, as told: the photos find how high each mark is, about {up} m more or less", **out}, *_status(h, {})[1:]]
 
 
+def _unseen(placed, do):
+    return f"no placed photo shows this place: {f'it is out of all {len(placed)} of them, too far or hidden' if placed else 'none is placed yet, adjust first'}; or {do}"
+
+
 def _above(h, b):
     P, kept, s = [c for c in photos.load(h.path_of_site) if photos.laid(c)], net.load(h.path_of_site)["marks"], _site(h)
+    if not .1 <= b["wide_m"] <= 100:
+        raise ValueError("wide_m is 0.1 to 100 metres")
     x, y, _ = _spot(h, b["at"])
     wide, relief, g, size, seen = float(b["wide_m"]), photos.relief(kept), _ground(json.dumps(s), h.workers), 390, []
     if b.get("photos"):
@@ -1000,7 +1012,7 @@ def _above(h, b):
         if uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (b.get("photos") or not far or far < 40 and not g.hides(c, x, y, .05)):
             seen.append((far / c["focal_px"] * max(c["image"]) if far else 0, c["id"], c, uv))
     if not seen:
-        raise ValueError("no placed photo sees this place: adjust first, or name the photos to look in")
+        raise ValueError(_unseen(P, "name the photos to look in"))
     seen = sorted(seen, key=lambda q: q[:2])[:6]
     n, cols = 13, min(3, len(seen))
     sheet = Image.new("RGB", (cols * (size + 6), math.ceil(len(seen) / cols) * (size + 6)))
@@ -1102,7 +1114,7 @@ def _around(h, b):
         raise ValueError("wide_m is 0.05 to 50 metres")
     x, y, _ = _spot(h, b["at"])
     if not (best := _sides(h, x, y, wide / 5, wide / 2)):
-        raise ValueError("no placed photo shows this place: adjust first, or look at the photos one by one")
+        raise ValueError(_unseen([c for c in photos.load(h.path_of_site) if photos.laid(c)], "look at the photos one by one"))
     for k, way, uv, name in best[:8]:
         said, im = _look(h, {"photo": name, "centre": [round(v, 1) for v in uv], "wide": round(max(40, wide * k)), "bare": b.get("bare")})
         out += [{**said, "seen_from_deg": round(way), "pixels_per_metre": round(k, 1)}, im]
