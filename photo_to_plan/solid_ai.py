@@ -3,7 +3,7 @@
 import math
 import re
 
-from . import model, photos, solid
+from . import model, photos, shapes, solid
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, WIDE, Image, _cross, _drawn, _find, _in_photo, _list, _open, _part, _picture, _site, _some, _tool, _with, _write, number, text, texts, two, yes
 from .ground import Ground
@@ -24,12 +24,12 @@ TOOLS = {
     "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
                    things=_list("", ["thing"], thing=text, part=_with(text, "Only for something carried by the thing drawn: crown, the leaves of a tree drawn by its trunk (form round)"),
                                 form={"type": "string", "enum": list(solid.FORMS), "description": "Of its top. flat (default): wall, fence, hedge, box, flat roof. lean: one slope. gable: two slopes, a triangle of wall at each end. hip: four slopes. round: a crown. A house that is not a rectangle is split into wings by itself"},
-                                clicks=_list("", ["what", "image"], what={"type": "string", "enum": list(solid.WHAT), "description": "top: the top edge of something flat, on the side turned to the photo; under a roof that sticks out, where the wall meets it, best at a corner. low: where the wall meets a sloping roof on its low side (the eaves), at a corner or along it. high: the ridge, anywhere along the line where the roof meets the sky; for lean, the high edge, and low is the opposite edge: look at the slope from the side to know which is which. Beware of the shadow of a roof on the wall under it: it draws a false edge. under: the underside of what is carried (roof on posts, leaves), on its low side when it slopes; give it for anything open below, whatever the plan calls it (the place of cars under a roof), or it is drawn full down to the ground. sides: of a crown, its left and right edges. foot: where it meets the ground, when the orange outline is not there (a wall that holds the ground: its lower side)"},
-                                             view=_with({"type": "integer"}, "Number of the picture clicked in: image is then in pixels of that picture"), photo=_with(text, "Without view: image is in pixels of the full photo"), image={"type": "array", "items": {}, "description": "[x, y]; for sides, [[x, y], [x, y]]"},
+                                clicks=_list("", ["what", "image"], what={"type": "string", "enum": list(solid.WHAT), "description": "top: the top edge of something flat, on the side turned to the photo; under a roof that sticks out, where the wall meets it, best at a corner. low: where the wall meets a sloping roof on its low side (the eaves), at a corner or along it. high: the ridge, anywhere along the line where the roof meets the sky; for lean, the high edge, and low is the opposite edge: look at the slope from the side to know which is which. Beware of the shadow of a roof on the wall under it: it draws a false edge. under: the underside of what is carried (roof on posts, leaves), on its low side when it slopes; give it for anything open below, whatever the plan calls it (the place of cars under a roof), or it is drawn full down to the ground. sides: of a crown, its left and right edges. window, door, gate (of a garage), skylight (a window in a roof): two opposite corners of it, [[x, y], [x, y]], in the one photo that shows it squarest; they are added to the thing whose wall or roof they are on, and those given replace all those it had. foot: where it meets the ground, when the orange outline is not there (a wall that holds the ground: its lower side)"},
+                                             view=_with({"type": "integer"}, "Number of the picture clicked in: image is then in pixels of that picture"), photo=_with(text, "Without view: image is in pixels of the full photo"), image={"type": "array", "items": {}, "description": "[x, y]; for sides and openings, [[x, y], [x, y]]"},
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), remove=_with(yes, "Its height is no longer known"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), remove=_with(yes, "Its height is no longer known"))),
 }
 
 
@@ -138,7 +138,7 @@ def _wires(d, S, eye, L, on):
     F = [f for t in L for f in S.faces(t)]
     T = [(f[i], *([b - a for a, b in zip(f[i], f[k])] for k in (j, l))) for _, f in F for i, j, l in model.triangles(f)]
     o = (eye.x, eye.y, eye.height)
-    lines = [(a, b) for t in L for a, b in (model.edges(S.faces(t)) if t["form"] != "round" else [s for _, f in S.faces(t) for s in zip(f, f[1:] + f[:1])])]
+    lines = [(a, b) for t in L for a, b in (model.edges([(k, f) for k, f, _ in shapes.dressed(S, t)]) if t["form"] != "round" else [s for _, f in S.faces(t) for s in zip(f, f[1:] + f[:1])])]
     for a, b in lines:
         n = min(40, max(1, math.ceil(2 * math.dist(a, b))))
         L3 = [[a[i] + (b[i] - a[i]) * j / n for i in range(3)] for j in range(n + 1)]
@@ -195,9 +195,9 @@ def _tiles(h, S, L):
 
 def _in_tile(h, q, P, who):
     """A click brought back to the pixels of its photo: from a picture of `heights`, from one of `look`, or as it is."""
-    points = q["image"] if q["what"] == "sides" else [q["image"]]
-    if len(points) != (2 if q["what"] == "sides" else 1) or not all(sitefile._point(p) for p in points):
-        raise ValueError(f"{who}: image is [x, y], or [[x, y], [x, y]] for sides; nothing was kept")
+    points = q["image"] if q["what"] in solid.PAIRS else [q["image"]]
+    if len(points) != (2 if q["what"] in solid.PAIRS else 1) or not all(sitefile._point(p) for p in points):
+        raise ValueError(f"{who}: image is [x, y], or [[x, y], [x, y]] for {', '.join(solid.PAIRS)}; nothing was kept")
     tiles = [o for o in h.looks if o.get("sheet") == q.get("view") and "tile" in o] if "view" in q else []
     out = []
     for p in points:
@@ -219,8 +219,8 @@ def _in_tile(h, q, P, who):
                 raise ValueError(f"{who}: {r['image']} is not in {c['name']}; nothing was kept")
             out.append((c["id"], r["image"]))
     if len({k for k, _ in out}) > 1:
-        raise ValueError(f"{who}: both sides are clicked in one photo; nothing was kept")
-    return {"what": q["what"], "photo": out[0][0], "image": [p for _, p in out] if q["what"] == "sides" else out[0][1], **{k: q[k] for k in ("at", "px") if k in q}}
+        raise ValueError(f"{who}: both corners or sides are clicked in one photo; nothing was kept")
+    return {"what": q["what"], "photo": out[0][0], "image": [p for _, p in out] if q["what"] in solid.PAIRS else out[0][1], **{k: q[k] for k in ("at", "px") if k in q}}
 
 
 def _said(S, t):
@@ -328,8 +328,8 @@ def _raise(h, b):
             e = _which(s, q["thing"])
             if e["does"] not in solid.STANDS:
                 raise ValueError(f"{e['name']} is a ground: it lies as the ground does; nothing was kept")
-            who, part = e["name"], q.get("part", "")
-            old = next((o for o in kept if o["id"] == e["id"] and o.get("part", "") == part), None)
+            who, part, plan = e["name"], q.get("part", ""), q.get("plan")
+            old = next((o for o in kept if o["id"] == e["id"] and o.get("part", "") == part and o.get("plan") == plan), None)
             kept = [o for o in kept if o is not old]
             told.append((e["id"], part))
             if q.get("remove"):
@@ -338,18 +338,21 @@ def _raise(h, b):
                 continue
             reads = [_in_tile(h, c, P, who) for c in q.get("clicks", [])]
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
-            if not reads and not q.get("flat") and not (old and {"ridge", "form", *solid.FLAGS} & set(q)):
+            if not reads and not q.get("flat") and not (old and {"ridge", "form", *solid.FLAGS, *solid.LOOKS} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
             if q.get("add"):  # what its marks already told counts as read
                 reads = (old.get("reads", []) if old else [] if part else _scene(h, []).of_marks(e)) + reads
+            hole = lambda r: r["what"] in solid.OPENINGS
+            if old and reads and not q.get("add"):  # openings and heights are told apart: one kind given leaves the other
+                reads = [r for r in old.get("reads", []) if hole(r) != hole(reads[0])] + reads if len({hole(r) for r in reads}) == 1 else reads
             had, sloping = (old or {}).get("form"), bool({"low", "high"} & {r["what"] for r in reads})
             form = q.get("form") or (had if had and (not reads or sloping == (had not in ("flat", "round"))) else "round" if part == "crown" else "flat")
             if sloping and form == "flat":
                 raise ValueError(f"{who}: low and high are of a sloping top: give its form too; nothing was kept")
             need = {"flat": {"top"}, "round": {"top", "high", "under", "sides"}}.get(form, {"low", "high"})
-            if {r["what"] for r in reads} - {"foot"} and not need & {r["what"] for r in reads} and form != "flat":
+            if {r["what"] for r in reads} - {"foot", *solid.OPENINGS} and not need & {r["what"] for r in reads} and form != "flat":
                 raise ValueError(f"{who}: {form} is told by {' and '.join(sorted(need))}; nothing was kept")
-            kept.append({"id": e["id"], **({"part": part} if part else {}), **{k: True for k in solid.FLAGS if q.get(k, old and k in old and (q.get("add") or not reads))}, **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or (old or {}).get("ridge")) else {}), "reads": reads or (old or {}).get("reads", [])})})
+            kept.append({"id": e["id"], **({"part": part} if part else {}), **({"plan": plan} if plan else {}), **{k: v for k in solid.LOOKS if (v := q.get(k, (old or {}).get(k))) is not None}, **({"shape": old["shape"]} if old and "shape" in old else {}), **{k: True for k in solid.FLAGS if q.get(k, old and k in old and (q.get("add") or not reads))}, **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or (old or {}).get("ridge")) else {}), "reads": reads or (old or {}).get("reads", [])})})
         if e := solid.errors(kept):
             raise ValueError("; ".join(e))
         S = _scene(h, kept)  # first: what cannot be worked out is not kept

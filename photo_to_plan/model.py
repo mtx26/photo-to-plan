@@ -6,12 +6,13 @@ import re
 import struct
 from pathlib import Path
 
-from .shapes import THIN, dressed, hooped
+from .shapes import THIN, dressed, hooped, normal, within
 from .walk import outline
 
 # [fill, outline] of each look: told once, where the plan is drawn
 LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "(#\w{6})"\]', next(l for l in (Path(__file__).parent / "editor.html").read_text(encoding="utf-8").splitlines() if l.startswith("const LOOK =")))}
-LOOK["panel"] = "#5d6f82", "#33414f"  # solar panels, which the plan does not draw
+# what the plan does not draw: solar panels, the panes and the frame of a window, bricks, horizontal slats, the grain of a post
+LOOK |= {"panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
 PAPER, CONTOUR = "#fbfcfa", "#e3e8df"
 RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line")  # what is drawn over what, as on the plan
 CELL = .5  # metres between two heights of the ground
@@ -66,7 +67,7 @@ class Land:
                     out += [tuple((*c[:2], c[2] + lift) for c in T) for T in self.cells[k]]
                     continue
                 for T in self.cells[k]:
-                    c = [(*p, _on(T, *p) + lift) for p in _within(t, T)]
+                    c = [(*p, _on(T, *p) + lift) for p in within(t, T)]
                     out += [(c[0], c[k], c[k + 1]) for k in range(1, len(c) - 1)]
         return out
 
@@ -115,38 +116,11 @@ def _split(T, a, b, l, ground):
     return out
 
 
-def _within(P, C):
-    """The part of a triangle inside another one, both turning the same way or not."""
-    C = [c[:2] for c in C]
-    if (C[1][0] - C[0][0]) * (C[2][1] - C[0][1]) - (C[1][1] - C[0][1]) * (C[2][0] - C[0][0]) < 0:
-        C = C[::-1]
-    for (ax, ay), (bx, by) in zip(C, C[1:] + C[:1]):
-        side = [(bx - ax) * (q[1] - ay) - (by - ay) * (q[0] - ax) for q in P]
-        out = []
-        for i, q in enumerate(P):
-            r, s, t = P[i - 1], side[i - 1], side[i]
-            if (s < 0) != (t < 0):
-                k = s / (s - t)
-                out.append((r[0] + (q[0] - r[0]) * k, r[1] + (q[1] - r[1]) * k))
-            if t >= 0:
-                out.append((q[0], q[1]))
-        P = out
-        if len(P) < 3:
-            return []
-    return P
-
-
-def _normal(F):
-    n = [sum((a[i] - b[i]) * (a[j] + b[j]) for a, b in zip(F, F[1:] + F[:1])) for i, j in ((1, 2), (2, 0), (0, 1))]
-    l = math.hypot(*n) or 1
-    return [v / l for v in n]
-
-
 def triangles(P):
     """The triangles of a flat ring, as places in it: its ears cut one after the other. Seen from above, or from the side for a wall."""
     i, j = 0, 1
     if len(P[0]) > 2:  # seen from the side it faces most
-        n = _normal(P)
+        n = normal(P)
         i, j = ((1, 2), (2, 0), (0, 1))[max(range(3), key=lambda k: abs(n[k]))]
     Q, left, out = [(p[i], p[j]) for p in P], list(range(len(P))), []
     turn = lambda a, b, c: (Q[b][0] - Q[a][0]) * (Q[c][1] - Q[a][1]) - (Q[b][1] - Q[a][1]) * (Q[c][0] - Q[a][0])
@@ -167,7 +141,7 @@ def edges(faces):
     """The lines to draw: where two faces meet at an angle, or where one ends. Not where a face was only cut in two, nor along what is round."""
     at, seen = lambda p: tuple(round(v, 3) for v in p), {}
     for kind, F in faces:
-        n = _normal(F)
+        n = normal(F)
         for a, b in zip(F, F[1:] + F[:1]):
             if at(a) != at(b):
                 seen.setdefault(frozenset((at(a), at(b))), []).append((kind, n, a, b))
@@ -234,6 +208,6 @@ def glb(S):
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})
-    head = json.dumps({"asset": {"version": "2.0", "generator": "photo-to-plan"}, "scene": 0, "scenes": [{"name": S.site.get("name") or "plan", "nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes, "materials": materials, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data)}]}, ensure_ascii=False, separators=(",", ":")).encode()
+    head = json.dumps({"asset": {"version": "2.0", "generator": "photo-to-plan"}, "scene": 0, "scenes": [{"name": S.site.get("name") or "plan", "nodes": list(range(len(nodes))), "extras": {"plans": getattr(S, "plans", [])}}], "nodes": nodes, "meshes": meshes, "materials": materials, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data)}]}, ensure_ascii=False, separators=(",", ":")).encode()
     head += b" " * (-len(head) % 4)
     return struct.pack("<4sII", b"glTF", 2, 28 + len(head) + len(data)) + struct.pack("<I4s", len(head), b"JSON") + head + struct.pack("<I4s", len(data), b"BIN\0") + bytes(data)
