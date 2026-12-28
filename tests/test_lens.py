@@ -133,6 +133,7 @@ class LensTest(unittest.TestCase):
         self.assertEqual((lens.settle(self.folder, [c, o, late], late)["told"], late["lens"]), ("cylinder", "cylinder"))
         lens.settle(self.folder, [c, o], c, {"undo": True})
         self.assertFalse({"lens", "settled"} & set(c))
+        self.assertNotIn("settled", o)  # back as taken too: it tells nothing of the lens they share
 
     def bare(self):
         """An image of the same camera, that shows nothing straight."""
@@ -212,6 +213,9 @@ class LensTest(unittest.TestCase):
             c = self.photo("a", im)
             r = lens.settle(self.folder, [c], c)
             self.assertTrue(r["click_px"] >= least if least else "click_px" not in r, r)
+        for size in ((1, 1), (6, 6), (3000, 4)):  # an icon among the photos of a folder
+            c = self.photo("a", self.flat.resize(size))
+            self.assertFalse(lens.settle(self.folder, [c], c)["settled"])
 
     def test_what_a_phone_writes_is_read_and_not_kept(self):
         e = Image.Exif()

@@ -89,6 +89,8 @@ def soft(im):
     from PIL import ImageChops
     im, sharp = im.convert("L"), 0
     W, H = im.size
+    if min(W, H) < 10:  # an icon: too few pixels to tell a blur from an edge
+        return .4
     for u, v in ((1, 0), (0, 1)):
         step = []
         for d in (1, 8):  # what the light changes by from one pixel to the next, and across the whole edge: a blur spreads it
@@ -554,6 +556,8 @@ def settle(folder, P, c, asked=None):
             apply(folder, o, (round(use[0] * (size[0] / image[0]) ** 2, 4), use[1]))
         else:
             continue
+        if b.get("undo"):  # all are back as taken: none of them can tell the lens of the others
+            o.pop("settled", None)
         if told and "was" not in o:
             o.pop("lens", None)
             if kind != "flat":
