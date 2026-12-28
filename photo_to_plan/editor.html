@@ -288,7 +288,7 @@ let framed = null, settling = 0; // the view the plan was last drawn for
 const frame = () => { clearTimeout(settling); $("paper").style.transform = $("top").style.transform = ""; framed = { ...view, for: plan.clientWidth }; plan.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.w * plan.clientHeight / plan.clientWidth}`) }; // enough when only the place changes
 function glide() { // under the finger the drawing is moved as one picture, which a small tablet can follow; it is drawn sharp once it stops
   if (!framed) return frame(); const k = plan.clientWidth / view.w;
-  $("paper").style.transform = $("top").style.transform = `translate(${(framed.x - view.x) * k}px, ${(framed.y - view.y) * k}px) scale(${framed.w / view.w})`; clearTimeout(settling); const rest = () => settling = setTimeout(() => drag || held3.size ? rest() : draw(), weak() ? 900 : 250); rest(); // never while a finger is down: a slow device would draw between two moves
+  $("paper").style.transform = $("top").style.transform = `translate(${(framed.x - view.x) * k}px, ${(framed.y - view.y) * k}px) scale(${framed.w / view.w})`; clearTimeout(settling); const rest = () => settling = setTimeout(() => drag || held3.size ? rest() : draw(), weak() ? 1500 : 250); rest(); // never while a finger is down: a slow device would draw between two moves
 }
 // To watch, the drawing is changed only where it differs, for only that part to be painted again; what comes and goes stands over it, apart.
 let based = null, heavy = 0; const weak = () => heavy > 1; // a device that takes long to paint the plan is spared what moves
