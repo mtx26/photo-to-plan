@@ -858,12 +858,12 @@ class AiTest(unittest.TestCase):
         self.tool("adjust")
         self.tool("draw", things=[{"name": "Lost", "does": "closed", "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9])]}])
         self.tool("raise", things=[{"thing": "Lost", "height_m": 1}])
-        with unittest.mock.patch.object(ai, "_sides", return_value=[]):
+        with unittest.mock.patch.object(ai.solid_ai, "_framed", return_value=[]):
             r = self.tool("beside", things=["Lost"])
         self.assertEqual((r["in_no_photo"], r["left_to_check"]), (["Lost"], 0))
         with unittest.mock.patch.object(ai.solid_ai, "_laid", return_value=99):
             self.assertEqual(self.tool("beside", things=["Lost"])["in_no_photo"], [])
-        with unittest.mock.patch.object(ai, "_sides", return_value=[]):
+        with unittest.mock.patch.object(ai.solid_ai, "_framed", return_value=[]):
             self.tool("beside", things=["Lost"])
             self.assertTrue(any("Lost" in self.tool("beside", photo=c["name"]).get("shows", []) for c in photos.load(self.file) if photos.laid(c)))
             r = self.tool("beside")  # a photo shows it after all: it is to be checked, in that one
