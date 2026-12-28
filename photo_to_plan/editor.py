@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import ai, best, fixed, lens, net, photos
 from . import site as sitefile
-from .camera import Camera, bent, curve, unbent
+from .camera import bent, curve, unbent
 from .fit import fit
 from .ground import Ground
 from .walk import outline
@@ -153,15 +153,15 @@ class Handler(BaseHTTPRequestHandler):
             del self.looks[:-LOOKS]
 
     def clicks(self, b):
-        """Marks clicked in one photo, or taken off it, or said not to be seen in it, without sending all the rest. A mark
-        is told by its id or its name; a name nobody has makes a new mark."""
+        """Marks clicked in photos, or taken off them, or said not to be seen in them, without sending all the rest: all are kept, or
+        none. A mark is told by its id or its name; a name nobody has makes a new mark. `at`: high is a point above the ground."""
         with self.lock:
             P, kept = photos.load(self.path_of_site), net.load(self.path_of_site)
-            c, out = next((c for c in P if c["id"] == b["photo"]), None), []
-            if c is None:
-                raise ValueError(f"no photo {b['photo']}")
+            by, out = {c["id"]: c for c in P}, []
             for q in b["clicks"]:
-                name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot") else {}
+                if not (c := by.get(q["photo"])):
+                    raise ValueError(f"no photo {q['photo']}")
+                name, at = str(q["mark"]).strip(), {"at": q["at"]} if q.get("at") not in (None, "foot", "high") else {}
                 m = next((m for m in kept["marks"] if m["id"] == name), None) or next((m for m in kept["marks"] if m["name"].strip().lower() == name.lower()), None)
                 if new := m is None:
                     if q.get("remove") or q.get("unseen") or not name:
@@ -176,20 +176,24 @@ class Handler(BaseHTTPRequestHandler):
                 if q.get("unseen"):
                     c["unseen"].append({"mark": m["id"], **at})
                 elif not q.get("remove"):
+                    if q.get("at") in ("foot", "high"):
+                        m.pop("raised", None)
+                        m.update({"raised": True} if q["at"] == "high" else {})
                     c["marks"].append({"mark": m["id"], "image": q["image"], **at, **({"px": q["px"]} if "px" in q else {})})
                     if not all(0 <= v <= size for v, size in zip(q["image"], c["image"])):
                         raise ValueError(f"{name}: {q['image']} is not in the image, {c['image'][0]} x {c['image'][1]}")
+                for k in ("marks", "unseen"):
+                    if not c[k]:
+                        del c[k]
                 out.append({"mark": m["id"], "name": m["name"], **at, **({"new": True} if new else {})})
-            for k in ("marks", "unseen"):
-                if not c[k]:
-                    del c[k]
             site = sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else {}
             if e := photos.errors(P) or net.errors(kept, P):
                 raise ValueError("; ".join(e))
             net.save(self.path_of_site, kept)
             photos.save(self.path_of_site, P)
-        for g in net.seen(c, kept["marks"], site.get("settings")):  # where the last adjustment expected it
-            for o in out:
+        seen = {k: net.seen(by[k], kept["marks"], site.get("settings")) for k in {q["photo"] for q in b["clicks"]}}
+        for q, o in zip(b["clicks"], out):
+            for g in seen[q["photo"]]:  # where the last adjustment expected it
                 if (o["mark"], o.get("at")) == (g["mark"], g.get("at")):
                     sure = next(m for m in kept["marks"] if m["id"] == g["mark"]).get("sure")  # one that is not sure yet is no judge
                     o.update({k: g[k] for k in ("px", "cm", "doubt") if k in g and (k != "doubt" or sure)})
@@ -544,9 +548,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self.reply(415, {"errors": ["JSON expected"]})
         try:
-            return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            data = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            b = json.loads(data)
+            if re.search(r"\\u[dD][89a-fA-F]", data):  # half a character: it could be neither kept nor told back
+                json.dumps(b, ensure_ascii=False).encode()
         except (ValueError, RecursionError):
-            return self.reply(400, {"errors": ["not JSON"]})
+            b = None
+        return self.reply(400, {"errors": ["not JSON, or nothing in it"]}) if b is None else b
 
     def sent(self, b):
         """The photos, the marks and the site of a request; what is not sent is read from the files."""
@@ -699,6 +707,8 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/photo/([\w-]{1,60})", self.path)
         if not m:
             return self.reply(404, {"errors": ["not a photo"]})
+        if m[1] == "steps":  # where the changes of an AI are kept
+            return self.reply(400, {"errors": ["a photo cannot be named steps"]})
         path = os.path.join(photos.folder(self.path_of_site), m[1])
         kind = lambda d: next((k for k, start in PICTURES.items() if d.startswith(start)), None)
         if data is not None:
@@ -779,7 +789,15 @@ class Remote(Handler):
 
     def timely(self, name, asked, work):
         """A long calculation goes on when its answer would come too late: the same call, made again
-        by the same caller, gives it."""
+        by the same caller, gives it, and says so when the files changed since."""
+        def run():
+            before = self.version()
+            out = work()
+            return out, self.version() if "undo" in out[0] else before  # undo: it wrote something itself
+
+        def told(r):
+            out, version = r
+            return out if version == self.version() else [{**out[0], "out_of_date": f"the photos, the marks or the plan changed since this was worked out: call {name} again for them to count"}, *out[1:]]
         key = self.caller, name, json.dumps(asked, sort_keys=True)
         with self.lock:
             if not (job := self.jobs.get(key)):
@@ -788,12 +806,12 @@ class Remote(Handler):
                     raise ValueError(f"{self.at_once} calculations are still running: call one of them again for its answer first")
                 for k in [k for k in mine if self.jobs[k].done()][:-self.at_once]:  # answers nobody came back for
                     del self.jobs[k]
-                job = self.jobs[key] = self.pool.submit(work)
+                job = self.jobs[key] = self.pool.submit(run)
         try:
-            return job.result(self.within)
+            return told(job.result(self.within))
         except concurrent.futures.TimeoutError:
             if job.done():  # just finished, or the tool's own error
-                return job.result()
+                return told(job.result())
             return [{"running": True, "then": f"still calculating: call {name} again, the same way, for its answer"}]
         finally:
             with self.lock:
