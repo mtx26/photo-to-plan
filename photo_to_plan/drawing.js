@@ -17,7 +17,8 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
   const E = elements.filter(e => e.look !== "invisible").sort((a, b) => RANK[a.does] - RANK[b.does]).map(e => ({ ...e, points: outline(e.shape), round: e.shape.form === "ellipse", crown: e.crown && { points: outline(e.crown), round: e.crown.form === "ellipse" }, roof: e.roof && { form: "flat", ...e.roof, over: outline(e.roof.over || e.shape), panels: (e.roof.panels || []).map(outline) } }));
   const middleOf = P => [P.reduce((v, p) => v + p[0], 0) / P.length, P.reduce((v, p) => v + p[1], 0) / P.length];
   // Places spread evenly over a tile, a third number from 0 to 1 with each: always the same ones, so that nothing moves from one look to the next.
-  const spread = (n, w, h, from = 1) => Array.from({ length: n }, (_, i) => [(i + from) * .7548777 % 1 * w, (i + from) * .5698403 % 1 * h, (i + from) * .618034 % 1]);
+  const MANY = 1000, few = n => Math.max(1, Math.min(MANY, Math.round(n))); // pieces drawn in one thing, at most: those of a very large one lie further apart
+  const spread = (n, w, h, from = 1) => Array.from({ length: few(n) }, (_, i) => [(i + from) * .7548777 % 1 * w, (i + from) * .5698403 % 1 * h, (i + from) * .618034 % 1]);
   // What crosses an edge of a tile comes in again by the other one: no seam.
   const wrapped = (x, y, r, w, h) => [-w, 0, w].flatMap(a => [-h, 0, h].map(b => [x + a, y + b])).filter(([x, y]) => x > -r && x < w + r && y > -r && y < h + r);
   const mm = v => +v.toFixed(3), box = (x, y, w, h) => `M${mm(x)} ${mm(y)}h${mm(w)}v${mm(h)}h${mm(-w)}z`;
@@ -96,7 +97,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
       add(f + " line", { "stroke-width": w }); if (e.look === "wood") add("l-deep line fine", { "stroke-width": w, "stroke-opacity": .35, "stroke-dasharray": ".03 .27", "stroke-linecap": "butt" }); return add(f + " line" + (e.look === "leaves" ? "" : " fine"), { "stroke-width": post, "stroke-dasharray": `0 ${every}` });
     }
     if (e.look === "steps") { // stepping stones, left then right, on whatever is under them. shortcut: a straight strip, a bent one needs an area for each part
-      const { x, y, l, w } = laidOut(P, turn), n = Math.max(1, Math.round(l / .5)), g = el("g", { transform: `translate(${mm(x)} ${mm(y)}) rotate(${turn.toFixed(1)})` }, to), r = Math.min(.23, w * .28);
+      const { x, y, l, w } = laidOut(P, turn), n = few(l / .5), g = el("g", { transform: `translate(${mm(x)} ${mm(y)}) rotate(${turn.toFixed(1)})` }, to), r = Math.min(.23, w * .28);
       const all = [...Array(n).keys()].map(i => [(i + .5) * l / n - l / 2, (i % 2 ? 1 : -1) * (w / 2 - r)]), stones = by => all.map(([a, b], i) => disc(a, b, by * r * (.94 + .12 * (i * .618 % 1)))).join("");
       el("path", { class: "f-earth", "stroke-width": 0, "fill-opacity": .55, d: stones(1.3) }, g); return el("path", { class: "f-steps", "stroke-width": 0, d: stones(1) }, g);
     }
@@ -121,7 +122,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
       const edge = P.reduce((v, p, i) => { const q = P[(i + 1) % P.length]; return v + Math.hypot(q[0] - p[0], q[1] - p[1]) }, 0);
     if (edge ** 2 > 14 * area(P)) { // a stream: its banks, a few stones along them, and the way it flows
       add("f-earth", { "stroke-width": .9 }); add("deep", { stroke: "#24302a", "stroke-width": .35, "fill-opacity": .1, "stroke-opacity": .25, style: "stroke:#24302a" }); add(f, { "stroke-width": 0 }); texture("water");
-      const around = P.flatMap((p, i) => { const q = P[(i + 1) % P.length], n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / .8)); return [...Array(n).keys()].map(k => lerp(p, q, k / n)) });
+      const around = P.flatMap((p, i) => { const q = P[(i + 1) % P.length], n = Math.min(Math.ceil(MANY / P.length), few(Math.hypot(q[0] - p[0], q[1] - p[1]) / .8)); return [...Array(n).keys()].map(k => lerp(p, q, k / n)) });
       return el("path", { class: "f-stone", "stroke-width": .02, style: "stroke:#8f9187", d: around.map(([x, y], i) => { const k = (i * .618034) % 1; return k < .55 ? disc(x + .3 * Math.sin(5 * i), y + .3 * Math.cos(7 * i), .1 + .25 * k) : "" }).join("") }, to);
     }
     // A pond: stones all around, and what floats on it.
@@ -131,7 +132,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
       return el("path", { class: "f-leaves", "stroke-width": 0, d: [[-.7, -.5, .2], [-.35, -.75, .14], [.75, .55, .18]].map(([a, b, r]) => `M${mm(x + a * w)} ${mm(y + b * w)}l${mm(r * w)} ${mm(-r * w * .4)}a${mm(r * w * 1.08)} ${mm(r * w * 1.08)} 0 1 1 ${mm(-r * w * .3)} ${mm(-r * w * .6)}z`).join("") }, to);
     }
     if (e.does === "go_around" && e.look === "stone") { // a rockery, or a border when it is narrow: its stones one by one
-      const { x, y, l, w } = laidOut(P, turn), c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180), n = Math.max(1, Math.round(l / w)), [x0, y0, x1, y1] = round(P);
+      const { x, y, l, w } = laidOut(P, turn), c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180), n = few(l / w), [x0, y0, x1, y1] = round(P);
       const all = P.length === 4 && w < .5 ? [...Array(n).keys()].map(i => { const u = (i + .5) * l / n - l / 2, z = i * .618034 % 1; return [x + u * c, y + u * s, w / 2 * (.8 + .3 * z), z] })
         : spread(Math.ceil((x1 - x0) * (y1 - y0) / .09), x1 - x0, y1 - y0).map(([u, v, z]) => [x0 + u, y0 + v, .12 + .13 * z, z]).filter(([u, v]) => inside(P, u, v));
       if (all.length > n) add("f-earth", { "stroke-width": 0 });
@@ -168,7 +169,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
     chair: (d, f, l, w) => seat(d, f, l, w), armchair: (d, f, l, w) => seat(d, f, l, w, true),
     chest: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .05); d("lit", -l / 2 + .05, -w / 2 + .05, l - .1, w * .55, .03, .2); d("deep", -l / 2, w * .28, l, .03, 0, .4); d("f-metal", -.06, w * .24, .12, .1, .02) },
     cabinet: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .03); d("lit", -l / 2 + .05, -w / 2 + .05, l - .1, w - .22, .02, .25); d("deep", -l / 2, w / 2 - .09, l, .03, 0, .45); d("deep", -.012, w / 2 - .08, .024, .08, 0, .7) },
-    tunnel: (d, f, l, w) => { d("f-crops", -l / 2, -w / 2, l, w, .1); if (f !== "f-crops") for (const y of [-.22, .22]) for (let x = -l / 2 + .2; x < l / 2 - .1; x += .3) d("f-leaves", x - .11, y * w - .11, .22, .22, .11); if (f === "f-crops") d("fill:look", -l / 2, -w / 2, l, w, 0); else d(f, -l / 2, -w / 2, l, w, .1, .55); const n = Math.max(2, Math.round(l / .5)); for (let i = 0; i <= n; i++) d("lit", -l / 2 + i * (l - .05) / n, -w / 2, .05, w, 0, .75); d("lit", -l / 2, -w * .16, l, w * .14, .03, .4) },
+    tunnel: (d, f, l, w) => { d("f-crops", -l / 2, -w / 2, l, w, .1); if (f !== "f-crops") for (const y of [-.22, .22]) for (let x = -l / 2 + .2; x < l / 2 - .1; x += Math.max(.3, l / MANY)) d("f-leaves", x - .11, y * w - .11, .22, .22, .11); if (f === "f-crops") d("fill:look", -l / 2, -w / 2, l, w, 0); else d(f, -l / 2, -w / 2, l, w, .1, .55); const n = Math.max(2, few(l / .5)); for (let i = 0; i <= n; i++) d("lit", -l / 2 + i * (l - .05) / n, -w / 2, .05, w, 0, .75); d("lit", -l / 2, -w * .16, l, w * .14, .03, .4) },
     conifer: (d, f, l, w) => { const r = Math.min(l, w) / 2; for (const [k, a] of [[1.12, 0], [.8, 12], [.48, 5]]) for (let i = 0; i < 15; i++) { d(k < .5 ? "lit" : "f-leaves", 0, -r * .13 * k, r * k, r * .26 * k, r * .13, k < .5 ? .1 : 1, `rotate(${a + 24 * i})`); if (k === .8) d("deep", r * .1, -.012, r * .9, .024, 0, .3, `rotate(${a + 24 * i})`) } },
     fruit_tree: (d, f, l, w) => { const r = Math.min(l, w) / 2; d(f, -r * .5, -r * .5, r, r, r / 2); for (let i = 0; i < 8; i++) d(f, r * .2, -r * .45, r * .95, r * .9, r * .45, 1, `rotate(${45 * i})`); d("lit", -r * .7, -r * .75, r, r, r / 2, .16); for (const [x, y, z] of spread(Math.round(6 + 8 * r), 1.6 * r, 1.6 * r)) { const q = Math.min(r, 1.2) * (.07 + .05 * z); d("f-fruit", x - .8 * r - q, y - .8 * r - q, 2 * q, 2 * q, q) } },
   };
@@ -231,7 +232,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
     poly("l-lit", O, { "stroke-width": .06, "stroke-opacity": .45 });
     for (let P of r.panels) { // modules of about 1.7 by 0.85 m
       if (far(P[0], P[1]) < far(P[1], P[2])) P = [P[1], P[2], P[3], P[0]];
-      const [a, b, c, d] = P, n = Math.max(1, Math.round(far(a, b) / 1.7)), m = Math.max(1, Math.round(far(b, c) / .85)); let lines = "";
+      const [a, b, c, d] = P, n = few(far(a, b) / 1.7), m = few(far(b, c) / .85); let lines = "";
       for (let i = 1; i < n; i++) lines += `M${lerp(a, b, i / n)}L${lerp(d, c, i / n)}`;
       for (let i = 1; i < m; i++) lines += `M${lerp(a, d, i / m)}L${lerp(b, c, i / m)}`;
       poly("panel", P, { "stroke-width": .06 }); if (lines) el("path", { class: "panel fine", "stroke-width": .035, d: lines }, to);
@@ -244,6 +245,6 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
   const style = Object.entries(look).filter(([, c]) => c[0] !== "none").map(([k, [fill]]) => `.f-${k}{fill:${fill};stroke:${fill}}`).join("") + Object.entries({ brick: "#c0937c", slats: "#7d858c", timber: "#c39a66", pane: "#8fa9b8", panel: "#5d6f82", frame: "#f0f0ec" }).map(([k, c]) => `.f-${k}{fill:${c};stroke:${c}}`).join("") + Object.entries(COVERS).map(([k, c]) => `.c-${k}{fill:${c};stroke:${c}}`).join("")
     + "#ground{stroke-linejoin:round;stroke-linecap:round}#ground .line{fill:none}.shadow{fill:#24302a;stroke:#24302a;opacity:.2}.f-bloom{fill:#e08aa4}.f-bloom2{fill:#f0c24e}.f-bloom3{fill:#a98ad0}.f-fruit{fill:#c23b3f}.f-building{stroke:#5b4a3a}"
     + ".lit{fill:#fff;stroke:none}.deep{fill:#24302a;stroke:none}.l-lit{fill:none;stroke:#fff}.l-deep{fill:none;stroke:#24302a}.panel{fill:#33465f;stroke:#c9d3df;stroke-opacity:.75}#ground .texture{stroke:none}.over{opacity:.72}.crown{opacity:.62}" + (fine ? "" : ".joint{stroke-width:.09}");
-  const [x0, y0, x1, y1] = round([[0, 0], [W, H], ...E.flatMap(e => [...e.points, ...(e.crown?.points || [])])]).map((v, i) => i < 2 ? Math.floor(v) - 1 : Math.ceil(v) + 1), all = [x0, y0, x1 - x0, y1 - y0];
+  const [x0, y0, x1, y1] = round([[0, 0], [W, H], ...E.flatMap(e => [...e.points, ...(e.crown?.points || [])])]).map((v, i) => i < 2 ? Math.max(-Math.max(W, H), Math.floor(v) - 1) : Math.min([W, H][i - 2] + Math.max(W, H), Math.ceil(v) + 1)), all = [x0, y0, x1 - x0, y1 - y0];
   return { box: all, svg: `<svg xmlns="http://www.w3.org/2000/svg" x="${x0}" y="${y0}" width="${all[2]}" height="${all[3]}" viewBox="${all.join(" ")}"><style>${style}</style>${text(root)}</svg>` };
 }

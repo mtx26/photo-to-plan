@@ -29,7 +29,7 @@ TOOLS = {
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), remove=_with(yes, "Its height is no longer known"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Its height is no longer known"))),
 }
 
 
@@ -336,23 +336,24 @@ def _raise(h, b):
                 if not part and _scene(h, []).of_marks(e):  # or else what its marks tell would come back
                     kept.append({"id": e["id"], "form": "flat", "reads": []})
                 continue
+            was = {} if q.get("only") else old or {}
             reads = [_in_tile(h, c, P, who) for c in q.get("clicks", [])]
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
-            if not reads and not q.get("flat") and not (old and {"ridge", "form", *solid.FLAGS, *solid.LOOKS} & set(q)):
+            if not reads and not q.get("flat") and not (was and {"ridge", "form", *solid.FLAGS, *solid.LOOKS} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
             if q.get("add"):  # what its marks already told counts as read
                 reads = (old.get("reads", []) if old else [] if part else _scene(h, []).of_marks(e)) + reads
             hole = lambda r: r["what"] in solid.OPENINGS
-            if old and reads and not q.get("add"):  # openings and heights are told apart: one kind given leaves the other
+            if was and reads and not q.get("add"):  # openings and heights are told apart: one kind given leaves the other
                 reads = [r for r in old.get("reads", []) if hole(r) != hole(reads[0])] + reads if len({hole(r) for r in reads}) == 1 else reads
-            had, sloping = (old or {}).get("form"), bool({"low", "high"} & {r["what"] for r in reads})
+            had, sloping = was.get("form"), bool({"low", "high"} & {r["what"] for r in reads})
             form = q.get("form") or (had if had and (not reads or sloping == (had not in ("flat", "round"))) else "round" if part == "crown" else "flat")
             if sloping and form == "flat":
                 raise ValueError(f"{who}: low and high are of a sloping top: give its form too; nothing was kept")
             need = {"flat": {"top"}, "round": {"top", "high", "under", "sides"}}.get(form, {"low", "high"})
             if {r["what"] for r in reads} - {"foot", *solid.OPENINGS} and not need & {r["what"] for r in reads} and form != "flat":
                 raise ValueError(f"{who}: {form} is told by {' and '.join(sorted(need))}; nothing was kept")
-            kept.append({"id": e["id"], **({"part": part} if part else {}), **({"plan": plan} if plan else {}), **{k: v for k in solid.LOOKS if (v := q.get(k, (old or {}).get(k))) is not None}, **({"shape": old["shape"]} if old and "shape" in old else {}), **{k: True for k in solid.FLAGS if q.get(k, old and k in old and (q.get("add") or not reads))}, **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or (old or {}).get("ridge")) else {}), "reads": reads or (old or {}).get("reads", [])})})
+            kept.append({"id": e["id"], **({"part": part} if part else {}), **({"plan": plan} if plan else {}), **{k: v for k in solid.LOOKS if (v := q.get(k, was.get(k))) is not None}, **({"shape": old["shape"]} if old and "shape" in old else {}), **{k: True for k in solid.FLAGS if q.get(k, k in was and (q.get("add") or not reads))}, **({"flat": True} if q.get("flat") else {"form": form, **({"ridge": r} if (r := q.get("ridge") or was.get("ridge")) else {}), "reads": reads or was.get("reads", [])})})
         if e := solid.errors(kept):
             raise ValueError("; ".join(e))
         S = _scene(h, kept)  # first: what cannot be worked out is not kept

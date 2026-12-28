@@ -26,14 +26,14 @@ ol{margin:4px 0;padding-left:20px}ol li{margin:4px 0}.sw{display:inline-block;wi
 .count{display:flex;gap:6px;align-items:center}.count svg{width:20px;height:16px}.count progress{width:70px;accent-color:var(--accent)}.dot{width:14px;height:14px;border-radius:50%;background:var(--line)}.dot.now{background:#e6007a;animation:beat 1s infinite alternate}.dot.busy{background:none;border:3px solid var(--line);border-top-color:#e6007a;animation:turn 1s linear infinite}
 @keyframes beat{to{opacity:.35}}@keyframes turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.dot{animation:none!important}}
 body.live aside,body.live #tools,body.live #form{display:none}body.live #stage{display:flex}body.live #plan{flex:1;min-width:0}#watch{display:flex;width:50%;background:#000;align-items:center;border-left:3px solid #e6007a}#watch svg{width:100%;max-height:100%}@media(max-width:800px){body.live #stage{flex-direction:column}body.live #plan{min-height:0;height:auto}#watch{width:auto;height:45%;border-left:0;border-top:3px solid #e6007a}#watch svg{height:100%}}
-body.live #solid,body.live #solidsaid{width:50%}#watch{flex-direction:column;justify-content:center;color:#eee}.saw{flex:1;min-height:0;width:100%;overflow:auto;display:flex}.saw img{margin:auto;max-width:100%;max-height:100%;cursor:zoom-in}#watch.big{position:absolute;inset:0;width:auto;height:auto;z-index:3}#watch.big img{max-width:none;max-height:none;cursor:zoom-out}.cap{order:-1;width:100%;padding:6px 10px;background:var(--panel);color:var(--ink);font-size:13px}body.live:has(.saw) #live{max-width:calc(50% - 20px)}.cap label{display:flex;justify-content:flex-start;gap:8px;margin:0}.cap p{margin:4px 0;display:flex;flex-wrap:wrap;gap:2px 14px}.cap i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;border:1px solid #888}.keys{display:flex;gap:6px}.wrap{flex-wrap:wrap}@media(max-width:800px){body.live #solid,body.live #solidsaid{width:100%;height:55%}#watch:has(.saw){height:60%}body.live:has(.saw) #live{max-width:calc(100% - 20px);bottom:calc(60% + 6px)}body.live:has(.saw) .count{display:none}body.live:has(.saw) #solid,body.live:has(.saw) #solidsaid{height:40%}}
+body.live #solid,body.live #solidsaid{width:50%}#wait3{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px;text-align:center;pointer-events:none}#wait3[hidden]{display:none}#wait3 button{pointer-events:auto}#watch{flex-direction:column;justify-content:center;color:#eee}.saw{flex:1;min-height:0;width:100%;overflow:auto;display:flex}.saw img{margin:auto;max-width:100%;max-height:100%;cursor:zoom-in}body.ai :is(#modes,#live,#status,#under){display:none}body:not(.hand) #live button:not(#theirs,#mine),body:not(.hand) .keys{display:none}.link{text-align:left}body:not(.hand) :is(#tools,#form,#undo,#redo,#save,#export){display:none}body.live:not(.hand) aside{display:block}.feed{list-style:none;margin:0;padding:0}.feed li{display:grid;grid-template-columns:44px 1fr;gap:6px;padding:6px 0;margin:0;border-top:1px solid var(--line)}.feed small{display:block}.feed .link{display:block}.feed time{font-size:12px;opacity:.7;padding-top:2px}.doing .dot{display:inline-block;vertical-align:-2px;margin-right:6px}#watch.read{position:absolute;inset:0;width:auto;height:auto!important;z-index:3;border:0}#watch.read svg{width:100%;height:100%;cursor:crosshair}#watch.big{position:absolute;inset:0;width:auto;height:auto;z-index:3}#watch.big img{max-width:none;max-height:none;cursor:zoom-out}.pair{flex-direction:column;gap:6px;overflow:hidden}.pair figure{flex:1 1 0;min-height:0;margin:0;display:flex;flex-direction:column-reverse}.pair figure>:first-child{flex:1 1 0;min-height:0;width:100%!important;max-height:none;object-fit:contain;cursor:auto}.pair figcaption{padding:3px 8px;font-size:13px}.cap{order:-1;width:100%;padding:6px 10px;background:var(--panel);color:var(--ink);font-size:13px}body.live:has(.saw) #live{max-width:calc(50% - 20px)}.cap label{display:flex;justify-content:flex-start;gap:8px;margin:0}.cap p{margin:4px 0;display:flex;flex-wrap:wrap;gap:2px 14px}.cap i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;border:1px solid #888}.keys{display:flex;gap:6px}.wrap{flex-wrap:wrap}@media(max-width:800px){body.live #solid,body.live #solidsaid{width:100%;height:55%}body.live:not(.hand) aside{max-height:30%}#watch.big{height:auto!important}#watch:has(.saw){height:60%}body.live:has(.saw) #live{max-width:calc(100% - 20px);bottom:calc(60% + 6px)}body.live:has(.saw) .count{display:none}body.live:has(.saw) #solid,body.live:has(.saw) #solidsaid{height:40%}}
 #bigshot>svg{width:100%;height:100%}#bigshot svg [data-look]{cursor:crosshair}
 @media(max-width:800px){main{flex-direction:column}aside{width:auto;max-height:45%;border-left:0;border-top:1px solid var(--line)}
 header{padding:6px 10px}#file{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#modes,#tools{order:1;flex:1 0 100%;margin:0;display:flex;gap:4px}#modes button{flex:1;padding:4px}#tools{overflow-x:auto;align-items:center;white-space:nowrap}#tools button{flex:none}#status{order:2;flex:1;margin:0}#form,#export{order:3}}
 @media(pointer:coarse){button,select,label.file,input[type=text],input[type=number]{min-height:44px}select,input[type=text],input[type=number]{font-size:16px}#undo,#redo{min-width:44px}.row button.link,.row label{min-height:44px}.row label{min-width:36px;justify-content:center;align-items:center}p .link{padding:6px 0}input[type=checkbox]{width:24px;height:24px}.row input[type=range]{height:44px}}
 </style></head><body>
-<header><b id="file">photo-to-plan</b><span id="modes"></span><span id="tools"></span><select id="form"></select><button id="undo">↶</button><button id="redo">↷</button><button id="under"></button><button id="export"></button><button id="save" class="main"></button><span id="status" role="status"></span></header>
-<div id="loupe" hidden></div><div id="aim" hidden><svg width="25" height="25" fill="none"><path stroke="#fff" stroke-width="3.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/><path stroke="#e6007a" stroke-width="1.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/></svg></div><main><div id="stage"><svg id="plan" role="img"></svg><canvas id="solid" tabindex="0" role="img" hidden></canvas><svg id="solidsaid" aria-hidden="true" hidden></svg><div id="bigshot" hidden></div><div id="watch" hidden></div><div id="live" hidden></div></div><aside id="side"></aside></main>
+<header><b id="file">photo-to-plan</b><span id="modes"></span><span id="tools"></span><select id="form"></select><button id="hand" hidden></button><button id="undo">↶</button><button id="redo">↷</button><button id="under"></button><button id="export"></button><button id="save" class="main"></button><span id="status" role="status"></span></header>
+<div id="loupe" hidden></div><div id="aim" hidden><svg width="25" height="25" fill="none"><path stroke="#fff" stroke-width="3.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/><path stroke="#e6007a" stroke-width="1.5" d="M0 12.5h9.5M15.5 12.5h9.5M12.5 0v9.5M12.5 15.5v9.5"/></svg></div><main><div id="stage"><svg id="plan" role="img"></svg><canvas id="solid" tabindex="0" role="img" hidden></canvas><svg id="solidsaid" aria-hidden="true" hidden></svg><div id="wait3" role="status" hidden></div><div id="bigshot" hidden></div><div id="watch" hidden></div><div id="live" hidden></div></div><aside id="side"></aside></main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id), FR = navigator.language.startsWith("fr");
@@ -127,6 +127,9 @@ const L = { // [English, French]
   nextDoubt: ["1. Look at these clicks again", "1. Revérifie ces clics"], nextFind: ["2. Find these marks in other photos", "2. Retrouve ces repères dans d'autres photos"], nextShots: ["3. Take these photos", "3. Prends ces photos"], nextNone: ["Nothing to do here", "Rien à faire ici"], nextGo: ["Show me one by one", "Me les montrer un par un"],
   askWhere: ["Where is this mark in the large image? Click it there. The small images show it in photos where it was already clicked; the dashed circle is where it should be.", "Où est ce repère dans la grande image ? Clique dessus. Les petites images le montrent dans des photos où il est déjà cliqué ; le cercle en pointillé est l'endroit prévu."], unseen: ["Not visible here", "Pas visible ici"], skip: ["Later", "Plus tard"], stop: ["Stop", "Arrêter"], askDone: ["Done: adjust all photos again to use these clicks", "Fini : relance l'ajustement pour utiliser ces clics"],
   stand: ["Stand at number", "Mets-toi au numéro"], near: ["on the plan, near", "du plan, près de"], aimAt: ["and aim at", "et vise"], frame: ["Get these in the picture too", "Cadre aussi"], brings: ["It would make surer", "Elle précisera"],
+  load3: ["Loading the 3D…", "Chargement de la 3D…"], slow3: ["The 3D did not come within a minute.", "La 3D n'est pas arrivée en une minute."], lost3: ["The graphics card dropped the 3D.", "La carte graphique a lâché la 3D."], again3: ["Try again", "Réessayer"], followAi: ["Follow the AI", "Suivre l'IA"],
+  rightT2: ["Photo set right", "Photo redressée"], rightBefore: ["Before", "Avant"], rightAfter: ["After, bend left", "Après, courbure restante"], rightGood: ["straight line used", "ligne droite qui a servi"], rightBad: ["left out", "laissée de côté"], laidOne: ["Placed on the plan", "Située sur le plan"], byHand: ["Edit by hand", "Modifier à la main"], justWatch: ["Watch", "Regarder"], feedT: ["What the AI does", "Ce que fait l'IA"], feedNone: ["Nothing yet. What an AI does here, and every picture it sees, will show by itself.", "Rien encore. Ce qu'une IA fait ici, et chaque image qu'elle voit, s'affichera tout seul."], feedNow: ["Now", "En ce moment"], watchHint: ["Touch a photo, a mark or a thing to see it as the AI does.", "Touche une photo, un repère ou une chose pour la voir comme l'IA."], watchAll: ["Back", "Retour"], watchPhotos: ["Photos", "Photos"],
+  readT: ["Read or correct its height", "Lire ou corriger sa hauteur"], readAll: ["All that stands", "Tout ce qui est debout"], readNoPhoto: ["No photo has a place yet: place the photos first, on screen 1.", "Aucune photo n'est encore située : situe d'abord les photos, à l'écran 1."], readPick: ["Choose a thing", "Choisir une chose"], readTitle: ["Height of", "Hauteur de"], readWhat: ["What to click", "Quoi cliquer"], readNow: ["Now click it in the picture, in two photos when there are two: one checks the other.", "Clique-le maintenant dans l'image, dans deux photos s'il y en a deux : l'une contrôle l'autre."], readSecond: ["Now its opposite corner, or its other side, in the same photo.", "Maintenant le coin opposé, ou l'autre côté, dans la même photo."], readOther: ["Another photo", "Une autre photo"], readBest: ["The best ones", "Les meilleures"], readForm: ["Form of its top", "Forme de son dessus"], readPart: ["Part", "Partie"], p_all: ["The thing itself", "La chose elle-même"], p_crown: ["The leaves of the tree", "Le feuillage de l'arbre"], f_flat: ["Flat", "Plat"], f_lean: ["One slope", "Une pente"], f_gable: ["Two slopes", "Deux pentes"], f_hip: ["Four slopes", "Quatre pentes"], f_round: ["Round", "Rond"], ridge: ["Its ridge goes along", "Le faîte suit"], r_long: ["the long side", "le grand côté"], r_short: ["the short side", "le petit côté"], w_top: ["Its top", "Son dessus"], w_low: ["Bottom of its roof", "Le bas du toit"], w_high: ["Its ridge, or highest edge", "Le faîte, ou le bord le plus haut"], w_under: ["Its underside", "Son dessous"], w_sides: ["Its left and right edges", "Ses bords gauche et droit"], w_foot: ["Its foot, on the ground", "Son pied, au sol"], w_window: ["A window: two opposite corners", "Une fenêtre : deux coins opposés"], w_door: ["A door: two opposite corners", "Une porte : deux coins opposés"], w_gate: ["A garage gate: two opposite corners", "Une porte de garage : deux coins opposés"], w_skylight: ["A roof window: two opposite corners", "Une fenêtre de toit : deux coins opposés"], readTop: ["Measured on site: its height (m)", "Mesuré sur place : sa hauteur (m)"], readUnder: ["Measured on site: its underside (m)", "Mesuré sur place : son dessous (m)"], readSure: ["Known to within (m)", "Connu à (m) près"], readClicks: ["What tells its height", "Ce qui dit sa hauteur"], readMore: ["How it is made", "Comment c'est fait"], fl_posts: ["Posts at its corners", "Des poteaux aux coins"], fl_glass: ["Walls of glass", "Murs en verre"], fl_round_top: ["Round over its length (tunnel)", "Arrondi sur sa longueur (tunnel)"], fl_open: ["Only a frame, open", "Seulement une armature, ouverte"], fl_braces: ["Slanting braces", "Des contrefiches"], fl_flat: ["Lies flat on the ground", "À plat sur le sol"], readLook: ["Seen from the side, made of", "Vu de côté, fait en"], asPlan: ["as the plan says", "comme le dit le plan"], brick: ["Brick", "Brique"], slats: ["Slats", "Lattes"], readCover: ["Its roof is of", "Son toit est en"], c_slate: ["slate", "ardoise"], c_shingle: ["shingle", "bardeau"], c_glass: ["glass", "verre"], c_sheet: ["metal sheet", "tôle"], c_tarp: ["tarpaulin", "bâche"], readSave: ["Save this height", "Enregistrer cette hauteur"], readGone: ["Height unknown", "Hauteur inconnue"], readDone: ["Done: does the pink 3D lie on the thing in the photos? If not, take off the wrong click and click again.", "Fait : la 3D en rose est-elle posée sur la chose dans les photos ? Sinon, retire le mauvais clic et recommence."], readBack: ["Take it back", "Revenir en arrière"], readClose: ["Close", "Fermer"], lookOnly: ["This page only shows: nothing can be changed here.", "Cette page ne fait que montrer : rien n'y est modifiable."],
   sawT: ["Seen by the AI", "Vu par l'IA"], sawAsk: ["See it as an AI does", "Voir comme l'IA"], sawHint: ["The pictures an AI gets for this, with what is drawn on them.", "Les images qu'une IA reçoit pour ceci, avec ce qui est tracé dessus."], sawOff: ["Hide", "Cacher"], sawBig: ["Enlarge", "Agrandir"], sawPrev: ["Picture before", "Image d'avant"], sawNext: ["Next picture", "Image d'après"], sawLines: ["Lines and marks", "Lignes et repères"], sawGone: ["This picture is not shown here", "Cette image n'est pas montrée ici"], sawSaved: ["As last saved: what you changed since is not in it.", "Selon le dernier enregistrement : tes changements depuis n'y sont pas."], sawAbove: ["From right above", "Vu du dessus"], sawHigh: ["Its height in the photos", "Sa hauteur dans les photos"], sawCompare: ["In its photos", "Dans ses photos"], noPillow: ["Needs the Pillow library, which is not installed with this program.", "Demande la bibliothèque Pillow, qui n'est pas installée avec ce programme."],
   live: ["Work under way elsewhere, live", "Travail en cours ailleurs, en direct"], follow: ["Follow live", "Suivre en direct"], laidN: ["Photos placed", "Photos placées"], placedN: ["marks placed", "repères placés"], sureN: ["very sure", "très sûrs"],
   clash: ["The files were changed from outside while you have changes not saved.", "Les fichiers ont été modifiés de l'extérieur alors que tu as des changements non enregistrés."], theirs: ["Take the new version, drop mine", "Prendre la nouvelle version, abandonner la mienne"], mine: ["Keep mine and save it over", "Garder la mienne et l'enregistrer par-dessus"], mineRedone: ["Set right elsewhere meanwhile, so with the clicks made there:", "Redressées ailleurs entre-temps, donc avec les clics faits là-bas :"],
@@ -144,6 +147,27 @@ const LOOK = { building: ["#cdbba5", "#5b4a3a"], wood: ["#c39a66", "#7a5226"], m
 const THINGS = /* THINGS */;
 const FIRST = { enclosed: "building", line: "wood", closed: "leaves", go_around: "earth", covered: "wood", ground: "grass", movable: "gravel" }; // look of a new element
 const SAW = { look: ["A photo", "Une photo", ["#64d2ff", "the plan", "le plan"], ["#30d158", "a click", "un clic"], ["#e6007a", "line: from the click to where the mark should be; ring: a mark expected here, not clicked", "trait : du clic à l'endroit où le repère devrait être ; rond : un repère attendu ici, pas encore cliqué"], ["#fff", "pixels of the whole photo", "pixels de la photo entière"]], above: ["A place seen from right above", "Un endroit vu du dessus", ["#30d158", "a mark clicked in this photo", "un repère cliqué dans cette photo"], ["#e6007a", "a mark this photo does not have yet", "un repère que cette photo n'a pas encore"]], compare: ["A mark in its photos", "Un repère dans ses photos", ["#30d158", "where it is clicked", "où il est cliqué"], ["#e6007a", "ring: where it is expected", "rond : où il est attendu"]], click: ["What was clicked, enlarged", "Ce qui a été cliqué, agrandi", ["#e6007a", "the click", "le clic"], ["#64d2ff", "a sharper corner found close by, or the outline clicked", "un coin plus net trouvé tout près, ou le contour cliqué"]], lens: ["Lines that should be straight", "Des lignes qui devraient être droites", ["#30d158", "agrees with the others", "s'accorde avec les autres"], ["#ff9f0a", "does not", "ne s'accorde pas"], ["#e6007a", "straight, between the two ends told", "le droit, entre les deux bouts indiqués"]], status: ["The plan and its marks", "Le plan et ses repères", ["#0b8f4d", "a sure mark, as wide as its margin", "un repère sûr, large comme sa marge"], ["#e07a00", "a mark to confirm", "un repère à confirmer"], ["#0a64dc", "a photo or a camera", "une photo ou une caméra"], ["#783cc8", "known for certain", "connu avec certitude"], ["#c83c28", "an opening", "une ouverture"]], heights: ["A height, read in the photos", "Une hauteur, lue dans les photos", ["#ff9f0a", "the outline on the ground, and a gauge in metres", "le contour au sol, et une jauge en mètres"], ["#e6007a", "the 3D as it is now, pale where it is behind", "la 3D telle qu'elle est, pâle derrière"], ["#30d158", "a click", "un clic"]], camera_image: ["Images of a camera", "Images d'une caméra"], add_photos: ["The photos added", "Les photos ajoutées"] }; // the pictures an AI gets, and the colours of what is drawn on them
+const say = (en, fr) => FR ? fr : en;
+// What an AI does, in words: the following page takes these lines
+const q = s => say(`“${s}”`, `«\u00a0${s}\u00a0»`), many = (n, en, fr) => `${n} ${FR ? fr.replace(/\((\w+)\)/g, n > 1 ? "$1" : "") : en.replace(/\((\w+)\)/g, n === 1 ? "" : "$1")}`;
+const list = (L, n = L.length, most = 3) => L.slice(0, most).map(o => o.name ?? o).map(q).join(", ") + (n > most ? say(` and ${n - most} more`, ` et ${n - most} autre${n - most > 1 ? "s" : ""}`) : "");
+const cm = m => m >= 1 ? `${m.toFixed(1).replace(".", FR ? "," : ".")} m` : `${Math.round(m * 100)} cm`, lasted = s => s < 60 ? `${Math.max(0, Math.round(s))} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}`;
+const TOOL = { status: ["Takes stock", "Fait le point"], base: ["Lays the official ground", "Pose le fond officiel"], add_photos: ["Adds photos", "Ajoute des photos"], look: ["Looks at photos", "Regarde des photos"], lens: ["Straightens a photo", "Redresse une photo"], click: ["Clicks marks", "Clique des repères"], compare: ["Compares a mark between photos", "Compare un repère entre les photos"], known: ["Gives what is known", "Indique ce qui est connu"], adjust: ["Works out all the places", "Recalcule toutes les places"], next: ["Looks for what to do next", "Cherche quoi faire ensuite"], measure: ["Measures", "Mesure une distance"], draw: ["Draws", "Dessine"], camera: ["Places a fixed camera", "Place une caméra fixe"], camera_image: ["Looks for the image of a camera", "Cherche l'image d'une caméra"], above: ["Looks from right above", "Regarde vu du dessus"], export: ["Gives the plan", "Donne le plan"], erase: ["Takes something off, or goes back", "Retire quelque chose, ou revient en arrière"], heights: ["Reads heights in the photos", "Lit des hauteurs dans les photos"], raise: ["Gives heights to the 3D", "Donne des hauteurs à la 3D"] };
+const toolSaid = k => TOOL[k]?.[+FR] ?? k;
+function actSaid(e) { // a tool: only what the photos and the plan do not already show
+  const why = [], about = e.about?.length ? `${say(":", " :")} ${list(e.about, e.about.length, 2)}` : "", b = c => c.metres != null ? say(`${c.marks.join(" – ")}: ${c.metres} m told, ${c.found_m} m found`, `${c.marks.join(" – ")} : ${String(c.metres).replace(".", ",")} m indiqués, ${String(c.found_m).replace(".", ",")} m trouvés`) : c.marks.join(" – ");
+  if (e.error) return [`${toolSaid(e.tool)}${about}${say(": refused", " : refusé")}`, e.error, "bad"];
+  if (e.known_contradicted?.length) why.push(say("the photos contradict what was told: ", "les photos contredisent ce qui était indiqué : ") + e.known_contradicted.slice(0, 2).map(b).join(" ; "));
+  if (e.lens_looks) why.push(say(`the lens of ${q(e.lens_looks.photo)} is not of the kind told`, `l'objectif de ${q(e.lens_looks.photo)} n'est pas du type indiqué`));
+  if (e.known_moved?.length) why.push(say("the clicks move what is certain: ", "les clics déplacent ce qui est certain : ") + list(e.known_moved));
+  if (e.odd?.photo || e.kept === false && e.photo) why.push(say(`${q(e.odd?.photo || e.photo)} does not agree with the others`, `${q(e.odd?.photo || e.photo)} ne s'accorde pas avec les autres`));
+  if (e.put_aside?.length) why.push(say("put aside, they contradict the others: ", "mises de côté, elles contredisent les autres : ") + list(e.put_aside.map(o => o.photo)));
+  if (!e.tool) return [say(`Calculation done in ${lasted(e.took_s)}`, `Calcul terminé en ${lasted(e.took_s)}`), ""];
+  if (e.tries) return [say(`Tried ${e.tries} other choice${e.tries > 1 ? "s" : ""}, keeping none`, `${e.tries} hypothèse${e.tries > 1 ? "s" : ""} essayée${e.tries > 1 ? "s" : ""}, sans rien garder`), why.join(" ; ")];
+  if (e.kept === false) return [`${toolSaid(e.tool)}${about}${say(": result not kept", " : résultat non gardé")}`, why.join(" ; "), "bad"];
+  if (e.tool === "adjust") return [say(`All places worked out in ${lasted(e.took_s)}`, `Toutes les places recalculées en ${lasted(e.took_s)}`), why.join(" ; ")];
+  return ["compare", "measure", "next", "above", "status", "export", "camera_image", "heights", "raise"].includes(e.tool) ? [toolSaid(e.tool) + about, ""] : null;
+}
 const RANK = { ground: 0, movable: 1, go_around: 2, covered: 3, closed: 4, enclosed: 5, line: 6 }; // what is drawn over what
 const HOME = "#a23ad6"; // a home, on the walking screen
 const MODES = { photos: ["select"], plan: ["select", ...DOES, "opening", "space"], walk: ["select", "way"], cameras: ["select", "camera"], solid: ["select"] };
@@ -170,6 +194,8 @@ let photosRead = false, doubt = {}, scaling = null, liningAs = "lines", drawnAs 
 
 let away = false, adjusting = false, todo = null; // the step that is missing first, as the program tells it: the lens, the place or the drawing
 let nextUp = null, asking = null, version = null, saving = false, clash = false; // what to do next, and which mark is being looked for; the files as last read
+let hand = false, lookOnly = false; // the AI does the work and the person watches: what changes the plan shows only to who asks to edit by hand
+let acts = [], doing = null; // what the AI did, and what it is doing
 let given = [], seeing = true, seenAt = null, asked = null; // the pictures an AI got; whether they are shown as they come; the one gone back to; those asked by this page itself
 let follow = true, lastLook = 0, scenes = [], scene = null, busy = false, moving = null, active = 0; // what an AI or another page does, shown as it happens: the images it looks at, one after the other, and what moves on the plan
 
@@ -177,9 +203,11 @@ const api = (method, path, body, more) => fetch(path, { method, headers: { "X-Fr
 const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : "" };
 let ours = 0; // long calculations this page asked for: what the program does meanwhile is not the work of others
 const wait = async (said, work) => { ours++; const t0 = Date.now(), say = () => status(`${said} ${Math.round((Date.now() - t0) / 1000)} s`), every = setInterval(say, 1000); say(); try { return await work } finally { clearInterval(every); ours-- } }; // a long calculation: that it goes on is seen
+// lookOnly: behind a proxy that lets nothing be written: the tools stay in sight, and those that change something say so
 let frozen = false; // the program writes the images and the clicks itself, then all is read again: what would be done here meanwhile would be lost, so nothing can be
 const rewrite = async (said, path, body) => {
   const hold = on => { frozen = on; for (const e of document.querySelectorAll("main, header > :not(#status)")) e.inert = on };
+  if (lookOnly) return void status(t("lookOnly"), true);
   document.activeElement?.blur(); hold(true); // what is being typed is taken first
   try {
     if (dirty) await save(); if (dirty) return;
@@ -210,7 +238,7 @@ function snapPt(p, but) { // to a point of another element when close, else to 5
 /* DRAWING */
 // The plan drawn in detail, as pictures kept until something of it changes. While something is being moved the last one stays: what
 // differs from it is drawn plainly over it.
-const drawn = { said: [], made: {} };
+const drawn = { said: [], of: [], made: {} };
 function detailed(fine, live) {
   const said = site.elements.map(e => JSON.stringify(e)), same = said.length === drawn.said.length && said.every((v, i) => v === drawn.said[i]);
   if (!same && !(live && drag?.moved)) { for (const m of Object.values(drawn.made)) URL.revokeObjectURL(m.url); drawn.said = said; drawn.made = {}; drawn.of = site.elements.map(e => JSON.parse(JSON.stringify(e))) }
@@ -263,12 +291,13 @@ function draw() {
     h += `<circle data-p="cameras" data-i="${i}" class="${on ? "sel" : ""}" cx="${c.x}" cy="${c.y}" r="${8 * u * k}" fill="#0a84ff" stroke="#fff" stroke-width="${2 * u}"/>`;
     if (mode === "cameras") h += `<text x="${c.x + 11 * u}" y="${c.y - 8 * u}" font-size="${13 * u}" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${3 * u}" fill="#111">${esc(c.name)}</text>`;
   });
-  if (mode === "plan" && sel?.part === "elements" && o.shape.form === "points") o.shape.points.forEach((p, v) => h += `<circle data-v="${v}" cx="${p[0]}" cy="${p[1]}" r="${6 * u}" fill="#fff" stroke="#e6007a" stroke-width="${2 * u}"/>`);
+  if (hand && mode === "plan" && sel?.part === "elements" && o.shape.form === "points") o.shape.points.forEach((p, v) => h += `<circle data-v="${v}" cx="${p[0]}" cy="${p[1]}" r="${6 * u}" fill="#fff" stroke="#e6007a" stroke-width="${2 * u}"/>`);
   if (imaged()) o.points.forEach((p, n) => h += `<circle cx="${p.ground[0]}" cy="${p.ground[1]}" r="${7 * u}" fill="#ffd400" stroke="#111" stroke-width="${1.5 * u}"/><text x="${p.ground[0]}" y="${p.ground[1] + 4 * u}" text-anchor="middle" font-size="${11 * u}">${n + 1}</text>`);
   if (mode === "photos") site.photos.forEach((c, i) => { // where each photo was taken from, and which way
     if (c.view === "above" || !isLaid(c)) return; const on = scene?.id === c.id || sel?.part === "photos" && sel.i === i, half = Math.atan(c.image[0] / 2 / c.focal_px), a = c.yaw_deg * Math.PI / 180, l = (on ? 90 : 16) * u, to = d => [c.x + l * Math.sin(a + d), c.y - l * Math.cos(a + d)];
     h += `<g><polygon data-p="photos" data-i="${i}" points="${pts([[c.x, c.y], to(-half), to(half)])}" fill="${on ? "#e6007a" : "#0a84ff"}" fill-opacity="${on ? .22 : .5}" stroke="${on ? "#e6007a" : "#0a84ff"}" stroke-width="${(on ? 2 : 1) * u}"${on ? ' pointer-events="none"' : ""}/><title>${esc(c.name)}</title></g>`;
   });
+  if (moving) for (const P of moving.gone) h += `<polygon points="${pts(P)}" fill="none" stroke="#d70015" stroke-width="${(P.length > 1 ? 4 : 14) * u}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${1 - moving.t / 3}"/>`; // what was taken away fades
   if (moving) for (const e of site.elements) if (moving.drawn.has(e.id)) h += `<polyline points="${pts(e.does === "line" ? corners(e.shape) : [...corners(e.shape), corners(e.shape)[0]])}" fill="none" stroke="#e6007a" stroke-width="${6 * u}" stroke-opacity="${Math.abs(Math.cos(moving.t * 3)).toFixed(2)}" pointer-events="none"/>`;
   if (mode === "photos" || (mode === "plan" && tool !== "select")) (offered?.marks || site.marks).forEach((m, i) => { // a mark and its margin: full once it is sure
     if (m.x == null) return; if (moving) { const a = moving.from.get(m.id), mix = (p, q) => p + (q - p) * moving.k; m = a ? { ...m, x: mix(a.x, m.x), y: mix(a.y, m.y), margin_m: mix(a.margin_m || 0, m.margin_m || 0), sure: moving.k < 1 ? a.sure : m.sure } : { ...m, margin_m: mix(3, m.margin_m || 0) } } // from where it was; a new one closes in
@@ -287,7 +316,7 @@ function draw() {
   }
   (way.ways || []).forEach((w, n) => h += `<polyline class="way" stroke-width="${n ? 1.5 : 4}" stroke-opacity="${n ? .6 : 1}" points="${pts(w.points)}"/>`);
   way.pts.forEach(p => h += `<circle cx="${p[0]}" cy="${p[1]}" r="${6 * u}" fill="#e6007a" stroke="#fff" stroke-width="${2 * u}"/>`);
-  plan.innerHTML = h; draw3();
+  plan.innerHTML = h + overPlan(u); draw3();
 }
 
 // The images laid under the drawing: the server gives a net (which pixel each place of the plan shows), the page fills it.
@@ -308,7 +337,7 @@ async function layIt(l, key, kind, o, url) {
   const [net, img] = await Promise.all([api("POST", "/api/lay", { site: bare(), marks: site.marks, [kind]: kind === "photo" ? o : o.id }), picture(url).catch(() => null)]);
   if (l.key !== key) return; // moved again meanwhile
   if (!net.ok || !img) return status(net.errors?.join("; ") || t("badPhoto"), true);
-  const done = spread(net, img, o.image); if (l.url) URL.revokeObjectURL(l.url); Object.assign(l, { url: URL.createObjectURL(await new Promise(ok => done.toBlob(ok))), x: net.x, y: net.y, w: (net.w - 1) * net.step_m, h: (net.h - 1) * net.step_m }); draw();
+  const done = spread(net, img, o.image); const old = l.url; Object.assign(l, { url: URL.createObjectURL(await new Promise(ok => done.toBlob(ok))), x: net.x, y: net.y, w: (net.w - 1) * net.step_m, h: (net.h - 1) * net.step_m }); draw(); if (old) URL.revokeObjectURL(old);
 }
 const picture = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url });
 function spread(net, img, [W, H]) { // between four nodes of the net, the pixel is drawn from theirs
@@ -363,6 +392,8 @@ const choice = (k, v, options, label, bool) => `<label>${label}<select data-k="$
 
 const markWorth = m => m.x == null ? t("notPlaced") : `${t(m.sure ? "sure" : "toConfirm")}, ± ${Math.round(m.margin_m * 100)} cm${m.ground_margin_m != null ? ` (${t("onGround")} ± ${Math.round(m.ground_margin_m * 100)} cm)` : ""}`;
 function panel() {
+  if (reading) return readPanel();
+  if (!hand && !asking) return watchPanel();
   if (asking) return ask();
   if (!imaged()) $("bigshot").hidden = true;
   const o = cur(), part = sel?.part; let h = "";
@@ -658,6 +689,7 @@ function cameraPanel(o) {
       + r.clicks.filter(g => g.doubt).map(g => `<p class="bad">${markName(g.mark)}${g.left_out_px != null ? ` : ${g.left_out_px} px` : ""}</p>`).join("") + (r.find.length ? `<p>${t("camFind")} : ${r.find.map(g => markName(g.mark)).join(", ")}</p>` : "") + (r.outside ? `<p>${t("camOutside")} ${Math.round(100 * r.outside.apart_m)} cm</p>` : "") + (r.shown_in.length ? `<p class="hint">${t("camShown")} : ${r.shown_in.map(g => `${photoName(g.photo)} (${g.image.map(Math.round).join(", ")})`).join(", ")}</p>` : "") + (r.bare.length ? `<p class="hint">${t("camBare")} : ${r.bare.map(b => b.split(" ").map(w => t("camParts")[w]).join(" ")).join(", ")}</p>` : "") : "");
 }
 function click(ev) { // a click in the image of the camera: a point of a straight line, or the first half of a point of the plan
+  if (!hand) return;
   const p = at(ev, $("shot")).map(v => Math.round(v * 10) / 10), [W, H] = cur().image;
   if (p[0] < 0 || p[1] < 0 || p[0] > W || p[1] > H) return; // beside the image
   if (marking) {
@@ -700,7 +732,7 @@ for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
   if (type === "pointerdown") {
     if (ev.isPrimary) { fingers.clear(); held = null; pinch = false; on = ev.target.closest?.("#plan, #shot")?.id }
     if (!on || !ev.target.closest?.(`#${on}`)) return;
-    ev.stopImmediatePropagation(); fingers.set(id, here); (on === "plan" ? plan : $("shot").closest("#bigshot, #side")).setPointerCapture(id); // the image itself may be drawn again meanwhile
+    ev.stopImmediatePropagation(); fingers.set(id, here); (on === "plan" ? plan : $("shot").closest("#bigshot, #side, #watch")).setPointerCapture(id); // the image itself may be drawn again meanwhile
     if (fingers.size === 1) { held = { ev, here }; if (on === "shot") loupe(ev, $("shot")); return }
     held = null; pinch = true; $("loupe").hidden = true; return letGo();
   }
@@ -724,22 +756,23 @@ function letGo() { if (!drag) return; if (drag.moved) site = JSON.parse(last); d
 function squeeze(a, b) {
   const mid = P => ({ clientX: (P[0][0] + P[1][0]) / 2, clientY: (P[0][1] + P[1][1]) / 2 }), far = P => Math.hypot(P[0][0] - P[1][0], P[0][1] - P[1][1]) || 1, svg = $(on), p = at(mid(a), svg), q = at(mid(b), svg), k = far(a) / far(b);
   if (on === "plan") return nearer(k, p, q);
-  if (big) { closer(k, p, q); svg.setAttribute("viewBox", (zoom || [0, 0, ...cur().image]).join(" ")) }
+  if (big || reading) { closer(k, p, q); svg.setAttribute("viewBox", (zoom || [0, 0, ...aimed().image]).join(" ")) }
 }
+const aimed = () => reading ? { image: reading.size } : cur(); // the image clicked in: a photo, or the picture a height is read in
 function magnify() { // what is clicked and drawn over the image, in the magnifier too
-  const l = $("loupe"), o = cur(); if (!l.hidden && imaged() && o) l.querySelector("g").innerHTML = marks(o, l.firstChild.viewBox.baseVal.width / 160);
+  const l = $("loupe"), o = cur(), m = l.hidden || l.firstChild.viewBox.baseVal.width / 160; if (l.hidden) return; if (reading) l.querySelector("g").innerHTML = readMarks(m); else if (imaged() && o) l.querySelector("g").innerHTML = marks(o, m);
 }
 addEventListener("pointermove", ev => loupe(ev, ev.target.closest?.("#shot")));
 function loupe(ev, svg) { // a magnifier follows the pointer over an image, to click to the pixel
-  const l = $("loupe"), o = cur(); l.hidden = !svg || !o; if (l.hidden) return;
-  const [x, y] = at(ev, svg), w = Math.max(24, (zoom && big ? zoom[2] : o.image[0]) / 40), href = svg.querySelector("image").getAttribute("href");
+  const l = $("loupe"), o = aimed(); l.hidden = !svg || !o; if (l.hidden) return;
+  const [x, y] = at(ev, svg), w = Math.max(24, (zoom && (big || reading) ? zoom[2] : o.image[0]) / 40), href = svg.querySelector("image").getAttribute("href");
   if (l.dataset.href !== href) { l.dataset.href = href; l.innerHTML = `<svg><image href="${esc(href)}" width="${o.image[0]}" height="${o.image[1]}"/><g></g><path fill="none" stroke="#e6007a" vector-effect="non-scaling-stroke"/></svg>` }
   l.firstChild.setAttribute("viewBox", `${x - w / 2} ${y - w / 2} ${w} ${w}`); magnify(); l.firstChild.lastChild.setAttribute("d", `M${x - w / 2} ${y}h${w * .45}M${x + w * .05} ${y}h${w * .45}M${x} ${y - w / 2}v${w * .45}M${x} ${y + w * .05}v${w * .45}`);
   l.style.left = `${Math.max(4, Math.min(innerWidth - 184, ev.clientX + (ev.clientX > innerWidth - 230 ? -210 : 30)))}px`; // all of it in sight on a phone too
   l.style.top = `${ev.clientY + (ev.clientY > 230 ? -210 : 30)}px`;
 }
 function closer(f, p, q = p) { // the image f times as wide in view, with its point p brought where q is seen
-  const [W, H] = cur().image, z = zoom || [0, 0, W, H], w = Math.min(W, Math.max(W / 16, z[2] * f)), g = w / z[2];
+  const [W, H] = aimed().image, z = zoom || [0, 0, W, H], w = Math.min(W, Math.max(W / 16, z[2] * f)), g = w / z[2];
   zoom = w >= W ? null : [Math.max(0, Math.min(W - w, p[0] - (q[0] - z[0]) * g)), Math.max(0, Math.min(H - w * H / W, p[1] - (q[1] - z[1]) * g)), w, w * H / W];
 }
 $("bigshot").addEventListener("wheel", ev => { ev.preventDefault(); if (asking) return; closer(ev.deltaY < 0 ? .8 : 1.25, at(ev, $("shot"))); panel() }, { passive: false }); // around the pointer, to click to the pixel
@@ -771,7 +804,7 @@ function setTool(x) {
   for (const b of $("modes").children) b.setAttribute("aria-pressed", b.dataset.m === mode);
   draw(); panel();
 }
-function setMode(m, keep) { mode = m; asking = null; if (!keep || !CAN[m].includes(sel?.part)) sel = null; const s = sel; setTool("select"); sel = s; draw(); if (m === "solid" && (S3.at !== version || !S3.data)) load3(); panel() }
+function setMode(m, keep) { mode = m; asking = null; if (!keep || !CAN[m].includes(sel?.part)) sel = null; const s = sel; setTool("select"); sel = s; draw(); if (m === "solid" && (S3.at !== version || !S3.data)) load3(); tell3(); panel() }
 function add(part, o, label) { let n = 1; while (find(`${BASE[part]}-${n}`)) n++; site[part].push({ id: `${BASE[part]}-${n}`, name: `${label} ${n}`, ...o }); setTool("select"); sel = { part, i: site[part].length - 1 }; changed(); panel() }
 function finish() {
   const does = tool, f = form(), [a, b] = draft, cancel = () => { draft = []; hover = null; draw() };
@@ -792,7 +825,7 @@ function exportSvg() {
 plan.addEventListener("pointerdown", ev => {
   const raw = at(ev), p = raw.map(snap), d = ev.target.dataset, again = tap && ev.timeStamp - tap.t < 400 && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) < 6;
   tap = again ? null : { t: ev.timeStamp, x: ev.clientX, y: ev.clientY };
-  if (again && twice(ev)) return;
+  if (hand && again && twice(ev)) return;
   if (pending && sel?.part === "cameras" && alongMode) { // the closest side of an element, within a metre of the click
     let best = null;
     for (const e of site.elements) { const P = corners(e.shape), ring = e.does === "line" ? P : [...P, P[0]];
@@ -820,10 +853,10 @@ plan.addEventListener("pointerdown", ev => {
   }
   plan.setPointerCapture(ev.pointerId);
   const pan = [ev.clientX, ev.clientY];
-  if (d.v != null) drag = { v: +d.v };
+  if (hand && d.v != null) drag = { v: +d.v };
   else if (CAN[mode].includes(d.p)) {
     // A drag moves only what was already selected: a large ground must not follow every attempt to move the view.
-    if (sel?.part === d.p && sel.i === +d.i && mode !== "walk" && d.p !== "marks") drag = { last: p }; else { sel = { part: d.p, i: +d.i }; drag = { pan }; panel() }
+    if (hand && sel?.part === d.p && sel.i === +d.i && mode !== "walk" && d.p !== "marks") drag = { last: p }; else { sel = { part: d.p, i: +d.i }; drag = { pan }; panel() }
   } else { if (sel) { sel = null; panel() } drag = { pan } }
   draw();
 });
@@ -837,10 +870,10 @@ plan.addEventListener("pointermove", ev => {
   if (s?.form === "points") s.points = s.points.map(q => [snap(q[0] + dx), snap(q[1] + dy)]); else { const m = s || o; m.x = snap(m.x + dx); m.y = snap(m.y + dy) }
   draw();
 });
-plan.addEventListener("pointerup", () => {
+plan.addEventListener("pointerup", ev => {
   const s = drag?.moved && cur()?.shape, m = s && s.form !== "points" && site.marks.find(m => m.x != null && Math.hypot(m.x - s.x, m.y - s.y) < 8 * view.w / plan.clientWidth);
   if (m) Object.assign(s, { x: Math.round(m.x * 100) / 100, y: Math.round(m.y * 100) / 100 }); // a post let go near its mark stands on it
-  if (drag?.moved) { changed(); panel() } drag = null;
+  if (drag?.moved) { changed(); panel() } const still = drag; drag = null; if (!hand && still && ev && tap && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) < 6) touched();
 });
 // A browser sends no double-click when the first click redrew what was under the pointer: the second press is recognised here.
 function twice(ev) {
@@ -857,7 +890,7 @@ function nearer(k, p, q = p) { view.x = p[0] - (q[0] - view.x) * k; view.y = p[1
 plan.addEventListener("wheel", ev => { ev.preventDefault(); nearer(ev.deltaY > 0 ? 1.2 : 1 / 1.2, at(ev)) }, { passive: false });
 addEventListener("keydown", ev => {
   if (ev.key === "Enter" && ev.target.id === "markname") return $("markclick")?.click();
-  if (frozen || /INPUT|SELECT/.test(ev.target.tagName)) return;
+  if (frozen || !hand && ev.key !== "Escape" || /INPUT|SELECT/.test(ev.target.tagName)) return;
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); return ev.shiftKey ? back(future, past) : back(past, future) }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y") { ev.preventDefault(); return back(future, past) }
   if (ev.key === "Enter" && draft.length) finish();
@@ -867,7 +900,7 @@ addEventListener("keydown", ev => {
 addEventListener("resize", () => site && draw());
 addEventListener("dragover", ev => ev.dataTransfer.types.includes("Files") && ev.preventDefault());
 addEventListener("drop", ev => { // a browser would leave the page for the image dropped on it
-  const F = [...ev.dataTransfer.files]; if (!F.length) return; ev.preventDefault(); if (!site || frozen) return; if (mode !== "photos" || sel) setMode("photos"); addPhotos(F);
+  const F = [...ev.dataTransfer.files]; if (!F.length) return; ev.preventDefault(); if (!site || frozen || !hand) return; if (mode !== "photos" || sel) setMode("photos"); addPhotos(F);
 });
 addEventListener("beforeunload", ev => { if (dirty) ev.preventDefault() });
 
@@ -1026,26 +1059,53 @@ async function read() {
 // then on the plan the marks that go to their new place, their margin that shrinks, and what was just drawn.
 let heard = false;
 async function live() {
-  const was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}`);
+  const later = [], was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}&acted=${acts.at(-1)?.t ?? 0}`);
   if (!r.ok !== away) { away = !r.ok; if (away) status(r.errors.join("; "), true); else refresh() }
   if (r.ok && !saving && !mine && !ours && was === version) {
     pillow = r.pillow; if ("step" in r && !dirty && JSON.stringify(todo) !== JSON.stringify(r.step)) { todo = r.step; if (mode === "photos" && idle()) panel() } if (busy !== r.busy) { busy = r.busy; livePanel() }
     if (busy) active = Date.now();
-    lastLook ||= 1; for (const l of r.looks) { lastLook = l.n; watchIt(l) }
-    if (r.given?.length) { const known = given.length || heard; if (seenAt != null) seenAt -= Math.max(0, given.length + r.given.length - 40); given = [...given, ...r.given].slice(-40); if (known) r.given.forEach(o => watchIt({ given: o })); livePanel() } heard = true; // those from before this page was opened are only kept to go back to
+    const now = r.doing && { ...r.doing, from: doing?.since === r.doing.since ? doing.from : Date.now() }, news = r.acts?.length || now?.since !== doing?.since; doing = now; if (r.acts?.length) acts = [...acts, ...r.acts].slice(-200);
+    if (heard) for (const a of r.acts || []) if (a.on && !a.error) later.push({ plan: a.on }); else if (a.tool === "camera" && !a.error) later.push({ camera: a.about || [] }); if (news && heard) { active = Date.now(); if (hand && idle()) byHand(false) } handShown();
+    lastLook ||= r.look ?? 1; /* what was looked at before this page was opened is past */ for (const l of r.looks) { lastLook = l.n; later.push(l) }
+    if (r.given?.length) { const known = given.length || heard; if (seenAt != null) seenAt -= Math.max(0, given.length + r.given.length - 40); given = [...given, ...r.given].slice(-40); if (known) later.push(...r.given.map(o => ({ given: o }))); livePanel() } if (!hand && (news || r.given?.length)) panel(); heard = true; // those from before this page was opened are only kept to go back to
     if (r.version !== version) { active = Date.now(); if (!dirty) await reread().catch(() => {}); else if (!clash) { clash = true; livePanel() } }
   }
+  for (const l of later) if (!l.camera) watchIt(l); else { const c = site.cameras.find(c => l.camera.some(k => k === c.name || k === c.id)); if (c) watchIt({ id: c.id, camera: true }) } // once the plan is read again: what they are about is in it
   setTimeout(live, 1000);
 }
 function whole() { const e = site.extent, r = plan.clientWidth / plan.clientHeight || 1, w = Math.max(e.width_m, e.height_m * r) * 1.08; view = { x: (e.width_m - w) / 2, y: (e.height_m - w / r) / 2, w }; draw() } // all of it in sight
-const idle = () => !dirty && !(pending || lining || marking || asking || offered || picking || draft.length || drag);
-function watchIt(l) { active = Date.now(); if (!follow || !idle() || asked || seenAt != null || l.given && !seeing) return livePanel(); scenes = [...scenes, l].slice(-8); const on = l.given ? /^(heights|raise)$/.test(l.given.tool) && !S3.wrong ? "solid" : mode : mode === "solid" && document.body.classList.contains("live") ? mode : "photos"; if (!document.body.classList.contains("live") || mode !== on) { document.body.classList.add("live"); sel = null; big = false; setMode(on) } $("watch").hidden = false; whole(); livePanel(); if (!scene?.on) play() }
+const idle = () => !dirty && !(reading || pending || lining || marking || asking || offered || picking || draft.length || drag);
+function watchIt(l) { // what the AI does waits its turn: each is given the time to be seen
+  active = Date.now(); if (chosen) return livePanel(); if (!hand) { asked = seenAt = null; seeing = follow = true } if (!follow || !idle() || asked || seenAt != null || l.given && !seeing) return livePanel();
+  scenes = [...scenes, l].slice(-12); livePanel(); if (!scene?.on) play();
+}
+const screenOf = l => l.plan ? "plan" : l.camera ? "cameras" : l.given && /^(heights|raise)$/.test(l.given.tool) && !S3.wrong ? "solid" : "photos";
+function stageFor(l) {
+  const on = screenOf(l), was = document.body.classList.contains("live"); document.body.classList.add("live"); if (!was || mode !== on) { sel = null; big = false; setMode(on) }
+  $("watch").hidden = !!(l.plan || l.camera); $("watch").className = ""; whole(); if (on === "solid") { S3.look = thingOf(l.given.about); near3() }
+}
+const thingOf = L => (L || []).map(k => find(k) ? k : site.elements.find(e => k === e.name || k === `${e.name} (${e.id})`)?.id).find(Boolean);
+const placeOf = p => Array.isArray(p) ? p : (m => m?.x != null ? [m.x, m.y] : null)(site.marks.find(m => m.name === p || m.id === p));
+let onPlan = null; // what a tool that gives no picture is about: lines and marks, drawn over the plan
+function overPlan(u) {
+  if (!onPlan) return ""; const dot = p => `<circle cx="${p[0]}" cy="${p[1]}" r="${9 * u}" fill="#e6007a" fill-opacity=".2" stroke="#e6007a" stroke-width="${2.5 * u}"/>`;
+  return onPlan.lines.map(l => { const P = l.between.map(placeOf).filter(Boolean); if (P.length < 2) return P.map(dot).join(""); const [a, b] = P; return `<polyline points="${pts(P)}" fill="none" stroke="#e6007a" stroke-width="${3 * u}"/>${P.map(dot).join("")}` + (l.said ? `<text x="${(a[0] + b[0]) / 2}" y="${(a[1] + b[1]) / 2 - 8 * u}" text-anchor="middle" font-size="${16 * u}" font-weight="700" fill="#a0005a" stroke="#fff" stroke-width="${4 * u}" paint-order="stroke">${esc(l.said)}</text>` : "") }).join("") + onPlan.marks.map(placeOf).filter(Boolean).map(dot).join("");
+}
+function rightShow(o, l) { // a photo set right: as it was taken, then as it is now, with the lines that told how
+  const [W, H] = o.image, m = W / 480;
+  $("watch").innerHTML = `<div class="saw pair"><figure><img src="/api/photo/${esc(o.id)}/taken" alt=""><figcaption>${t("rightBefore")}</figcaption></figure><figure><svg viewBox="0 0 ${W} ${H}"><image href="/api/photo/${esc(o.id)}" width="${W}" height="${H}"/>${found(l.lines, m)}</svg><figcaption>${t("rightAfter")}${l.bent_px != null ? ` : ${l.bent_px} → ${l.left_px} px` : ""}</figcaption></figure></div><div class="cap"><div class="row"><span><b>${t("rightT2")}</b> : ${esc(o.name)}</span></div><p><span><i style="background:#30d158"></i>${t("rightGood")}</span><span><i style="background:#ff9f0a"></i>${t("rightBad")}</span></p></div>`;
+}
 function play() { // each image long enough to be seen: from the whole photo, or from the part shown before, to the part looked at
-  const l = scenes.shift(), o = l && [...site.photos, ...site.cameras].find(o => o.id === l.id); if (!l) { if (scene) scene.on = false; return } if (l.given) { scene = { on: true }; sawShow(l.given); const mine = scene; return setTimeout(() => scene === mine && play(), 2500) } if (!o) return play();
-  const [W, H] = o.image, same = scene?.id === l.id, from = same ? scene.now : [0, 0, W], to = l.box, t0 = performance.now(); scene = { ...l, on: true, now: from }; if (!same) $("watch").innerHTML = `<svg><image href="${esc(l.href)}" width="${W}" height="${H}"/><g></g></svg>`;
+  const l = scenes.shift(), o = l && [...site.photos, ...site.cameras].find(o => o.id === l.id); if (!l) { if (scene) scene.on = false; return } if (!o && !l.given && !l.plan) return play(); stageFor(l);
+  const hold = (ms, more) => { const mine = scene = { on: true, ...more }; setTimeout(() => scene === mine && play(), ms) };
+  if (l.given) { sawShow(l.given); return hold(2500) }
+  if (l.plan) { onPlan = l.plan.lines ? l.plan : null; if (l.plan.move) l.plan.move(); draw(); return hold(l.plan.move ? 3200 : 2500) }
+  if (l.camera) { sel = find(l.id); draw(); panel(); return hold(2500) }
+  if (l.lines && o.was) { rightShow(o, l); return hold(4000, { id: o.id }) }
+  const [W, H] = o.image, same = scene?.id === l.id, from = same ? scene.now : [0, 0, W], to = l.box, t0 = performance.now(); const run = {}; scene = { ...l, on: true, now: from, run }; if (!same || !$("watch").querySelector(":scope>svg")) $("watch").innerHTML = `<svg><image href="${esc(l.href)}" width="${W}" height="${H}"/><g></g></svg>`;
   $("watch").hidden = false; draw();
   const step = t => {
-    if (!scene) return; const k = Math.min(1, (t - t0) / 700), e = k * (2 - k), b = scene.now = from.map((v, i) => v + (to[i] - v) * e), svg = $("watch").firstChild, m = b[2] / 480, late = Math.min(1, (t - t0) / 1400), P = l.clicks || [];
+    if (!scene) return; const k = Math.min(1, (t - t0) / 700), e = k * (2 - k), b = scene.now = from.map((v, i) => v + (to[i] - v) * e), svg = $("watch").querySelector(":scope>svg"); if (!svg || scene.run !== run) return; const m = b[2] / 480, late = Math.min(1, (t - t0) / 1400), P = l.clicks || [];
     svg.setAttribute("viewBox", `${b[0]} ${b[1]} ${b[2]} ${b[2] * H / W}`);
     svg.lastChild.innerHTML = marks(o, m) + found(l.lines, m) + P.map(p => `<circle cx="${p.image[0]}" cy="${p.image[1]}" r="${(8 + 60 * (1 - late)) * m}" fill="none" stroke="#e6007a" stroke-width="${3 * m}"/>`).join("");
     if (t - t0 < 1500) requestAnimationFrame(step); else play();
@@ -1060,8 +1120,9 @@ async function reread() {
     const clicked = site.photos.map(c => [c, (c.marks || []).filter(p => !was.get(c.id)?.has(key(p)))]).filter(([, P]) => P.length), drawn = site.elements.filter(e => had.get(e.id) !== JSON.stringify(e.shape)).map(e => e.id);
     for (const [c, P] of clicked) { const [W, H] = c.image, X = P.map(p => p.image[0]), Y = P.map(p => p.image[1]), mid = V => (Math.min(...V) + Math.max(...V)) / 2, w = Math.min(W, Math.max(W / 5, (Math.max(...X) - Math.min(...X)) * 1.4, (Math.max(...Y) - Math.min(...Y)) * 1.4 * W / H)); watchIt({ id: c.id, href: `/api/photo/${c.id}`, clicks: P, box: [mid(X) - w / 2, mid(Y) - w * H / W / 2, w] }) }
     const from = new Map(old.marks.filter(m => m.x != null).map(m => [m.id, m])), went = site.marks.some(m => m.x != null && (from.get(m.id)?.x !== m.x || from.get(m.id)?.margin_m !== m.margin_m));
-    if (drawn.length && !clicked.length) { scenes = []; $("watch").hidden = true; document.body.classList.add("live"); if (mode !== "plan") setMode("plan"); whole() }
-    if (drawn.length || went) { const t0 = performance.now(), step = t => { moving = { from, drawn: new Set(drawn), k: Math.min(1, (t - t0) / 1500), t: (t - t0) / 1000 }; if (t - t0 > 3000) moving = null; draw(); if (moving) requestAnimationFrame(step) }; requestAnimationFrame(step) }
+    if (hand && drawn.length && !clicked.length) { scenes = []; $("watch").hidden = true; document.body.classList.add("live"); if (mode !== "plan") setMode("plan"); whole() }
+    const gone = [...old.elements.filter(e => !site.elements.some(n => n.id === e.id)).map(e => corners(e.shape)), ...old.marks.filter(m => m.x != null && !site.marks.some(n => n.id === m.id)).map(m => [[m.x, m.y]])];
+    if (drawn.length || went || gone.length) { const move = () => { const t0 = performance.now(), step = t => { moving = { from, gone, drawn: new Set(drawn), k: Math.min(1, (t - t0) / 1500), t: (t - t0) / 1000 }; if (t - t0 > 3000) moving = null; draw(); if (moving) requestAnimationFrame(step) }; requestAnimationFrame(step) }; if (hand) move(); else watchIt({ plan: { move } }) }
   }
   livePanel(); refresh(); panel(); if (mode === "solid") load3();
 }
@@ -1074,23 +1135,23 @@ function show(id, image) { // a photo, close to one place of it
 const sawName = id => { const s = find(id); return s ? site[s.part][s.i].name : id };
 function sawShow(o) {
   const L = asked?.list || given, n = L.indexOf(o), [en, fr, ...K] = SAW[o.tool] || SAW[o.tool === "raise" ? "heights" : ""] || [o.tool, o.tool], about = (o.about || []).slice(0, 3).map(sawName).join(", ");
-  $("watch").hidden = false; $("watch").innerHTML = `<div class="saw"><img src="${esc(o.src || o.href)}" alt="${esc(FR ? fr : en)} ${esc(about)}"></div><div class="cap"><div class="row"><span><b>${FR ? fr : en}</b>${about ? ` : ${esc(about)}` : ""}${o.t ? ` <small>${new Date(o.t * 1000).toLocaleTimeString()}</small>` : ""}</span><span class="keys">${L.length > 1 ? `<button data-saw="-1" title="${t("sawPrev")}" aria-label="${t("sawPrev")}" ${n > 0 ? "" : "disabled"}>‹</button><button data-saw="1" title="${t("sawNext")}" aria-label="${t("sawNext")}" ${n < L.length - 1 ? "" : "disabled"}>›</button>` : ""}<button data-saw="big" aria-pressed="${sawBig}">${t("sawBig")}</button><button data-saw="off">${t("sawOff")}</button></span></div>${asked?.with.bare != null ? `<label><input type="checkbox" id="sawlines" ${asked.with.bare ? "" : "checked"}> ${t("sawLines")}</label>` : ""}${asked?.with.bare ? "" : `<p>${K.map(([c, en, fr]) => `<span><i style="background:${c}"></i>${FR ? fr : en}</span>`).join("")}</p>`}${asked && dirty ? `<p>${t("sawSaved")}</p>` : ""}</div>`;
+  $("watch").hidden = false; $("watch").innerHTML = `<div class="saw"><img src="${esc(o.src || o.href)}" alt="${esc(FR ? fr : en)} ${esc(about)}"></div><div class="cap"><div class="row"><span><b>${FR ? fr : en}</b>${about ? ` : ${esc(about)}` : ""}${o.t ? ` <small>${new Date(o.t * 1000).toLocaleTimeString()}</small>` : ""}</span><span class="keys" ${hand ? "" : "hidden"}>${L.length > 1 ? `<button data-saw="-1" title="${t("sawPrev")}" aria-label="${t("sawPrev")}" ${n > 0 ? "" : "disabled"}>‹</button><button data-saw="1" title="${t("sawNext")}" aria-label="${t("sawNext")}" ${n < L.length - 1 ? "" : "disabled"}>›</button>` : ""}<button data-saw="big" aria-pressed="${sawBig}">${t("sawBig")}</button><button data-saw="off">${t("sawOff")}</button></span></div>${hand && asked?.with.bare != null ? `<label><input type="checkbox" id="sawlines" ${asked.with.bare ? "" : "checked"}> ${t("sawLines")}</label>` : ""}${asked?.with.bare ? "" : `<p>${K.map(([c, en, fr]) => `<span><i style="background:${c}"></i>${FR ? fr : en}</span>`).join("")}</p>`}${asked && dirty ? `<p>${t("sawSaved")}</p>` : ""}</div>`;
   $("watch").querySelector("img").onerror = ev => { ev.target.replaceWith(t("sawGone")) }; $("watch").classList.toggle("big", sawBig);
 }
 let sawBig = false;
 function sawOpen(o) { scenes = []; if (!scene || scene.id) scene = null; big = false; $("bigshot").hidden = true; const on = document.body.classList.contains("live"); document.body.classList.add("live"); sawShow(o); if (!on) { mode === "solid" ? draw3() : draw() } livePanel() }
-function sawClose() { const mine = asked; if (!mine) seeing = false; seenAt = asked = null; sawBig = false; $("watch").classList.remove("big"); leave() }
+function sawClose() { if (reading) return readClose(); const mine = asked; if (!mine) seeing = false; seenAt = asked = null; sawBig = false; $("watch").classList.remove("big"); leave() }
 async function see(tool, about, more) { // asked by the page: what an AI would get for the same thing
   const r = await wait(t("computing"), api("GET", `/api/see?${new URLSearchParams({ tool, with: JSON.stringify(more) })}`)); if (!r.ok || !r.pictures.length) return status((r.errors || [t("sawGone")]).join("; "), true);
   refresh(); asked = { tool, about, with: more, list: r.pictures.map(src => ({ src, tool, about })) }; sawOpen(asked.list[0]);
 }
-const sawButtons = L => `<h2>${t("sawT")}</h2><p class="hint">${t(pillow ? "sawHint" : "noPillow")}</p><div class="row wrap">${L.map(([k, said, off]) => `<button data-see="${k}" ${pillow && !off ? "" : "disabled"}${off ? ` title="${esc(off)}"` : ""}>${t(said)}</button>`).join("")}</div>`;
+const sawButtons = L => !hand ? "" : `<h2>${t("sawT")}</h2><p class="hint">${t(pillow ? "sawHint" : "noPillow")}</p><div class="row wrap">${L.map(([k, said, off]) => `<button data-see="${k}" ${pillow && !off ? "" : "disabled"}${off ? ` title="${esc(off)}"` : ""}>${t(said)}</button>`).join("")}</div>`;
 $("side").addEventListener("click", ev => {
   const k = ev.target.dataset.see, o = cur(); if (!k) return;
   if (k === "look") { const z = big && zoom || (zoom && !big ? zoom : null); see("look", [o.name], { photo: o.name, bare: false, ...(z ? { centre: [z[0] + z[2] / 2, z[1] + z[3] / 2].map(Math.round), wide: Math.round(z[2]) } : {}) }) }
   if (k === "compare") see("compare", [o.name], { mark: o.name });
   if (k === "above") { const c = o.shape ? corners(o.shape) : null, X = c?.map(p => p[0]), Y = c?.map(p => p[1]), r = v => Math.round(v * 100) / 100; see("above", [o.name], c ? { at: { plan: [r((Math.min(...X) + Math.max(...X)) / 2), r((Math.min(...Y) + Math.max(...Y)) / 2)] }, wide_m: Math.max(2, r(1.3 * Math.max(Math.max(...X) - Math.min(...X), Math.max(...Y) - Math.min(...Y)))) } : { at: { mark: o.name }, wide_m: 3 }) }
-  if (k === "heights") { const o = mode === "solid" ? S3.data.things[S3.on] : cur(); see("heights", [o.name], { things: [o.name] }) }
+  if (k === "heights") { const o = mode === "solid" ? S3.data.things[S3.on] : cur(); see("heights", [o.id], { things: [o.id] }) }
 });
 $("watch").addEventListener("click", ev => {
   const k = ev.target.dataset?.saw, L = asked?.list || given, img = $("watch").querySelector("img"); if (!k && ev.target !== img) return;
@@ -1106,12 +1167,55 @@ function livePanel() {
   $("live").innerHTML = (clash ? `<p class="bad"><b>${t("clash")}</b></p><p><button id="theirs">${t("theirs")}</button> <button id="mine">${t("mine")}</button></p>` : "")
     + `<span class="dot ${busy ? "busy" : now ? "now" : ""}" title="${t("live")}"></span>${bar("laidN", P.filter(isLaid).length, P.length, `<path d="M10 14 3 2h14z" fill="#0a84ff"/>`)}${bar("placedN", M.filter(m => m.x != null).length, M.length, `<circle cx="10" cy="8" r="5" fill="#fff" stroke="#e07a00" stroke-width="3"/>`, t("placedN"))}<span class="count"><svg viewBox="0 0 20 16" aria-hidden="true"><circle cx="10" cy="8" r="6" fill="#0b8f4d"/></svg><span><b>${M.filter(m => m.x != null && m.sure).length}</b> ${t("sureN")}</span></span><button id="follow" aria-pressed="${follow}" title="${t("follow")}" aria-label="${t("follow")}"><svg viewBox="0 0 24 16" width="24" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 8q10-12 20 0q-10 12-20 0z"/><circle cx="12" cy="8" r="2.5" fill="currentColor"/></svg></button>${given.length ? `<button id="saw" aria-pressed="${!!$("watch").querySelector(".saw") && !$("watch").hidden && !asked}">${t("sawT")} (${given.length})</button>` : ""}`;
 }
-function leave() { document.body.classList.remove("live"); $("watch").hidden = true; scenes = []; scene = null; if (!asked) $("watch").innerHTML = ""; mode === "solid" ? (draw(), draw3()) : draw(); panel(); livePanel() }
+function leave() { onPlan = null; document.body.classList.remove("live"); $("watch").hidden = true; scenes = []; scene = null; if (!asked) $("watch").innerHTML = ""; mode === "solid" ? (draw(), draw3()) : draw(); panel(); livePanel() }
 $("live").addEventListener("click", ev => { if (ev.target.id === "saw") { if (ev.target.getAttribute("aria-pressed") === "true") return sawClose(); asked = null; seeing = true; sawOpen(given.at(-1)) } if (ev.target.id === "theirs") reread(); if (ev.target.id === "mine") save(true); if (ev.target.closest("#follow")) { follow = !follow; if (follow) livePanel(); else leave() } });
-addEventListener("pointerdown", ev => { if (follow && ev.isTrusted && document.body.classList.contains("live") && ev.target.closest("header")) { follow = false; leave() } }, true); // who takes a tool is no longer led
+addEventListener("pointerdown", ev => { if (!hand && ev.isTrusted && ev.target.closest("header") && (!$("watch").hidden || atWork())) return stay(true); if (follow && ev.isTrusted && document.body.classList.contains("live") && ev.target.closest("header")) { follow = false; leave() } }, true); // who takes a tool is no longer led
+// Watching: what the AI does, one line after the other, each with the picture it got; and what is known of the thing touched.
+const actPicture = a => given.findLast(o => o.tool === a.tool && o.t <= a.t + .1 && o.t >= a.t - a.took_s - .5);
+const actWords = a => { const e = { ...a, about: a.about?.map(sawName) }; return actSaid(e) || [toolSaid(a.tool) + (e.about?.length ? `${say(":", " :")} ${list(e.about, e.about.length, 3)}` : ""), ""] };
+function watchPanel() {
+  const o = cur(), part = sel?.part; let h = ""; $("bigshot").hidden = true;
+  if (chosen && atWork()) h += `<p><button id="followai">${t("followAi")}</button></p>`;
+  if (doing) h += `<p class="doing"><span class="dot busy"></span><b>${t("feedNow")} :</b> ${esc(actWords({ ...doing, took_s: 0 })[0])} <small>${Math.round((Date.now() - doing.from) / 1000)} s</small></p>`;
+  if (o) {
+    h += `<div class="row"><h2>${esc(o.name)}</h2>${atWork() ? "" : `<button class="link" id="watchall">← ${t("watchAll")}</button>`}</div>`;
+    if (part === "marks") h += (o.x == null ? `<p>${t("notPlaced")}</p>` : `<p><b>${t(o.sure ? "sure" : "toConfirm")}</b> : ${o.x.toFixed(2)}, ${o.y.toFixed(2)} ± ${o.margin_m} m, ${o.views} ${t("photosN")}</p>`) + sawButtons([["compare", "sawCompare"], ["above", "sawAbove", o.x == null && t("notPlaced")]]);
+    if (part === "photos") h += `<p>${t(isLaid(o) ? "laidOne" : "notLaid")}</p>` + sawButtons([["look", "sawAsk"]]);
+    if (part === "elements") h += `<p>${t(o.does)}, ${t(o.look).toLowerCase()}</p>` + (site.photos.length ? sawButtons([["above", "sawAbove"], ["heights", "sawHigh"]]) : "");
+    if (part === "cameras") { const f = frigate.find(c => c.name === (o.frigate || o.id)), s = shots[o.id] ||= f && !lookOnly && `/api/frigate/${encodeURIComponent(f.name)}.jpg`; if (CAM.some(k => o[k] == null)) h += `<p class="hint">${t("unfitted")}</p>`; if (s) h += shot(o, s); if (!seenBy[o.id] && !looking) look() }
+  } else if (mode === "solid") { const q = S3.data?.things[S3.on]; h += S3.wrong ? `<p class="bad">${esc(S3.wrong)}</p>` : q ? `<h2>${esc(called(q))}</h2>${told3(q)}` : atWork() ? "" : `<p class="hint">${t("watchHint")}</p>` }
+  else if (atWork()) h += ""; // only what happens
+  else if (mode === "photos") h += stepNow() + `<p class="hint">${t("watchHint")}</p>`;
+  else if (mode === "cameras") h += site.cameras.map(c => `<div class="row"><button class="link" data-goto="${esc(c.id)}">${esc(c.name)}</button></div>`).join("") || `<p class="hint">${t("none")}</p>`;
+  else if (mode === "plan") h += `<p class="hint">${t("watchHint")}</p>`;
+  h += `<h2>${t("feedT")}</h2>` + (acts.length ? `<ul class="feed">${acts.slice(-40).reverse().map(a => { const [said, why, bad] = actWords(a), p = actPicture(a); return `<li class="${bad ? "bad" : ""}"><time>${new Date(a.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time><span>${p ? `<button class="link" data-saw-n="${p.n}">${esc(said)}</button>` : esc(said)}${/^(add_photos|lens)$/.test(a.tool) ? site.photos.filter(c => c.was && (a.about || []).includes(c.name)).map(c => `<button class="link" data-right="${esc(c.id)}">${t("rightT2")} : ${esc(c.name)}</button>`).join("") : ""}${why ? `<small>${esc(why)}</small>` : ""}</span></li>` }).join("")}</ul>` : `<p class="hint">${t("feedNone")}</p>`);
+  if (!o && !atWork() && mode === "photos" && site.photos.length) h += `<h2>${t("watchPhotos")} (${site.photos.length})</h2>` + site.photos.map(p => `<div class="row"><button class="link" data-watch="${esc(p.id)}">${esc(p.name)}</button>${isLaid(p) ? "" : `<span class="hint">${t("notLaid")}</span>`}</div>`).join("");
+  fill(h);
+}
+$("side").addEventListener("click", ev => {
+  const d = ev.target.dataset, n = +d.sawN; if (hand) return;
+  if (n) { const o = given.find(o => o.n === n); if (o) { asked = null; seeing = true; seenAt = given.indexOf(o); sawOpen(o) } }
+  if (d.right) { const L = d.right.split(" "), one = o => { asked = { list: [], with: {} }; document.body.classList.add("live"); $("watch").hidden = false; rightShow(o, {}) }; one(site.photos.find(p => p.id === L[0])) }
+  if (d.watch) { sel = find(d.watch); draw(); panel(); see("look", [d.watch], { photo: d.watch, bare: false }) }
+  if (ev.target.id === "followai") return stay(false);
+  if (ev.target.id === "watchall") { sel = asked = seenAt = null; leave() }
+});
+function touched() { // while watching, what is touched is shown as an AI sees it; touched beside, the picture goes
+  const o = mode === "solid" ? S3.data.things[S3.on] : cur(), part = sel?.part, id = o?.id; if (!pillow) return;
+  if (!id || o.does === "ground") { if (!$("watch").hidden && !scene?.on) { asked = seenAt = null; leave() } return }
+  if (mode === "solid") return void see("heights", [id], { things: [id] });
+  if (part === "photos") see("look", [id], { photo: id, bare: false }); if (part === "marks") see("compare", [id], { mark: id });
+  if (part === "elements" && site.photos.some(isLaid)) see("heights", [id], { things: [id] });
+}
+const atWork = () => !!doing || acts.length > 0 && Date.now() - active < 60000; // it is the one that does: nobody else edits meanwhile
+let chosen = false; // the person chose a screen: it stays theirs, until they ask to follow the AI again
+function stay(on) { chosen = on; if (on) { scenes = []; if (!$("watch").hidden) { asked = seenAt = null; leave() } } handShown(); panel() }
+function handShown() { const on = !hand && !chosen && atWork(); if (document.body.classList.contains("ai") !== on) { document.body.classList.toggle("ai", on); if (site) panel() } $("hand").hidden = lookOnly || innerWidth < 801 || on } // by hand, on a computer
+function byHand(on) { hand = on; chosen = false; document.body.classList.toggle("hand", on); $("hand").textContent = t(on ? "justWatch" : "byHand"); try { localStorage.setItem("hand", on ? "1" : "") } catch { /* not kept */ } setTool("select"); sel = null; big = false; panel(); draw() }
+$("hand").onclick = async () => { if (hand && dirty) { await save(); if (dirty) return } byHand(!hand) };
 $("undo").onclick = () => back(past, future); $("redo").onclick = () => back(future, past); $("export").onclick = exportSvg; $("under").onclick = () => { laidUnder = !laidUnder; $("under").setAttribute("aria-pressed", laidUnder); draw() };
 $("tools").onclick = ev => { const b = ev.target.closest("[data-t]"); if (b) setTool(b.dataset.t) };
-$("modes").onclick = ev => ev.target.dataset.m && setMode(ev.target.dataset.m, true);
+$("modes").onclick = ev => { if (!ev.target.dataset.m) return; if (!hand) stay(true); setMode(ev.target.dataset.m, true) };
 $("form").onchange = () => { draft = []; draw(); panel() };
 
 // --- The plan in 3D: the file the export gives (GLB), drawn without a library. Seen flat on, along no perspective, as the plan is: from
@@ -1266,16 +1370,25 @@ function paint3() {
   }, L = S3.data.things;
   said3.innerHTML = (L[S3.on] ? label(L[S3.on], called(L[S3.on]), 15) : "") + L.map((o, i) => i !== S3.on && o.state === "missing" ? label(o, `? ${called(o)}`, 13) : "").join("") + L.map((o, i) => i !== S3.on && o.does === "enclosed" && o.state !== "missing" && !named.has(o.id) && named.add(o.id) ? label(o, called(o), 13) : "").join("");
 }
-async function load3() {
-  const n = ++S3.asked, v = version, r = await fetch(file3(), { priority: "high" }).catch(() => null); if (n !== S3.asked) return; // before the photos, which it does not wait for
-  if (!r) setTimeout(() => n === S3.asked && load3(), 2000); // the network went away for a moment
-  if (r?.status === 400 && S3.plan) { S3.plan = ""; return load3() } // that plan was taken away
-  if (!r?.ok) { S3.data = null; S3.wrong = r ? (await r.json().catch(() => ({ errors: [r.statusText] }))).errors.join("; ") : t("away"); panel(); return }
-  const id = S3.data?.things[S3.on]; S3.data = readGlb(await r.arrayBuffer()); S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
-  const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
-  try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
-  panel(); draw3();
+async function load3() { // one at a time: a plan that changes all the time is asked for again once this one is shown, never given up
+  const plan = S3.plan || "", v = version; if (S3.loading === plan) return void (S3.more = true);
+  const n = ++S3.asked; S3.loading = plan; S3.more = false; tell3(); let later = 0;
+  try {
+    const r = await fetch(file3(), { priority: "high", signal: AbortSignal.timeout(60000) }).catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) }); if (n !== S3.asked) return; // before the photos, which it does not wait for
+    if (r.status === 400 && plan) { S3.plan = ""; S3.more = true; return } // that plan was taken away
+    if (!r.ok) { later = r.status === 400 ? 0 : 5000; throw Error((await r.json().catch(() => ({ errors: [`${r.status} ${r.statusText}`] }))).errors.join("; ")) }
+    const data = readGlb(await r.arrayBuffer().catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) })); if (n !== S3.asked) return;
+    const id = S3.data?.things[S3.on]; S3.data = data; S3.wrong = null; S3.at = v; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
+    const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
+    try { S3.g ||= start3() } catch (e) { S3.wrong = e.message } if (S3.g?.gl.isContextLost()) { S3.g = null; S3.wrong = t("lost3") } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
+    draw3(); near3();
+  } catch (e) { if (n !== S3.asked) return; S3.wrong = e.message; if (e.message === t("away")) later = 5000; if (later) setTimeout(() => n === S3.asked && load3(), later) } // it may come back by itself
+  finally { if (n === S3.asked) { S3.loading = null; tell3(); if (mode === "solid") panel(); if (S3.more) load3() } }
 }
+function tell3() { // nothing to see yet, or no more: what is waited for, or what went wrong
+  const bare = !S3.data || !S3.g; $("wait3").hidden = mode !== "solid" || !bare; $("wait3").innerHTML = S3.wrong && S3.loading == null ? `<p>${esc(S3.wrong)}</p><button id="again3">${t("again3")}</button>` : `<p>${t("load3")}</p>`;
+}
+$("wait3").onclick = ev => { if (ev.target.id === "again3") load3() };
 function whole3() { // all of it in sight, seen from where it is
   const c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, all = S3.data.things, up = all.filter(o => o.state && o.state !== "flat"), F = frames3(seen3()).filter((_, j) => !up.length || up.includes(all[j])); // what stands: the paper goes on around it
   const [x0, x1, y0, y1] = [0, 1, 2, 3].map(k => Math[k % 2 ? "max" : "min"](...F.map(f => f[k]))); slide3(c - (x0 + x1) / 2, h - (y0 + y1) / 2); zoom3(Math.max((x1 - x0) / c, (y1 - y0) / h) / 2 * 1.06, c, h);
@@ -1312,24 +1425,103 @@ eye3.addEventListener("pointermove", ev => {
   const other = [...held3].find(([k]) => k !== ev.pointerId)[1], far = p => Math.hypot(p[0] - other[0], p[1] - other[1]) || 1, mid = p => [(p[0] + other[0]) / 2, (p[1] + other[1]) / 2], a = mid(was), b = mid(now);
   slide3(b[0] - a[0], b[1] - a[1]); zoom3(far(was) / far(now), ...b);
 });
-const drop3 = ev => { held3.delete(ev.pointerId); if (ev.type === "pointerup" && tap3 && S3.data) { S3.on = pick3(ev.offsetX, ev.offsetY); panel(); draw3() } tap3 = null };
+const drop3 = ev => { held3.delete(ev.pointerId); if (ev.type === "pointerup" && tap3 && S3.data) { S3.on = pick3(ev.offsetX, ev.offsetY); panel(); draw3(); if (!hand) touched() } tap3 = null };
 for (const k of ["pointerup", "pointercancel"]) eye3.addEventListener(k, drop3);
 eye3.addEventListener("contextmenu", ev => ev.preventDefault());
 eye3.addEventListener("wheel", ev => { ev.preventDefault(); if (S3.data) zoom3(Math.exp(ev.deltaY * (ev.deltaMode ? .05 : .0015)), ev.offsetX, ev.offsetY) }, { passive: false });
 eye3.addEventListener("keydown", ev => { const a = { ArrowLeft: () => spin3(-.12, 0), ArrowRight: () => spin3(.12, 0), ArrowUp: () => spin3(0, -.08), ArrowDown: () => spin3(0, .08), "+": () => zoom3(.85, eye3.clientWidth / 2, eye3.clientHeight / 2), "-": () => zoom3(1.18, eye3.clientWidth / 2, eye3.clientHeight / 2) }[ev.key]; if (a && S3.data) { ev.preventDefault(); a() } });
-eye3.addEventListener("webglcontextlost", ev => { ev.preventDefault(); S3.g = null; S3.busy = false }); eye3.addEventListener("webglcontextrestored", () => load3());
+eye3.addEventListener("webglcontextlost", ev => { ev.preventDefault(); S3.g = null; S3.busy = false; S3.wrong = t("lost3"); tell3() }); eye3.addEventListener("webglcontextrestored", () => load3());
+const told3 = o => { const cm = v => `${v.toFixed(2).replace(".", FR ? "," : ".")} m`; return [["high_m", o.form === "flat" || o.form === "round" ? "top3h" : "ridge3h"], ...(o.form === "flat" || o.form === "round" ? [] : [["low_m", "eaves3h"]]), ["under_m", "under3h"]].filter(([k]) => o[k] != null).map(([k, n]) => `<div class="row"><span>${t(n)}</span><b>${cm(o[k])}</b></div>`).join("") };
 function panel3() {
-  if (S3.wrong) return `<p class="bad">${esc(S3.wrong)}</p>`; if (!S3.data) return `<p>${t("computing")}</p>`;
+  if (!S3.data) return S3.wrong ? `<p class="bad">${esc(S3.wrong)}</p>` : `<p>${t("load3")}</p>`; // without 3D on this browser, the heights are still read
   const L = S3.data.things.map((o, i) => [o, i]), cm = v => `${v.toFixed(2).replace(".", FR ? "," : ".")} m`, row = ([o, i]) => `<div class="row"><button class="link" data-solid="${i}">${esc(called(o))}</button></div>`, one = s => { const seen = new Set(); return L.filter(([o]) => o.state === s && !seen.has(o.id) && seen.add(o.id)) }, missing = one("missing"), doubtful = one("doubtful"), o = S3.data.things[S3.on];
-  const told = o && [["high_m", o.form === "flat" || o.form === "round" ? "top3h" : "ridge3h"], ...(o.form === "flat" || o.form === "round" ? [] : [["low_m", "eaves3h"]]), ["under_m", "under3h"]].filter(([k]) => o[k] != null).map(([k, n]) => `<div class="row"><span>${t(n)}</span><b>${cm(o[k])}</b></div>`).join("");
+  const told = o && told3(o);
   const which = S3.data.plans.length ? `<div class="row"><label for="plan3">${t("plan3")}</label><select id="plan3">${["", ...S3.data.plans].map(p => `<option value="${esc(p)}"${p === (S3.plan || "") ? " selected" : ""}>${esc(p || $("file").textContent.replace(/\.json$/, ""))}</option>`).join("")}</select></div>` : "";
-  return which + `<div class="row"><button id="top3" aria-pressed="${isTop()}">${t("top3")}</button><button id="back3">${t("side3")}</button><button id="whole3">${t("whole3")}</button></div><p class="hint">${t(matchMedia("(pointer:coarse)").matches ? "touch3" : "mouse3")}</p>`
-    + (o ? `<h2>${esc(called(o))}</h2>` + (o.state === "missing" ? `<p>${t("missing3")}</p>` : o.state === "flat" ? `<p>${t("flat3")}</p>` : told + `<p class="hint">${t("margin3")} ${cm(o.margin_m)}${o.state === "doubtful" ? `. ${t("doubt3")}` : ""}</p>`) + sawButtons([["heights", "sawAsk"]]) : "")
+  const seen = new Set(), stand = L.filter(([q]) => q.id && find(q.id)?.part === "elements" && q.does !== "ground" && !seen.has(q.id) && seen.add(q.id)).map(([q, i]) => [i, called(q)]).sort((a, b) => a[1].localeCompare(b[1]));
+  return which + (S3.wrong ? `<p class="bad">${esc(S3.wrong)}</p>` : "") + `<div class="row"><label for="thing3">${t("readAll")}</label><select id="thing3"><option value="">${t("readPick")}</option>${stand.map(([i, n]) => `<option value="${i}" ${o && L[i][0].id === o.id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>` + `<div class="row"><button id="top3" aria-pressed="${isTop()}">${t("top3")}</button><button id="back3">${t("side3")}</button><button id="whole3">${t("whole3")}</button></div><p class="hint">${t(matchMedia("(pointer:coarse)").matches ? "touch3" : "mouse3")}</p>`
+    + (o ? `<h2>${esc(called(o))}</h2>` + (o.state === "missing" ? `<p>${t("missing3")}</p>` : o.state === "flat" ? `<p>${t("flat3")}</p>` : told + `<p class="hint">${t("margin3")} ${cm(o.margin_m)}${o.state === "doubtful" ? `. ${t("doubt3")}` : ""}</p>`) + (o.id && o.does !== "ground" ? `${pillow && site.photos.some(isLaid) ? "" : `<p class="hint">${t(pillow ? "readNoPhoto" : "noPillow")}</p>`}<button id="read3" class="main" ${pillow && site.photos.some(isLaid) ? "" : "disabled"}>${t("readT")}</button>` : "") + (o.id && o.does !== "ground" ? sawButtons([["heights", "sawAsk"]]) : "") : "")
     + (missing.length ? `<h2>${t("missingT")} (${missing.length})</h2><p class="hint">${t("missingH")}</p>` + missing.map(row).join("") : "") + (doubtful.length ? `<h2>${t("doubtT")} (${doubtful.length})</h2><p class="hint">${t("doubtH")}</p>` + doubtful.map(row).join("") : "")
     + `<h2>${t("file3")}</h2><p class="hint">${t("file3h")}</p><p><a href="${esc(file3())}" download="${esc(S3.plan || $("file").textContent.replace(/\.json$/, ""))}.glb">${t("save3")}</a></p>`;
 }
-$("side").addEventListener("change", ev => { if (ev.target.id === "plan3") { S3.plan = ev.target.value; load3() } });
-$("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") isTop() ? whole() : whole3(); if (d.solid != null) { S3.on = +d.solid; const b = S3.data.things[S3.on].box; view.x = (b[0] + b[2] - view.w) / 2; view.y = (b[1] + b[3] - view.w * plan.clientHeight / plan.clientWidth) / 2; panel(); draw() } });
+$("side").addEventListener("change", ev => { if (ev.target.id === "plan3") { S3.plan = ev.target.value; load3() } if (ev.target.id === "thing3" && ev.target.value) on3d(+ev.target.value); });
+$("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") isTop() ? whole() : whole3(); if (ev.target.id === "read3") return void readOpen(S3.data.things[S3.on]); if (d.solid != null) on3d(+d.solid) });
+function near3() { // what the AI has just looked at, or changed, in 3D: brought close and lit
+  if (hand || mode !== "solid" || !S3.look || !S3.data) return; const i = S3.data.things.findIndex(o => o.id === S3.look), b = S3.data.things[i]?.box; if (!b) return;
+  S3.look = null; view.w = Math.max(12, 4 * Math.max(b[2] - b[0], b[3] - b[1])); on3d(i); draw3();
+}
+function on3d(i) { S3.on = i; const b = S3.data.things[S3.on].box; view.x = (b[0] + b[2] - view.w) / 2; view.y = (b[1] + b[3] - view.w * plan.clientHeight / plan.clientWidth) / 2; panel(); draw() }
+
+// --- a height read or corrected by the person: the picture `heights` gives an AI, clicked in as a photo is, then `raise`
+const FORM3 = ["flat", "lean", "gable", "hip", "round"], WHAT3 = ["top", "low", "high", "under", "sides", "foot", "window", "door", "gate", "skylight"], PAIR3 = ["sides", "window", "door", "gate", "skylight"], FLAG3 = ["posts", "glass", "round_top", "open", "braces"], COVER3 = ["slate", "shingle", "glass", "sheet", "tarp"];
+let reading = null; // the thing whose height is being read: its picture, the part of a photo each tile of it shows, and what is told so far
+const wanted3 = R => R.form === "flat" || R.form === "round" ? "top" : "low";
+function readKept(kept) { // what is known already, to be changed
+  const R = reading, k = kept.find(k => k.id === R.id && (k.part || "") === R.part && (k.plan || "") === R.plan) || {}, m = w => k.reads?.find(r => "metres" in r && w.includes(r.what));
+  Object.assign(R, { kept, had: !!k.id, form: k.form || (R.part ? "round" : "flat"), ridge: k.ridge || "", look: k.look || "", cover: k.cover || "", back_deg: k.back_deg, stack: k.stack, flat: !!k.flat, flags: Object.fromEntries(FLAG3.map(f => [f, !!k[f]])), clicks: (k.reads || []).filter(r => r.photo), first: null,
+    height_m: m(["top", "high"])?.metres ?? "", under_m: m(["under"])?.metres ?? "", sure_m: m(["top", "high", "under"])?.sure_m ?? "" }); R.what = wanted3(R);
+}
+async function readOpen(o, photo) {
+  const id = o.id, r = await wait(t("computing"), api("GET", `/api/see?${new URLSearchParams({ tool: "heights", with: JSON.stringify({ things: [id], ...(photo ? { photos: [photo] } : {}) }) })}`)); refresh();
+  if (!r.ok || !r.pictures.length) return status((r.errors || [r.told?.[0]?.in_no_photo?.[0]?.take || t("sawGone")]).join("; "), true);
+  if (reading?.id !== id) { reading = { id, name: find(id) ? sawName(id) : o.name, part: "", plan: S3.plan || "" }; readKept(r.kept); filled = "" } else reading.first = null;
+  reading.photo = photo || ""; await readShow(r);
+}
+async function readShow(r) { // the picture, and which part of which photo each tile is
+  if (r.pictures.length) { const im = new Image(); im.src = r.pictures[0]; await im.decode(); if (!reading) return; Object.assign(reading, { src: im.src, size: [im.naturalWidth, im.naturalHeight], tiles: r.tiles }); zoom = null }
+  scenes = []; scene = null; readDraw(); panel(); // the plan or the 3D stays under it
+}
+function readDraw() {
+  const [W, H] = reading.size, K = SAW.heights.slice(2); $("watch").hidden = false; $("watch").className = "read";
+  $("watch").innerHTML = `<div class="saw"><svg id="shot" viewBox="${(zoom || [0, 0, W, H]).join(" ")}"><image href="${reading.src}" width="${W}" height="${H}"/><g></g></svg></div><div class="cap"><p>${K.map(([c, en, fr]) => `<span><i style="background:${c}"></i>${FR ? fr : en}</span>`).join("")}</p></div>`; readPaint();
+}
+function readPaint() { const s = $("shot"); if (s) s.lastChild.innerHTML = readMarks((zoom?.[2] || reading.size[0]) / Math.max(320, s.clientWidth)) }
+const onSheet = (photo, p) => { for (const { photo: id, tile: [l, u, w, h, x, y, wide] } of reading.tiles) if (id === photo) { const q = [l + (p[0] - x) * w / wide, u + (p[1] - y) * w / wide]; if (q[0] >= l && q[0] <= l + w && q[1] >= u && q[1] <= u + h) return q } return null };
+function readMarks(m) { // the clicks, numbered as in the list
+  const dot = (q, n) => q ? `<circle cx="${q[0]}" cy="${q[1]}" r="${7 * m}" fill="none" stroke="#000" stroke-width="${4 * m}"/><circle cx="${q[0]}" cy="${q[1]}" r="${7 * m}" fill="none" stroke="#ffd60a" stroke-width="${2 * m}"/><text x="${q[0] + 10 * m}" y="${q[1] - 8 * m}" font-size="${14 * m}" font-weight="700" fill="#ffd60a" stroke="#000" stroke-width="${3 * m}" paint-order="stroke">${n}</text>` : "";
+  return reading.clicks.map((c, i) => (PAIR3.includes(c.what) ? c.image : [c.image]).map(p => dot(onSheet(c.photo, p), i + 1)).join("")).join("") + (reading.first ? dot(onSheet(reading.first.photo, reading.first.image), "…") : "");
+}
+function readClick(ev) {
+  const R = reading, p = at(ev, $("shot")), o = R.tiles.find(({ tile: [l, u, w, h] }) => p[0] >= l && p[0] <= l + w && p[1] >= u && p[1] <= u + h); if (!o) return;
+  const [l, u, w, , x, y, wide] = o.tile, image = [x + (p[0] - l) * wide / w, y + (p[1] - u) * wide / w].map(v => Math.round(v * 100) / 100); R.done = null;
+  if (!PAIR3.includes(R.what)) R.clicks.push({ what: R.what, photo: o.photo, image }); else if (R.first?.photo === o.photo) { R.clicks.push({ what: R.what, photo: o.photo, image: [R.first.image, image] }); R.first = null } else R.first = { photo: o.photo, image };
+  readPaint(); panel();
+}
+function readPanel() {
+  const R = reading, opt = (L, v, f) => L.map(k => `<option value="${k}" ${k === v ? "selected" : ""}>${f(k)}</option>`).join(""), sel = (k, said, L, f) => `<label>${t(said)}<select data-read="${k}">${opt(L, R[k], f)}</select></label>`, num = (k, said) => `<label>${t(said)}<input type="number" step="any" min="0" data-read="${k}" value="${R[k]}"></label>`, does = site.elements.find(e => e.id === R.id)?.does, o = S3.data?.things.find(q => q.id === R.id), cm = v => `${v.toFixed(2).replace(".", FR ? "," : ".")} m`, slope = R.form !== "flat" && R.form !== "round";
+  const what = WHAT3.filter(w => slope ? w !== "top" && w !== "sides" : R.form === "round" ? !["low", "high", "window", "door", "gate", "skylight"].includes(w) : w !== "low" && w !== "high" && w !== "sides"); if (!what.includes(R.what)) R.what = what[0];
+  fill(`<div class="row"><h2>${t("readTitle")} ${esc(R.name)}</h2><button id="readclose">${t("readClose")}</button></div>` + (o?.high_m != null ? `<p><b>${cm(o.high_m)}</b> <span class="hint">${t("margin3")} ${cm(o.margin_m)}</span></p>` : "") + (lookOnly ? `<p class="bad">${t("lookOnly")}</p>` : "")
+    + (R.done ? `<p><b>${t("readDone")}</b></p>${R.undo ? `<button id="readback">${t("readBack")}</button>` : ""}` : "")
+    + sel("what", "readWhat", what, w => t("w_" + w)) + `<p class="hint">${t(R.first ? "readSecond" : "readNow")}</p><h2>${t("readClicks")}</h2>` + (R.clicks.map((c, i) => `<div class="row"><span>${i + 1} : ${t("w_" + c.what).split(":")[0]} · ${photoName(c.photo)}</span><button data-unread="${i}">${t("del")}</button></div>`).join("") || `<p class="hint">${t("none")}</p>`)
+    + num("height_m", "readTop") + num("under_m", "readUnder") + num("sure_m", "readSure")
+    + `<div class="row"><button id="readsave" class="main" ${lookOnly || R.first ? "disabled" : ""}>${t("readSave")}</button>${R.had ? `<button id="readgone" ${lookOnly ? "disabled" : ""}>${t("readGone")}</button>` : ""}</div>`
+    + sel("form", "readForm", FORM3, f => t("f_" + f)) + (R.form === "gable" || R.form === "hip" ? sel("ridge", "ridge", ["", "long", "short"], k => t(k ? "r_" + k : "auto")) : "") + (does === "closed" || does === "go_around" ? sel("part", "readPart", ["", "crown"], k => t(k ? "p_crown" : "p_all")) : "")
+    + `<label>${t("readOther")}<select id="readphoto"><option value="">${t("readBest")}</option>${site.photos.filter(p => isLaid(p) && p.view !== "above").map(p => `<option value="${esc(p.id)}" ${p.id === R.photo ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>`
+    + `<h2>${t("readMore")}</h2>` + ["flat", ...FLAG3].map(f => `<div class="row"><label><input type="checkbox" data-flag="${f}" ${f === "flat" ? R.flat ? "checked" : "" : R.flags[f] ? "checked" : ""}> ${t("fl_" + f)}</label></div>`).join("") + sel("look", "readLook", ["", ...Object.keys(LOOK), "brick", "slats"], k => t(k || "asPlan")) + sel("cover", "readCover", ["", ...COVER3], k => t(k ? "c_" + k : "asPlan")));
+}
+async function readDo(tool, more, done) {
+  const r = await rewrite(t("computing"), "/api/do", { tool, with: more }); if (!r) return; if (!r.ok) return status(r.errors.join("; "), true);
+  if (!reading) return; const n = +/back_to (\d+)/.exec(r.told[0]?.undo || "")?.[1], k = await api("GET", `/api/see?${new URLSearchParams({ tool: "heights", with: JSON.stringify({ things: [reading.id] }) })}`); if (!reading) return;
+  const { what } = reading; readKept(k.kept || reading.kept); reading.what = what; reading.undo = done ? n : null; reading.done = done; reading.photo = ""; await readShow(done && r.pictures.length ? r : k.pictures ? k : { pictures: [] });
+}
+function readSave() {
+  const R = reading, n = k => R[k] === "" ? {} : { [k]: +R[k] }, who = { thing: R.id, ...(R.part ? { part: R.part } : {}), ...(R.plan ? { plan: R.plan } : {}) };
+  readDo("raise", { things: [{ ...who, only: true, ...(R.flat ? { flat: true } : { form: R.form, clicks: R.clicks.map(c => ({ ...c })), ...(R.ridge ? { ridge: R.ridge } : {}), ...n("height_m"), ...n("under_m"), ...n("sure_m") }), ...R.flags, ...(R.look ? { look: R.look } : {}), ...(R.cover ? { cover: R.cover } : {}), ...(R.back_deg != null ? { back_deg: R.back_deg } : {}), ...(R.stack ? { stack: R.stack } : {}) }] }, true);
+}
+function readClose() { reading = null; zoom = null; $("watch").className = ""; $("watch").innerHTML = ""; $("watch").hidden = true; $("loupe").hidden = true; panel(); draw(); draw3(); livePanel() }
+$("watch").addEventListener("click", ev => { if (reading && ev.target.closest("#shot")) readClick(ev) });
+$("watch").addEventListener("wheel", ev => { if (!reading || !ev.target.closest("#shot")) return; ev.preventDefault(); closer(ev.deltaY < 0 ? .8 : 1.25, at(ev, $("shot"))); $("shot").setAttribute("viewBox", (zoom || [0, 0, ...reading.size]).join(" ")); readPaint() }, { passive: false });
+$("side").addEventListener("click", ev => {
+  if (!reading) return; const k = ev.target.id, d = ev.target.dataset, R = reading;
+  if (k === "readclose") readClose(); if (k === "readsave") readSave(); if (k === "readback") readDo("erase", { back_to: R.undo }, false);
+  if (k === "readgone") readDo("raise", { things: [{ thing: R.id, ...(R.part ? { part: R.part } : {}), ...(R.plan ? { plan: R.plan } : {}), remove: true }] }, true);
+  if (d.unread != null) { R.clicks.splice(+d.unread, 1); R.done = null; readPaint(); panel() }
+});
+$("side").addEventListener("change", ev => {
+  if (!reading) return; const d = ev.target.dataset, R = reading; ev.stopImmediatePropagation();
+  if (ev.target.id === "readphoto") return void readOpen(R, ev.target.value);
+  if (d.flag) { if (d.flag === "flat") R.flat = ev.target.checked; else R.flags[d.flag] = ev.target.checked } else if (d.read) R[d.read] = ev.target.value; else return;
+  R.first = null; if (d.read === "part") readKept(R.kept); if (d.read === "form") R.what = wanted3(R); readPaint(); panel();
+}, true);
 
 (async () => {
   document.documentElement.lang = FR ? "fr" : "en";
@@ -1338,6 +1530,8 @@ $("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.
   $("form").innerHTML = FORMS.map(f => `<option value="${f}">${t(f)}</option>`).join(""); $("form").setAttribute("aria-label", t("form")); $("form").value = "rectangle";
   $("modes").innerHTML = Object.keys(MODES).map(m => `<button data-m="${m}">${t(m)}</button>`).join(" ");
   frigate = (await api("GET", "/api/frigate")).cameras || [];
+  lookOnly = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(r => r.status === 403, () => false); handShown(); try { hand = !lookOnly && innerWidth > 800 && !!localStorage.getItem("hand") } catch { /* watch */ }
+  document.body.classList.toggle("hand", hand); $("hand").textContent = t(hand ? "justWatch" : "byHand");
   const wrong = await read().catch(e => status(e.message, true)); if (!wrong) return;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first
   setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); live();

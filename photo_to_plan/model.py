@@ -26,7 +26,7 @@ class Land:
 
     def __init__(self, ground, wide, high, walls=(), corner=(0, 0)):
         self.corner = corner
-        self.step = max(CELL, math.sqrt(wide * high / MOST))
+        self.step = max(CELL, math.sqrt(wide * high / MOST), max(wide, high) / MOST)  # the last one for a long and narrow site
         self.nx, self.ny = math.ceil(wide / self.step), math.ceil(high / self.step)
         self.sx, self.sy = wide / self.nx, high / self.ny
         x0, y0 = corner
@@ -74,6 +74,18 @@ class Land:
                     out += [(c[0], c[k], c[k + 1]) for k in range(1, len(c) - 1)]
         return out
 
+    def _crossing(self, a, b):
+        """The part of a line over the ground, by its two ends."""
+        t0, t1 = 0, 1
+        for k, size in ((0, self.nx * self.sx), (1, self.ny * self.sy)):
+            d, lo, hi = b[k] - a[k], self.corner[k] - a[k], self.corner[k] + size - a[k]
+            if not d:
+                if lo > 0 or hi < 0:
+                    return None
+                continue
+            t0, t1 = max(t0, min(lo / d, hi / d)), min(t1, max(lo / d, hi / d))
+        return [[a[k] + (b[k] - a[k]) * t for k in (0, 1)] for t in (t0, t1)] if t0 < t1 else None
+
     def line(self, P, lift, dashed=False):
         """The edges of an outline, laid on the ground; in dashes, of the size of those of the plan."""
         out = []
@@ -81,6 +93,10 @@ class Land:
             if not (l := math.dist(a[:2], b[:2])):
                 continue
             step, drawn = (.4, .25) if dashed else (l / math.ceil(l / self.step * 2),) * 2
+            if l > 2 * (self.nx * self.sx + self.ny * self.sy):  # it goes far beyond the ground: only what crosses it is drawn
+                ends = self._crossing(a, b)
+                out += self.line(ends, lift, dashed) if ends else []
+                continue
             at = lambda d: (lambda x, y: (x, y, self.at(x, y) + lift))(*(a[k] + (b[k] - a[k]) * min(1, d / l) for k in (0, 1)))
             out += [(at(i * step), at(i * step + drawn)) for i in range(math.ceil(l / step - 1e-9))]
         return out
@@ -157,7 +173,8 @@ def parts(S):
     e = s["extent"]
     known = {q["id"]: outline(q["shape"]) for q in s["elements"]}
     past = [(0, 0), (e["width_m"], e["height_m"]), *(p for q in s["elements"] if q["look"] != "invisible" for p in known[q["id"]])]  # what is drawn past the edges is shown too
-    (x0, W), (y0, H) = ((min(p[k] for p in past), max(p[k] for p in past)) for k in (0, 1))
+    span = max(past[1])  # no further from the plan than it is wide: a point put far away by mistake does not take all of it along
+    (x0, W), (y0, H) = ((max(-span, min(p[k] for p in past)), min(past[1][k] + span, max(p[k] for p in past))) for k in (0, 1))
     deep = [(P, t["deep_m"]) for t in S.things if "lies" in t and t["deep_m"] for P in [known[t["id"]]]]
     dug = lambda x, y: max((d * (1 if inside(P, x, y) else max(0, 1 - near([*P, P[0]], x, y) / BANK_M)) for P, d in deep), default=0)
     land = Land(lambda x, y: S.ground(x, y) - dug(x, y), W - x0, H - y0, [*S.walls, *(w for P, _ in deep for w in zip(P, [*P[1:], P[0]]))], (x0, y0))

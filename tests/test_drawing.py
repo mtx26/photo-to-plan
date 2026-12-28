@@ -37,6 +37,13 @@ class DrawingTest(unittest.TestCase):
         self.assertLessEqual(box[0], -5)
         self.assertGreaterEqual(box[0] + box[2], 25)
 
+    def test_what_is_kilometres_wide_by_mistake_is_drawn_with_as_few_pieces(self):
+        far = [[1, 1], [9e4, 1], [9e4, 6e4], [1, 6e4]]
+        for e in (thing("stone", far), thing("water", far), thing("steps", far, "ground"), thing("earth", far, thing="tunnel"), thing("earth", [[1, 1], [9e4, 1], [9e4, 1.3], [1, 1.3]])):
+            box, _, text = self.drawn(e)
+            self.assertLess(len(text), 3_000_000, e)
+            self.assertLessEqual(box[2], 60)
+
     def test_a_name_never_becomes_code(self):
         self.assertNotIn("<script", self.drawn(thing("earth", [[1, 1], [3, 1], [3, 3]], name="<script>", thing="<script>"))[2])
 

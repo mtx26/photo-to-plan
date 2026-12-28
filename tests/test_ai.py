@@ -169,6 +169,29 @@ class AiTest(unittest.TestCase):
             self.tool("status")
         self.assertEqual((len(live()), self.call("GET", L[0]["href"])[0]), (ai.GIVEN, 404))
 
+    def test_who_follows_is_told_where_on_the_plan_a_tool_without_a_picture_works(self):
+        self.scene()
+        acts = lambda: {a["tool"]: a.get("on") for a in json.loads(self.call("GET", "/api/live?after=0&acted=1")[1])["acts"]}
+        self.tool("known", marks=[{"mark": "c1", "plan": [0, 0]}], sizes=[{"kind": "apart", "marks": ["c1", "c2"], "metres": 5}])
+        self.tool("measure", a={"plan": [0, 0]}, b={"plan": [3, 4]})
+        on = acts()
+        self.assertEqual(on["known"], {"lines": [{"between": ["c1", "c2"], "said": "5 m"}], "marks": ["c1"]})
+        self.assertEqual(on["measure"]["lines"][0]["between"], [[0, 0], [3, 4]])
+        self.assertTrue(on["measure"]["lines"][0]["said"].startswith("5.00 m"))
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_a_photo_set_right_is_still_shown_as_it_was_taken(self):
+        self.scene()
+        P = json.loads(self.call("GET", "/api/photos")[1])["photos"]
+        id = P[0]["id"]
+        self.assertEqual(self.call("GET", f"/api/photo/{id}/taken")[0], 404)  # nothing was set right
+        folder = photos.folder(self.file)
+        out = io.BytesIO()
+        Image.new("RGB", (4, 3)).save(out, "JPEG")
+        with open(os.path.join(folder, id + ".asis"), "wb") as f:
+            f.write(out.getvalue())
+        self.assertEqual(self.call("GET", f"/api/photo/{id}/taken"), (200, out.getvalue()))
+
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_the_page_sees_what_an_ai_would_and_nobody_is_told(self):
         self.scene()

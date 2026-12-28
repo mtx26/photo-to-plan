@@ -14,6 +14,7 @@ BEAM_M = .06  # half the side of a beam
 BRACE_M = .7  # how far down its post, and along the roof, a brace goes
 RAFTER_M = .8  # between two beams of an open roof, not counted either
 SEAT_M = .45  # height of any seat
+MANY = 1000  # pieces put in one thing without counting them, at most: those of a very large one lie further apart
 BAY_M = 1.  # between two bars of a wall of glass, at most: they are not counted in the photos
 
 
@@ -102,7 +103,7 @@ def _glazing(F):
         u = [(q[k] - p[k]) / l for k in (0, 1)]
         across = lambda s: (s[0] - p[0]) * u[0] + (s[1] - p[1]) * u[1]
         cut = lambda way, at: [[a + (b - a) * (at - way(s)) / (way(e) - way(s)) for a, b in zip(s, e)] for s, e in zip(f, f[1:] + f[:1]) if (way(s) < at) != (way(e) < at)]
-        n = math.ceil(l / BAY_M - .05)
+        n = min(MANY, math.ceil(l / BAY_M - .05))
         bars = [cut(across, i * l / n) for i in range(1, n)]
         top = [s[2] for s in f if s[2] > max(p[2], q[2]) + .3]
         if abs(normal(f)[2]) < .1 and top and max(top) - min(top) > .3:
@@ -114,14 +115,14 @@ def _glazing(F):
 def stones(P):
     """Stepping stones along a straight strip, left then right: as the live map of footprint-map draws them, for they are not counted."""
     at, l, w = _frame(P)
-    n, r = max(1, round(4 * l)), min(.23, w * .56)
+    n, r = min(MANY, max(1, round(4 * l))), min(.23, w * .56)
     return [[at((2 * i + 1 - n) * l / n + r * math.cos(k * math.pi / 8), (w - r) * (i % 2 * 2 - 1) + r * math.sin(k * math.pi / 8), 0)[:2] for k in range(16)] for i in range(n)]
 
 
 def _spread(P, each):
     """Places spread evenly over an area, about one for `each` square metres, with a number from 0 to 1: always the same ones, and not counted."""
     (x0, x1), (y0, y1) = ((min(p[k] for p in P), max(p[k] for p in P)) for k in (0, 1))
-    n = math.ceil((x1 - x0) * (y1 - y0) / each)
+    n = min(MANY, math.ceil((x1 - x0) * (y1 - y0) / each))
     return [(x, y, i * .618034 % 1) for i in range(1, n + 1) for x, y in [(x0 + i * .7548777 % 1 * (x1 - x0), y0 + i * .5698403 % 1 * (y1 - y0))] if inside(P, x, y)]
 
 
@@ -136,7 +137,7 @@ def boulders(P, at):
     c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
     length = sum(math.dist(p, q) for p, q in zip(P, P[1:] + P[:1]))
     stream = (length / 2) ** 2 > 7 * _area(P)
-    n = max(3, round(length / (1.1 if stream else .5)))
+    n = min(MANY, max(3, round(length / (1.1 if stream else .5))))
     out = []
     for i, (x, y) in enumerate(_along(P + P[:1], n)):
         r = .16 + .14 * (i * .618034 % 1)
@@ -166,7 +167,7 @@ def rocks(P):
     """The stones of a rockery, (x, y, radius, number from 0 to 1): spread over it, or side by side along a border that is narrow."""
     if len(P) == 4 and (frame := _frame(P))[2] < .25:
         at, l, w = frame
-        n = max(1, round(l / w))
+        n = min(MANY, max(1, round(l / max(w, .01))))
         return [(*at((2 * i + 1 - n) * l / n, 0, 0)[:2], w * (.8 + .3 * (i * .618034 % 1)), i * .618034 % 1) for i in range(n)]
     return [(x, y, .12 + .13 * k, k) for x, y, k in _spread(P, .09)]
 
