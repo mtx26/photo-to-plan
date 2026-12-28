@@ -214,7 +214,7 @@ class EditorTest(unittest.TestCase):
             until("S3.thing === 'frog' && mode === 'solid'")  # the last object made, by whom it may be: never the plan
             self.assertEqual(b.run("[area(), countRow()].join()"), ",")
             b.run(follow % "chief" + ".click(); $('direct').click()")
-            b.run("start3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
+            b.run("start3 = soft3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
             tool("chief", "make_model", name="toad", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
             until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")
             self.assertEqual(b.run("[$('watch').hidden, $('watch').clientWidth >= $('stage').clientWidth - 2].join()"), "false,true")
