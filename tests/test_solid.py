@@ -560,6 +560,7 @@ class ToolsTest(unittest.TestCase):
             P = model.parts(S)
             water, = (o for o in P if o["told"].get("id") == "pond" and "thin" in o)
             self.assertTrue(all(abs(p[2] - surface) < .1 for T in water["triangles"] if shapes._area(T) > 1e-6 for p in T))
+            self.assertTrue(water["lines"] and all(abs(p[2] - surface) < .1 for l in water["lines"] for p in l))  # its edge is not drawn up on the bank
             bed = lambda x, y: min(model._on(T, x, y) for o in P if o["name"] == "thing (bed)" for T in o["triangles"] if min(model._shares(T, x, y)) >= -1e-9)
             self.assertAlmostEqual(bed(4.3, 6), surface - .3, delta=.1)
             self.assertAlmostEqual(bed(6, 6), surface - most, delta=.15)

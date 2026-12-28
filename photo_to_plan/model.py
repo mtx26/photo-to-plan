@@ -236,6 +236,7 @@ def parts(S, zone=None):
     wet = lambda P: [Q for Q, *_ in ponds.values() if _gap(P, Q) < 0]
     land = Land(S.ground, W - x0, H - y0, S.walls, (x0, y0), [w for P, *_ in ponds.values() for w in zip(P, [*P[1:], P[0]])])
     beds = {i: [[(x, y, land.at(x, y) - deep - d) for x, y, d in T] for T in bed(tuple(part), tuple(P), under)] for i, (P, deep, under) in ponds.items() if len(part := within(P, [(x0, y0), (W, y0), (W, H), (x0, H)])) > 2}
+    rims = {}  # the edge of the surface, where the ground has two heights
     for k in {k for P, deep, _ in ponds.values() if deep for k in land._under(P)}:  # what is in the water goes down to its surface
         for m, T in enumerate(land.cells[k]):
             if not (d := dug(*_mean(T))):
@@ -250,6 +251,7 @@ def parts(S, zone=None):
                     less = dug(x + (x - cx) * .01, y + (y - cy) * .01)
                     p, q = (*p[:2], p[2] - less), (*q[:2], q[2] - less)
                     beds[i] += [(u, v, q), (u, q, p)]
+                    rims.setdefault(i, []).append((u, v))
     out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": _dry(land.laid(zone, 0) if zone else land.whole(), [P for P, *_ in ponds.values()]), "lines": land.line([*zone, zone[0]] if zone else [(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
     E = {q["id"]: q for q in s["elements"]}
     open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
@@ -266,7 +268,7 @@ def parts(S, zone=None):
         same = [[*Q, Q[0]] for o, Q, other, there, _ in laid if o is not q and lying and there and not line and not other and rings[0] is P and o["look"] == q["look"] and _gap(P, Q) < SEAM]
         bare = lambda L: [l for l in L if not any(inside(Q[:-1], x, y) or near(Q, x, y) < SEAM for x, y in [[(l[0][k] + l[1][k]) / 2 for k in (0, 1)]] for Q in same)]  # no edge between two grounds of one material
         over = [Q for o, Q, *_ in laid[i + 1:] if o["id"] in ponds and _gap(P, Q) < 0]  # its part under water is not seen, as on the plan: the bed is
-        out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), "triangles": [] if line else _dry([f for R in rings for f in land.laid(R, lift)], over), "lines": _dry(bare(seen([b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lying)])), over), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lying else "missing"}})
+        out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), "triangles": [] if line else _dry([f for R in rings for f in land.laid(R, lift)], over), "lines": _dry(bare(seen([tuple((*p[:2], p[2] + lift + .004) for p in l) for l in rims[q["id"]]] if q["id"] in rims else [b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lying)])), over), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lying else "missing"}})
     for i, F in beds.items():
         out.append({"name": E[i]["name"] + " (bed)", "look": "earth", "fill": LOOK["earth"][0], "edge": LOOK["earth"][1], "triangles": F, "lines": [], "told": {"id": i, "does": E[i]["does"], "state": "flat"}})
     at = lambda P: S.ground if any(not all(inside(Q, *p) for p in P) for Q in wet(P)) else land.at  # what goes past the edge of water is on its bank, what lies whole on it on its surface
