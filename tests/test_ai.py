@@ -60,7 +60,7 @@ class AiTest(unittest.TestCase):
             self.assertIn(name, said)
         for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
                                  ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
-                                 ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "photo and image together"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
+                                 ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "by image with its photo"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
                                  ("known", {"marks": "p1"}, "marks: array expected"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
             self.assertIn(told, self.tool(name, **args)[1])
         self.assertIn("placed", self.tool("look", photo="south", centre=None) if Image else "placed")  # null is not given
@@ -513,6 +513,8 @@ class AiTest(unittest.TestCase):
         self.assertEqual(len(self.pictures), 2)
         west = next(c for c in photos.load(self.file) if c["id"] == "west")["marks"]
         self.assertEqual([p["image"] for p in west[-2:]], [[1000, 700], [1000, 612.5]])
+        self.tool("adjust", anyway=True)
+        self.assertEqual(self.tool("measure", a={"view": n, "image": [600, 450]}, b={"photo": "west", "image": [1000, 700]})["metres"], 0)
         before = f()
         for wrong, said in (({"mark": "Lamp", "view": n, "image": [1500, 10]}, "not in view"), ({"mark": "Lamp", "view": 3, "image": [1, 1]}, "look again"), ({"mark": "Lamp", "image": [1, 1]}, "in which photo"), ({"mark": "Lamp", "photo": "west", "image": [5000, 1]}, "is not in the image"), ({"mark": "Nobody", "photo": "west", "remove": True}, "no mark")):
             self.assertIn(said, self.tool("click", clicks=[{"mark": "Lamp", "photo": "south", "image": [100, 100]}, wrong])[1])
