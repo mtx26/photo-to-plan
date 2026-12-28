@@ -106,6 +106,13 @@ class HeightTest(unittest.TestCase):
         self.assertIn("its photos agree", scene(2).things[0]["why"])  # two may agree by luck
         self.assertEqual({t["state"] for t in scene(12).things}, {"done"})
 
+    def test_a_height_is_no_surer_than_the_ground_it_is_counted_from(self):
+        clicks = [("top", "south", 7, 11, 6), ("top", "south", 13, 11, 6), ("top", "west", 7, 7, 6)]
+        self.assertEqual(told(clicks).things[0]["state"], "done")
+        t = told(clicks, slope=lambda x, y: .3 * x).things[0]  # its corners stand 1.8 m apart in height
+        self.assertEqual(t["state"], "doubtful")
+        self.assertIn("Click its foot", t["why"])
+
     def test_leaves_whose_width_nobody_clicked_are_doubtful(self):
         e = thing([[9.9, 9.9], [10.1, 9.9], [10.1, 10.1], [9.9, 10.1]], "go_around", "wood")
         t = told([(w, k, 10, 10, z) for k in ("south", "west") for w, z in (("top", 5), ("under", 2))], "round", e, part="crown").things[-1]
