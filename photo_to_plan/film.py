@@ -288,6 +288,9 @@ def player(recording, port=8377):
     return ThreadingHTTPServer(("127.0.0.1", port), type("P", (Player,), {"recording": recording}))
 
 
+READY = "document.readyState === 'complete' && typeof filmTick === 'function' && !!site"  # the page has read its files too
+
+
 class Browser:
     """A Chromium without a window, driven through its debugging pipe: nothing to install beside it."""
 
@@ -353,7 +356,7 @@ def film(recording, out, size=(1080, 1920), fps=25, chromium=None, ffmpeg="ffmpe
         browser = Browser(program, profile, size, min(size) / 540)  # as wide as a phone: what the page writes stays readable on one
         try:
             browser.ask("Page.navigate", url=f"http://127.0.0.1:{srv.server_port}/?step")
-            while not browser.run("document.readyState === 'complete' && typeof filmTick === 'function'"):
+            while not browser.run(READY):
                 time.sleep(.05)
             video = subprocess.Popen([ffmpeg, "-v", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(fps), "-i", "-", "-vf", "scale=out_range=tv,format=yuv420p", "-c:v", "libx264", "-crf", "24", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
             total, n, shot, step = math.ceil(recording.end / recording.speed * fps), 0, None, {"on": True}
