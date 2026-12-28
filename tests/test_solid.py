@@ -409,6 +409,60 @@ class ToolsTest(unittest.TestCase):
             S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], "flat", thing(BOX, "closed", more.get("look", "building"), height_m=2.5), **{k: v for k, v in more.items() if k == "glass"})
             self.assertEqual(min((shapes.THIN.get(k) for _, _, k in shapes.dressed(S, S.things[0])), key=str), thin)
 
+    def test_stepping_stones_are_apart_on_what_is_under_them(self):
+        S = told([], e=thing([[2, 2], [8, 2], [8, 3], [2, 3]], "ground", "steps"))
+        q = next(o for o in model.parts(S) if o.get("told", {}).get("id") == "t")
+        area = sum(abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2 for a, b, c in q["triangles"])
+        self.assertAlmostEqual(area, 12 * 3.06 * .23 ** 2, delta=.05)
+        self.assertTrue(all(2 <= x <= 8 and 2 <= y <= 3 for T in q["triangles"] for x, y, _ in T))
+
+    def test_water_that_lies_deep_is_below_its_banks_even_past_the_edge_of_the_plan(self):
+        S = told([], e=thing([[-4, 5], [30, 5], [30, 7], [-4, 7]], "go_around", "water"), flat=True, deep_m=1)
+        land, water = (next(o for o in model.parts(S) if o["told"].get(k) == v and "triangles" in o) for k, v in (("does", "land"), ("id", "t")))
+        high = lambda x, y: next(model._on(T, x, y) for T in land["triangles"] if min(model._shares(T, x, y)) >= -1e-9)
+        self.assertLess(max(abs(p[2] + 1) for T in water["triangles"] for p in T), .1)
+        self.assertAlmostEqual(high(-3, 6), -1, delta=.01)
+        self.assertAlmostEqual(high(10, 9), 0, delta=.01)
+        self.assertTrue(solid.errors([{"id": "t", "flat": True, "deep_m": 0}]))
+
+    def test_a_pond_has_stones_and_a_bed_has_plants_always_the_same(self):
+        for look, made in (("water", "stone"), ("earth", "leaves")):
+            grown = lambda: [q for o in model.parts(told([], e=thing(BOX, "go_around", look))) for q in o.get("painted", [])]
+            self.assertEqual([q["look"] for q in grown()], [made])
+            self.assertEqual(grown(), grown())
+
+    def test_a_round_thing_of_stone_is_a_boulder_and_a_pot_has_a_plant(self):
+        stone = {**thing(BOX, "closed", "stone", height_m=.5), "shape": {"form": "ellipse", "x": 10, "y": 9, "length_m": 1, "width_m": .6, "angle_deg": 30}}
+        F = shapes.dressed(*(lambda S: (S, S.things[0]))(told([], e=stone)))
+        self.assertTrue(all(math.dist(p[:2], (10, 9)) <= .5001 and -.001 <= p[2] <= .5001 for _, f, _ in F for p in f))
+        pot = shapes.dressed(*(lambda S: (S, S.things[0]))(told([], e=thing([[9, 9], [10, 9], [10, 9.5], [9, 9.5]], "closed", "earth", height_m=.4))))
+        self.assertEqual({k for *_, k in pot}, {"earth", "leaves"})
+
+    def test_a_crown_without_leaves_is_branches_inside_what_was_read(self):
+        S = told([], "round", {**thing(BOX, "closed", "leaves"), "shape": {"form": "ellipse", "x": 10, "y": 9, "length_m": 4, "width_m": 4, "angle_deg": 0}, "height_m": 6}, look="wood")
+        F = shapes.dressed(S, S.things[0])
+        self.assertEqual({k for *_, k in F}, {"wood"})
+        self.assertTrue(all(math.dist(p[:2], (10, 9)) < 2.1 and p[2] <= 6.001 for _, f, _ in F for p in f))
+
+    def test_the_pane_of_a_door_is_in_front_of_it(self):
+        S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)])
+        S.things[0]["openings"] = [{"what": w, "photo": "south", "image": [seen("south", 9, 11, z0), seen("south", 11, 11, z1)]} for w, z0, z1 in (("window", 1, 1.8), ("door", 0, 2))]
+        away = {k: max(p[1] for p in f) for _, f, k in shapes.dressed(S, S.things[0]) if k in ("pane", "timber")}
+        self.assertGreater(away["pane"], away["timber"] + .01)
+
+    def test_the_walls_and_the_roof_of_a_glass_building_have_bars(self):
+        clicks = [("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5), ("high", "south", 10, 9, 4)]
+        def bars(glass=True, **more):
+            S = told(clicks, "gable", thing(BOX, **more), **({"glass": True} if glass else {}))
+            return [f for _, f, k in shapes.dressed(S, S.things[0]) if k == "frame"]
+        walls, all_ = bars(), bars(roof={"form": "gable", "cover": "glass"})
+        self.assertTrue(walls)
+        self.assertGreater(len(all_), len(walls))
+        self.assertEqual(len({round(sum(p[0] for p in f) / 4, 1) for f in walls if all(abs(p[1] - 11) < .1 for p in f)} & {8, 9, 10, 11, 12}), 5)  # one a metre along six metres
+        for x, y, z in (p for f in all_ for p in f):  # none goes out of the building
+            self.assertTrue(6.9 < x < 13.1 and 6.9 < y < 11.1 and -.1 < z < 4.2, (x, y, z))
+        self.assertFalse(bars(glass=False))
+
     def test_no_post_is_drawn_that_was_not_seen(self):
         clicks, roof = [("top", "south", 10, 11, 2), ("under", "south", 10, 11, 1.8)], thing([[9, 9], [11, 9], [11, 11], [9, 11]], "covered", "wood")
         kinds = lambda S: {k for k, _ in S.faces(S.things[0])}

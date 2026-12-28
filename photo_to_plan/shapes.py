@@ -13,6 +13,7 @@ BEAM_M = .06  # half the side of a beam
 BRACE_M = .7  # how far down its post, and along the roof, a brace goes
 RAFTER_M = .8  # between two beams of an open roof, not counted either
 SEAT_M = .45  # height of any seat
+BAY_M = 1.  # between two bars of a wall of glass, at most: they are not counted in the photos
 
 
 def dressed(S, t):
@@ -33,7 +34,8 @@ def _dressed(S, t):
     if t["does"] == "enclosed" and not t["part"]:
         cover = t["cover"] or roof.get("cover")
         wall, top, patch = "glass" if t["glass"] or cover == "glass" else look, COVER.get(cover, look), "over" in roof and not S._over(t)
-        return [(k, f, wall if patch or k in ("wall", "curve") else top) for k, f in F] + (_laid(F, roof["over"], top) if patch else []) + _panels(F, roof.get("panels", []))
+        G = [(k, f, wall if patch or k in ("wall", "curve") else top) for k, f in F]
+        return G + (_laid(F, roof["over"], top) if patch else []) + _panels(F, roof.get("panels", [])) + _glazing([f for _, f, look in G if look == "glass"])
     if t["glass"]:
         look = "glass"
     if hooped(e, t) or t["round_top"] and t["open"] and len(t["points"]) == 4:
@@ -49,6 +51,16 @@ def _dressed(S, t):
         return _chairs(S, t, look)
     if flat and t["low_m"] - t["ground_m"] > 1.5 and look == "wood" and _frame(t["points"])[1] < .25 and len(t["points"]) == 4:
         look = "timber"  # a post, of one piece from its foot to its top
+    if flat and thing == "statue":
+        return _statue(t, look)
+    if flat and look == "stone" and not t["part"] and e["shape"]["form"] == "ellipse":  # a boulder
+        s, a = e["shape"], math.radians(e["shape"].get("angle_deg", 0))
+        turn = lambda p: [s["x"] + p[0] * math.cos(a) - p[1] * math.sin(a), s["y"] + p[0] * math.sin(a) + p[1] * math.cos(a), p[2]]
+        return [("curve", [turn(p) for p in f], look) for f in _lump(0, 0, t["ground_m"], s["length_m"] / 2, s["width_m"] / 2, t["low_m"] - t["ground_m"], (s["x"] + s["y"]) % 1, 9)]
+    if flat and look == "earth" and t["does"] == "closed":  # a pot or a planter, and what grows in it over its edge
+        P = t["points"]
+        r = min(.3, math.sqrt(_area(P)) / 2)
+        return _tub(F, t, look, look) + [("curve", f, "leaves") for x, y, k in _spread(P, max(.02, _area(P) / 8)) for f in _lump(x, y, t["low_m"] - .06, r * (.5 + .3 * k), r * (.5 + .3 * k), r * (.7 + .6 * k), k, 6)]
     if flat and look == "water" and t["low_m"] - t["ground_m"] > .05:
         return _tub(F, t, "wood" if thing == "hot_tub" else "stone" if t["does"] == "go_around" else "concrete")
     return [(k, f, look) for k, f in F]
@@ -75,6 +87,129 @@ def _bar(p, q, r=.025):
     v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]]
     A, B = ([[o[k] + r * (i * u[k] + j * v[k]) for k in range(3)] for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for o in (p, q))
     return [A, B] + [[A[i], A[i - 3], B[i - 3], B[i]] for i in range(4)]
+
+
+def _glazing(F):
+    """What holds the glass of a wall or of a roof: bars along its edges, upright ones between, and a rail where one of its sides ends lower."""
+    L = {}
+    for f in F:
+        for p, q in zip(f, f[1:] + f[:1]):
+            L[tuple(sorted((tuple(round(v, 2) for v in p), tuple(round(v, 2) for v in q))))] = p, q  # once for two faces that share it
+        p, q = max(((p, q) for p, q in zip(f, f[1:] + f[:1]) if abs(p[2] - q[2]) < .3), key=lambda s: math.dist(*s), default=(f[0], f[1]))  # its foot
+        l = math.dist(p[:2], q[:2]) or 1
+        u = [(q[k] - p[k]) / l for k in (0, 1)]
+        across = lambda s: (s[0] - p[0]) * u[0] + (s[1] - p[1]) * u[1]
+        cut = lambda way, at: [[a + (b - a) * (at - way(s)) / (way(e) - way(s)) for a, b in zip(s, e)] for s, e in zip(f, f[1:] + f[:1]) if (way(s) < at) != (way(e) < at)]
+        n = math.ceil(l / BAY_M - .05)
+        bars = [cut(across, i * l / n) for i in range(1, n)]
+        top = [s[2] for s in f if s[2] > max(p[2], q[2]) + .3]
+        if abs(normal(f)[2]) < .1 and top and max(top) - min(top) > .3:
+            bars.append(cut(lambda s: s[2], min(top) - .01))
+        L.update({(id(f), i): b for i, b in enumerate(bars) if len(b) == 2})
+    return [("wall", g, "frame") for p, q in L.values() if math.dist(p, q) > .05 for g in _bar(p, q)]
+
+
+def stones(P):
+    """Stepping stones along a straight strip, left then right: as the live map of footprint-map draws them, for they are not counted."""
+    at, l, w = _frame(P)
+    n, r = max(1, round(4 * l)), min(.23, w * .56)
+    return [[at((2 * i + 1 - n) * l / n + r * math.cos(k * math.pi / 8), (w - r) * (i % 2 * 2 - 1) + r * math.sin(k * math.pi / 8), 0)[:2] for k in range(16)] for i in range(n)]
+
+
+def _spread(P, each):
+    """Places spread evenly over an area, about one for `each` square metres, with a number from 0 to 1: always the same ones, and not counted."""
+    (x0, x1), (y0, y1) = ((min(p[k] for p in P), max(p[k] for p in P)) for k in (0, 1))
+    n = math.ceil((x1 - x0) * (y1 - y0) / each)
+    return [(x, y, i * .618034 % 1) for i in range(1, n + 1) for x, y in [(x0 + i * .7548777 % 1 * (x1 - x0), y0 + i * .5698403 % 1 * (y1 - y0))] if inside(P, x, y)]
+
+
+def _lump(x, y, z, l, w, h, seed=0, sides=7):
+    """Something uneven that lies on the ground, wider at its foot: a stone, a tuft."""
+    R = [[[x + k * l * u * math.cos(a), y + k * w * u * math.sin(a), z + v * h] for i in range(sides) for a in [2 * math.pi * (i + seed) / sides] for u in [.86 + .14 * math.sin(7 * i + 9 * seed)]] for k, v in ((1, 0), (.85, .62), (.35, 1))]
+    return [[A[i], A[i - sides + 1], B[i - sides + 1], B[i]] for A, B in zip(R, R[1:]) for i in range(sides)] + [R[2]]
+
+
+def boulders(P, at):
+    """The stones around a pond, side by side; along a stream, which is long, one here and there. As the plan draws them, not counted."""
+    c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
+    length = sum(math.dist(p, q) for p, q in zip(P, P[1:] + P[:1]))
+    stream = (length / 2) ** 2 > 7 * _area(P)
+    n = max(3, round(length / (1.1 if stream else .5)))
+    out = []
+    for i, (x, y) in enumerate(_along(P + P[:1], n)):
+        r = .16 + .14 * (i * .618034 % 1)
+        k = r / (math.dist((x, y), c) or 1) if not stream else 0  # half of it in the water
+        x, y = x + (c[0] - x) * k * .5, y + (c[1] - y) * k * .5
+        out += _lump(x, y, at(x, y) - .05, r * 1.15, r, r * 1.3 + .05, i * .37 % 1)
+    return out
+
+
+def _area(P):
+    return abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(P, P[1:] + P[:1]))) / 2
+
+
+def _along(L, n):
+    """That many places, as far from one another, along a line."""
+    D = [math.dist(p, q) for p, q in zip(L, L[1:])]
+    step, out, gone = sum(D) / n, [], 0
+    for (p, q), d in zip(zip(L, L[1:]), D):
+        while d and len(out) < n and len(out) * step <= gone + d:
+            k = (len(out) * step - gone) / d
+            out.append((p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k))
+        gone += d
+    return out
+
+
+def rocks(P):
+    """The stones of a rockery, (x, y, radius, number from 0 to 1): spread over it, or side by side along a border that is narrow."""
+    if len(P) == 4 and (frame := _frame(P))[2] < .25:
+        at, l, w = frame
+        n = max(1, round(l / w))
+        return [(*at((2 * i + 1 - n) * l / n, 0, 0)[:2], w * (.8 + .3 * (i * .618034 % 1)), i * .618034 % 1) for i in range(n)]
+    return [(x, y, .12 + .13 * k, k) for x, y, k in _spread(P, .09)]
+
+
+def growing(P, look, at, free=lambda x, y: True):
+    """What a bed is made of besides its earth: tufts or stones, spread and not counted, where nothing else is (`free`)."""
+    if look == "stone":
+        return [("curve", f, look) for x, y, r, k in rocks(P) if free(x, y) for f in _lump(x, y, at(x, y) - .04, r * 1.1, r * .95, r * (.7 + .6 * (k * 5 % 1)) + .04, k)]
+    if look not in ("earth", "crops"):
+        return []
+    return [("curve", f, "leaves") for x, y, k in _spread(P, .3) if free(x, y) for f in _lump(x, y, at(x, y), .13 + .15 * k, .13 + .15 * k, .16 + .26 * (k * 7 % 1), k, 6)]
+
+
+def _bare(c, P, low, high):
+    """The branches of a tree without leaves: a trunk that gets thinner, and what leaves it reaches the edge of the crown that was read."""
+    def stick(p, q, r, s):
+        A, B = ([[o[0] + k * math.cos(2.1 * i), o[1] + k * math.sin(2.1 * i), o[2]] for i in range(3)] for o, k in ((p, r), (q, s)))
+        return [[A[i], A[i - 2], B[i - 2], B[i]] for i in range(3)]
+    tall, wide = high - low, sum(math.dist(p, c) for p in P) / len(P)
+    r = min(.2, .06 * wide)
+    F = stick([*c, low], [*c, high - .1 * tall], r, .02)
+    for i in range(16):
+        k = i / 16
+        a = P[i * 5 % len(P)]
+        z0, z1 = low + .5 * k * tall, low + (.4 + .55 * k) * tall
+        reach = .95 * math.sqrt(max(0, 1 - (2 * (z1 - low) / tall - 1) ** 2))
+        to = lambda f, z, turn=0: [c[0] + f * reach * ((a[0] - c[0]) * math.cos(turn) - (a[1] - c[1]) * math.sin(turn)), c[1] + f * reach * ((a[0] - c[0]) * math.sin(turn) + (a[1] - c[1]) * math.cos(turn)), z]
+        bend, end = to(.5, z0 + .25 * (z1 - z0), .25 * (-1) ** i), to(1, z1)
+        F += stick([*c, z0], bend, .5 * r, .3 * r) + stick(bend, end, .3 * r, .008)
+        for f, turn in ((.72, -.3), (.85, .28), (.97, -.14), (.93, .12)):  # twigs, from the bend and from half of the way after it
+            foot = bend if f < .9 else [(u + v) / 2 for u, v in zip(bend, end)]
+            F += stick(foot, to(f, min(high, z1 + .06 * tall * math.sin(9 * f + i)), turn), .13 * r, .006)
+    return F
+
+
+def _statue(t, look):
+    """A figure, sitting on what carries it: a trunk, or a base of its own stone."""
+    P, z, h = t["points"], t["ground_m"], t["low_m"] - t["ground_m"]
+    x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
+    r = min(math.dist(p, (x, y)) for p in P)
+    base = .62 if look in ("wood", "logs") else .15
+    foot = [("curve" if len(P) > 4 else k, f, look) for k, f in (("wall", [[*p, z], [*q, z], [*q, z + base * h], [*p, z + base * h]]) for p, q in zip(P, P[1:] + P[:1]))] + [("top", [[*p, z + base * h] for p in P], look)]
+    body = min(.8 * r, .3 * (1 - base) * h + .05)
+    figure = "stone" if look in ("wood", "logs") else look
+    return foot + [("curve", f, figure) for low, high, k in ((base, base + .68 * (1 - base), 1), (base + .6 * (1 - base), 1, .55)) for f in _lump(x, y, z + low * h, body * k, body * k, (high - low) * h, .3, 8)]
 
 
 def _slab(at, u, v, z0, z1):
@@ -136,8 +271,8 @@ def _arch(S, t, look):
     return [("wall", A, look), ("wall", B, look)] + [("curve", [A[k], A[k + 1], B[k + 1], B[k]], look) for k in range(STEP)]
 
 
-def _tub(F, t, side):
-    """Water inside what holds it, a little lower than its edge."""
+def _tub(F, t, side, inside="water"):
+    """Water, or earth, inside what holds it, a little lower than its edge."""
     P, z = t["points"], t["low_m"]
     c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
     r = min(math.dist(p, c) for p in P)
@@ -146,7 +281,7 @@ def _tub(F, t, side):
     low = z - min(.08, (z - t["ground_m"]) / 2)
     turn = list(zip(range(len(P)), [*range(1, len(P)), 0]))
     return [(k, f, side) for k, f in F if k != "top"] + [("top", [[*P[i], z], [*P[j], z], [*I[j], z], [*I[i], z]], side) for i, j in turn] + [
-        ("wall", [[*I[i], z], [*I[j], z], [*I[j], low], [*I[i], low]], side) for i, j in turn] + [("top", [[*p, low] for p in I], "water")]
+        ("wall", [[*I[i], z], [*I[j], z], [*I[j], low], [*I[i], low]], side) for i, j in turn] + [("top", [[*p, low] for p in I], inside)]
 
 
 def _grain(look):
@@ -245,10 +380,11 @@ def _opening(S, t, o):
         foot = lambda x, y: S.ground(*put(x, y, 0)[:2]) - put(x, y, 0)[2]
         b, d = (b + foot(a, b) / v[2], d) if v[2] > 0 else (b, d + foot(a, d) / v[2])
     leaf = {"door": "timber", "gate": "slats"}.get(o["what"], "pane")
+    off = .02 if o["what"] in ("door", "gate") else .035  # the pane of a door is in front of it
     rim = min(.05, (c - a) / 5, (d - b) / 5)
-    R = [("wall", [put(a, b, .02), put(c, b, .02), put(c, d, .02), put(a, d, .02)], leaf)]
+    R = [("wall", [put(a, b, off), put(c, b, off), put(c, d, off), put(a, d, off)], leaf)]
     X = [(a, b, c, b), (a, d, c, d), (a, b, a, d), (c, b, c, d)] + ([((a + c) / 2, b, (a + c) / 2, d)] if leaf != "slats" and c - a > 1 else [])
-    return R + [("wall", f, "frame") for x, y, z, w in X for f in _bar(put(x, y, .02), put(z, w, .02), rim / 2)]
+    return R + [("wall", f, "frame") for x, y, z, w in X for f in _bar(put(x, y, off), put(z, w, off), rim / 2)]
 
 
 def _tree(S, t, F, thing):
@@ -259,8 +395,10 @@ def _tree(S, t, F, thing):
         r = sum(math.dist(p, c) for p in P) / len(P)
         ring = [[c[0] + r * math.cos(2 * math.pi * k / 12), c[1] + r * math.sin(2 * math.pi * k / 12), under] for k in range(12)]
         F = [("curve", [p, q, [*c, t["low_m"]]]) for p, q in zip(ring, ring[1:] + ring[:1])] + [("curve", ring)]
+    elif t["own_look"] == "wood":  # its leaves are down
+        return [("curve", f, "wood") for f in _bare(c, P, under if t["part"] else t["ground_m"], t["low_m"])]
     else:
-        F = [(k, [_leafy(c, p) for p in f]) for k, f in S._ball(t, under, 24, 12)]
+        F = [(k, [_leafy(c, p) for p in f]) for k, f in S._ball(t, under, *((24, 12) if math.dist(P[0], c) > 1 else (12, 6)))]
     stem = _bar([*c, S.ground(*c)], [*c, under + .1 * (t["low_m"] - under)], .06) if not t["part"] and under - t["ground_m"] > .05 else []
     return [("curve", f, "leaves") for _, f in F] + [("curve", f, "wood") for f in stem]
 
@@ -269,7 +407,7 @@ def _leafy(c, p):
     """The side of a crown is uneven, and never wider than what was read."""
     dx, dy = p[0] - c[0], p[1] - c[1]
     a = math.atan2(dy, dx)
-    k = 1 - .05 * (1 + math.sin(5 * a + 2.1 * p[2]) * math.cos(1.7 * p[2] + a))
+    k = 1 - .07 * (1 + math.sin(5 * a + 2.1 * p[2]) * math.cos(1.7 * p[2] + a)) - .05 * (1 + math.sin(11 * a - 3.7 * p[2]) * math.sin(4.3 * p[2] + 7 * a))
     return [c[0] + dx * k, c[1] + dy * k, p[2]]
 
 

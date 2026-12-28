@@ -39,6 +39,11 @@ PICTURES = {"image/jpeg": b"\xff\xd8", "image/png": b"\x89PNG"}  # how each begi
 PICTURE_BYTES = 50_000_000
 
 
+def page():
+    """The page of the editor, one file, with what draws the plan in detail in it."""
+    return PAGE.read_text(encoding="utf-8").replace("/* DRAWING */", PAGE.with_name("drawing.js").read_text(encoding="utf-8"), 1)
+
+
 def twins(site):
     """What is drawn twice: an outline from a survey and the same thing measured again, for instance. The ground is left
     out: what stands on it follows its edge."""
@@ -605,7 +610,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local():
             return
         if self.path == "/":
-            self.reply(200, PAGE.read_bytes(), "text/html")
+            self.reply(200, page().encode(), "text/html")
         elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)

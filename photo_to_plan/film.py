@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import net, photos
 from . import site as sitefile
-from .editor import PAGE, PICTURES, Handler
+from .editor import PICTURES, Handler, page
 
 LOOK, MOVE, QUEUE = 1.5, 3, 8  # as in editor.html: seconds an image is shown, seconds the plan takes to move, images it keeps waiting
 OPEN, CLOSE = 2, 5  # seconds the plan is shown alone, as it was found and once finished
@@ -231,6 +231,7 @@ SCRIPT = """<style>header,aside,#follow{display:none!important}.dot{animation:no
     if (!ended && now / 1000 >= film.end - film.close) { ended = true; scenes = []; $("watch").hidden = true; site.photos.forEach(p => p.hidden = true); setMode("plan"); whole() }
     await settled(); const was = last; last = $("stage").innerHTML; return { on: now / 1000 < film.end, same: was === last };
   };
+  addEventListener("load", () => laidUnder = true); // the film shows the work on the photos, then the plan without them
   if (!location.search) addEventListener("load", async () => { for (let t = real(), on = true; on;) { await new Promise(frame); const u = real(); ({ on } = await filmTick(Math.min(u - t, 100) * film.speed)); t = u } });
 }</script>"""
 
@@ -258,7 +259,7 @@ class Player(Handler):
                 margin = r.gist[e["file"]]["margin_m"] if e["type"] == "state" else margin
                 slots.append((t, after, margin))
             film = json.dumps({"slots": slots, "end": r.end, "close": CLOSE, "speed": r.speed})
-            self.reply(200, PAGE.read_text(encoding="utf-8").replace("</head>", SCRIPT.replace("FILM", film, 1) + "</head>", 1).encode(), "text/html")
+            self.reply(200, page().replace("</head>", SCRIPT.replace("FILM", film, 1) + "</head>", 1).encode(), "text/html")
         elif m := re.fullmatch(r"/api/live\?after=(\d+)(?:&given=\d+)?", self.path):  # numbered from 2: the page takes 1 for "nothing yet"
             looks = [{**e["look"], "n": n + 2} for n, e in so_far if e["type"] == "look" and n + 2 > int(m[1])]
             self.reply(200, {"version": state, "busy": False, "pillow": False, "looks": looks})
