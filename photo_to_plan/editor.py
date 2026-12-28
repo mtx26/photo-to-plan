@@ -134,6 +134,7 @@ def _when(t):
 class Handler(BaseHTTPRequestHandler):
     path_of_site = None
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
+    who = ""  # the AI that calls, as it names itself
     quiet = None  # a list when the page asks for itself: its looks, not told to who follows
     given = None  # the last pictures given to an AI
     acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
@@ -264,8 +265,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def adjust(self, b):
         """Everything adjusted together. With `keep`, the result is written and told in short; without, nothing is written."""
-        before = self.version()
         P, kept, site = self.sent(b)
+        was = json.loads(json.dumps([P, kept["marks"]]))
         if b.get("keep") and {"photos", "marks", "site"} & set(b):
             raise ValueError("keep works on what is saved: save first, and send neither photos, marks nor site")
         r = net.adjust(P, kept["marks"], kept["ties"], site.get("settings"), b.get("control", True), net.heights(self.path_of_site), self.workers)
@@ -276,15 +277,17 @@ class Handler(BaseHTTPRequestHandler):
         if not b.get("keep") or (r["odd"] or r["strayed"]) and b.get("keep") != "anyway":  # a result that one photo spoils would mislead what comes next
             return r
         with self.lock:
-            if self.version() != before:
-                raise ValueError("the files changed during the adjustment: nothing was written, ask again")
-            if e := photos.errors(r["photos"]):  # before the marks are written: both or none
+            now, lost, drawn = [photos.load(self.path_of_site), net.load(self.path_of_site)], [], self.sent({})[2]
+            since = [k for k, a, z in zip(("photos and clicks", "marks", "sizes known", "plan"), (*was, kept["ties"], site), (now[0], now[1]["marks"], now[1]["ties"], drawn)) if a != z]
+            P, M = (sitefile.moved(*L, lost) for L in ((now[0], was[0], r["photos"]), (now[1]["marks"], was[1], r["marks"])))  # what others did meanwhile stays
+            if e := photos.errors(P) or net.errors({**now[1], "marks": M}, P):  # before the marks are written: both or none
                 raise ValueError("; ".join(e))
-            net.save(self.path_of_site, {"marks": r["marks"], "ties": kept["ties"]})
-            photos.save(self.path_of_site, r["photos"])
-            if r["elements"] != site["elements"]:
-                sitefile.save(self.path_of_site, {**site, "elements": r["elements"]})
-        return {"sure": len(M) - len(weak), "to_confirm": [{k: m[k] for k in ("id", "name", "margin_m", "views", "by") if k in m} for m in weak], "not_placed": [m["id"] for m in r["marks"] if "x" not in m],
+            net.save(self.path_of_site, {"marks": M, "ties": now[1]["ties"]})
+            photos.save(self.path_of_site, P)
+            if (follow := net.follow(drawn["elements"], was[1], r["marks"])) != drawn["elements"]:
+                sitefile.save(self.path_of_site, {**drawn, "elements": follow})
+        M = [m for m in r["marks"] if "x" in m]
+        return {**({"changed_meanwhile": since} if since else {}), "sure": len(M) - len(weak), "to_confirm": [{k: m[k] for k in ("id", "name", "margin_m", "views", "by") if k in m} for m in weak], "not_placed": [m["id"] for m in r["marks"] if "x" not in m],
                 "photos_not_placed": r["left"], "whole_m": r["whole_m"], "misfit": r["misfit"], "odd": r["odd"], "aside": r["aside"], "strayed": r["strayed"], "contradicted": r["contradicted"], "shiftable": r["shiftable"], "lens_looks": r["lens_looks"], "lost": r["lost"], "in_line": r["in_line"], "clicks": sum(map(len, r["clicks"].values())), "kept": True, "checks": {m["id"]: m["off_m"] for m in M if "off_m" in m},
                 "doubtful": [{"photo": k, **g} for k, G in r["clicks"].items() for g in G if g["doubt"]], "version": self.version()}
 
@@ -308,7 +311,6 @@ class Handler(BaseHTTPRequestHandler):
                 site, camera = fixed.back(sitefile.load(self.path_of_site), self.path_of_site, b["camera"])
                 fixed.save(self.path_of_site, site)
             return {"camera": camera, "kept": True, "version": self.version()}
-        before = self.version()
         P, kept, site = self.sent(b)
         c, old = next(c for c in P if c["id"] == b["photo"]), next((c for c in site["cameras"] if b["camera"] in (c["id"], c["name"], c.get("frigate"))), None)
         r = fixed.place(P, kept, site, net.heights(self.path_of_site), c["id"], b.get("image") or old and old["image"], b.get("part"), Ground(site, views=False).hides)
@@ -320,9 +322,9 @@ class Handler(BaseHTTPRequestHandler):
         r["kept"] = bool(b.get("keep") and (b["keep"] == "anyway" or not any(g["doubt"] for g in r["clicks"])))
         if r["kept"]:
             with self.lock:
-                if self.version() != before:
-                    raise ValueError("the files changed during the calculation: nothing was written, ask again")
-                fixed.save(self.path_of_site, new)
+                if (now := self.sent({}))[:2] != (P, kept):
+                    raise ValueError("the photos or the marks changed during the calculation: nothing was written, ask again")
+                fixed.save(self.path_of_site, sitefile.moved(now[2], site, new, []))  # what others drew meanwhile stays
         return {**r, "version": self.version()}
 
     def sharper(self, b):
@@ -901,7 +903,7 @@ class Remote(Handler):
 
 
 def server(path, port=8377, frigate=None, workers=1):
-    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.Lock(), "looks": [], "model": {}, "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
+    return ThreadingHTTPServer(("127.0.0.1", port), type("H", (Handler,), {"path_of_site": path, "frigate": frigate, "workers": workers, "lock": threading.RLock(), "looks": [], "model": {}, "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}}))
 
 
 def remote(local, host, port, tokens, files, within=60, cameras=False):

@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from photo_to_plan import ai, editor, net, photos
+from photo_to_plan import ai, editor, net, photos, site
 from photo_to_plan.camera import Camera, bent
 from tests import test_editor, test_lens
 from tests.test_net import FROM, POSTS, TRUE, adjusted, ground
@@ -712,9 +712,34 @@ class AiTest(unittest.TestCase):
         site = json.loads(self.call("GET", "/api/site")[1])["site"]
         self.call("PUT", "/api/site", {**site, "spaces": [{"id": "yard", "name": "Yard", "x": 3, "y": 3}]})  # the person, on the page
         self.tool("known", marks=[{"mark": "s3", "plan": [16, 9.5]}])
-        said = self.tool("erase", back_to=2)["also_undone"]
+        self.assertIn("the page", self.tool("erase", back_to=4)["others_kept"])
+        self.assertEqual([len(json.loads(self.call("GET", "/api/site")[1])["site"]["spaces"]), "plan" in next(m for m in net.load(self.file)["marks"] if m["id"] == "s3")], [1, False])
+        said = self.tool("erase", back_to=2, everyone=True)["also_undone"]
         self.assertIn("the plan", said)
         self.assertNotIn("marks", said)
+
+    def test_several_ais_change_one_plan_at_once_and_none_loses_its_work(self):
+        self.scene()
+        self.tool("adjust", who="first")
+        say, square = [], lambda x, y: [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]]
+
+        def one(who, x):  # draws, and adjusts, while the other does the same
+            for i in range(4):
+                say.append((who, self.tool("draw", who=who, name=f"{who} {i}", kind="slab", points=square(x, 3 * i + 1), closed=True, status="estimated")))
+            say.append((who, self.tool("adjust", who=who)))
+        two = [threading.Thread(target=one, args=a) for a in (("trees", 1), ("house", 20))]
+        [t.start() for t in two], [t.join() for t in two]
+        self.assertFalse([r for r in say if not isinstance(r[1], dict)])
+        names = lambda: sorted(e["name"] for e in site.load(self.file)["elements"])
+        self.assertEqual(names(), sorted(f"{w} {i}" for w in ("trees", "house") for i in range(4)))
+        steps = self.tool("erase", steps=True)["steps"]
+        self.assertEqual({s["who"] for s in steps}, {"first", "trees", "house"})
+        r = self.tool("erase", who="trees", back_to=min(s["step"] for s in steps if s["who"] != "first"))
+        self.assertIn("house", r["others_kept"])
+        self.assertEqual(names(), [f"house {i}" for i in range(4)])  # its own only
+        self.assertIn("only others", self.tool("erase", who="nobody", back_to=1)[1])
+        self.tool("erase", who="trees", back_to=int(r["undo"].split()[-1]))
+        self.assertEqual(len(names()), 8)  # and going back is taken back
 
     def test_what_the_page_writes_while_a_tool_works_is_not_lost_in_silence(self):
         self.scene()
@@ -730,9 +755,12 @@ class AiTest(unittest.TestCase):
             for args in ({"tries": [{"without": ["south"]}]}, {}):
                 on.append("s5" if args else "s6")
                 r = self.tool("adjust", **args)
-                self.assertNotIn("undo", r if args else {})
-                self.assertEqual(self.tool("erase", steps=True)["steps"], [])
-        self.assertIn("files changed", r[1])
+                self.assertEqual("undo" in r, not args)
+                self.assertEqual(len(self.tool("erase", steps=True)["steps"]), 0 if args else 1)
+        self.assertEqual(r["changed_meanwhile"], ["photos and clicks"])
+        self.assertIn("s6", [u["mark"] for u in photos.load(self.file)[0]["unseen"]])  # what the page wrote stays, and what was worked out is written
+        self.assertTrue(any("sure" in m for m in net.load(self.file)["marks"]))
+        self.tool("erase", back_to=1, everyone=True)
 
         def lens_told(h, b):
             self.call("PUT", "/api/marks", {**net.load(self.file), "ties": []})

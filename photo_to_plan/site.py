@@ -240,6 +240,36 @@ def load(path):
     return site
 
 
+GONE = object()
+
+
+def moved(now, old, new, lost, name=""):
+    """`now` with what changed from `old` to `new` changed in it too, thing by thing: what someone else changed since stays as they
+    left it, and is named in `lost`."""
+    if old == new or now == new:
+        return now
+    if now == old:
+        return new
+    if all(isinstance(v, dict) for v in (now, old, new)):
+        out, name = dict(now), now.get("name") or old.get("name") or name
+        for k in [*old, *(k for k in new if k not in old)]:
+            v = moved(now.get(k, GONE), old.get(k, GONE), new.get(k, GONE), lost, name if isinstance(name, str) else k)
+            out.pop(k, None) if v is GONE else out.update({k: v})
+        return out
+    if all(isinstance(v, list) and all(isinstance(o, dict) for o in v) for v in (now, old, new)):
+        by = [{_which(o): o for o in L} for L in (now, old, new)]
+        if all(len(d) == len(L) for d, L in zip(by, (now, old, new))):
+            return list(moved(*by, lost, name).values())
+    if (said := next((o["name"] for o in (now, old, new) if isinstance(o, dict) and "name" in o), name)) not in lost:
+        lost.append(said)
+    return now
+
+
+def _which(o):
+    """What tells one thing of a list from the others: a thing drawn, a photo, a mark, a height, a click, a size."""
+    return str([o[k] if k in o else None for k in ("id", "part", "plan")] if "id" in o else [o.get(k) for k in (("mark", "at") if "mark" in o else ("kind", "marks", "photo"))])
+
+
 WATCH = {}  # by thread, while a tool of an AI works: the files it wrote, and those written meanwhile by someone else
 
 
