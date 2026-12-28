@@ -1300,7 +1300,7 @@ function photoOpen(id) { // a photo, and on the plan where it was taken from
   setMode("plan"); tab = "photos"; lit(); whereItIs();
 }
 $("watch").addEventListener("click", ev => { if (ev.target.id === "sawshut") { asked = seenAt = null; leave() } if (ev.target.id === "sawback") { roam(); asked = seenAt = null; leave(); setMode("photos") } });
-let paused = false; const led = () => !hand && only != null && !paused; // the page goes where the AI is, until the button is touched
+let paused = false, goOn = false; const led = () => !hand && only != null && !paused; // the page goes where the AI is, until the button is touched
 // Who follows an AI that has a zone sees that zone and nothing else, on the plan and in 3D: a small tablet cannot follow the whole of a large plan.
 let around = null; const stay = w => { if (w !== around && !S3.thing) S3.data = null; around = w }; /* the 3D of another place is not left under this one's name */ const area = () => !hand && around != null && zones[around]?.length ? zones[around] : null; // it stays when a finger looks around, until all of the plan is asked for
 const within = (P, x, y) => { let on = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > y !== P[j][1] > y && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) on = !on; return on };
@@ -1320,7 +1320,7 @@ function quit(all) { // what is on the screen stays
 }
 for (const k of ["pointerdown", "wheel"]) $("stage").addEventListener(k, ev => { if (ev.isTrusted && !ev.target.closest(".card, #who")) { roam(); menuShow(false) } }, { capture: true, passive: true });
 const itsObject = () => acts.filter(theirs4).findLast(a => a.tool === "make_model")?.about?.find(k => models[k]) || objectsOnly(only) && (Object.keys(models).at(-1) || Object.keys(THINGS)[0]) || "";
-function wholePlan() { quit(true); log = false; sel = null; S3.on = null; asked = seenAt = null; if (document.body.classList.contains("live")) leave(); alone3(""); setMode("plan"); whole() }
+function wholePlan() { goOn = led() || only == null && goOn; /* the next zone is followed as the last one was */ quit(true); log = false; sel = null; S3.on = null; asked = seenAt = null; if (document.body.classList.contains("live")) leave(); alone3(""); setMode("plan"); whole() }
 function zoneOf(w) { // its zone, or its object when it only makes objects; what it does there is followed on demand
   log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = true; only = w; stay(zones[w]?.length ? w : null); ended = null; scenes = []; const its = objectsOnly(w) ? itsObject() : "", on = its || mode === "solid" && !S3.thing ? "solid" : mode === "photos" ? mode : "plan";
   leave(); alone3(its); S3.fresh = true; whole(); setMode(on); if (on === "solid" && S3.g && S3.data && S3.file === file3()) fit3(); draw(); cards();
@@ -1329,7 +1329,7 @@ function followIt(w) { // what it did last is shown at once
   log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = false; only = w; stay(zones[w]?.length ? w : null); ended = null; scenes = []; const o = given.findLast(shown4);
   if (o) { $("watch").innerHTML = ""; from = null; watchIt({ given: o }) } else { leave(); const its = itsObject(); if (makes() && its) { alone3(its); setMode("solid") } else { alone3(""); setMode("plan"); whole() } } panel();
 }
-$("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") location.assign("/"); else if (b?.dataset.at != null) location.assign(`/?${new URLSearchParams({ ...(b.dataset.at && { trial: b.dataset.at }), ...(led() && { led: 1 }), follow: b.dataset.only })}`); else if (b) b.id === "direct" ? followIt(only) : b.id === "quit" ? quit() : b.id === "allplan" ? wholePlan() : (led() ? followIt : zoneOf)(b.dataset.only) }); // who follows an AI goes on with that of the zone chosen, who does not still does not
+$("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") location.assign("/"); else if (b?.dataset.at != null) location.assign(`/?${new URLSearchParams({ ...(b.dataset.at && { trial: b.dataset.at }), ...((led() || only == null && goOn) && { led: 1 }), follow: b.dataset.only })}`); else if (b) b.id === "direct" ? followIt(only) : b.id === "quit" ? quit() : b.id === "allplan" ? wholePlan() : (led() || only == null && goOn ? followIt : zoneOf)(b.dataset.only) }); // who follows an AI goes on with that of the zone chosen, who does not still does not
 function menuShow(on) {
   $("menu").hidden = !on; $("more")?.setAttribute("aria-expanded", on); if (!on) return; if ($("side").innerHTML) { log = false; sel = null; S3.on = null; panel(); draw() }
   $("menu").innerHTML = ["walk", ...(site.cameras.length ? ["cameras"] : []), "object"].map(m => `<button data-go="${m}">${t(m)}</button>`).join("") + `<button data-go="log">${t("logT")}</button>` + (lookOnly || innerWidth < 801 ? "" : `<button data-go="hand">${t("byHand")}</button>`);

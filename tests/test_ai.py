@@ -844,6 +844,12 @@ class AiTest(unittest.TestCase):
         self.assertIn("no hole", self.tool("holes", who="a")["then"])
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)  # those of elsewhere are still there
 
+    def test_a_photo_is_found_by_a_part_of_its_long_name(self):
+        L = [{"id": n, "name": f"2026-05-01 {n}.jpg"} for n in ("pond and shed", "gate")]
+        for what in ("photo", "placed photo"):
+            self.assertIs(ai._find(L, "and shed.jpg", what), L[0])
+            self.assertRaises(ValueError, ai._find, L, "2026-05-01", what)
+
     def test_a_ground_that_comes_apart_is_a_slit_but_not_where_a_wall_holds_it(self):
         from photo_to_plan import holes
         flat = [((0, 0, 0), (4, 0, 0), (4, 4, 0)), ((0, 0, 0), (4, 4, 0), (0, 4, 0)), ((4, 0, .1), (8, 0, 0), (4, 4, 0))]

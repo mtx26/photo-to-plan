@@ -197,6 +197,8 @@ class EditorTest(unittest.TestCase):
             for w in ("chief", "corner"):  # following goes on from one zone to the next
                 b.run(follow % w + ".click()")
                 self.assertEqual(b.run("[only, led(), !!$('direct')].join()"), w + ",true,false")
+            b.run("$('allplan').click(); " + follow % "corner" + ".click()")
+            self.assertEqual(b.run("[only, led()].join()"), "corner,true")  # nor does all of the plan, seen in between, stop it
             b.run("$('quit').click()")
             until(f"!led() && only === 'corner' && $('direct') && {drawn} < {every}")  # the zone stays
             # its photos only: one taken there, not one that looks the other way from far

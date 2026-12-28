@@ -89,11 +89,12 @@ def empty(site, zone=None):
 
 
 def slits(site, parts):
-    """[{"place", "high_m", "of"}]: where two triangles of one ground meet at different heights, with nothing standing there that holds the ground."""
+    """[{"place", "high_m", "of"}]: where two triangles of one ground meet at different heights, with nothing standing there that holds the ground.
+    The bed of a pond has upright banks: they are no slits."""
     holds = [P if e["does"] == "line" else [*P, P[0]] for e, P in _covers(site) if e["does"] in ("line", "enclosed", "closed")]
     out = []
     for o in parts:
-        if o["told"].get("state") != "flat" and o["told"].get("does") != "land" or not o.get("triangles"):
+        if o["told"].get("bed") or o["told"].get("state") != "flat" and o["told"].get("does") != "land" or not o.get("triangles"):
             continue
         key, seen = lambda p: tuple(round(v, 4) for v in p), {}
         for T in o["triangles"]:

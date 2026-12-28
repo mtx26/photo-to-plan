@@ -1,5 +1,6 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
+import functools
 import hashlib
 import io
 import itertools
@@ -54,6 +55,11 @@ def _ground(site):
     return Ground(site, views=False)
 
 
+@functools.lru_cache(maxsize=2)  # seconds on a large plan, and asked for by each call
+def _hiding(workers, text):
+    return share.run(workers, _ground, json.loads(text))
+
+
 class _Best:
     """For each thing, the placed photos in which its height is read best."""
 
@@ -62,7 +68,7 @@ class _Best:
         for t in S.things:
             up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + self.tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
         # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
-        self.g = share.run(workers, _ground, {**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]})
+        self.g = _hiding(workers, json.dumps({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}))
         self.trees = list({t["id"]: t for t in S.things if solid.slender(t) and t["look"] in ("wood", "logs") or t["form"] == "round"}.values())
 
     def tall(self, t):
