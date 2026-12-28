@@ -3,9 +3,13 @@ import io
 import json
 import math
 import os
+import shutil
 import threading
+import time
 import unittest
 import unittest.mock
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from photo_to_plan import ai, editor, net, photos
@@ -562,6 +566,67 @@ class AiTest(unittest.TestCase):
         said = self.tool("erase", back_to=2)["also_undone"]
         self.assertIn("the plan", said)
         self.assertNotIn("marks", said)
+
+    def test_what_the_page_writes_while_a_tool_works_is_not_lost_in_silence(self):
+        self.scene()
+        real, on = net.adjust, []
+
+        def meanwhile(*a, **k):  # the person clicks on the page during the calculation
+            P = photos.load(self.file)
+            if on:
+                P[0].setdefault("unseen", []).append({"mark": on.pop()})
+                self.assertEqual(self.call("PUT", "/api/photos", P)[0], 200)
+            return real(*a, **k)
+        with unittest.mock.patch.object(net, "adjust", meanwhile):
+            for args in ({"tries": [{"without": ["south"]}]}, {}):
+                on.append("s5" if args else "s6")
+                r = self.tool("adjust", **args)
+                self.assertNotIn("undo", r if args else {})
+                self.assertEqual(self.tool("erase", steps=True)["steps"], [])
+        self.assertIn("files changed", r[1])
+
+        def lens_told(h, b):
+            self.call("PUT", "/api/marks", {**net.load(self.file), "ties": []})
+            photos.save(self.file, [{**c, "device": "phone"} for c in photos.load(self.file)])
+            return [{}]
+        with unittest.mock.patch.object(ai, "_lens", lens_told):
+            self.assertIn("back_to 1", self.tool("lens", photo="south")["undo"])
+        self.assertIn("the marks", self.tool("erase", back_to=1)["also_undone"])
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_an_image_the_page_just_sent_outlives_going_back(self):
+        self.scene()
+        self.tool("known", marks=[{"mark": "s1", "plan": [7, 12]}])
+        folder = Path(photos.folder(self.file))
+        shutil.copy(folder / "south", folder / "photo-page")  # its list is not saved yet
+        self.tool("erase", back_to=1)
+        self.assertTrue((folder / "photo-page").exists())
+        photos.save(self.file, [*photos.load(self.file), {"id": "photo-page", "name": "new", "image": [2000, 1500], "points": []}])
+        self.tool("erase", back_to=1)
+        self.assertFalse((folder / "photo-page").exists())
+
+    def test_a_size_is_the_same_in_any_order(self):
+        self.scene()
+        n = len(net.load(self.file)["ties"])
+        for marks, metres in ((["p1", "p2"], 2.5), (["p2", "p1"], 3.5)):
+            self.tool("known", sizes=[{"kind": "apart", "marks": marks, "metres": metres}])
+        self.assertEqual([t["metres"] for t in net.load(self.file)["ties"] if t["kind"] == "apart"], [3.5])
+        self.tool("known", sizes=[{"kind": "apart", "marks": ["p1", "p2"], "remove": True}])
+        self.assertEqual(len(net.load(self.file)["ties"]), n)
+
+    def test_a_request_that_means_nothing_is_answered(self):
+        self.scene()
+        ask = lambda **p: self.call("POST", "/mcp", {"id": 1, "method": "tools/call", "params": p})
+        self.assertIn("error", json.loads(ask(name=["look"])[1]))
+        self.assertEqual(ask(name="look", arguments={"photo": "\ud800"})[0], 400)
+        self.assertIn("too large", self.tool("look", photo="south", centre=[1e300, 5])[1])
+        for path in ("/mcp", "/api/adjust"):
+            r = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_port}{path}", b"null", {"Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(r)
+            self.assertEqual(e.exception.code, 400)
+            e.exception.close()
+        self.assertEqual(self.call("PUT", "/api/photo/steps", {}, {"Content-Type": "image/png"})[0], 400)
 
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]

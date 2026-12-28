@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import statistics
+import threading
 import time
 from pathlib import Path
 
@@ -182,6 +183,7 @@ def _files(h):
 
 def _same(a, b):
     """One file in the place of another. An image is never written over, only replaced: a second name for it is enough, and takes no room."""
+    b = Path(os.path.realpath(b))  # through a link, the file it points to
     if b.exists() and os.path.samefile(a, b):
         return
     new = b.with_name(b.name + ".new")
@@ -217,15 +219,17 @@ def _done(h, name, b):
             _same(p, to / k)
         (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k))]), "when": time.time()}), encoding="utf-8")
         before = stamp()
+        mine, others = sitefile.WATCH[threading.get_ident()] = set(), set()
     try:
         out = globals()["_" + name](h, b)
     finally:
         with h.lock:
-            if same := stamp() == before:
+            del sitefile.WATCH[threading.get_ident()]
+            if same := not mine and "back_to" not in b or stamp() == before:  # what someone else wrote meanwhile is not a change of this tool
                 shutil.rmtree(to)
             else:
-                about = json.loads((to / "about.json").read_text(encoding="utf-8"))
-                sitefile.write(str(to / "about.json"), json.dumps({**about, "left": _now(h)}))
+                about, files = json.loads((to / "about.json").read_text(encoding="utf-8")), _files(h)
+                sitefile.write(str(to / "about.json"), json.dumps({**about, "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
             for p in [] if same else old[:1 - STEPS]:
                 shutil.rmtree(p, ignore_errors=True)
     return out if same else [{**out[0], "undo": f"erase, back_to {n}"}, *out[1:]]
@@ -267,11 +271,14 @@ def _back(h, n):
         for e in [*sorted(p for p in d.parent.glob("[0-9]*") if int(p.name) >= n), None]:  # between two changes of the tools, nothing should have moved
             here = _now(h) if e is None else {what: hashlib.sha1((e / k).read_bytes()).hexdigest() for what, k in KEPT if (e / k).exists()}
             others |= {what for what in {**(left or {}), **here} if left is not None and left.get(what) != here.get(what)}
-            left = json.loads((e / "about.json").read_text(encoding="utf-8")).get("left") if e and (e / "about.json").exists() else None
+            about = json.loads((e / "about.json").read_text(encoding="utf-8")) if e and (e / "about.json").exists() else {}
+            left, others = about.get("left"), others | set(about.get("others", []))
+        named = {f"site.photos/{c['id']}{end}" for c in photos.load(h.path_of_site) for end in ("", ".asis")}
         for k in kept:
             _same(d / k, Path(h.path_of_site) if k == "site.json" else Path(photos.folder(h.path_of_site), k.split("/", 1)[1]))
         for k in live.keys() - set(kept):
-            live[k].unlink()
+            if k.endswith(".json") or k in named:  # another image was just sent by the page, which has not saved its list yet
+                live[k].unlink()
     return [{"back_to": n, "now": _state(h.path_of_site), **({"also_undone": f"someone else, on the page perhaps, had changed {', '.join(sorted(others))} since then: that is undone too. Tell the person, or take this back with `undo`"} if others else {})}]
 
 
