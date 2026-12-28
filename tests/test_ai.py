@@ -348,6 +348,13 @@ class AiTest(unittest.TestCase):
             self.assertAlmostEqual(o["off_m"], math.dist(o["plan"], POSTS["p2"]), delta=.1)
         self.assertLess(max(o["sight_passes_m"] for o in tops), .2)
         self.assertLess(math.dist(r["sights_cross_at"], POSTS["p2"]), .2)
+        self.assertRegex(r["place"], "moves most without (photo|mark|outline|the size) ")
+        kept = net.load(self.file)
+        next(m for m in kept["marks"] if m["id"] == "p2")["by"] = ["tie", 0]
+        net.save(self.file, kept)
+        self.assertIn("without the size", self.tool("status", list="marks")["marks"][next(m["name"] for m in kept["marks"] if m["id"] == "p2")])
+        self.tool("known", sizes=[{"kind": "apart", "marks": ["p1", "p3"], "metres": 5}])
+        self.assertNotIn("without", self.tool("compare", mark="p2")["place"])  # its rank is no longer the same
         if Image:
             self.assertEqual(self.pictures[0].width, min(3, len(r["photos"])) * 396)
         P = photos.load(self.file)
