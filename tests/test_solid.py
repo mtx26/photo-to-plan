@@ -508,6 +508,12 @@ class ToolsTest(unittest.TestCase):
         S = told([("low", "south", 10, 11, 2), ("high", "north", 10, 9, 3), ("under", "south", 10, 11, 1.8)], form="lean", e=thing([[9, 9], [11, 9], [11, 11], [9, 11]], "movable", "paving"))
         self.assertEqual({round(max(z) - min(z), 1) for x, y in S.things[0]["points"] if (z := [p[2] for _, f in S.faces(S.things[0]) for p in f if math.dist(p[:2], (x, y)) < .01])}, {.2})
 
+    def test_only_a_roof_on_posts_cuts_what_stands_under_it(self):
+        post = {"id": "post", "does": "closed", "form": "flat", "points": [[9.9, 9.9], [10.1, 9.9], [10.1, 10.1], [9.9, 10.1]], "low_m": 2}
+        for does, top in (("covered", 1.8), ("movable", 2), ("closed", 2)):  # a table top or a shelf is not carried by what stands near it
+            S = told([("top", "south", 10, 11, 2), ("under", "south", 10, 11, 1.8)], e=thing([[9, 9], [11, 9], [11, 11], [9, 11]], does, "wood"))
+            self.assertAlmostEqual(S._carried(post), top, 1, does)
+
     def test_the_page_gets_the_model_and_sees_that_heights_changed(self):
         self.plan()
         before = json.loads(self.call("GET", "/api/live")[1])["version"]
