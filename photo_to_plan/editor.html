@@ -1395,7 +1395,7 @@ precision highp float;uniform vec4 turn,view;uniform vec2 size;uniform float on;
 vec3 seen(vec3 p){vec2 d=p.xy-view.xy;vec2 q=vec2(d.x*turn.x+d.y*turn.y,-d.x*turn.y+d.y*turn.x);float z=p.z-view.w;
 return vec3(q.x*2./view.z,-(q.y*turn.w-z*turn.z)*2.*size.x/(view.z*size.y),-(q.y*turn.z+z*turn.w)/1000.);}`;
 const SUN = [-.09, .6, .795], SOFT = 2048; // where the light comes from; the side of the picture of shadows, in pixels
-// What each thing is made of is hinted by a few strokes, never by a picture. They fade out where they would be smaller than a pixel.
+// What each thing is made of is hinted by a few strokes, never by a picture. They fade out where they would be smaller than a pixel. beside.py draws the same ones for the AIs: change both.
 const FACES = [SHADE + `layout(location=0)in vec3 p;layout(location=1)in vec3 c;layout(location=2)in vec2 k;out vec3 at,ink;flat out vec2 kind;
 void main(){gl_Position=vec4(seen(p),1);at=p;ink=c;kind=k;}`, `#version 300 es
 precision highp float;precision highp sampler2DShadow;in vec3 at,ink;flat in vec2 kind;uniform float on,plain;uniform vec4 turn,view,lit[6];uniform vec2 size;uniform sampler2DShadow sun,sky;out vec4 o;float px;
