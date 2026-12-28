@@ -762,6 +762,25 @@ class ToolsTest(unittest.TestCase):
             self.assertTrue(6.9 < x < 13.1 and 6.9 < y < 11.1 and -.1 < z < 4.2, (x, y, z))
         self.assertFalse(bars(glass=False))
 
+    def test_a_bar_of_glass_crosses_no_opening_and_stands_where_it_was_told(self):
+        def upright(openings=(), **more):  # along the south wall: where they stand, and from what height to what height
+            S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], e=thing(BOX), glass=True, **more)
+            S.things[0]["openings"] = [{"what": w, "photo": "south", "image": [seen("south", x0, 11, z0), seen("south", x1, 11, z1)]} for w, x0, x1, z0, z1 in openings]
+            G = shapes._dressed(S, S.things[0])  # without the frames of the openings
+            out = {}
+            for _, f, k in G:
+                z = [p[2] for p in f]
+                if k == "frame" and all(abs(p[1] - 11) < .1 for p in f) and max(z) - min(z) > .2 and max(p[0] for p in f) - min(p[0] for p in f) < .1:
+                    out.setdefault(round(sum(p[0] for p in f) / 4), set()).add((round(min(z), 1), round(max(z), 1)))
+            return {x: sorted(z) for x, z in out.items()}
+        whole = [(0, 2.5)]
+        self.assertEqual(upright(), dict.fromkeys(range(7, 14), whole))
+        self.assertEqual(upright([("door", 9.5, 10.5, 0, 2)]), {**dict.fromkeys(range(7, 14), whole), 10: [(2, 2.5)]})
+        self.assertEqual(upright([("window", 9.5, 10.5, 1, 2)]), {**dict.fromkeys(range(7, 14), whole), 10: [(0, 1), (2, 2.5)]})
+        self.assertEqual(upright(bars=[[9, 11.1], [7, 9]]), dict.fromkeys((7, 9, 13), whole))  # the other one is of the west wall
+        self.assertEqual(upright(bars=[]), upright())
+        self.assertTrue(solid.errors([{"id": "t", "bars": [[1]]}]))
+
     def test_no_post_is_drawn_that_was_not_seen(self):
         clicks, roof = [("top", "south", 10, 11, 2), ("under", "south", 10, 11, 1.8)], thing([[9, 9], [11, 9], [11, 11], [9, 11]], "covered", "wood")
         kinds = lambda S: {k for k, _ in S.faces(S.things[0])}
