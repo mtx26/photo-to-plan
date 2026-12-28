@@ -1,6 +1,9 @@
 import math
 import copy
+import os
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from photo_to_plan import site as sitefile
@@ -314,6 +317,23 @@ class SiteTest(unittest.TestCase):
         s = {**SITE, "settings": {"stride_m": .9, "other_m": 2}}
         self.assertEqual((sitefile.errors(s), sitefile.unknown(s)), ([], ["other_m"]))
         self.assertTrue(sitefile.errors({**SITE, "settings": {"other_m": "<b>"}}))
+
+    def test_a_save_that_stops_halfway_leaves_the_plan_that_was_there(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, link = f"{d}/site.json", f"{d}/link.json"
+            sitefile.save(path, SITE)
+            os.chmod(path, 0o600)
+            os.symlink(path, link)
+            with unittest.mock.patch("os.replace", side_effect=OSError("stopped")), self.assertRaises(OSError):
+                sitefile.save(path, sitefile.EMPTY)
+            self.assertEqual(sitefile.load(path), SITE)
+            sitefile.save(link, sitefile.EMPTY)
+            self.assertTrue(os.path.islink(link))
+            self.assertEqual((sitefile.load(path), os.stat(path).st_mode & 0o777), (sitefile.EMPTY, 0o600))
+
+    def test_a_number_too_large_to_work_with_is_told(self):
+        self.assertTrue(sitefile.errors({**SITE, "extent": {"width_m": 10 ** 400, "height_m": 3}}))
+        self.assertTrue(sitefile.errors({**SITE, "spaces": [{"id": "a", "name": "A", "x": 1e200, "y": 0}]}))
 
     def test_empty_site_is_readable(self):
         self.assertEqual(sitefile.errors(sitefile.EMPTY), [])
