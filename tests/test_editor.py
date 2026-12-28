@@ -556,6 +556,14 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(told(beside(4.9), look="gravel"), [])  # it does not show
         fence = {"id": "f", "name": "f", "does": "line", "look": "wood", "shape": {"form": "points", "points": [[5.04, 0], [5.04, 4]]}}
         self.assertEqual(told(beside(5.08), fence), [])
+        start = time.monotonic()
+        far = [{"id": i, "name": i, "does": "ground", "look": i, "shape": {"form": "points", "points": [[0, y], [9e4, y], [9e4, y + 5], [0, y + 5]]}} for i, y in (("grass", 0), ("gravel", 5.1))]
+        self.assertEqual(len(gaps({"elements": far})), 1)  # a point kilometres away by mistake
+        for least in (1e-9, 5e-324):
+            self.assertEqual(sitefile.errors({**SITE, "settings": {"gap_m": least}}), [])
+            self.assertEqual(told(beside(5), gap_m=least), [])
+        self.assertTrue(sitefile.errors({**SITE, "settings": {"gap_m": 0}}))
+        self.assertLess(time.monotonic() - start, 2)
 
     def test_what_is_clicked_in_a_laid_photo_is_found_on_the_plan(self):
         c = {"id": "p", "name": "p", "image": [2000, 1500], "points": [], "x": 5, "y": 9, "height_m": 1.6, "yaw_deg": 0, "pitch_deg": 20, "roll_deg": 0, "focal_px": 1450, "distortion": 0}

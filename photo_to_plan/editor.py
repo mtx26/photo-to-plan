@@ -89,8 +89,8 @@ def gaps(site):
                         continue
                     t0, t1 = sorted((z[0] - a[0]) * u[0] + (z[1] - a[1]) * u[1] for z in (c, d))
                     t0, t1 = max(0, t0), min(l, t1)
-                    n = math.ceil((t1 - t0) / most)  # pieces as long as the widest gap: a strip may close, or be covered, further on
-                    for j in range(max(0, n)):
+                    n = math.ceil(max(0, min(200, (t1 - t0) / most)))  # pieces as long as the widest gap, for a strip may close, or be covered, further on; longer along a side of kilometres, drawn by mistake
+                    for j in range(n):
                         t = t0 + (t1 - t0) * (j + .5) / n
                         x, y = (a[k] + t * u[k] for k in (0, 1))
                         w = (c[0] - x) * v[1] - (c[1] - y) * v[0]  # from there to the other side
