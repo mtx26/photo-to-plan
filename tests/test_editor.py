@@ -183,10 +183,20 @@ class EditorTest(unittest.TestCase):
             until("S3.data")
             self.assertEqual(b.run("[site.elements[0].id, 'far'].map(k => S3.data.things.some(o => o.id === k)).join()"), "false,true")  # a finger that looks around stays in the zone
             self.assertEqual(b.run("[only, paused, " + follow % "corner" + ".getAttribute('aria-pressed')].join()"), "corner,true,true")  # a zone is looked at; its AI is followed on demand
+            # from one place to another in 3D: never the 3D of the first under the name of the second, and what was seen before is back at once
+            b.run("window.real = window.fetch; window.fetch = (u, o) => String(u).includes('solid.glb') ? new Promise(() => {}) : real(u, o); " + follow % "chief" + ".click()")
+            self.assertEqual(b.run("[mode, only, !!S3.data, $('wait3').hidden].join()"), "solid,chief,false,false")
+            b.run(follow % "corner" + ".click()")
+            self.assertEqual(b.run("[mode, only, S3.data?.things.some(o => o.id === 'far'), $('wait3').hidden, lost3()].join()"), "solid,corner,true,true,false")
+            b.run("window.fetch = real; S3.loading = null; load3()")
+            until("S3.at === version && S3.loading == null")
             b.run("document.querySelector('[data-m=plan]').click()")
             until(f"mode === 'plan' && {drawn} < {every}")
             b.run("$('direct').click()")
             until("led() && !$('direct')")
+            for w in ("chief", "corner"):  # following goes on from one zone to the next
+                b.run(follow % w + ".click()")
+                self.assertEqual(b.run("[only, led(), !!$('direct')].join()"), w + ",true,false")
             b.run("$('quit').click()")
             until(f"!led() && only === 'corner' && $('direct') && {drawn} < {every}")  # the zone stays
             # its photos only: one taken there, not one that looks the other way from far
@@ -213,7 +223,7 @@ class EditorTest(unittest.TestCase):
             b.run(follow % "maker" + ".click()")
             until("S3.thing === 'frog' && mode === 'solid'")  # the last object made, by whom it may be: never the plan
             self.assertEqual(b.run("[area(), countRow()].join()"), ",")
-            b.run(follow % "chief" + ".click(); $('direct').click()")
+            b.run(follow % "chief" + ".click()")
             b.run("start3 = soft3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
             tool("chief", "make_model", name="toad", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
             until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")
