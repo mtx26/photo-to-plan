@@ -2,6 +2,7 @@ import json
 import math
 import os
 import pickle
+import re
 import shutil
 import struct
 import tempfile
@@ -413,6 +414,21 @@ class ToolsTest(unittest.TestCase):
         (W, H), data, _ = beside.seen([wall("wire", "#000000", -6, 5, .005)], eye, (0, 0, 2000, 1500))
         drawn = [any(data[3 * (y * W + x)] < beside.SKY[0] - 40 for y in range(H)) for x in range(W)]
         self.assertTrue(all(drawn[drawn.index(True):W - drawn[::-1].index(True)]))
+
+    def test_the_3d_beside_a_photo_has_the_strokes_of_the_page_and_the_edges_that_nothing_hides(self):
+        page = (Path(beside.__file__).parent / "editor.html").read_text(encoding="utf-8")
+        for look in json.loads(re.search(r"const MADE = (\[.*?\])", page)[1]):  # a material the page draws and that has no strokes here would look flat to an AI
+            found = {beside._made(look, (100, 120, 140), .5, (x, .37, z), (x, z), n, .001) for x in [i / 50 for i in range(60)] for z in (.02, .29) for n in ((0, -1, 0), (0, 0, 1))}
+            self.assertEqual(len(found) == 1, look == "frame", look)
+        eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
+        def wall(id, y, w, lines=()):
+            a, b, c, d = (-w, y, 1 - w), (w, y, 1 - w), (w, y, 1 + w), (-w, y, 1 + w)
+            return {"told": {"id": id}, "look": "frame", "fill": "#808080", "edge": "#000000", "triangles": [(a, b, c), (a, c, d)], "lines": lines}
+        across = [((-1, -4, 1), (1, -4, 1))]
+        dark = lambda *parts: (lambda r: (min(r[1][3 * (180 * 480 + 240) - 3 * 480 * 3::3 * 480][:6]), r[2]))(beside.seen(parts, eye, (0, 0, 2000, 1500)))
+        (bare, n), (lined, same), (hidden, _) = dark(wall("w", -4, 1)), dark(wall("w", -4, 1, across)), dark(wall("w", -4, 1, across), wall("before", -2, .3))
+        self.assertLess(lined, .7 * bare)
+        self.assertEqual((n, hidden), (same, bare))  # a line takes nothing from what is counted as seen
 
     def test_the_3d_beside_a_photo_is_the_same_from_several_processes(self):
         self.plan()
