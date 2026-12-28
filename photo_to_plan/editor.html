@@ -1369,15 +1369,20 @@ function readGlb(buffer) { // only what model.py writes
   const v = new DataView(buffer), n = v.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, n))), from = 28 + n;
   const web = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
   const read = (a, T, k) => { const o = j.accessors[a], b = j.bufferViews[o.bufferView]; return new T(buffer, from + b.byteOffset, o.count * k) };
-  const T = [], E = [], things = j.nodes.map((o, i) => {
-    const kind = { land: 1, missing: 2, doubtful: 3 }[o.extras.does === "land" ? "land" : o.extras.state] || 0, th = { name: j.meshes[o.mesh].name, ...o.extras, from: T.length, low: Infinity, box: [Infinity, Infinity, -Infinity, -Infinity], top: -Infinity };
-    for (const p of j.meshes[o.mesh].primitives) {
-      const P = read(p.attributes.POSITION, Float32Array, 3), I = read(p.indices, Uint32Array, 1), m = j.materials[p.material].pbrMetallicRoughness.baseColorFactor, c = m.slice(0, 3).map(web), out = p.mode === 4 ? T : E, how = kind + (m[3] < 1 ? 10 * Math.round(10 * m[3]) : 0) + 100 * (MADE.indexOf(j.materials[p.material].name) + 1); // seen through, made of: told with its state
-      for (const k of I) { const [x, z, y] = P.subarray(3 * k); out.push(x, y, z, ...c, how, i); th.top = Math.max(th.top, z); th.low = Math.min(th.low, z); th.box = [Math.min(th.box[0], x), Math.min(th.box[1], y), Math.max(th.box[2], x), Math.max(th.box[3], y)] }
+  const all = j.nodes.map(o => j.meshes[o.mesh].primitives), long = mode => 8 * all.flat().filter(p => (p.mode === 4) === (mode === 4)).reduce((n, p) => n + j.accessors[p.indices].count, 0);
+  const T = new Float32Array(long(4)), E = new Float32Array(long(1)), at = { T: 0, E: 0 }, inks = j.materials.map(m => m.pbrMetallicRoughness.baseColorFactor).map(m => [...m.slice(0, 3).map(web), m[3]]); // written in place: a plan has a million numbers, a small tablet waits for each
+  const things = j.nodes.map((o, i) => {
+    const kind = { land: 1, missing: 2, doubtful: 3 }[o.extras.does === "land" ? "land" : o.extras.state] || 0, from = at.T, b = [Infinity, Infinity, -Infinity, -Infinity]; let low = Infinity, top = -Infinity;
+    for (const p of all[i]) {
+      const P = read(p.attributes.POSITION, Float32Array, 3), I = read(p.indices, Uint32Array, 1), [r, g, h, thin] = inks[p.material], W = p.mode === 4 ? T : E, how = kind + (thin < 1 ? 10 * Math.round(10 * thin) : 0) + 100 * (MADE.indexOf(j.materials[p.material].name) + 1); // seen through, made of: told with its state
+      let n = p.mode === 4 ? at.T : at.E;
+      for (let q = 0; q < I.length; q++, n += 8) { const k = 3 * I[q]; W[n] = P[k]; W[n + 1] = P[k + 2]; W[n + 2] = P[k + 1]; W[n + 3] = r; W[n + 4] = g; W[n + 5] = h; W[n + 6] = how; W[n + 7] = i }
+      if (p.mode === 4) at.T = n; else at.E = n;
+      for (let k = 0; k < P.length; k += 3) { const x = P[k], z = P[k + 1], y = P[k + 2]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; if (z < low) low = z; if (z > top) top = z }
     }
-    th.to = T.length; return th;
+    return { name: j.meshes[o.mesh].name, ...o.extras, from, low, box: b, top, to: at.T };
   });
-  return { things, plans: j.scenes[0].extras.plans, T: new Float32Array(T), E: new Float32Array(E) };
+  return { things, plans: j.scenes[0].extras.plans, T, E };
 }
 const SHADE = `#version 300 es
 precision highp float;uniform vec4 turn,view;uniform vec2 size;uniform float on;
