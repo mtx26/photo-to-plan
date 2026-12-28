@@ -784,11 +784,15 @@ def _lens(h, b):
             d.ellipse((x - 2, y - 2, x + 2, y + 2), outline=BLUE)
     name = {o["id"]: o["name"] for o in photos.load(h.path_of_site)}
     out = {"photo": c["name"], "settled": r["settled"], "set_right": r["corrected"], "size": c["image"], "same_device": [name[i] for i in r["with"]], **{k: r[k] for k in ("lens", "distortion", "bent_px", "left_px") if k in r},
-           "lines_that_agree": f"{r['lines']} of {r['of']}", "may_be_wrong_by_px": round(r["doubt"] * max(c["image"])) if "doubt" in r else 0}
+           "lines_that_agree": f"{r['lines']} of {r['of']}", "may_be_wrong_by_px": round(r["doubt"] * max(c["image"])) if "doubt" in r else 0, **({"click_px": r["click_px"]} if "click_px" in r else {})}
+    if "click_px" in r:
+        out["poor_image"] = f"small or blurred: a click in it is good to {r['click_px']} px at best; give that as its px, or take a sharper photo"
     if "told" in r:
         out["then"] = f"kept as {b.get('kind') or r['told']}: the lines do not tell how strong it is, adjust finds it from the marks, six or more in this photo"
     if not r["settled"]:
         out["then"] = "show one to three long things straight in reality, best near the edges of the image, by their two ends (straight), or numbers of green lines you are certain of (sure); wrong: those that are curved in reality"
+        if r.get("odd"):
+            out["then"] = "many straight things are left bent a little by every lens known here: it is best left as it is, its clicks near the edges of the image worth less; confirm only if the picture looks straighter with it"
     return [out, _picture(im)]
 
 

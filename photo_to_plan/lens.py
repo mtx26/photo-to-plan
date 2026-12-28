@@ -5,6 +5,7 @@ took it. Paths and branches curve for good: they agree on no lens, and count for
 Finding the edges and writing the image need Pillow; the rest is plain Python.
 """
 import functools
+import itertools
 import math
 import os
 import shutil
@@ -14,23 +15,28 @@ from .photos import _solve
 
 SIDE = 1000  # pixels: an image is read at this size, enough to see a bend of half a pixel
 LONG = .09  # of the image: a shorter edge says nothing of a bend
-STILL = .7  # pixels, at that size: how far off an edge is read
+STILL = .7  # pixels, at that size: how far off an edge is read, at most
+EVEN = .25  # pixels, at that size: and at least, however sharp the image: no lens is quite like its model
 NEAR = .03  # lines closer than this to a longer one, all along, are the same thing seen again: a frame, a gutter; in shares of the image
 RIVAL = .1  # of the length of the image, bent: a lens that leaves only this much more than the best is as likely
+SOFT = 1.5  # pixels: an image more blurred than that, or smaller than SIDE, is a poor one to click in
 SURE = .015  # of the image: two lenses closer than that set it right alike
+ODD = .3  # of the length of the edges a lens sets nearly straight: more than that only nearly, and the lens is none of those known here
 MOST = 4000  # pixels: a larger image is brought down to this
 WIDEST = 130  # degrees: a flat image cannot show more without drawing its edges out
 
 
 def edges(im):
     """The long smooth edges of an image: lists of points, in its own pixels."""
-    from PIL import ImageFilter
+    from PIL import ImageChops, ImageFilter
     k = min(1, SIDE / max(im.size))
     im = im.convert("L").resize((round(im.width * k), round(im.height * k)), 1, reducing_gap=3).filter(ImageFilter.GaussianBlur(1.2))
     W, H = im.size
-    gx, gy = (im.filter(ImageFilter.Kernel((3, 3), m, 4, 128)).tobytes() for m in ((-1, 0, 1, -2, 0, 2, -1, 0, 1), (-1, -2, -1, 0, 0, 0, 1, 2, 1)))
-    force = [abs(a - 128) + abs(b - 128) for a, b in zip(gx, gy)]
-    weak = max(5, sorted(force)[int(.86 * len(force))])
+    slopes = [im.filter(ImageFilter.Kernel((3, 3), m, 4, 128)) for m in ((-1, 0, 1, -2, 0, 2, -1, 0, 1), (-1, -2, -1, 0, 0, 0, 1, 2, 1))]
+    power = ImageChops.add(*(g.point([abs(v - 128) for v in range(256)]) for g in slopes))
+    gx, gy, force = (g.tobytes() for g in (*slopes, power))
+    under = list(itertools.accumulate(power.histogram()))
+    weak = max(5, next(f for f, n in enumerate(under) if n > int(.86 * len(force))))
     at = {}
     for y in range(3, H - 3):
         for i in range(y * W + 3, y * W + W - 3):
@@ -43,38 +49,55 @@ def edges(im):
             if f > p and f >= q:
                 off, n = .5 * (p - q) / (p + q - 2 * f), math.hypot(a, b)
                 at[i] = (i % W + (off if j == 1 else 0), y + (off if j == W else 0), -b / n, a / n)
-    around, left, out = (1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1, 2, -2, 2 * W, -2 * W), set(at), []
+    around, out = (1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1, 2, -2, 2 * W, -2 * W), []
     for i in sorted(at, key=lambda i: -force[i]):
-        if i not in left:
+        if i not in at:  # taken by an edge already followed
             continue
-        left.discard(i)
-        chain = [i]
+        x0, y0, tx, ty = at.pop(i)
+        sides = []
         for way in (1, -1):  # from its strongest point, to both ends
-            j, (dx, dy) = i, (way * at[i][2], way * at[i][3])
+            j, x, y, dx, dy, points = i, x0, y0, way * tx, way * ty, []
             while True:
-                x, y, *_ = at[j]
                 best = None
                 for d in around:
-                    if (n := j + d) in left:
-                        X, Y, a, b = at[n]
+                    if there := at.get(j + d):
+                        X, Y, a, b = there
                         ahead, turn = (X - x) * dx + (Y - y) * dy, a * dx + b * dy  # light on the same side: one edge
                         side = abs((X - x) * dy - (Y - y) * dx)
                         if ahead > .3 and turn > .9 and side < .8 * ahead + .3 and (best is None or ahead + 2 * side < best[0]):
-                            best = ahead + 2 * side, n, a, b
+                            best = ahead + 2 * side, j + d
                 if not best:
                     break
-                _, j, a, b = best
-                left.discard(j)
+                j = best[1]
+                x, y, a, b = at.pop(j)
+                points.append((x, y))
                 dx, dy = .8 * dx + .2 * a, .8 * dy + .2 * b
                 n = math.hypot(dx, dy)
                 dx, dy = dx / n, dy / n
-                chain.append(j) if way > 0 else chain.insert(0, j)
-        P = [at[j][:2] for j in chain]
+            sides.append(points)
+        P = [*sides[1][::-1], (x0, y0), *sides[0]]
         for a, b in _smooth(P, LONG * max(W, H)):
             Q, n = P[a:b], min(12, (b - a) // 5)  # a dozen points, each the middle of its neighbours
             step = len(Q) / n
             out.append([tuple(sum(v) / len(v) / k for v in zip(*Q[round(s * step):round((s + 1) * step)])) for s in range(n)])
     return out
+
+
+def soft(im):
+    """How blurred the sharpest edges of an image are, in its pixels (one standard deviation): .5 for a sharp photo, much more
+    when it is out of focus, or was enlarged. No click in it is worth less than about that."""
+    from PIL import ImageChops
+    im, sharp = im.convert("L"), 0
+    W, H = im.size
+    for u, v in ((1, 0), (0, 1)):
+        step = []
+        for d in (1, 8):  # what the light changes by from one pixel to the next, and across the whole edge: a blur spreads it
+            under = list(itertools.accumulate(ImageChops.difference(im.crop((0, 0, W - d * u, H - d * v)), im.crop((d * u, d * v, W, H))).histogram()))
+            top, half = (next(f for f, n in enumerate(under) if n >= share * under[-1]) for share in (.998, .5))
+            noise = 4.6 * half if d == 1 else noise  # as far above the middle, in pure noise
+            step.append(math.sqrt(max(0, top * top - noise * noise)))
+        sharp = max(sharp, step[0] / max(1, step[1]))
+    return next((s / 20 for s in range(8, 120) if math.erf(.354 / s * 20) / math.erf(2.83 / s * 20) < sharp), 6)
 
 
 def _smooth(P, least):
@@ -123,11 +146,29 @@ def apart(a, b, image, centre=None):
     return max(math.hypot(x - k * X, y - k * Y) / (math.hypot(x, y) or 1) * math.hypot(*e) for (x, y), (X, Y), e in zip(P, Q, edge)) / max(W, H)
 
 
-def _find(many, image, middle, kinds):
+def _uneven(L):
+    """How unevenly a line is read, in pixels: what is left of it off a smooth curve, whatever the lens."""
+    (ax, ay), (bx, by) = L[0], L[-1]
+    n = math.hypot(bx - ax, by - ay) or 1
+    T = [([t ** i for i in range(4)], ((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / n) for x, y in L for t in [((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / n / n]]
+    q = _solve([[sum(f[i] * f[j] for f, _ in T) for j in range(4)] for i in range(4)], [sum(f[i] * e for f, e in T) for i in range(4)])
+    return math.sqrt(sum((e - sum(a * b for a, b in zip(q, f))) ** 2 for f, e in T) / (len(T) - 4))
+
+
+def _fine(lines, side):
+    """How far from straight a straight thing may be read in this image, in its pixels: the image says it, sharp or not."""
+    k, E = max(1, side / SIDE), sorted(_uneven(L) for L in lines if len(L) > 7 and L[0] != L[-1])
+    return min(STILL * k, max(EVEN * k, 3 * E[len(E) // 2])) if E else STILL * k
+
+
+def _name(bend, tube):
+    return {"lens": "cylinder" if tube > 0 else "fisheye", "focal_px": abs(tube)} if tube else {"distortion": bend}
+
+
+def _find(many, image, middle, kinds, fine):
     """The best lens (bend, tube), and all those tried with their cost."""
     W, H = image
-    side = max(W, H)
-    fine, tried = STILL * max(1, side / SIDE), {}
+    side, tried = max(W, H), {}
 
     def cost(*lens):
         if lens not in tried:
@@ -172,25 +213,28 @@ def _things(many, side):
 def find(lines, image, sure=(), centre=None, kinds=("flat", "cylinder", "fisheye"), things=3):
     """The lens that makes these lines straight: {"lens", "focal_px"} for a curved one, or {"distortion"}. `sure` are lines
     known to be straight. Without any, `things` different ones at least must agree. With `known`: whether the lines settle it: every lens they do not rule out is close to this one
-    (`doubt`: how differently the farthest one sets the image right, as a share of it), so that using it can only do good; how many lines agree; how far those were from straight, and are left, in pixels."""
+    (`doubt`: how differently the farthest one sets the image right, as a share of it), so that using it can only do good; how many lines agree; `odd`: they are nearly straight and no more, this lens is
+    of another kind; how far they were from straight, and are left, in pixels."""
     W, H = image
     side, middle = max(W, H), centre or (W / 2, H / 2)
     many = [(L, math.dist(L[0], L[-1]) / side * w) for group, w in ((sure, 4), (lines, 1)) for L in group if len(L) > 2]
     many.sort(key=lambda m: -m[1])
     of = _things(many, side)
     many = [(L, w / of.count(n)) for (L, w), n in zip(many, of)]
-    (bend, tube), tried = _find(many, image, middle, kinds)
-    if many and tried[0, 0] < tried[bend, tube] + RIVAL:  # nothing says it needs setting right
+    fine = _fine([L for L, _ in many], side)
+    (bend, tube), tried = _find(many, image, middle, kinds, fine)
+    if many and (tried[0, 0] < tried[bend, tube] + RIVAL or apart((bend, tube), (0, 0), image, centre) < SURE / 4):  # nothing says it needs setting right
         bend = tube = 0
     doubt = max(apart((bend, tube), other, image, centre) for other, c in tried.items() if c < tried[bend, tube] + RIVAL) if many else 1
     size = apart((bend, tube), (0, 0), image, centre)
-    fine = 1.5 * STILL * max(1, side / SIDE)
     before, after = ([_off(L, b, image, t, middle) for L, _ in many] for b, t in ((0, 0), (bend, tube)))
-    hold = [n for n, e in enumerate(after) if e < fine]
+    hold = [n for n, e in enumerate(after) if e < 1.5 * fine]
     worst = lambda E: round(max((E[n] for n in hold), default=0), 1)
+    near, half = (sum(w for (_, w), e in zip(many, after) if e < k * fine) for k in (4, .5))
+    odd = bool(size) and near - half > ODD * near  # a path curves by any amount: many edges bent by a hair tell another lens
     told = sum(many[n][1] for n in hold)  # what holds it: lines as long, together, as the image, and most of those there are
-    return {**({"distortion": round(bend, 4)} if not tube else {"lens": "cylinder" if tube > 0 else "fisheye", "focal_px": round(abs(tube), 1)}),
-            "known": told > .5 and (bool(sure) or len({of[n] for n in hold}) >= things) and (doubt < SURE or doubt < size / 2), "doubt": round(doubt, 4), "lines": len(hold), "of": len(many), "bent_px": worst(before), "left_px": worst(after)}
+    return {**_name(round(bend, 4), round(tube, 1)),
+            "known": told > .5 and not odd and (bool(sure) or len({of[n] for n in hold}) >= things) and (doubt < SURE or doubt < size / 2), "doubt": round(doubt, 4), "lines": len(hold), "of": len(many), "bent_px": worst(before), "left_px": worst(after), "odd": odd, "fine": 1.5 * fine}
 
 
 def straighten(lines, image, kind=None, focal=0, centre=None):
@@ -391,7 +435,8 @@ def original(folder, c):
 
 @functools.lru_cache(maxsize=64)
 def _edges(path, _when):
-    return edges(stored(path))
+    im = stored(path)
+    return edges(im), soft(im)
 
 
 def replace(folder, c, im, joins=()):
@@ -426,7 +471,7 @@ def apply(folder, c, lens):
     else:
         redrawn(original(folder, {**c, "was": True}), lens).save(path + ".new", "JPEG", quality=95)
         os.replace(path + ".new", path)
-        c["was"] = {"image": image, **({"lens": "cylinder" if lens[1] > 0 else "fisheye", "focal_px": abs(lens[1])} if lens[1] else {"distortion": lens[0]})}
+        c["was"] = {"image": image, **_name(*lens)}
     move = lambda p: to(back(p) or p) if any(lens) else [round(v, 2) for v in back(p) or p]
     for p in c.get("marks", []) + c.get("points", []):
         p["image"] = move(p["image"])
@@ -453,7 +498,8 @@ def settle(folder, P, c, asked=None):
     lines given. `asked`: `straight`, `upright` (lines of two ends or more, followed along their edge), `sure`, `wrong` (numbers of
     lines found: straight in reality, or not), `kind` of lens, `confirm` (set right even if the lines do not settle it), `undo`.
     A `kind` that is told stands, whatever the lines say: when they do not tell how strong it is, the image stays as it is and the
-    adjustment finds it from the marks. `settled` of a photo notes whether its lens is known."""
+    adjustment finds it from the marks. `settled` of a photo notes whether its lens is known. `click_px` is given for a poor image, small or blurred: what a click
+    in it is good to at best."""
     b = asked or {}
     if c.get("view") == "above" or c.get("cropped"):
         raise ValueError("a view from above has no lens to set right" if c.get("view") else "the middle of its lens is unknown, it was cropped: adjust finds its lens with the marks")
@@ -471,26 +517,33 @@ def settle(folder, P, c, asked=None):
             c.pop(name, None)
     same = [c] + [o for o in P if o is not c and c.get("device") and o.get("device") == c["device"] and o.get("view") != "above" and not o.get("cropped")]
     alike = [o for o in same if _was(o)[0] == image]
+    turned = [o for o in same if _was(o)[0] == image[::-1] != image]  # held the other way: the same lens, but for a cylinder
 
     def seen(o):
         path = os.path.join(folder, o["id"] + (".asis" if "was" in o else ""))
         return _edges(path, os.stat(path).st_mtime_ns)
-    mine, back = seen(c), right(image, now)[2]
+    (mine, blur), back = seen(c), right(image, now)[2]
     if n := next((n for n in [*b.get("sure", []), *b.get("wrong", [])] if not 1 <= n <= len(mine)), None):
         raise ValueError(f"no line {n}: they go from 1 to {len(mine)}")
     to = right(image, now)[1] if any(now) else lambda p: [round(v, 2) for v in p]
     for n in b.get("sure", []):
         c.setdefault("lines", []).append([to(p) for p in mine[n - 1]])
     out = {*b.get("sure", []), *b.get("wrong", [])}
-    found = [L for n, L in enumerate(mine) if n + 1 not in out] + [L for o in alike[1:8] for L in seen(o)]
+    found = [L for n, L in enumerate(mine) if n + 1 not in out] + [L for o in alike[1:8] for L in seen(o)[0]]
     hand = [[q for p in L if (q := (right(image, _was(o)[1])[2](p) if any(_was(o)[1]) else p))] for o in alike for L in o.get("lines", []) + o.get("uprights", [])]
-    kind = b.get("kind") or c.get("lens")
+    kind = b.get("kind") or c.get("lens") or next((o["lens"] for o in alike if "lens" in o and "was" not in o), None)  # told for its device
+    if kind != "cylinder":
+        found += [[(v, u) for u, v in L] for o in turned[:max(0, 8 - len(alike))] for L in seen(o)[0]]
     if "lens" in c and "focal_px" in c.get("known", {}):  # an image of a camera already fitted
         r = {"lens": c["lens"], "focal_px": c["known"]["focal_px"][0], "known": True}
     else:
         r = find(found, image, hand, kinds=(kind,) if kind else ("flat", "cylinder", "fisheye"))
     lens = r.get("distortion", 0), curve(r.get("lens"), r.get("focal_px", 0))
     went = b.get("confirm") or r["known"]
+    if not (went or kind or any(now)) and (o := next((o for o in same[1:] if o.get("settled") and (o in alike or o in turned and _was(o)[1][1] <= 0)), None)):  # these say nothing: the lens its device already has
+        (size, (bend, tube)), went = _was(o), True
+        lens = round(bend * (image[0] / size[0]) ** 2, 4), tube
+        r = {**{k: r[k] for k in ("lines", "of")}, **_name(*lens), "known": True}
     use = (0, 0) if b.get("undo") else lens if went else now
     told = bool(kind) and not b.get("undo") and not any(use)
     for o in same:
@@ -509,7 +562,8 @@ def settle(folder, P, c, asked=None):
                     o["distortion"] = 0
         if not b.get("undo"):
             o["settled"] = bool(went or told or "was" in o)
-    show, fine = right(image, use)[1] if any(use) else lambda p: p, 1.5 * STILL * max(1, max(image) / SIDE)
+    _, show, _, large = right(image, use) if any(use) else (image, lambda p: p, None, 1)
+    fine = r.get("fine", 1.5 * STILL * max(1, max(image) / SIDE))
     middle = (image[0] / 2, image[1] / 2)
-    return {"photo": c["id"], "settled": bool(went or told or b.get("undo")), **({"told": kind} if told and not r["known"] else {}), "corrected": any(use), "with": [o["id"] for o in same[1:]], **{k: r[k] for k in ("lens", "distortion", "doubt", "lines", "of", "bent_px", "left_px") if k in r},
+    return {"photo": c["id"], "settled": bool(went or told or b.get("undo")), **({"told": kind} if told and not r["known"] else {}), "corrected": any(use), **({"click_px": round(max(1, blur * large), 1)} if blur > SOFT or max(image) < SIDE else {}), "with": [o["id"] for o in same[1:]], **{k: r[k] for k in ("lens", "distortion", "doubt", "lines", "of", "bent_px", "left_px", "odd") if k in r},
             "found": [{"n": n + 1, "agrees": _off(L, lens[0], image, lens[1], middle) < fine, "points": [show(p) for p in L]} for n, L in enumerate(mine)]}

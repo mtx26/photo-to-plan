@@ -40,13 +40,14 @@ def scene():
     return im.filter(ImageFilter.GaussianBlur(1))
 
 
-def through(im, by):
-    """What a camera with this lens would have drawn."""
-    bend, tube = by
+def through(im, by, back=None):
+    """What a camera with this lens would have drawn. `back`: another lens than those the tool knows."""
+    bend, tube = by or (0, 0)
+    back = back or (lambda u, v: lens.unbent(u, v, bend, W, tube))
     n, X, Y = 60, [round(W * i / 60) for i in range(61)], [round(H * i / 60) for i in range(61)]
-    far = [lens.unbent(u, v, bend, W, tube) for u, v in ((W / 2, 0), (0, H / 2), (W / 2, H / 2))]
+    far = [back(u, v) for u, v in ((W / 2, 0), (0, H / 2), (W / 2, H / 2))]
     k = min(1, W / 2 / max(abs(p[0]) for p in far), H / 2 / max(abs(p[1]) for p in far))  # the scene fills the image
-    see = lambda x, y: (lambda q: (W / 2 + q[0] * k, H / 2 + q[1] * k))(lens.unbent(x - W / 2, y - H / 2, bend, W, tube))
+    see = lambda x, y: (lambda q: (W / 2 + q[0] * k, H / 2 + q[1] * k))(back(x - W / 2, y - H / 2))
     return im.transform((W, H), Image.MESH, [((X[i], Y[j], X[i + 1], Y[j + 1]), (*see(X[i], Y[j]), *see(X[i], Y[j + 1]), *see(X[i + 1], Y[j + 1]), *see(X[i + 1], Y[j]))) for i in range(n) for j in range(n)], Image.BICUBIC)
 
 
@@ -93,12 +94,7 @@ class LensTest(unittest.TestCase):
         self.assertEqual(c["marks"][0]["image"], [90, 690])
 
     def test_an_image_that_shows_nothing_straight_is_not_guessed(self):
-        im = Image.new("RGB", (W, H), (90, 120, 80))
-        d, rnd = ImageDraw.Draw(im), random.Random(1)
-        for _ in range(200):
-            x, y, r = rnd.randrange(W), rnd.randrange(H), rnd.randrange(20, 90)
-            d.ellipse((x, y, x + r, y + r), fill=tuple(rnd.randrange(40, 160) for _ in range(3)))
-        c = self.photo("a", im)
+        c = self.photo("a", self.bare())
         r = lens.settle(self.folder, [c], c)
         self.assertFalse(r["settled"] or r["corrected"], r)
 
@@ -133,8 +129,30 @@ class LensTest(unittest.TestCase):
         self.assertEqual((r["settled"], r["corrected"], r["told"]), (True, False, "cylinder"))
         self.assertEqual([(q["lens"], q["settled"], "was" in q) for q in (c, o)], [("cylinder", True, False)] * 2)
         self.assertEqual(photos.errors([c, o]), [])
+        late = self.photo("c", im, device="cam")  # one more of this device: not taken for ordinary
+        self.assertEqual((lens.settle(self.folder, [c, o, late], late)["told"], late["lens"]), ("cylinder", "cylinder"))
         lens.settle(self.folder, [c, o], c, {"undo": True})
         self.assertFalse({"lens", "settled"} & set(c))
+
+    def bare(self):
+        """An image of the same camera, that shows nothing straight."""
+        im = Image.new("RGB", (W, H), (90, 120, 80))
+        d, rnd = ImageDraw.Draw(im), random.Random(1)
+        for _ in range(200):
+            x, y, r = rnd.randrange(W), rnd.randrange(H), rnd.randrange(20, 90)
+            d.ellipse((x, y, x + r, y + r), fill=tuple(rnd.randrange(40, 160) for _ in range(3)))
+        return im
+
+    def test_a_photo_added_takes_the_lens_its_device_already_has(self):
+        for kind, was in (("bent", {"image": [W, H], "distortion": -.2}), ("flat", None)):
+            a = self.photo("a", self.bare(), device="cam")
+            if was:  # told by hand: the edges alone do not give it
+                lens.apply(self.folder, a, (-.2, 0))
+            a["settled"] = True
+            c = self.photo("b", self.bare(), device="cam")
+            r = lens.settle(self.folder, [a, c], c)
+            self.assertTrue(r["settled"] and a["settled"] and c["settled"], (kind, r))
+            self.assertEqual((a.get("was"), c.get("was"), r["distortion"]), (was, was, was["distortion"] if was else 0), kind)
 
     def test_a_stored_photo_that_says_how_it_was_held_is_set_right_like_an_upright_one(self):
         e = Image.Exif()
@@ -179,6 +197,21 @@ class LensTest(unittest.TestCase):
         self.assertLess(sorted(min(math.dist(p, q) for q in line) for p in L)[len(L) // 2], 1)
         with self.assertRaises(ValueError):
             lens.trace(Image.new("RGB", (W, H)), [[100, 100], [900, 200]])
+
+    def test_a_lens_that_is_none_of_those_known_is_not_set_right_with_confidence(self):
+        def back(u, v):  # it bows one way in the middle, the other way at the edges
+            r = x = math.hypot(u, v) / (W / 2)
+            for _ in range(30 if r else 0):
+                x -= (x * (1 - .25 * x ** 2 + .06 * x ** 4) - r) / (1 - .75 * x ** 2 + .3 * x ** 4)
+            return (u * x / r, v * x / r) if r else (u, v)
+        r = lens.find(lens.edges(through(self.flat, None, back)), (W, H))
+        self.assertTrue(r["odd"] and not r["known"], r)
+
+    def test_a_poor_image_says_what_a_click_in_it_is_worth(self):
+        for im, least in ((self.flat, None), (self.flat.filter(ImageFilter.GaussianBlur(3)), 2), (self.flat.resize((600, 450)), 1)):
+            c = self.photo("a", im)
+            r = lens.settle(self.folder, [c], c)
+            self.assertTrue(r["click_px"] >= least if least else "click_px" not in r, r)
 
     def test_what_a_phone_writes_is_read_and_not_kept(self):
         e = Image.Exif()
