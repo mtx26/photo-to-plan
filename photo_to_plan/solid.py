@@ -565,7 +565,7 @@ class Scene:
                 C = [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]]
                 out += [("post", [[*p, g(x, y)], [*q, g(x, y)], [*q, z((x, y)) - thick], [*p, z((x, y)) - thick]]) for p, q in zip(C, C[1:] + C[:1])]
             return out
-        foot = lambda p: g(*p) if under is None else under
+        foot = lambda p: g(*p) if under is None else z(p) - max(.02, low - under)  # what is carried is as thick everywhere
         return out + [(side, [[*p, foot(p)], [*q, foot(q)], [*q, z(q)], *([ends[i]] if i in ends else []), [*p, z(p)]]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
 
     def _long(self, t):
