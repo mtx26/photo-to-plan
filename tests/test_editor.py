@@ -250,6 +250,12 @@ class EditorTest(unittest.TestCase):
             until("mode === 'plan' && $('ground').textContent.includes('3.00 m')")
             b.run("$('allplan').click(); document.querySelector('[data-m=object]').click()")
             self.assertEqual(b.run("document.querySelectorAll('[data-object]').length - Object.keys(THINGS).length"), 0)  # all of them
+            until("[...document.querySelectorAll('[data-object] img')].slice(0, 4).every(i => i.complete && i.naturalWidth === 240)")  # each with its picture
+            size, other = json.loads(b.run("window.C = [...document.querySelectorAll('[data-object]')].map(e => e.getBoundingClientRect()); JSON.stringify([[C[0].width, C[0].height], [C[1].top - C[0].top, C[2].top - C[0].top]])"))
+            self.assertAlmostEqual(*size, delta=1)  # square, two on a line
+            self.assertTrue(other[0] == 0 < other[1], other)
+            b.run("document.querySelectorAll('[data-object] img')[1].click()")
+            until("S3.thing === document.querySelectorAll('[data-object]')[1].dataset.object")
             measure(5)
             until("acts.length === 3")
             self.assertEqual(b.run("[mode, only].join()"), "solid,")

@@ -197,6 +197,11 @@ def _light(path, tag, wide):  # `tag`: made again when the photo changes
     return f.getvalue()
 
 
+@functools.lru_cache(maxsize=1000)  # more than a plan has objects: some 20 KB each
+def _pictured(workers, text, name):
+    return share.run(workers, ai.solid_ai.pictured, text, name)
+
+
 def _solid(path, plan, zone):
     return model.glb(solid.scene(path, plan=plan), None, zone)
 
@@ -759,7 +764,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, net.load(self.path_of_site))
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
-        elif (url := urllib.parse.urlsplit(self.path)).path == "/api/solid.glb":  # the plan in 3D, as it was last saved
+        elif (url := urllib.parse.urlsplit(self.path)).path == "/api/solid.png" and PILLOW:  # one object, as the list of objects shows it
+            try:
+                name = dict(urllib.parse.parse_qsl(url.query)).get("thing", "")
+                text = json.dumps(m) if (m := ai._site(self).get("things", {}).get(name)) else ""
+                tag = f'"{hashlib.sha256((name + text).encode()).hexdigest()[:16]}"'
+                self.reply(304, b"", tag=tag) if self.headers.get("If-None-Match") == tag else self.reply(200, _pictured(self.workers, text, name), "image/png", tag)
+            except (ArithmeticError, LookupError, OSError, ValueError) as e:
+                self.reply(400, {"errors": [str(e) or type(e).__name__]})
+        elif url.path == "/api/solid.glb":  # the plan in 3D, as it was last saved
             try:
                 asked = dict(urllib.parse.parse_qsl(url.query))
                 if name := asked.get("thing"):  # one object of the catalogue, alone
@@ -771,7 +784,7 @@ class Handler(BaseHTTPRequestHandler):
                 with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
                     made = self.model.get(now)
                     if made is None:
-                        made = share.run(self.workers, *((model.glb, *whole) if whole else (_solid, self.path_of_site, plan, zone)))
+                        made = share.run(self.workers, *((model.glb, *whole) if whole else (_solid, self.path_of_site, plan, zone)), apart=not whole)
                         for old in [k for k in self.model if k[0] != now[0] or k[1] == now[1]]:
                             del self.model[old]
                         self.model[now] = made
