@@ -168,6 +168,9 @@ def edges(faces):
     return [(L[0][2], L[0][3]) for L in seen.values() if len(L) == 1 or not all(k == "curve" for k, *_ in L) and abs(sum(u * v for u, v in zip(L[0][1], L[1][1]))) < .97]
 
 
+_painted = {}  # {(thing, part): (its faces, what they are drawn with)}: a change of the plan is seldom one of more than a few things
+
+
 def parts(S):
     """What there is to draw: the ground, what lies on it, then each thing: {name, look, triangles, lines, told}."""
     s = S.site
@@ -199,11 +202,13 @@ def parts(S):
         if F:
             grown[q["id"]] = {"id": q["id"], "name": q["name"], "part": "", "does": q["does"], "form": "flat", "state": "flat", "margins_m": {}, "ground_m": 0}, F
     for t, F in [*((t, dressed(S, t)) for t in S.things if t["id"] in up), *grown.values()]:
-        painted = []
-        for look, bark in dict.fromkeys((l, l == "wood" and k == "curve") for k, _, l in F):
+        had = _painted.get((t["id"], t["part"]))
+        painted = had[1] if had and had[0] == F else []
+        for look, bark in [] if painted else dict.fromkeys((l, l == "wood" and k == "curve") for k, _, l in F):
             L = [(k, f) for k, f, l in F if (l, l == "wood" and k == "curve") == (look, bark)]
             fill, edge = LOOK.get(look) or (look, "#" + "".join(f"{int(look[k:k + 2], 16) * 6 // 10:02x}" for k in (1, 3, 5)))  # a colour of its own is a coat of paint
             painted.append({"look": "bark" if bark else look if look in LOOK else "frame", "fill": fill, "edge": edge, "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+        _painted[t["id"], t["part"]] = F, painted
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
         out.append({"name": f"{t['name']} {t['part']}".strip(), "painted": painted, "told": told})
@@ -215,8 +220,8 @@ def _linear(colour, thin=1):
     return [round(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4, 5) for v in (int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5))] + [thin]
 
 
-def glb(S):
-    """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan."""
+def glb(S, P=None):
+    """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan. `P`, its parts when they are known."""
     data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
 
     def material(colour, thin, name):
@@ -236,7 +241,7 @@ def glb(S):
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
         return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look)}
-    for o in parts(S):
+    for o in P or parts(S):
         P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"]) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})

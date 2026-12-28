@@ -1752,6 +1752,7 @@ def _trial(h, b):
         if h.trials[n]["state"]["doing"]:
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
         with h.lock:
+            solid_ai.forget(h.trials[n]["state"]["path_of_site"])
             trial.end(h.trials, n)
         return [{"ended": b["end"]}]
     when = lambda t: time.strftime("%m-%d %H:%M", time.localtime(t))

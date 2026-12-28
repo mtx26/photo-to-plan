@@ -1,8 +1,9 @@
 import json
+import os
 import unittest
 from pathlib import Path
 
-from photo_to_plan import ai, photos, trial
+from photo_to_plan import ai, editor, photos, trial
 from tests import test_ai
 
 
@@ -76,6 +77,13 @@ class TrialTest(unittest.TestCase):
         now = photos.load(copy)
         self.assertEqual((now[0]["marks"], now[1]["marks"]), (P[0]["marks"], P[1]["marks"][:-1]))
         self.assertTrue(Path(photos.folder(self.file), P[0]["id"]).samefile(Path(photos.folder(copy), P[0]["id"])))
+
+    def test_a_caller_has_one_count_of_calculations_for_the_plan_and_its_copies(self):
+        h = editor.remote(editor.server(self.file, 0), "127.0.0.1", 0, ["x" * 20], os.path.dirname(self.file)).RequestHandlerClass
+        a, b = object.__new__(h), object.__new__(h)
+        b.enter(trial.start(self.file, h.trials, "paint", {}, None))
+        self.assertIsNot(a.looks, b.looks)
+        self.assertTrue(a.jobs is b.jobs and a.counting is b.counting)
 
     def test_the_report_goes_to_who_asked_and_ends_it(self):
         self.scene()

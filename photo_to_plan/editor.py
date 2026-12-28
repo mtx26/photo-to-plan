@@ -707,11 +707,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, model.glb(ai.solid_ai.alone(ai._site(self), name)), "model/gltf-binary")
                 plan = asked.get("plan", "")
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
+                S, P = (None, None) if plan else ai.solid_ai.built(self)[:2]
                 now = self.version(), plan, *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
                 with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
                     made = self.model.get(now)
                     if made is None:
-                        made = model.glb(solid.scene(self.path_of_site, plan=plan))
+                        made = model.glb(S or solid.scene(self.path_of_site, plan=plan), P)
                         for old in [k for k in self.model if k[0] != now[0] or k[1] == plan]:
                             del self.model[old]
                         self.model[now] = made
@@ -918,7 +919,7 @@ class Handler(BaseHTTPRequestHandler):
 class Remote(Handler):
     """The tools of an AI for a caller on another machine: a token, one folder of files, and no page."""
     tokens, within, timeout = (), 50, 60  # an answer is given within this many seconds: what stands between often cuts at 60
-    jobs, pool, at_once = None, None, 4  # calculations a caller can have running
+    jobs, pool, at_once, counting = None, None, 4, None  # calculations a caller can have running, on the plan and in its copies together
 
     def local(self):
         return bool(self.reply(404, {"errors": ["not found"]}))
@@ -952,8 +953,8 @@ class Remote(Handler):
         def told(r):
             out, version = r
             return out if version == self.version() else [{**out[0], "out_of_date": f"the photos, the marks or the plan changed since this was worked out: call {name} again for them to count"}, *out[1:]]
-        key = self.caller, name, json.dumps(asked, sort_keys=True)
-        with self.lock:
+        key = self.caller, self.trial, name, json.dumps(asked, sort_keys=True)
+        with self.counting:
             if not (job := self.jobs.get(key)):
                 mine = [k for k in self.jobs if k[0] == self.caller]
                 if sum(not self.jobs[k].done() for k in mine) >= self.at_once:
@@ -968,7 +969,7 @@ class Remote(Handler):
                 return told(job.result())
             return [{"running": True, "then": f"still calculating: call {name} again, the same way, for its answer"}]
         finally:
-            with self.lock:
+            with self.counting:
                 if job.done() and self.jobs.get(key) is job:
                     del self.jobs[key]
 
@@ -983,4 +984,4 @@ def remote(local, host, port, tokens, files, within=50, cameras=False):
         raise ValueError("a token of 20 characters or more is needed for each caller")
     if not files or not os.path.isdir(files):
         raise ValueError("the folder of the files the AI can read is needed (--files)")
-    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "pool": concurrent.futures.ThreadPoolExecutor(Remote.at_once)}))
+    return ThreadingHTTPServer((host, port), type("R", (Remote, local.RequestHandlerClass), {"tokens": tokens, "files": files, "frigate": local.RequestHandlerClass.frigate if cameras else None, "within": within, "jobs": {}, "counting": threading.Lock(), "pool": concurrent.futures.ThreadPoolExecutor(Remote.at_once)}))

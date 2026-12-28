@@ -828,6 +828,12 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["in_no_photo"], r["left_to_check"]), (["Lost"], 0))
         with unittest.mock.patch.object(ai.solid_ai, "_laid", return_value=99):
             self.assertEqual(self.tool("beside", things=["Lost"])["in_no_photo"], [])
+        with unittest.mock.patch.object(ai, "_sides", return_value=[]):
+            self.tool("beside", things=["Lost"])
+            name = next(c["name"] for c in photos.load(self.file) if photos.laid(c) and "Lost" in self.tool("beside", photo=c["name"]).get("shows", []))
+            r = self.tool("beside")  # a photo shows it after all: it is to be checked, in that one
+            self.assertEqual((r["in_no_photo"], r["next"], r["photo"]), ([], ["Lost"], name))
+            self.assertEqual(self.tool("beside", alike=["Lost"])["left_to_check"], 0)
 
     def test_a_point_in_the_air_is_measured_from_two_sides(self):
         self.scene()

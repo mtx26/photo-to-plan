@@ -18,6 +18,16 @@ def _cut(P, ahead):
     return out
 
 
+def _ready(o):
+    """The faces of a thing by colour, and the corners of the box that holds them: worked out once, it does not change."""
+    if "ready" not in o:
+        faces = [([int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1) < 1, [[tuple(p) for p in tri] for tri in q["triangles"]]) for q in o.get("painted", [o])]
+        P = {p for *_, T in faces for tri in T for p in tri}
+        ends = [(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)] if P else []
+        o["ready"] = faces, [(x, y, z) for x in ends[0] for y in ends[1] for z in ends[2]] if P else []
+    return o["ready"]
+
+
 def seen(parts, eye, box):
     """This part of the photo ([left, top, wide, high]) as the 3D: its size, its pixels in RGB, and how many of them each thing has."""
     left, top, wide, high = box
@@ -26,22 +36,33 @@ def seen(parts, eye, box):
     depth, colour, whose = [0.0] * (W * H), [SKY] * (W * H), [None] * (W * H)
     known = {}
 
-    def on(p):  # its place in the picture, and the inverse of how far it is: that one goes evenly across a face
-        if p not in known:
-            far, uv = eye._ahead(*p)[0], eye.project(*p)
-            known[p] = uv and ((uv[0] - left) * k, (uv[1] - top) * k, 1 / far)
-        return known[p]
+    def on(p):  # its place in the picture, the inverse of how far it is, which goes evenly across a face, and how far
+        far = eye._ahead(*p)[0]
+        uv = eye.project(*p)
+        known[p] = q = ((uv[0] - left) * k, (uv[1] - top) * k, 1 / far, far) if uv else (None, None, None, far)
+        return q
     for o in parts:
+        faces, ends = _ready(o)
+        B = [on(p) for p in ends]
+        if all(p[3] < CLOSE for p in B):
+            continue
+        # surely out of this part of the photo, as most things are: with a frame to spare on each side, for a lens bends what is straight
+        if all(p[0] is not None for p in B) and (max(p[0] for p in B) < -W or min(p[0] for p in B) > 2 * W or max(p[1] for p in B) < -H or min(p[1] for p in B) > 2 * H):
+            continue
         id = o["told"].get("id")
-        for q in o.get("painted", [o]):
-            fill, glass = [int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1) < 1
-            for tri in q["triangles"]:
-                P = [tuple(p) for p in tri]
-                ahead = [eye._ahead(*p)[0] for p in P]
+        for fill, glass, T in faces:
+            for P in T:
+                Q = [known.get(p) or on(p) for p in P]
+                ahead = [q[3] for q in Q]
                 if max(ahead) < CLOSE:
                     continue
-                Q = [on(p) for p in (P if min(ahead) >= CLOSE else _cut(P, ahead))]
-                if None in Q or len(Q) < 3 or max(p[0] for p in Q) < 0 or min(p[0] for p in Q) > W or max(p[1] for p in Q) < 0 or min(p[1] for p in Q) > H:
+                if min(ahead) < CLOSE:
+                    Q = [on(p) for p in _cut(P, ahead)]
+                X, Y = [q[0] for q in Q], [q[1] for q in Q]
+                if len(Q) < 3 or None in X:
+                    continue
+                x0, x1, y0, y1 = min(X), max(X), min(Y), max(Y)
+                if x1 < 0 or x0 > W or y1 < 0 or y0 > H or math.ceil(y0 - .5) == math.ceil(y1 - .5) or math.ceil(x0 - .5) == math.ceil(x1 - .5):  # outside, or so small that it is on the middle of no pixel
                     continue
                 u, v = ([b - a for a, b in zip(P[0], P[i])] for i in (1, 2))
                 n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]

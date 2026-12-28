@@ -503,7 +503,7 @@ def _state(h):
     """What was seen beside a photo as it is now, and what none of the photos placed shows: two sets of identifiers."""
     prints, n = _prints(h), _laid(h)
     L = [(i, o) for i, o in _alike(h).items() if prints.get(i) == o["print"]]
-    return {i for i, o in L if "no_photo" not in o}, {i for i, o in L if o.get("no_photo") == n}  # one more photo may show it
+    return {i for i, o in L if not {"no_photo", "in"} & o.keys()}, {i for i, o in L if o.get("no_photo") == n}  # one more photo may show it
 
 
 def checked(h, zones):
@@ -521,13 +521,20 @@ def checked(h, zones):
     return _told[h.path_of_site][1]
 
 
-def _built(h):
-    """The parts of the 3D and how tall each thing is. Some seconds after a change, then kept."""
+def built(h):
+    """The 3D, its parts and how tall each thing is. Some seconds after a change, then kept."""
+    survey = Path(photos.folder(h.path_of_site), "heights.json")
     with h.making:
-        if _made.get(h.path_of_site, (None,))[0] != (now := h.version()):
-            S = _scene(h)
-            _made[h.path_of_site] = now, model.parts(S), {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
+        if _made.get(h.path_of_site, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns)):
+            S = solid.scene(h.path_of_site)
+            _made[h.path_of_site] = now, S, model.parts(S), {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
         return _made[h.path_of_site][1:]
+
+
+def forget(path):
+    """What is kept in memory of a plan that is no more."""
+    for kept in (_made, _told):
+        kept.pop(path, None)
 
 
 def known(h, i):
@@ -535,7 +542,7 @@ def known(h, i):
     if all(e["id"] != i for e in _site(h)["elements"]):
         raise ValueError("no such thing")
     alike, none = _state(h)
-    return {**next((o["told"] for o in _built(h)[0] if o["told"].get("id") == i), {}), "checked": "alike" if i in alike else "no_photo" if i in none else "left"}
+    return {**next((o["told"] for o in built(h)[1] if o["told"].get("id") == i), {}), "checked": "alike" if i in alike else "no_photo" if i in none else "left"}
 
 
 def _beside(h, b):
@@ -554,19 +561,19 @@ def _beside(h, b):
         if h.shown.get(e["id"]) != prints.get(e["id"]):
             raise ValueError(f"{e['name']}: no picture has shown it since it was last changed: look at it with beside first; nothing was kept")
         keep[e["id"]] = {}
-    out, bare, asked = [], [], [_which(s, n) for n in b.get("things", [])]
+    out, bare, asked, was, P = [], [], [_which(s, n) for n in b.get("things", [])], _alike(h), photos.load(h.path_of_site)
     done = {*keep}.union(*_state(h))
     if not asked and not b.get("photo") and not keep:
         asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
     if asked or b.get("photo"):
-        parts, tall = _built(h)
+        _, parts, tall = built(h)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         parts = [o for o in parts if o["told"].get("id") not in left_out]
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")}
 
         def show(name, uv, w, of=None):
             """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
-            c = ai._find(photos.load(h.path_of_site), name, "photo")
+            c = ai._find(P, name, "photo")
             if not photos.laid(c) or c.get("view") == "above":
                 raise ValueError(f"{name} is not a placed photo taken from the ground")
             (u, v), (W, H) = uv, c["image"]
@@ -582,6 +589,9 @@ def _beside(h, b):
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
             h.shown.update({i: prints[i] for i in shows})
+            for i in shows:  # told to be in no photo, for lack of one that frames it: this one shows it all the same
+                if "no_photo" in was.get(i, {}):
+                    keep.setdefault(i, {"in": [name, list(uv), w]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
             out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows]}, _picture(both)])
             return True
@@ -592,14 +602,17 @@ def _beside(h, b):
             (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*outline(e["shape"])))
             up, n = max(0, tall.get(e["id"], 0)), 0
             wide = 1.5 * max(x1 - x0, y1 - y0, 1.3 * up, .4)
-            for k, _, uv, name in ai._sides(h, (x0 + x1) / 2, (y0 + y1) / 2, up / 2, math.dist((x0, y0), (x1, y1)) / 2)[:8]:
-                n += show(name, uv, wide * k, e["id"])
+            sides = [(name, uv, wide * k) for k, _, uv, name in ai._sides(h, (x0 + x1) / 2, (y0 + y1) / 2, up / 2, math.dist((x0, y0), (x1, y1)) / 2)[:8]]
+            if (o := was.get(e["id"], {})).get("print") == prints.get(e["id"]) and "in" in o and any(c["name"] == o["in"][0] for c in P):
+                sides.append(o["in"])
+            for name, uv, w in sides:
+                n += show(name, uv, w, e["id"])
                 if n == (3 if len(asked) < 3 else 2):
                     break
             if not n and not left_out:
                 keep[e["id"]] = {"no_photo": _laid(h)}
         if b.get("photo"):
-            c = ai._find(photos.load(h.path_of_site), b["photo"], "photo")
+            c = ai._find(P, b["photo"], "photo")
             show(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]))
     if keep:
         with h.lock:
