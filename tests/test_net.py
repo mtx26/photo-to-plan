@@ -179,6 +179,11 @@ class AdjustTest(unittest.TestCase):
         self.assertTrue(n.mend()[0])
         self.assertLess(math.dist(n.x[j:j + 2], TRUE["p2"]), .3)
 
+    def test_a_known_corner_one_photo_shows_is_no_less_sure_for_it(self):
+        P, marks, ties = ground()
+        P = [{**c, "marks": [p for p in c["marks"] if p["mark"] != "c1" or c["id"] == "west"]} for c in P]
+        self.assertLess(next(m["margin_m"] for m in net.adjust(P, marks, ties)["marks"] if m["id"] == "c1"), .25)
+
     def test_a_photo_that_turns_its_back_on_its_marks_is_laid_again(self):
         P, marks, ties = ground()
         r = adjusted(*ground(), control=False)
@@ -210,6 +215,18 @@ class AdjustTest(unittest.TestCase):
         P[0]["marks"].append({"mark": "once", "image": list(c.project(10, 18, .7))})
         r = net.adjust(P, marks + [{"id": "once", "name": "once"}], ties, {"ground_level_m": .5}, control=False)
         self.assertLess(math.dist(*[(m["x"], m["y"]) for m in r["marks"] if m["id"] == "once"], (10, 18)), 1)  # at the plan's zero: 2 m farther
+
+    def test_an_outline_a_little_off_shifts_the_whole_plan_and_the_margins_say_it_apart(self):
+        P, marks, ties = ground()
+        for m in marks:
+            if "ground" in m:
+                m["ground"] = [m["ground"][0] + .06, m["ground"][1] - .05]
+        r = net.adjust(P, marks, ties)
+        self.assertGreater(r["whole_m"], .08)
+        a, b = net._onto_plan({m["id"]: (m["x"], m["y"]) for m in r["marks"]}, TRUE)
+        for m in r["marks"]:
+            self.assertLessEqual(abs(a + b * complex(m["x"], m["y"]) - complex(*TRUE[m["id"]])), m["margin_m"] + .005, m)
+        self.assertGreater(sum(m["sure"] for m in r["marks"]), 8)
 
     def test_a_photo_put_aside_comes_back_once_the_others_agree(self):
         P, marks, ties = ground()

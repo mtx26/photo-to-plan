@@ -22,6 +22,7 @@ KINDS = ("apart", "tall", "line", "square", "camera")
 AT = ("top", "side")  # a click on the top of a mark, or one that only tells left from right: its foot is hidden
 MANY = 10  # photos: fewer are adjusted before other processes have started
 CLOSE = 2  # margins: past this a gap counts for its size, no longer for its square
+TWO_WAYS = 1.73  # from how far off a place is on average, both ways together, to what it stays under 19 times out of 20
 FAR = 60  # metres: a mark first seen farther than this is not placed from one photo
 
 
@@ -457,12 +458,38 @@ class Net:
         Z = _inverse(_factor(A, self.steps))
         return [[row[j] for j in self.rank] for row in (Z[i] for i in self.rank)]
 
-    def margins(self, C):
-        """For each mark, in metres: too hopeful, see `adjust`. When the gaps are larger than the clicks are said to be good
-        to, so are the margins: a plan that does not agree with itself is not sure of anything."""
+    def _strain(self):
+        """How many times larger the gaps are than the clicks are said to be good to, and so the margins: a plan that does not
+        agree with itself is not sure of anything."""
         gaps = [self.loss(e, who) for e, _, who in self.clicks(self.x, False) + self.known(self.x)]
-        wide = math.sqrt(max(1, sum(gaps) / max(1, len(gaps) - len(self.x))))
+        return math.sqrt(max(1, sum(gaps) / max(1, len(gaps) - len(self.x))))
+
+    def margins(self, C):
+        """For each mark, in metres, the plan and its place in the world together: too hopeful, see `adjust`."""
+        wide = self._strain()
         return {k: wide * math.sqrt(max(C[j][j], C[j + 1][j + 1])) for k in self.marks for j in [self.where["mark", k]]}
+
+    def within(self, C):
+        """The two parts of a margin, for each mark: how far it may be off within the plan, and how far the whole plan may be
+        shifted or turned there. No photo tells the second: an outline that is a little off takes everything with it."""
+        wide, at, worth = self._strain(), self.places(), {k: 1 / (C[j][j] + C[j + 1][j + 1]) for k in self.marks for j in [self.where["mark", k]]}
+        W = sum(worth.values())
+        mx, my = (sum(w * at[k][a] for k, w in worth.items()) / W for a in (0, 1))
+        far = sum(w * math.dist(at[k][:2], (mx, my)) ** 2 for k, w in worth.items()) or 1
+        fit, out = [{}, {}, {}], {}  # what the shift and the turn of the plan are made of
+        for k, w in worth.items():
+            j = self.where["mark", k]
+            fit[0][j] = fit[1][j + 1] = w / W
+            fit[2][j], fit[2][j + 1] = w * (my - at[k][1]) / far, w * (at[k][0] - mx) / far
+        tied = [[sum(v * C[j][i] for j, v in f.items()) for i in range(len(C))] for f in fit]
+        whole = [[sum(v * t[j] for j, v in f.items()) for f in fit] for t in tied]
+        for k in self.marks:
+            j, own, all_ = self.where["mark", k], 0, 0
+            for i, g in (j, (1, 0, my - at[k][1])), (j + 1, (0, 1, at[k][0] - mx)):
+                moves = sum(a * b * v for a, row in zip(g, whole) for b, v in zip(g, row))
+                own, all_ = own + C[i][i] - 2 * sum(a * t[i] for a, t in zip(g, tied)) + moves, all_ + moves
+            out[k] = wide * TWO_WAYS * math.sqrt(max(0, own)), wide * TWO_WAYS * math.sqrt(max(0, all_))
+        return out
 
     def _seat(self, k, L, now):
         """The place from which the clicks `L` of a mark are best explained, the photos where they are: (cost, place)."""
@@ -584,6 +611,21 @@ class Net:
         for (_, k, _at), (_, times, _s) in clicks.items():
             worst[k] = max(worst.get(k, 0), times)
         return {who: (px, times if times > worst[who[1]] / 2 else 0, share) for who, (px, times, share) in clicks.items()}
+
+
+def _onto_plan(there, at):
+    """The shift and the turn that lay the places `there` best on those of `at`, as complex numbers: z -> a + b z. The few
+    that moved apart from the others do not lead it."""
+    both = [(complex(*q[:2]), complex(*at[k][:2])) for k, q in there.items() if k in at]
+    worth, a, b = [1] * len(both), 0, 1
+    for _ in range(12):
+        W = sum(worth)
+        p, q = (sum(w * z[n] for w, z in zip(worth, both)) / W for n in (0, 1))
+        b = sum(w * (v - q) * (u - p).conjugate() for w, (u, v) in zip(worth, both))
+        b = b / abs(b) if abs(b) > 1e-9 else 1
+        a = q - b * p
+        worth = [1 / max(abs(a + b * u - v), .005) for u, v in both]
+    return a, b
 
 
 def _tall(marks, ties):
@@ -855,7 +897,8 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     """Places all the photos and marks together. Returns the photos and marks with their places, the photos that could
     not be placed (`left`: too few marks known in them; `aside`: they contradict the others), the gap of every click, and `misfit`, all gaps together: of two ways to name the posts of a fence, the
     right one has the smaller. With `control`, each photo and each support is left out in turn: how
-    far that moves a mark is its margin, which tells more than what the clicks alone promise. A mark known on the plan to
+    far that moves a mark among the others is its margin, which tells more than what the clicks alone promise; `whole_m` is how
+    far the plan itself may be shifted or turned. A mark known on the plan to
     `check` holds nothing: how far from there the photos put it, `off_m`, judges the work from outside.
     The last result is where it starts from; when what comes out does not hold together, that may be why: the photos in
     doubt start once more from nothing, all of them when they are half or when a known place has moved, and the better of
@@ -890,7 +933,8 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     done, at = n.pictures(), n.places()
     views = {k: len({c["id"] for c in done for p in c["marks"] if p["mark"] == k}) for k in at}
     C = n.spread()
-    sd, judged = n.margins(C), n.judged(C)
+    judged, parts = n.judged(C), n.within(C)
+    sd, whole = ({k: v[i] for k, v in parts.items()} for i in (0, 1))
     moved, alike = {k: (0, None) for k in at}, {}
     strayed = {k: {"kind": k[0], "name": k[1], "off_m": round(d, 2), "sure_m": sure} for k, (d, sure) in n.strayed().items() if "/" not in k[1]}
     least = {k: d for k, (d, _) in n.strayed().items()}
@@ -906,15 +950,20 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
                 for k, o in strayed.items():  # the photo without which it goes back to its place the most
                     if (d := still.get(k, (0, 0))[0]) < .7 * least[k]:
                         least[k], o["photo"] = d, what[1]
+            # the plan may move as a whole, which is told apart
+            a, b = _onto_plan(there, at)
             for k, q in there.items():
-                moved[k] = max(moved[k], (math.dist(q[:2], at[k][:2]), what), key=lambda a: a[0])
+                if n.marks[k].get("ground") and what == _held(n.marks[k]):
+                    continue  # where it goes when nobody knows its place any more is no doubt on that place
+                moved[k] = max(moved[k], (abs(a + b * complex(*q[:2]) - complex(*at[k][:2])), what), key=lambda t: t[0])
     by, out, lost, disputed = {c["id"]: c for c in done}, [], [], n.disputed(names)
     for m in given:
         m = {k: v for k, v in m.items() if k not in ("x", "y", "z", "top", "margin_m", "views", "sure", "by", "off_m")}
         if (k := m["id"]) in at and not m.get("ground") and (k in disputed or max(sd[k], moved[k][0]) > s["mark_lost_m"]):
             lost.append(k)  # no place at all is better than one that misleads
         elif k in at:
-            margin, held = max(sd[k], moved[k][0]), views[k] + bool(m.get("ground") and not m.get("check"))
+            # clicks all a little wrong the same way stretch the plan without disagreeing: it is no better in shape than what it grows from
+            margin, held = math.hypot(TWO_WAYS * s["outline_shape_m"], max(sd[k], moved[k][0])), views[k] + bool(m.get("ground") and not m.get("check"))
             if m.get("check"):
                 m["off_m"] = round(math.dist(at[k][:2], m["ground"]), 2)
             m.update(zip(("x", "y", "z", "top"), (round(v, 3) for v in at[k])), margin_m=round(margin, 2), views=views[k])
@@ -942,7 +991,7 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
     aside = [{"photo": k, "names": misnamed(c, n, every, s), "worst": _worst(c, at, s)} for k in aside for c in pics if c["id"] == k]
     gone = {a["photo"] for a in aside}
     placed = [{a: v for a, v in c.items() if a not in photos.FOUND} if c["id"] in gone else c for c in placed]
-    return {"photos": placed, "marks": out, "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
+    return {"photos": placed, "marks": out, "whole_m": round(max((whole[m["id"]] for m in out if "x" in m), default=0), 2), "left": left, "misfit": round(n.low), "clicks": clicks, "odd": odd, "aside": aside, "strayed": list(strayed.values()), "lost": lost, "in_line": [c["id"] for c in done if not _over(c) and _in_line([at[p["mark"]] for p in c["marks"] if p["mark"] in at and not p.get("at")])]}
 
 
 def _in_line(P):
