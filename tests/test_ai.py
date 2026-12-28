@@ -769,6 +769,15 @@ class AiTest(unittest.TestCase):
         self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": box(3, 3)}]))  # drawn by another, but in its zone
         self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1}])
         self.assertIn("outside the zone", self.tool("raise", who="trees", things=[{"thing": "Near", "part": "hoops", "height_m": 1, "points": [[1, 1], [12, 1], [12, 2]]}])[1])  # what it carries counts too
+        kept = os.path.join(photos.folder(self.file), "solids.json")
+        had = Path(kept).read_bytes()
+        self.assertIn("outside the zone of trees: Far", self.tool("raise", who="trees", things=[{"thing": k, "height_m": 1, "plan": "summer"} for k in ("Near", "Far")])[1])
+        self.assertEqual(Path(kept).read_bytes(), had)
+        self.assertIn("things", self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1, "plan": "summer"}]))
+        with unittest.mock.patch.object(ai, "_outside_zone", side_effect=KeyError("x")):  # what cannot be checked does not stay
+            had = Path(kept).read_bytes()
+            self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 2}])
+            self.assertEqual(Path(kept).read_bytes(), had)
         self.assertIn("erased", self.tool("erase", who="chief", name="Far"))
         self.assertEqual(json.loads(self.call("GET", "/api/live")[1])["free"], [])
         self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])

@@ -338,12 +338,14 @@ def _kept(h, name, b):
             _same(to / k, path) if (to / k).exists() else path.unlink(missing_ok=True)
     try:
         try:
+            zone = name in BRIEF and _zoned(h).get(h.who)  # as it was given, before the tool works
             out = globals()["_" + name](h, b)
+            far = zone and _outside_zone(to, _files(h), zone)
         except Exception:
-            if name in BRIEF and "back_to" not in b and mine:  # stopped halfway: nothing of it stays
+            if name in BRIEF and mine:  # stopped halfway, or what it did could not be checked: nothing of it stays
                 put_back()
             raise
-        if (zone := _zoned(h).get(h.who)) and name in BRIEF and (far := _outside_zone(to, _files(h), zone)):
+        if far:
             put_back()
             raise ValueError(f"outside the zone of {h.who}: {', '.join(far[:8])}. Nothing was changed; ask an AI whose zone holds it")
     finally:
@@ -425,7 +427,7 @@ def _outside_zone(was, files, zone):
     clicks = [{(c["id"], json.dumps(p, sort_keys=True)): p["mark"] for c in L for p in [*c.get("marks", []), *c.get("unseen", [])]} for L in P]
     out += [marks[1].get(i, {"name": i})["name"] for a, z in (clicks, clicks[::-1]) for k, i in a.items() if k not in z and far(i)]
     out += [f"photo {c['name']}" for c in P[0] if c["id"] not in {c["id"] for c in P[1]}]
-    out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or not all(map(held, spots(o))))]
+    out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or "shape" in o and not all(map(held, outline(o["shape"]))))]
     own = [s.get("things", {}) for s in S]
     out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not all(map(held, spots(o)))]
     return list(dict.fromkeys(out))
