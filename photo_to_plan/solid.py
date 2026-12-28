@@ -255,7 +255,7 @@ class Scene:
         for t in self.things:
             of = {}
             for r in t["reads"] if t["form"] != "round" else ():
-                if "photo" in r and r.get("z") is not None and r["what"] != "foot":
+                if "photo" in r and r.get("z") is not None and r["what"] != "foot" and "from" not in r:  # the tops of marks held the photos: they agree by construction
                     of.setdefault(r["what"], {}).setdefault(r["photo"], []).append(r)
             for L in of.values():
                 L = [(statistics.mean(r["above" if t.get("follows") else "z"] for r in R), min(r["margin_m"] for r in R)) for R in L.values()]

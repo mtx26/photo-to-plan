@@ -271,7 +271,7 @@ def _heights(h, b):
     if not S.photos:
         raise ValueError("no photo has a place: adjust first")
     best, count = _Best(s, S), lambda k: sum(t["state"] == k for t in S.things)
-    out = {"done": count("done"), "doubtful": _some([f"{t['name']} {t['part']}".strip() + f": {t['why']}" for t in S.things if t["state"] == "doubtful"], 15), "no_height": _some([f"{t['name']} {t['part']}".strip() for t in S.things if t["state"] == "missing"], 30)}
+    out = {"done": count("done"), "doubtful": _some([f"{t['name']} {t['part']}".strip() + f": {t['why']}" for t in S.things if t["state"] == "doubtful"], 15), "no_height": _some([f"{t['name']} {t['part']}".strip() for t in S.things if t["state"] == "missing"], 80)}
     if b.get("things"):
         ids = [_which(s, n) for n in b["things"]]
         L = [t for e in ids for t in S.things if t["id"] == e["id"]]
