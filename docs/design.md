@@ -232,6 +232,33 @@ A test loads an export with the real code of footprint-map and compares where bo
 
 `drawing.js` draws the plan as footprint-map draws its live map: roofs with their slopes, plants, stones, planks, water. The editor, the page that follows a work and the exported SVG all use it. It makes one picture, drawn again only when something changed, since hundreds of pieces would slow a weak machine; while a thing is dragged, it alone is drawn plainly. The photos under the drawing would be hidden by it: they are shown on screen 2 with "Photos under" only, and the plan is then its outlines.
 
+### Models of things
+
+What a thing looks like is data, never code (`things.py`): a short list of plain shapes, from which both the 3D and the view from above of the detailed plan are worked out. The models anybody may use are in `things.json`, with their name in both languages and what they are, for an AI to choose from (`about`). Those made for one place are in its site file, private like the rest of it, under `things`: `{"things": {"gnome": {"about": "...", "parts": [...]}}}`; an element is then of that `thing`. One of the same name as a model of the tool holds before it.
+
+A model is written in metres, at the usual size of the thing: `x` to its right, `y` to its front, `z` up. It is then stretched to the outline and to the height the plan tells, and made smaller where a corner would go past an outline that is not a rectangle: wherever it is put, it cannot go past them. Only its proportions count.
+
+| A part holds one of | |
+|---|---|
+| `box` | `[length, width, height]`; `top` `[length, width]` when it gets narrower or wider: a hood, a roof |
+| `ball` | `[length, width, height]`; `sides` |
+| `lathe` | `[[radius, z], ...]`, a profile turned around: a pot, a cone, a pillar, a trunk; `sides` |
+| `bar` | `[[x, y, z], ...]`, along these places; `r` one radius or one for each; `sides`, 2 for a ribbon as a blade of grass |
+| `plate` | `[[x, y], ...]`, a form cut in a sheet as thick as `thick`; it lies flat until it is turned |
+
+| And can hold | |
+|---|---|
+| `at` | `[x, y, z]`, where the middle of its foot goes |
+| `turn` | `[around x, around y, around z]` in degrees, done before `at` |
+| `look` | a material of the plan, or `brick`, `slats`, `timber`, `pane`, `frame`, or a colour as `#c04040`; without it, what the thing itself is made of |
+| `repeat` | `{n, step, turn, about, size}`: `n` in all, each moved by `step`, turned by `turn` degrees around `about` and `size` times as large as the one before; a list of them for a grid |
+| `mirror` | `x`, `y` or `xy`: the same again on the other side |
+| `above` | `false` leaves it out of the view from above: the hood that hides the grill |
+
+`things.errors` says what is wrong with a model in words that tell how to right it. A model has 600 triangles at most, about 300 for a common thing, for a garden holds dozens and a weak tablet shows them.
+
+`front_deg` of an element says where its front looks: 0 along `x`, 90 down the plan; the closest side is taken. Without it, the longer side of the model goes along the longer one of the outline; in 3D, `back_deg` of `raise` does as well. `site.export`, for programs that read the plan, leaves out the models, `front_deg` and the names of things they may not know.
+
 ### The plan in 3D
 
 The plan drawn on screen 2, standing up: plain shapes in its own colours, never a photo. Photos only serve to read heights.
@@ -297,6 +324,7 @@ flowchart LR
   | `known`, `measure`, `next` | On the plan, the marks it is about, and lines with their metres (`on` in `acts`, `ai._shown_on_plan`) |
   | `camera` | The plan with the camera |
   | `heights`, `raise` | The thing in 3D, lit, beside the picture the AI got |
+  | `models`, `make_model` | The catalogue, or the object being made, as the AI sees it, at each try |
 
   A tool that is added shows its work there too.
 
@@ -304,6 +332,9 @@ flowchart LR
 - **Edits by hand are asked for** ("Edit by hand"), on a computer: the tools come back. An AI that starts to work takes the page back to watching, unless something is being edited. The button is not there on a small screen, nor behind a proxy that lets the page only read.
 - **An AI on another machine** (`--mcp=HOST:PORT --token=FILE --files=FOLDER`): a second address gives the tools and nothing else, to callers that hold a token. It reads only the files of that folder, which `status` lists, and sees no image of the linked cameras unless `--mcp-cameras` is said; the page stays on this machine. It speaks plain HTTP: behind a proxy or a gateway that encrypts. A calculation longer than `--within` seconds goes on, and the same call made again gives its answer. The AI's own service receives the pictures it looks at.
 - **Heights**: `heights` says what has none or is doubtful, and shows each in the photos that tell it best, already framed, under a gauge in metres; `raise` takes the clicks and draws the result over the photos, one of them not clicked in: the honest check.
+- **Objects**: `models` is the catalogue, pictured by the faces of the 3D itself (`solid_ai.catalogued`), with the usual size of each; `draw` takes one as `thing`, and `front_deg`, the way its front looks. It answers with the object in 3D, and over the photos once it has a height. For something already drawn, only what changes is given: `{"name": "Seat", "thing": "bench"}`; `thing` "none" takes the model off. A model added to `things.json` is in the catalogue, the tools, the page, the plan and the 3D with nothing else to write.
+- **The AI fills the catalogue**: `make_model` makes a model for the plan, from nothing or from another (`like`), then changes it part by part (`change`, `add`, `drop`); each answer shows it from four sides, beside its photo (`photo`, `centre`, `wide`), and over the photos where it is already drawn. It is kept in the site file under `things`, taken back with `erase`, and refused with what to set right when it is too heavy or wrong.
+- **Several AIs at once**: each gives its short name with every call (`who`). A tool that writes at once runs alone; a long one (`adjust`) puts its result on what the others wrote meanwhile (`site.moved`), and says so (`changed_meanwhile`). `erase` with `back_to` undoes one's own changes only, unless `everyone`. An AI that has the whole plan gives each of the others a zone (`zones`, kept in `site.photos/zones.json`): there it changes everything, elsewhere nothing: what a call changed outside is refused, and all of it put back. A name is what an AI says of itself: zones keep AIs that work together out of each other's way, they are no protection against one that lies. The page draws the zones, gives each AI its colour, and follows them all or the one chosen.
 - **Every change of an AI can be taken back**: before each one, the site, the photos, the marks and the heights are kept in `site.photos/steps/`, the last 100 (`ai.STEPS`), and the answer says how to go back (`undo`). `erase` with `steps` lists them with the state just before each (photos and marks placed, sure ones, median margin, checks), and `back_to` puts everything back, images included; that is a change too, so it can be taken back. A size common to several marks (as tall, in line) stays for the others when one of them is erased; those that go with it are told. What someone else changed since the AI's steps goes back too: the answer says so (`also_undone`). An image takes no more room: a step holds a second name of the same file, which is replaced and never written over. A photo erased is therefore still on the disk until its step is dropped: delete `steps/` to be rid of it.
 - **Nobody's work is overwritten**: `GET /api/live` gives the `version` of the files; a `PUT` with `If-Match: VERSION` is refused (412) when someone else wrote meanwhile. The page then asks which one to keep.
 

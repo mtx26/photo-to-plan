@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from photo_to_plan import ai, editor, net, photos, site
+from photo_to_plan import ai, editor, net, photos, site, things
 from photo_to_plan.camera import Camera, bent
 from tests import test_editor, test_lens
 from tests.test_net import FROM, POSTS, TRUE, adjusted, ground
@@ -725,7 +725,7 @@ class AiTest(unittest.TestCase):
 
         def one(who, x):  # draws, and adjusts, while the other does the same
             for i in range(4):
-                say.append((who, self.tool("draw", who=who, name=f"{who} {i}", kind="slab", points=square(x, 3 * i + 1), closed=True, status="estimated")))
+                say.append((who, self.tool("draw", who=who, things=[{"name": f"{who} {i}", "does": "closed", "points": [{"plan": p} for p in square(x, 3 * i + 1)]}])))
             say.append((who, self.tool("adjust", who=who)))
         two = [threading.Thread(target=one, args=a) for a in (("trees", 1), ("house", 20))]
         [t.start() for t in two], [t.join() for t in two]
@@ -740,6 +740,29 @@ class AiTest(unittest.TestCase):
         self.assertIn("only others", self.tool("erase", who="nobody", back_to=1)[1])
         self.tool("erase", who="trees", back_to=int(r["undo"].split()[-1]))
         self.assertEqual(len(names()), 8)  # and going back is taken back
+
+    def test_an_ai_changes_all_in_its_zone_and_nothing_outside(self):
+        self.scene()
+        self.tool("adjust")
+        box = lambda x, y: [{"plan": p} for p in ([x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1])]
+        self.tool("draw", who="chief", things=[{"name": "Near", "does": "closed", "points": box(1, 1)}, {"name": "Far", "does": "closed", "points": box(20, 20)}])
+        self.assertEqual(list(self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])["zones"]), ["trees"])
+        saved = lambda: [Path(p).read_bytes() for p in (self.file, *(os.path.join(photos.folder(self.file), k) for k in ("marks.json", "photos.json")))]
+        was = saved()
+        far = next(m["name"] for m in net.load(self.file)["marks"] if m.get("x", 0) > 11)
+        for name, args in (("draw", {"things": [{"name": "Far", "does": "closed", "points": box(2, 2)}]}), ("draw", {"things": [{"name": "New", "does": "closed", "points": box(9.5, 2)}]}), ("erase", {"name": "Far"}),
+                           ("raise", {"things": [{"thing": "Far", "height_m": 1}]}), ("known", {"marks": [{"mark": far, "plan": [1, 1]}]}), ("erase", {"name": far})):
+            self.assertIn("outside the zone of trees", self.tool(name, who="trees", **args)[1], (name, args))
+            self.assertEqual(saved(), was)
+        self.assertIn("whole plan", self.tool("adjust", who="trees")[1])
+        self.assertIn("give `who`", self.tool("erase", name="Near")[1])
+        self.assertIn("only an AI that has the whole plan", self.tool("zones", who="trees", set=[{"who": "trees", "whole": True}])[1])
+        self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": box(3, 3)}]))  # drawn by another, but in its zone
+        self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1}])
+        self.assertIn("erased", self.tool("erase", who="chief", name="Far"))
+        self.assertEqual(list(json.loads(self.call("GET", "/api/live")[1])["zones"]), ["trees"])
+        self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])
+        self.assertIn("sure", self.tool("adjust", who="trees"))
 
     def test_what_the_page_writes_while_a_tool_works_is_not_lost_in_silence(self):
         self.scene()
@@ -767,8 +790,8 @@ class AiTest(unittest.TestCase):
             photos.save(self.file, [{**c, "device": "phone"} for c in photos.load(self.file)])
             return [{}]
         with unittest.mock.patch.object(ai, "_lens", lens_told):
-            self.assertIn("back_to 1", self.tool("lens", photo="south")["undo"])
-        self.assertIn("the marks", self.tool("erase", back_to=1)["also_undone"])
+            n = int(self.tool("lens", photo="south")["undo"].split()[-1])
+        self.assertIn("the marks", self.tool("erase", back_to=n, everyone=True)["also_undone"])
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_an_image_the_page_just_sent_outlives_going_back(self):
@@ -780,6 +803,8 @@ class AiTest(unittest.TestCase):
         self.assertTrue((folder / "photo-page").exists())
         photos.save(self.file, [*photos.load(self.file), {"id": "photo-page", "name": "new", "image": [2000, 1500], "points": []}])
         self.tool("erase", back_to=1)
+        self.assertTrue((folder / "photo-page").exists())  # the page added it: it is not undone with the work of the AI
+        self.tool("erase", back_to=1, everyone=True)
         self.assertFalse((folder / "photo-page").exists())
 
     def test_a_size_is_the_same_in_any_order(self):
@@ -877,6 +902,57 @@ class AiTest(unittest.TestCase):
         self.assertEqual(drawn()["roof"], {"form": "gable", "over": {"form": "rectangle", "x": 11.1, "y": 11, "length_m": 4.2, "width_m": 3, "angle_deg": 0}})
         self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": walls(12)}])  # redrawn elsewhere, its roof goes with it
         self.assertEqual(drawn()["roof"]["over"]["x"], 13.1)
+
+    def test_an_object_is_drawn_as_what_it_is(self):
+        self.scene()
+        self.tool("adjust")
+        r = self.tool("models")
+        self.assertEqual({m["name"] for m in r["models"]}, set(things.THINGS))
+        self.assertTrue(all(len(m["usual_size_m"]) == 3 and m["is"] for m in r["models"]))
+        self.assertEqual(len(self.pictures), 1 if Image else 0)
+        seat = lambda: next(e for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"] if e["name"] == "Seat")
+        r = self.tool("draw", things=[{"name": "Seat", "thing": "bench", "front_deg": 180, "points": [{"plan": p} for p in ([9, 9], [10.6, 9], [10.6, 9.6], [9, 9.6])]}])
+        self.assertEqual((seat()["does"], seat()["thing"], seat()["front_deg"]), ("closed", "bench", 180))
+        self.assertEqual(seat()["look"], "wood")  # what the model is made of, not the leaves of a hedge
+        if Image:
+            self.assertEqual(r["no_height_yet"], ["Seat"])
+            self.tool("raise", things=[{"thing": "Seat", "height_m": .9}])
+        was = seat()["shape"]
+        r = self.tool("draw", things=[{"name": "Seat", "thing": "statue"}])  # its points are not given again
+        self.assertEqual((seat()["thing"], seat()["shape"], seat()["front_deg"]), ("statue", was, 180))
+        self.assertGreater(len(self.pictures), 1 if Image else -1)  # in 3D, and over the photos
+        self.assertIn("no model is called", self.tool("draw", things=[{"name": "Seat", "thing": "throne"}])[1])
+        self.assertIn("not on ground", self.tool("draw", things=[{"name": "Seat", "does": "ground", "thing": "bench"}])[1])
+        self.assertIn("not drawn yet", self.tool("draw", things=[{"name": "Nothing", "front_deg": 90}])[1])
+        self.assertIn("points or more", self.tool("draw", things=[{"name": "Nothing", "thing": "bench"}])[1])
+        self.assertEqual(seat()["thing"], "statue")
+        self.tool("draw", things=[{"name": "Seat", "thing": "none"}])
+        self.assertFalse({"thing", "front_deg"} & set(seat()))
+
+    def test_an_ai_makes_a_model_of_its_own_then_draws_with_it(self):
+        self.scene()
+        self.tool("adjust")
+        ball = {"ball": [.4, .4, .3], "look": "stone"}
+        for args, said in (({}, "needs its parts"), ({"parts": [{"cube": 1}]}, "part 1: holds one of"), ({"like": "throne"}, "no model is called"), ({"like": "table"}, "no parts to start from"),
+                           ({"name": "a frog", "parts": [ball]}, "letters, digits"), ({"parts": [{**ball, "sides": 24, "repeat": {"n": 9, "step": [1, 0, 0]}}]}, "600 at most")):
+            self.assertIn(said, self.tool("make_model", **{"name": "frog", **args})[1])
+        self.assertNotIn("things", json.loads(self.call("GET", "/api/site")[1])["site"])
+        r = self.tool("make_model", name="frog", about="a stone frog", parts=[ball, {"ball": [.2, .2, .2], "at": [0, .2, .2]}], **({"photo": "south", "centre": [900, 700], "wide": 400} if Image else {}))
+        self.assertEqual((r["parts"], len(self.pictures)), (2, 2 if Image else 0))  # its sides, and its photo
+        got = lambda: json.loads(self.call("GET", "/api/site")[1])
+        self.assertTrue(got()["models"]["frog"]["view"]["seen"])
+        r = self.tool("make_model", name="frog", change=[{"part": 1, "to": {"look": None, "box": [.4, .4, .2]}}], add=[{"ball": [.05, .05, .05], "at": [.05, .3, .35], "mirror": "x"}], drop=[2])
+        self.assertEqual(got()["site"]["things"]["frog"]["parts"], [{"box": [.4, .4, .2]}, {"ball": [.05, .05, .05], "at": [.05, .3, .35], "mirror": "x"}])
+        self.assertEqual(got()["site"]["things"]["frog"]["about"], "a stone frog")
+        self.assertIn("no part 9", self.tool("make_model", name="frog", drop=[9])[1])
+        self.assertIn("frog", [m["name"] for m in self.tool("models")["models"]])
+        self.tool("draw", things=[{"name": "Frog", "thing": "frog", "points": [{"plan": p} for p in ([9, 9], [9.4, 9], [9.4, 9.4], [9, 9.4])]}])
+        self.assertIn("Frog: drawn with", self.tool("make_model", name="frog", remove=True)[1])
+        self.assertEqual(self.tool("make_model", name="toad", like="frog")["parts"], 2)
+        r = self.tool("make_model", name="toad", remove=True)
+        self.assertEqual(list(got()["site"]["things"]), ["frog"])
+        self.tool("erase", back_to=int(r["undo"].split()[-1]))
+        self.assertEqual(list(got()["site"]["things"]), ["frog", "toad"])
 
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]

@@ -22,7 +22,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, best, fixed, lens, model, net, photos, solid
+from . import ai, best, fixed, lens, model, net, photos, solid, things
 from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
@@ -41,7 +41,9 @@ PICTURE_BYTES = 50_000_000
 
 def page():
     """The page of the editor, one file, with what draws the plan in detail in it."""
-    return PAGE.read_text(encoding="utf-8").replace("/* DRAWING */", PAGE.with_name("drawing.js").read_text(encoding="utf-8"), 1)
+    said = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+    labels = {k: [m["en"], m["fr"]] for k, m in things.THINGS.items()}
+    return PAGE.read_text(encoding="utf-8").replace("/* THINGS */", said(labels), 1).replace("/* DRAWING */", f"const VIEWS = {said(things.views())};\n" + PAGE.with_name("drawing.js").read_text(encoding="utf-8"), 1)
 
 
 def twins(site):
@@ -157,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
     def looked(self, c, href, box, **more):
         """A script or an AI looks at a part of an image, [left, top, width]: who follows on the page sees the same, and the
         AI has nothing to do for it. What the page itself asks is not told: its look has no number."""
-        look = {"id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more}
+        look = {**({"who": self.who} if self.who else {}), "id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more}
         if self.quiet is not None:
             self.quiet.append(look)
         elif self.headers.get("X-From") != "page":
@@ -619,7 +621,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 after, acted, given = int(q.get("after", ["0"])[0]), float(q.get("acted", ["inf"])[0]), float(q.get("given", ["inf"])[0])
-                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None),
+                self.reply(200, {"version": (v := self.version()), "step": _step(self.path_of_site, v), "busy": len(self.busy) > 0, "pillow": PILLOW, "look": self.looks[-1]["n"] if self.looks else 1, "looks": [n for n in self.looks if n["n"] > after], "acts": [a for a in self.acts if a["t"] > acted], "doing": next(iter(self.doing[-1:]), None), "working": self.doing, "zones": ai._zoned(self),
                                  "given": [{k: v for k, v in o.items() if k != "data"} for o in self.given if o["n"] > given]})
             except ValueError as e:
                 self.reply(400, {"errors": [str(e)]})
@@ -650,7 +652,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"errors": [str(e)]})
         elif (url := urllib.parse.urlsplit(self.path)).path == "/api/solid.glb":  # the plan in 3D, as it was last saved
             try:
-                plan = dict(urllib.parse.parse_qsl(url.query)).get("plan", "")
+                asked = dict(urllib.parse.parse_qsl(url.query))
+                if name := asked.get("thing"):  # one object of the catalogue, alone
+                    return self.reply(200, model.glb(ai.solid_ai.alone(ai._site(self), name)), "model/gltf-binary")
+                plan = asked.get("plan", "")
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
                 now = self.version(), plan, *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
                 made = self.model.get(now)
@@ -693,7 +698,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/site":
             p = self.path_of_site
             try:
-                self.reply(200, {"file": os.path.basename(p), "site": sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY})
+                self.reply(200, {"file": os.path.basename(p), "site": (s := sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY), "models": {k: {"view": things.view(m), "name": [m.get("en") or k, m.get("fr") or k], "size": ai.solid_ai.usual(m), "parts": len(m["parts"])} for k, m in s.get("things", {}).items()}})
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         else:

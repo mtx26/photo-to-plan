@@ -1,7 +1,7 @@
 // The plan seen from right above, drawn as the live map of footprint-map draws it (MIT, same author): each thing by its form and what it
 // is made of. A whole SVG file as text and the place it covers: a page shows it as one picture, which costs a browser less than its hundreds of
-// pieces. elements: those of the plan; W, H: its size, drawn past when they go past it; look: the colours; fine: whether to draw what is only seen from close.
-function dressed(elements, W, H, look, fine) {
+// pieces. elements: those of the plan; W, H: its size, drawn past when they go past it; look: the colours; fine: whether to draw what is only seen from close; views: the models seen from above (things.py).
+function dressed(elements, W, H, look, fine, views = VIEWS) {
   const el = (tag, attrs = {}, to) => { const e = { tag, attrs, kids: [] }; to?.kids.push(e); return e };
   const safe = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const text = e => !fine && /\bfine\b/.test(e.attrs.class) ? "" : `<${e.tag}${Object.entries(e.attrs).map(([k, v]) => v == null ? "" : ` ${k}="${safe(v)}"`).join("")}>${e.kids.map(text).join("")}</${e.tag}>`;
@@ -103,6 +103,7 @@ function dressed(elements, W, H, look, fine) {
     }
     if (e.does === "ground" || e.does === "movable") { add(f, { "stroke-width": 0, ...(e.does === "movable" ? { "fill-opacity": .6 } : {}) }); return texture(e.look) }
     if (e.thing === "shed" && P.length === 4) { shadow(.35); return roof({ form: "gable", over: P, panels: [] }, f, to) }
+    if (views[e.thing]) return modelled(e, views[e.thing], f, to);
     if (THINGS[e.thing]) return object(e, f, turn, shadow, to);
     if (e.look === "leaves") { // a tree when round, else a hedge or a bush: its edge is made of bumps
       const bump = Math.min(.9, Math.max(.12, wide * .42)), edge = { "stroke-width": bump, "stroke-dasharray": `0 ${bump * .62}` };
@@ -166,16 +167,9 @@ function dressed(elements, W, H, look, fine) {
   const THINGS = {
     table: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .09); d("fill:look", -l / 2 + .05, -w / 2 + .05, l - .1, w - .1, .06); d("lit", -l / 2 + .05, -w / 2 + .05, l - .1, w - .1, .06, .22) },
     chair: (d, f, l, w) => seat(d, f, l, w), armchair: (d, f, l, w) => seat(d, f, l, w, true),
-    bench: (d, f, l, w) => { for (const x of [-.36, .32]) d("deep", x * l, -w / 2, .07, w, .02, .5); for (const y of [0, 1, 2]) d(f, -l / 2, -w / 2 + y * w * .35, l, w * .29, .03) },
-    swing_seat: (d, f, l, w) => { for (const x of [-l / 2, l / 2 - .07]) d(f, x, -w * .56, .07, w * 1.12, .03); d("f-tarp", -l / 2 + .1, -w * .42, l - .2, w * .84, .06); for (let x = -l / 2 + .1; x < l / 2 - .2; x += Math.max(.32, l / MANY)) d("f-metal", x, -w * .42, .16, w * .84, 0, .8); d("deep", -l / 2 + .1, -.02, l - .2, .04, 0, .25) },
-    barbecue: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .05); d("deep", -l * .3, -w * .4, l * .6, w * .8, .1, .85); for (let i = 1; i < 9; i++) d("f-metal", l * (-.3 + i * .6 / 9) - .01, -w * .34, .025, w * .68, 0); d("f-bloom2", -l * .12, -w * .12, l * .24, w * .24, .08, .55) },
-    hot_tub: (d, f, l, w) => { d("f-concrete", -l / 2, -w / 2, l, w, .22); d("f-water", -l / 2 + .16, -w / 2 + .16, l - .32, w - .32, .24); for (const x of [-1, 1]) for (const y of [-1, 1]) d("deep", x * (l / 2 - .42) - .22, y * (w / 2 - .38) - .18, .44, .36, .14, .13); for (const [x, y, z] of spread(24, l - .6, w - .6)) { const r = .02 + .04 * z; d("lit", x - l / 2 + .3 - r, y - w / 2 + .3 - r, 2 * r, 2 * r, r, .7) } },
     chest: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .05); d("lit", -l / 2 + .05, -w / 2 + .05, l - .1, w * .55, .03, .2); d("deep", -l / 2, w * .28, l, .03, 0, .4); d("f-metal", -.06, w * .24, .12, .1, .02) },
-    compost: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .02); d("f-earth", -l / 2 + .1, -w / 2 + .1, l - .2, w - .2, 0); for (const [i, [x, y, z]] of spread(26, l - .36, w - .36).entries()) { const r = .035 + .05 * z; d(["f-leaves", "deep", "f-bloom2", "f-logs"][i % 4], x - l / 2 + .18 - r, y - w / 2 + .18 - r, 2 * r, 2 * r, r, i % 4 === 1 ? .3 : .9) } if (l > 1.4) d(f, -.04, -w / 2, .08, w, 0) },
     cabinet: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .03); d("lit", -l / 2 + .05, -w / 2 + .05, l - .1, w - .22, .02, .25); d("deep", -l / 2, w / 2 - .09, l, .03, 0, .45); d("deep", -.012, w / 2 - .08, .024, .08, 0, .7) },
-    mailbox: (d, f, l, w) => { d(f, -l / 2, -w / 2, l, w, .05); d("lit", -l * .34, -w * .24, l * .68, w * .48, .02); for (const k of [1, -1]) d("deep", 0, -w * .03, l * .4, w * .06, 0, .6, `scale(${k} 1) rotate(-34)`) },
     tunnel: (d, f, l, w) => { d("f-crops", -l / 2, -w / 2, l, w, .1); if (f !== "f-crops") for (const y of [-.22, .22]) for (let x = -l / 2 + .2; x < l / 2 - .1; x += Math.max(.3, l / MANY)) d("f-leaves", x - .11, y * w - .11, .22, .22, .11); if (f === "f-crops") d("fill:look", -l / 2, -w / 2, l, w, 0); else d(f, -l / 2, -w / 2, l, w, .1, .55); const n = Math.max(2, few(l / .5)); for (let i = 0; i <= n; i++) d("lit", -l / 2 + i * (l - .05) / n, -w / 2, .05, w, 0, .75); d("lit", -l / 2, -w * .16, l, w * .14, .03, .4) },
-    statue: (d, f, l, w) => { const r = Math.min(l, w); d(f, -l / 2, -w / 2, l, w, r / 2); d("f-stone", -r * .17, -r * .36, r * .34, r * .72, r * .17); d("lit", -r * .15, -r * .15, r * .3, r * .3, r * .15, .55) },
     conifer: (d, f, l, w) => { const r = Math.min(l, w) / 2; for (const [k, a] of [[1.12, 0], [.8, 12], [.48, 5]]) for (let i = 0; i < 15; i++) { d(k < .5 ? "lit" : "f-leaves", 0, -r * .13 * k, r * k, r * .26 * k, r * .13, k < .5 ? .1 : 1, `rotate(${a + 24 * i})`); if (k === .8) d("deep", r * .1, -.012, r * .9, .024, 0, .3, `rotate(${a + 24 * i})`) } },
     fruit_tree: (d, f, l, w) => { const r = Math.min(l, w) / 2; d(f, -r * .5, -r * .5, r, r, r / 2); for (let i = 0; i < 8; i++) d(f, r * .2, -r * .45, r * .95, r * .9, r * .45, 1, `rotate(${45 * i})`); d("lit", -r * .7, -r * .75, r, r, r / 2, .16); for (const [x, y, z] of spread(Math.round(6 + 8 * r), 1.6 * r, 1.6 * r)) { const q = Math.min(r, 1.2) * (.07 + .05 * z); d("f-fruit", x - .8 * r - q, y - .8 * r - q, 2 * q, 2 * q, q) } },
   };
@@ -196,6 +190,25 @@ function dressed(elements, W, H, look, fine) {
     shadow(Math.min(.3, .08 + Math.sqrt(l * w) * .1));
     const g = el("g", { transform: `translate(${mm(x)} ${mm(y)}) rotate(${turn.toFixed(1)})` }, to);
     THINGS[e.thing]((k, x, y, w, h, r, o = 1, transform = "") => el("rect", { x: mm(x), y: mm(y), width: mm(w), height: mm(h), rx: mm(r), "fill-opacity": o, "stroke-width": 0, ...(transform ? { transform } : {}), ...(k.startsWith("fill:") ? { class: "texture", fill: laying(e.look, [x, y], 0, g) } : { class: k }) }, g), f, l, w);
+  }
+  // A model seen from above, put as `things.frame` puts it: `front_deg` first, else its longer side along the longer one.
+  function modelled(e, { size: [L, W], seen }, f, to) {
+    const P = e.points, s = e.shape, far = i => +Math.hypot(P[(i + 1) % P.length][0] - P[i][0], P[(i + 1) % P.length][1] - P[i][1]).toFixed(3), i = P.reduce((m, _, j) => far(j) > far(m) ? j : m, 0), j = (i + 1) % P.length;
+    let a = s.form === "points" ? Math.atan2(P[j][1] - P[i][1], P[j][0] - P[i][0]) * 180 / Math.PI : s.angle_deg || 0, { x, y, l, w } = laidOut(P, a);
+    const k = e.front_deg != null ? ((Math.round((e.front_deg - 90 - a) / 90) % 4) + 4) % 4 : +(L >= W ? w > l * 1.05 : l > w * 1.05);
+    a += 90 * k; if (k % 2) [l, w] = [w, l];
+    const c = Math.cos(a * Math.PI / 180) / 2, n = Math.sin(a * Math.PI / 180) / 2, at = ([u, v]) => [u * l * c - v * w * n, u * l * n + v * w * c];
+    const fit = seen.flatMap(q => q[3].flat()).reduce((m, p) => { const [dx, dy] = at(p); return P.reduce((m, A, i) => { // smaller when a corner would go past the outline
+      const B = P[(i + 1) % P.length], ex = B[0] - A[0], ey = B[1] - A[1], d = dx * ey - dy * ex, t = ((A[0] - x) * ey - (A[1] - y) * ex) / d, q = ((A[0] - x) * dy - (A[1] - y) * dx) / d; return t > 1e-9 && q >= -1e-9 && q <= 1 + 1e-9 ? Math.min(m, t) : m }, m) }, 1);
+    const by = Math.min(.3, .08 + Math.sqrt(l * w) * .1), path = rings => rings.map(R => "M" + R.map(p => { const q = at(p); return `${mm(x + fit * q[0])} ${mm(y + fit * q[1])}` }).join("L") + "z").join("");
+    el("path", { class: "shadow", d: path(seen.flatMap(q => q[3])), transform: `translate(${mm(.7 * by)} ${mm(by)})`, "stroke-width": 0 }, to);
+    for (const [look, lit, edges, rings] of seen) {
+      const d = path(rings), paint = look?.[0] === "#" ? { style: `fill:${look};stroke:${look}` } : { class: look ? "f-" + look : f };
+      el("path", { d, ...paint, "stroke-width": .008 }, to);
+      if (look === "water") el("path", { d, class: "texture", fill: laying("water", [x, y], a, to) }, to);
+      if (lit) el("path", { d, class: lit > 0 ? "lit" : "deep", "fill-opacity": mm(Math.abs(lit) * (lit > 0 ? .3 : .34)) }, to);
+      if (edges) el("path", { d, class: "l-deep fine", "stroke-width": .012, "stroke-opacity": .3 }, to);
+    }
   }
   // A roof: its slopes, each lit by the way it faces, what covers it and the solar panels on it.
   function roof(r, f, to) {
@@ -229,7 +242,7 @@ function dressed(elements, W, H, look, fine) {
   patterns(el("defs", {}, root));
   for (const e of E) dress(e, el("g", {}, root));
   for (const e of E) if (e.crown) dress({ ...e, ...e.crown, crown: null }, el("g", { class: "crown" }, root)); // the leaves of a tree whose trunk alone is on the ground, seen through
-  const style = Object.entries(look).filter(([, c]) => c[0] !== "none").map(([k, [fill]]) => `.f-${k}{fill:${fill};stroke:${fill}}`).join("") + Object.entries(COVERS).map(([k, c]) => `.c-${k}{fill:${c};stroke:${c}}`).join("")
+  const style = Object.entries(look).filter(([, c]) => c[0] !== "none").map(([k, [fill]]) => `.f-${k}{fill:${fill};stroke:${fill}}`).join("") + Object.entries({ brick: "#c0937c", slats: "#7d858c", timber: "#c39a66", pane: "#8fa9b8", panel: "#5d6f82", frame: "#f0f0ec" }).map(([k, c]) => `.f-${k}{fill:${c};stroke:${c}}`).join("") + Object.entries(COVERS).map(([k, c]) => `.c-${k}{fill:${c};stroke:${c}}`).join("")
     + "#ground{stroke-linejoin:round;stroke-linecap:round}#ground .line{fill:none}.shadow{fill:#24302a;stroke:#24302a;opacity:.2}.f-bloom{fill:#e08aa4}.f-bloom2{fill:#f0c24e}.f-bloom3{fill:#a98ad0}.f-fruit{fill:#c23b3f}.f-building{stroke:#5b4a3a}"
     + ".lit{fill:#fff;stroke:none}.deep{fill:#24302a;stroke:none}.l-lit{fill:none;stroke:#fff}.l-deep{fill:none;stroke:#24302a}.panel{fill:#33465f;stroke:#c9d3df;stroke-opacity:.75}#ground .texture{stroke:none}.over{opacity:.72}.crown{opacity:.62}" + (fine ? "" : ".joint{stroke-width:.09}");
   const [x0, y0, x1, y1] = round([[0, 0], [W, H], ...E.flatMap(e => [...e.points, ...(e.crown?.points || [])])]).map((v, i) => i < 2 ? Math.max(-Math.max(W, H), Math.floor(v) - 1) : Math.min([W, H][i - 2] + Math.max(W, H), Math.ceil(v) + 1)), all = [x0, y0, x1 - x0, y1 - y0];
