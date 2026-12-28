@@ -185,9 +185,14 @@ class EditorTest(unittest.TestCase):
             b.run("$('quit').click(); document.querySelector('[data-m=plan]').click()")
             until(f"{drawn} === {every}")
             b.run(follow % "chief" + ".click()")
-            tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
-            until("S3.thing === 'frog' && mode === 'solid' && S3.data")
-            self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
+            if b.run("!S3.wrong"):  # a browser with WebGL 2
+                tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
+                until("S3.thing === 'frog' && mode === 'solid' && S3.data")
+                self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
+            b.run("start3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
+            tool("chief", "make_model", name="toad", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
+            until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")
+            self.assertEqual(b.run("[$('watch').hidden, $('watch').clientWidth >= $('stage').clientWidth - 2].join()"), "false,true")
 
     @unittest.skipUnless(editor.PILLOW, "needs Pillow")
     def test_only_what_an_ai_does_from_now_on_is_followed_and_a_screen_that_was_chosen_stays(self):
