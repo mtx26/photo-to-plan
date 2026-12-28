@@ -532,7 +532,8 @@ def built(h):
     survey = Path(photos.folder(h.path_of_site), "heights.json")
     with h.making:
         if _made.get(h.path_of_site, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns)):
-            _made[h.path_of_site] = now, *share.run(h.workers, _built, h.path_of_site, apart=True)
+            _made.pop(h.path_of_site, None)  # before the new one is there: never both
+            beside._keep(_made, h.path_of_site, (now, *share.run(h.workers, _built, h.path_of_site, apart=True)))
         return _made[h.path_of_site][1:]
 
 

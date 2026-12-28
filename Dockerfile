@@ -6,6 +6,8 @@ RUN useradd --system --uid 10005 --no-create-home --shell /usr/sbin/nologin plan
 RUN pip install --no-cache-dir pillow==13.0.0
 COPY photo_to_plan /app/photo_to_plan
 ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# many threads: by default each keeps the memory it gave back for itself, and the editor takes twice as much
+ENV MALLOC_ARENA_MAX=2
 USER plan
 WORKDIR /tmp
 ENTRYPOINT ["python", "-m", "photo_to_plan"]
