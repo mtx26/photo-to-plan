@@ -20,6 +20,13 @@ def inside(P, x, y):
     return r
 
 
+def touches(P, zone, line=False):
+    """Whether an outline, or a line, has a part in a zone."""
+    turn = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    sides, round_it = list(zip(P, P[1:] if line else P[1:] + P[:1])), list(zip(zone, zone[1:] + zone[:1]))
+    return any(inside(zone, *p) for p in P) or not line and any(inside(P, *p) for p in zone) or any(turn(a, b, c) * turn(a, b, d) < 0 and turn(c, d, a) * turn(c, d, b) < 0 for a, b in sides for c, d in round_it)
+
+
 def nearest(P, x, y):
     """Closest point of a line of several segments: its distance, its position, and the angle of the line there."""
     best = (1e9, x, y, 0)

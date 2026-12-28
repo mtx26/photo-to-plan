@@ -319,7 +319,7 @@ flowchart LR
 
   | What the AI does | What the page shows |
   |---|---|
-  | `add_photos`, `lens` | The photo as it was taken, then set right, with the lines that told how; then the picture the AI got |
+  | `add_photos`, `lens` | The photo as it was taken, then set right, with the lines that told how; then the photo that was added |
   | `look`, `click`, `above`, `status`, `camera_image` | The part of the photo looked at, the clicks as they come, the very picture the AI got; on the plan, the cone of that part and the marks clicked |
   | `compare` | The mark in each photo; on the plan, a line to where each was taken from |
   | `draw`, `base`, `adjust`, `erase` | The plan: what is new, the marks going to their new place with their margin that shrinks, what was taken away fading in red. The last photo stays beside when it shows that place |
@@ -327,10 +327,13 @@ flowchart LR
   | `beside` | The photo and the 3D from the same place, side by side, on the whole screen |
   | `camera` | The plan with the camera |
   | `heights`, `raise` | The picture the AI got, and the thing in 3D, lit |
-  | `models`, `make_model` | The catalogue, or the object being made, as the AI sees it, at each try, and the object alone in 3D |
+  | `models` | The catalogue, as the AI sees it |
+  | `make_model` | The object being made, alone in 3D on the whole screen, at each try |
   | nothing | The last picture stays, with how long the AI has been thinking; or that it has finished its zone, or stopped |
 
   A tool that is added shows its work there too.
+
+  An AI that has a zone is shown with its zone and nothing else, on the plan and in 3D: little to paint, and nothing that others do beside. Looking around with a finger stays in the zone, until "All of the plan" is touched. An AI that has the whole plan, or nobody followed, shows everything. The photos an AI looks at while it makes objects are shown without the plan.
 
   Following is left with its button, by moving the plan or the 3D, or by choosing a screen: what is on the screen stays, and nothing brings the person back. All the photos are shown at once, and one of them opens with the place it was taken from. A thing touched tells its height, whether it was checked beside its photo, and shows its photos.
 - **The page is light on a weak device.** Answers are compressed; photos come at the size of a screen (`LIGHT`), the clicks being told in pixels of the whole one all the same. Under the finger the plan moves as one picture, painted sharp when it stops (`glide`). While watching, a view in which the thing is already in sight stays; what comes and goes is drawn apart, over the plan (`#top`), and a change of the plan replaces only what differs (`patch`). A device that takes more than 0.6 s to paint the plan, twice, is spared what moves and the 3D that comes by itself (`weak`).
@@ -365,7 +368,7 @@ A script can use the same requests as the page, on this machine only:
 | `POST /api/do` | A tool of the AI used by the person: `tool` (`raise`, `erase`), `with` its arguments. Answers as `/api/see`, with the part of each photo a picture shows (`tiles`). Sent nothing, it changes nothing: the page asks so whether a proxy lets it write, and says it only shows when it is refused (403) |
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
 | `GET /api/thing/ID` | What the 3D knows of a thing (`high_m`, `margin_m`, `state`), and whether it was `checked` beside a photo: `alike`, `left` or `no_photo` |
-| `GET /api/solid.glb` | The plan in 3D, as it was last saved; with `?plan=NAME`, another plan of the same place |
+| `GET /api/solid.glb` | The plan in 3D, as it was last saved; with `?plan=NAME`, another plan of the same place; with `?zone=WHO`, only what has a part in the zone of that AI |
 | `POST /api/export` | The site sent, as another program reads it |
 | `POST /api/next` | What to do next: `doubtful` clicks, `clicks` to look for (the `most` useful), `shots` to take |
 | `GET /api/live?after=N` | The `version` of the files, the number of the last look (`look`), the `step` that is missing first, whether a long calculation runs, and where an AI looked since `N`. With `acted=TIME`, also the tools it called since (`acts`: `tool`, `about`, `took_s`, `error` or what came of it, `on`: the `lines` and `marks` of the plan it is about); `doing`: the one at work. With `given=N`, also the pictures given to an AI since `N` (`n`, `tool`, `about`, `size`, `href`) |

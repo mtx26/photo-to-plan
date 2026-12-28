@@ -4,7 +4,7 @@ import unittest
 
 from photo_to_plan import site as sitefile
 from photo_to_plan.ground import Ground
-from photo_to_plan.walk import core, model
+from photo_to_plan.walk import core, model, touches
 
 SITE = sitefile.load("examples/site.json")
 
@@ -51,6 +51,12 @@ class WalkTest(unittest.TestCase):
         (x, y), r = core([[0, 0], [9, 0], [9, 9], [8, 9], [8, 1], [0, 1]])
         self.assertTrue(8 < x < 9 or 0 < y < 1)
         self.assertGreater(r, .49)
+
+    def test_what_has_a_part_in_a_zone_touches_it(self):
+        zone, box = [[0, 0], [10, 0], [10, 10], [0, 10]], lambda x, y, w, h: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+        for P, line, said in ((box(2, 2, 1, 1), False, True), (box(-5, -5, 30, 30), False, True), (box(-5, 4, 30, 1), False, True), (box(12, 2, 1, 1), False, False),
+                              ([[-5, 5], [15, 5]], True, True), ([[-5, -1], [15, -1]], True, False), ([[-5, -5], [-5, 30], [30, 30]], True, False)):  # the last goes round it, without closing
+            self.assertEqual(touches(P, zone, line), said, (P, line))
 
     def test_a_correction_stays_on_its_element(self):
         for walk, value in (("closed", 2), ("step_over", 1), ("free", 0)):

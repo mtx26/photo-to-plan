@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import things
 from .shapes import THIN, boulders, dressed, growing, hooped, normal, stones, within
-from .walk import inside, near, outline
+from .walk import inside, near, outline, touches
 
 # [fill, outline] of each look: told once, where the plan is drawn
 LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "(#\w{6})"\]', next(l for l in (Path(__file__).parent / "editor.html").read_text(encoding="utf-8").splitlines() if l.startswith("const LOOK =")))}
@@ -171,34 +171,39 @@ def edges(faces):
 _painted = {}  # {(thing, part): (its faces, what they are drawn with)}: a change of the plan is seldom one of more than a few things
 
 
-def parts(S):
-    """What there is to draw: the ground, what lies on it, then each thing: {name, look, triangles, lines, told}."""
+def parts(S, zone=None):
+    """What there is to draw: the ground, what lies on it, then each thing: {name, look, triangles, lines, told}. With a `zone`, what
+    is in it and nothing else: little to work out, to send and to paint."""
     s = S.site
     e = s["extent"]
     known = {q["id"]: outline(q["shape"]) for q in s["elements"]}
+    here = {q["id"] for q in s["elements"] if zone is None or touches([tuple(p) for p in known[q["id"]]], zone, q["does"] == "line")}
     past = [(0, 0), (e["width_m"], e["height_m"]), *(p for q in s["elements"] if q["look"] != "invisible" for p in known[q["id"]])]  # what is drawn past the edges is shown too
     span = max(past[1])  # no further from the plan than it is wide: a point put far away by mistake does not take all of it along
     (x0, W), (y0, H) = ((max(-span, min(p[k] for p in past)), min(past[1][k] + span, max(p[k] for p in past))) for k in (0, 1))
+    if zone:
+        (x0, W), (y0, H) = ((min(p[k] for p in zone), max(p[k] for p in zone)) for k in (0, 1))
+    seen = lambda L: L if zone is None else [l for l in L if x0 <= (l[0][0] + l[1][0]) / 2 <= W and y0 <= (l[0][1] + l[1][1]) / 2 <= H]
     deep = [(P, t["deep_m"]) for t in S.things if "lies" in t and t["deep_m"] for P in [known[t["id"]]]]
     dug = lambda x, y: max((d * (1 if inside(P, x, y) else max(0, 1 - near([*P, P[0]], x, y) / BANK_M)) for P, d in deep), default=0)
     land = Land(lambda x, y: S.ground(x, y) - dug(x, y), W - x0, H - y0, [*S.walls, *(w for P, _ in deep for w in zip(P, [*P[1:], P[0]]))], (x0, y0))
-    out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
-    up = {t["id"] for t in S.things if "lies" not in t and S.faces(t)}
+    out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": land.laid(zone, 0) if zone else land.whole(), "lines": land.line([*zone, zone[0]] if zone else [(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
+    up = {t["id"] for t in S.things if t["id"] in here and "lies" not in t and S.faces(t)}
     E = {q["id"]: q for q in s["elements"]}
     open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
-    flat = [{**q, "does": "ground"} if q["id"] in up else q for q in sorted(s["elements"], key=lambda q: RANK.index(q["does"])) if (q["id"] not in up or q["id"] in open_below) and q["look"] != "invisible"]
+    flat = [{**q, "does": "ground"} if q["id"] in up else q for q in sorted(s["elements"], key=lambda q: RANK.index(q["does"])) if (q["id"] not in up or q["id"] in open_below) and q["look"] != "invisible" and q["id"] in here]
     for n, q in enumerate(flat):
         P, (fill, edge) = [tuple(p) for p in outline(q["shape"])], LOOK[q["look"]]
         lift, line = .012 + .004 * min(n, 20), q["does"] == "line"
         lies = q["does"] == "ground" or any(t["id"] == q["id"] and "lies" in t for t in S.things)
         rings = stones(P) if q["look"] == "steps" and len(P) == 4 and not line else [P]
         look = q["look"] if rings[0] is P else "concrete"  # each stone is of one piece
-        out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, "triangles": [] if line else [f for R in rings for f in land.laid(R, lift)], "lines": [b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lies)], "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
+        out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, "triangles": [] if line else [f for R in rings for f in land.laid(R, lift)], "lines": seen([b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lies)]), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
     grown, water = {}, [known[q["id"]] for q in s["elements"] if q["look"] == "water"]
     top = lambda k: lambda x, y: next(t["low_m"] for t in S.things if t["id"] == k)  # what grows in a raised bed
     free = lambda x, y: not any(inside(P, x, y) for P in water)
     for q in s["elements"]:
-        F = [] if things.of(s, q.get("thing")) else [("curve", f, "stone") for f in boulders(known[q["id"]], land.at)] if q["look"] == "water" and q["does"] == "go_around" else growing(known[q["id"]], q["look"], land.at if q["id"] not in up or q["id"] in open_below else top(q["id"]), free) if q["does"] == "go_around" else []
+        F = [] if q["id"] not in here or things.of(s, q.get("thing")) else [("curve", f, "stone") for f in boulders(known[q["id"]], land.at)] if q["look"] == "water" and q["does"] == "go_around" else growing(known[q["id"]], q["look"], land.at if q["id"] not in up or q["id"] in open_below else top(q["id"]), free) if q["does"] == "go_around" else []
         if F:
             grown[q["id"]] = {"id": q["id"], "name": q["name"], "part": "", "does": q["does"], "form": "flat", "state": "flat", "margins_m": {}, "ground_m": 0}, F
     for t, F in [*((t, dressed(S, t)) for t in S.things if t["id"] in up), *grown.values()]:
@@ -220,7 +225,7 @@ def _linear(colour, thin=1):
     return [round(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4, 5) for v in (int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5))] + [thin]
 
 
-def glb(S, P=None):
+def glb(S, P=None, zone=None):
     """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan. `P`, its parts when they are known."""
     data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
 
@@ -241,7 +246,7 @@ def glb(S, P=None):
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
         return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look)}
-    for o in P or parts(S):
+    for o in P or parts(S, zone):
         P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"]) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})

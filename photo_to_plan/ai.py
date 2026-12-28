@@ -271,7 +271,7 @@ def _noted(h, name, b):
     try:
         out = _done(h, name, b)
         came = {**{k: out[0][k] for k in SAID if k in out[0]}, **_shown_on_plan(name, b, out[0])}
-        _given(h, name, about, out, "files" in b)
+        _given(h, name, came.get("about", about), out, "files" in b)
         return out
     except (ArithmeticError, AttributeError, LookupError, OSError, StopIteration, TypeError, ValueError) as e:
         came = {"error": str(e) or type(e).__name__}
@@ -1623,7 +1623,7 @@ def _draw(h, b):
                     shape = {"form": "ellipse", "x": round(P[0][0], 3), "y": round(P[0][1], 3), "length_m": t["width_m"], "width_m": t["width_m"], "angle_deg": 0}
                 elif t.get("round") and not same:
                     shape = {"form": "ellipse", **dict(zip(("x", "y", "length_m", "width_m", "angle_deg"), (round(v, 3) for v in net.rounded([p[:2] for p in P], t["round"] == "circle"))))}
-                new = {**(old or {}), **new, "does": t["does"], "look": t.get("look") or (old or {}).get("look") or (things.of(s, t.get("thing")) or {}).get("look") or {"enclosed": "building", "line": "wood", "closed": "leaves", "go_around": "earth", "covered": "wood", "ground": "grass", "movable": "gravel"}[t["does"]],
+                new = {**(old or {}), **new, "does": t["does"], "look": t.get("look") or (old or {}).get("look") or sitefile.NEAREST.get(made := (things.of(s, t.get("thing")) or {}).get("look"), made) or {"enclosed": "building", "line": "wood", "closed": "leaves", "go_around": "earth", "covered": "wood", "ground": "grass", "movable": "gravel"}[t["does"]],
                        "shape": shape}
                 if old and not same:
                     new = net.carried(new, old)
@@ -1650,6 +1650,8 @@ def _draw(h, b):
             mine.add(new["id"])
             told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {})})
         if e := sitefile.errors(s):
+            for o in (o for part in ("elements", "openings", "spaces") for o in s[part] if o["id"] in mine):  # by the name it was given: its identifier says nothing yet
+                e = [m.replace(f" {o['id']}: ", f" {o['name']}: ") for m in e]
             raise ValueError("; ".join([*e, "nothing was drawn"]))
         sitefile.save(h.path_of_site, s)
     L = checked(s)["problems"]

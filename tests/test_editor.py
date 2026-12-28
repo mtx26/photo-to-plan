@@ -167,6 +167,29 @@ class EditorTest(unittest.TestCase):
                 until("S3.data && S3.loading == null")
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_who_is_followed_shows_its_zone_only_and_an_object_alone(self):
+        far = {"id": "far", "name": "far", "does": "closed", "look": "wood", "shape": {"form": "rectangle", "x": 28, "y": 18, "length_m": 1, "width_m": 1, "angle_deg": 0}}
+        self.assertEqual(self.call("PUT", "/api/site", {**SITE, "elements": [*SITE["elements"], far]})[0], 200)
+        tool = lambda who, tool, **args: self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {"who": who, **args}}})
+        tool("chief", "zones", set=[{"who": "corner", "zone": [[26, 16], [30, 16], [30, 20], [26, 20]]}])
+        tool("corner", "status")
+        drawn, follow = "plan.querySelectorAll('[data-p=elements]').length", "$('who').querySelector('[data-only=%s]')"
+        with self.page(hand=False) as (b, until):
+            until(follow % "corner" + " && " + follow % "chief")
+            every = b.run(drawn)
+            b.run(follow % "corner" + ".click()")
+            until(f"{drawn} < {every} && plan.querySelector('#only')")
+            b.run("document.querySelector('[data-m=solid]').click()")
+            until("S3.data")
+            self.assertEqual(b.run("[site.elements[0].id, 'far'].map(k => S3.data.things.some(o => o.id === k)).join()"), "false,true")  # a finger that looks around stays in the zone
+            b.run("$('quit').click(); document.querySelector('[data-m=plan]').click()")
+            until(f"{drawn} === {every}")
+            b.run(follow % "chief" + ".click()")
+            tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
+            until("S3.thing === 'frog' && mode === 'solid' && S3.data")
+            self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
+
+    @unittest.skipUnless(editor.PILLOW, "needs Pillow")
     def test_only_what_an_ai_does_from_now_on_is_followed_and_a_screen_that_was_chosen_stays(self):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
         measure = lambda x: self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [1, x]}}}})

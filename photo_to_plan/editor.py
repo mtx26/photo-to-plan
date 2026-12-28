@@ -705,15 +705,15 @@ class Handler(BaseHTTPRequestHandler):
                 asked = dict(urllib.parse.parse_qsl(url.query))
                 if name := asked.get("thing"):  # one object of the catalogue, alone
                     return self.reply(200, model.glb(ai.solid_ai.alone(ai._site(self), name)), "model/gltf-binary")
-                plan = asked.get("plan", "")
+                plan, zone = asked.get("plan", ""), ai._zoned(self).get(asked.get("zone"))  # of the AI that is followed: only what is in it
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
-                S, P = (None, None) if plan else ai.solid_ai.built(self)[:2]
-                now = self.version(), plan, *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
+                S, P = (None, None) if plan or zone else ai.solid_ai.built(self)[:2]
+                now = self.version(), (plan, json.dumps(zone)), *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
                 with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
                     made = self.model.get(now)
                     if made is None:
-                        made = model.glb(S or solid.scene(self.path_of_site, plan=plan), P)
-                        for old in [k for k in self.model if k[0] != now[0] or k[1] == plan]:
+                        made = model.glb(S or solid.scene(self.path_of_site, plan=plan), P, zone)
+                        for old in [k for k in self.model if k[0] != now[0] or k[1] == now[1]]:
                             del self.model[old]
                         self.model[now] = made
                 self.reply(200, made, "model/gltf-binary")
