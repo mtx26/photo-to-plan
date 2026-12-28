@@ -178,6 +178,15 @@ def _sane(points, walls, near=5, step=.4, slope=.3):
 def ground(points, walls=(), near=8):
     """The height of the ground anywhere, from the places where it is known: [x, y, z]. Closer to them than `photos.relief`, which only
     has to be smooth: here things stand on it. A wall may hold the ground of one side: what is known beyond one tells little."""
+    return _ground(_fixed(points), _fixed(walls), near)
+
+
+def _fixed(L):
+    return tuple(tuple(tuple(v) if isinstance(v, (list, tuple)) else v for v in p) for p in L)
+
+
+@lru_cache(maxsize=8)  # most changes of a plan leave the ground as it was, with all that was worked out on it
+def _ground(points, walls, near):
     points = _sane(points, walls)
     if not points:
         return lambda x, y: 0
@@ -195,6 +204,11 @@ def _level(x, y, points, walls, near=8):
 def ground_margin(points, walls=()):
     """How far off that ground may be anywhere: as far as each place where it is known is from what its neighbours alone would tell, in
     proportion to how far they are."""
+    return _margin(_fixed(points), _fixed(walls))
+
+
+@lru_cache(maxsize=8)
+def _margin(points, walls):
     points = _sane(points, walls)
     nearest = lambda x, y, L: next((d for d, p in sorted((math.dist((x, y), p[:2]), p) for p in L) if not any(_cross((x, y), p, a, b) for a, b in walls)), None)  # the closest first: the walls are looked at for few of them
     rates = []

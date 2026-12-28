@@ -51,6 +51,7 @@ class _Best:
             up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + self.tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
         # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
         self.g = Ground({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}, views=False)
+        self.trees = list({t["id"]: t for t in S.things if solid.slender(t) and t["look"] in ("wood", "logs") or t["form"] == "round"}.values())
 
     def tall(self, t):
         if t["high_m"] is not None or t["low_m"] is not None:
@@ -61,8 +62,8 @@ class _Best:
 
     def leafy(self, k, x, y, z):
         """Whether the crown of a tree is in the way: read, or else guessed over each wooden trunk. Leaves let some of it through."""
-        eye, trees = self.S.eyes[k], {t["id"]: t for t in self.S.things if solid.slender(t) and t["look"] in ("wood", "logs") or t["form"] == "round"}
-        for t in trees.values():
+        eye = self.S.eyes[k]
+        for t in self.trees:
             P, crown, g = t["points"], t["form"] == "round" and t["high_m"] is not None, t["ground_m"]
             low, high = (t["under_m"] or g + 2, t["high_m"]) if crown else (g + 1.8, g + SLENDER)
             m = [sum(p[i] for p in P) / len(P) for i in (0, 1)]

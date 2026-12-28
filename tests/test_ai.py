@@ -87,7 +87,9 @@ class AiTest(unittest.TestCase):
         for wrong in ({"photo": "south", "clicks": [{"mark": "Lamp", "image": [9000, 900]}]}, {"photo": "nowhere", "clicks": []}, {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, {"photo": "south"}):
             self.assertIs(self.tool("click", **wrong)[0], False)
         self.assertEqual(self.call("GET", "/api/photos")[1], before)
-        self.tool("erase", name="Lamp")
+        self.assertIn("Nobody", self.tool("erase", names=["Lamp", "Nobody"])[1])
+        self.assertEqual(self.call("GET", "/api/photos")[1], before)  # one is wrong: none is taken off
+        self.assertEqual([o["erased"] for o in self.tool("erase", names=["Lamp", "Lamp"])["erased"]], ["Lamp"])
         self.assertNotIn(lamp, [p["mark"] for p in photos.load(self.file)[0]["marks"]])
 
     def test_adjusted_then_told_what_to_do_next(self):
