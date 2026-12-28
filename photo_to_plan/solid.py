@@ -22,7 +22,7 @@ SEEN = ("brick", "slats")  # materials told by the photos that the plan has no u
 OPENINGS = ("window", "door", "gate", "skylight")  # on a wall, the last one on a roof: told by two opposite corners
 WHAT = ("top", "low", "high", "under", "sides", "foot", *OPENINGS)  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
 PAIRS = ("sides", *OPENINGS)  # what takes two clicks in one photo
-LOOKS = ("look", "cover", "back_deg", "stack")  # what it is made of, what covers its roof, which way the back of a chair is, how many are stacked
+LOOKS = ("look", "cover", "back_deg", "stack", "deep_m")  # what it is made of, what covers its roof, which way the back of a chair is, how many are stacked, how far below the ground its water is
 SHARE = .7  # of the places where the ground is known, those that its margin must hold for
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
@@ -46,8 +46,8 @@ def errors(L):
             continue
         if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or any(o.get(k, True) is not True for k in ("flat", *FLAGS)):
             out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat, {', '.join(FLAGS)} can only be true")
-        if o.get("look", "wood") not in (*sitefile.LOOKS, *SEEN) or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not isinstance(o.get("plan", ""), str):
-            out.append(f"{w}: look is {', '.join((*sitefile.LOOKS, *SEEN))}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; plan a name")
+        if o.get("look", "wood") not in (*sitefile.LOOKS, *SEEN) or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not num(o.get("deep_m", 1)) or not 0 < o.get("deep_m", 1) <= TALLEST or not isinstance(o.get("plan", ""), str):
+            out.append(f"{w}: look is {', '.join((*sitefile.LOOKS, *SEEN))}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; deep_m above 0; plan a name")
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:

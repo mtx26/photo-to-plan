@@ -6,8 +6,8 @@ import re
 import struct
 from pathlib import Path
 
-from .shapes import THIN, dressed, hooped, normal, within
-from .walk import outline
+from .shapes import THIN, boulders, dressed, growing, hooped, normal, stones, within
+from .walk import inside, near, outline
 
 # [fill, outline] of each look: told once, where the plan is drawn
 LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "(#\w{6})"\]', next(l for l in (Path(__file__).parent / "editor.html").read_text(encoding="utf-8").splitlines() if l.startswith("const LOOK =")))}
@@ -15,7 +15,8 @@ LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "
 LOOK |= {"panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
 PAPER, CONTOUR = "#fbfcfa", "#e3e8df"
 RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line")  # what is drawn over what, as on the plan
-CELL = .5  # metres between two heights of the ground
+BANK_M = .8  # how far beside water that lies deep the ground starts to go down
+CELL = 1  # metres between two heights of the ground, which is cut besides along walls and deep water
 MOST = 40000  # cells: a larger site has larger ones
 
 
@@ -23,15 +24,17 @@ class Land:
     """The ground as flat triangles between heights read every `step` metres, cut along the walls that may hold it: it can be higher on
     one side of them. What is drawn on it is cut along these triangles, so that it lies on it."""
 
-    def __init__(self, ground, wide, high, walls=()):
-        self.step = max(CELL, math.sqrt(wide * high / MOST))
+    def __init__(self, ground, wide, high, walls=(), corner=(0, 0)):
+        self.corner = corner
+        self.step = max(CELL, math.sqrt(wide * high / MOST), max(wide, high) / MOST)  # the last one for a long and narrow site
         self.nx, self.ny = math.ceil(wide / self.step), math.ceil(high / self.step)
         self.sx, self.sy = wide / self.nx, high / self.ny
-        Z = [[ground(i * self.sx, j * self.sy) for i in range(self.nx + 1)] for j in range(self.ny + 1)]
+        x0, y0 = corner
+        Z = [[ground(x0 + i * self.sx, y0 + j * self.sy) for i in range(self.nx + 1)] for j in range(self.ny + 1)]
         self.cells = {}
         for j in range(self.ny):
             for i in range(self.nx):
-                A, B, C, D = ((k * self.sx, l * self.sy, Z[l][k]) for k, l in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)))
+                A, B, C, D = ((x0 + k * self.sx, y0 + l * self.sy, Z[l][k]) for k, l in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)))
                 self.cells[i, j] = [(A, B, D), (B, C, D)]
         for a, b in walls:
             l = math.dist(a, b)
@@ -40,11 +43,11 @@ class Land:
 
     def _under(self, P):
         """The cells under the rectangle around these places."""
-        (x0, x1), (y0, y1) = ((min(p[k] for p in P), max(p[k] for p in P)) for k in (0, 1))
+        (x0, x1), (y0, y1) = ((min(p[k] for p in P) - self.corner[k], max(p[k] for p in P) - self.corner[k]) for k in (0, 1))
         return [(i, j) for i in range(max(0, int(x0 / self.sx)), min(self.nx, int(x1 / self.sx) + 1)) for j in range(max(0, int(y0 / self.sy)), min(self.ny, int(y1 / self.sy) + 1))]
 
     def at(self, x, y):
-        k = max(0, min(self.nx - 1, int(x / self.sx))), max(0, min(self.ny - 1, int(y / self.sy)))
+        k = max(0, min(self.nx - 1, int((x - self.corner[0]) / self.sx))), max(0, min(self.ny - 1, int((y - self.corner[1]) / self.sy)))
         return _on(max(self.cells[k], key=lambda T: min(_shares(T, x, y))), x, y)
 
     def whole(self):
@@ -59,7 +62,7 @@ class Land:
             turn = 1 if (bx - ax) * (cy - ay) > (by - ay) * (cx - ax) else -1
             sides = [(-(q[1] - p[1]) * turn, (q[0] - p[0]) * turn, ((q[1] - p[1]) * p[0] - (q[0] - p[0]) * p[1]) * turn) for p, q in zip(t, t[1:] + t[:1])]
             for k in self._under(t):
-                x, y = k[0] * self.sx, k[1] * self.sy
+                x, y = self.corner[0] + k[0] * self.sx, self.corner[1] + k[1] * self.sy
                 off = [[u * i + v * j + w for i in (x, x + self.sx) for j in (y, y + self.sy)] for u, v, w in sides]
                 if any(max(L) <= 0 for L in off):  # the whole cell is beside it
                     continue
@@ -71,6 +74,18 @@ class Land:
                     out += [(c[0], c[k], c[k + 1]) for k in range(1, len(c) - 1)]
         return out
 
+    def _crossing(self, a, b):
+        """The part of a line over the ground, by its two ends."""
+        t0, t1 = 0, 1
+        for k, size in ((0, self.nx * self.sx), (1, self.ny * self.sy)):
+            d, lo, hi = b[k] - a[k], self.corner[k] - a[k], self.corner[k] + size - a[k]
+            if not d:
+                if lo > 0 or hi < 0:
+                    return None
+                continue
+            t0, t1 = max(t0, min(lo / d, hi / d)), min(t1, max(lo / d, hi / d))
+        return [[a[k] + (b[k] - a[k]) * t for k in (0, 1)] for t in (t0, t1)] if t0 < t1 else None
+
     def line(self, P, lift, dashed=False):
         """The edges of an outline, laid on the ground; in dashes, of the size of those of the plan."""
         out = []
@@ -78,6 +93,10 @@ class Land:
             if not (l := math.dist(a[:2], b[:2])):
                 continue
             step, drawn = (.4, .25) if dashed else (l / math.ceil(l / self.step * 2),) * 2
+            if l > 2 * (self.nx * self.sx + self.ny * self.sy):  # it goes far beyond the ground: only what crosses it is drawn
+                ends = self._crossing(a, b)
+                out += self.line(ends, lift, dashed) if ends else []
+                continue
             at = lambda d: (lambda x, y: (x, y, self.at(x, y) + lift))(*(a[k] + (b[k] - a[k]) * min(1, d / l) for k in (0, 1)))
             out += [(at(i * step), at(i * step + drawn)) for i in range(math.ceil(l / step - 1e-9))]
         return out
@@ -152,9 +171,14 @@ def parts(S):
     """What there is to draw: the ground, what lies on it, then each thing: {name, look, triangles, lines, told}."""
     s = S.site
     e = s["extent"]
-    land = Land(S.ground, e["width_m"], e["height_m"], S.walls)
-    W, H = e["width_m"], e["height_m"]
-    out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(0, 0), (W, 0), (W, H), (0, H), (0, 0)], .01), "told": {"does": "land"}}]
+    known = {q["id"]: outline(q["shape"]) for q in s["elements"]}
+    past = [(0, 0), (e["width_m"], e["height_m"]), *(p for q in s["elements"] if q["look"] != "invisible" for p in known[q["id"]])]  # what is drawn past the edges is shown too
+    span = max(past[1])  # no further from the plan than it is wide: a point put far away by mistake does not take all of it along
+    (x0, W), (y0, H) = ((max(-span, min(p[k] for p in past)), min(past[1][k] + span, max(p[k] for p in past))) for k in (0, 1))
+    deep = [(P, t["deep_m"]) for t in S.things if "lies" in t and t["deep_m"] for P in [known[t["id"]]]]
+    dug = lambda x, y: max((d * (1 if inside(P, x, y) else max(0, 1 - near([*P, P[0]], x, y) / BANK_M)) for P, d in deep), default=0)
+    land = Land(lambda x, y: S.ground(x, y) - dug(x, y), W - x0, H - y0, [*S.walls, *(w for P, _ in deep for w in zip(P, [*P[1:], P[0]]))], (x0, y0))
+    out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": land.whole(), "lines": land.line([(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
     up = {t["id"] for t in S.things if "lies" not in t and S.faces(t)}
     E = {q["id"]: q for q in s["elements"]}
     open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
@@ -163,11 +187,18 @@ def parts(S):
         P, (fill, edge) = [tuple(p) for p in outline(q["shape"])], LOOK[q["look"]]
         lift, line = .012 + .004 * min(n, 20), q["does"] == "line"
         lies = q["does"] == "ground" or any(t["id"] == q["id"] and "lies" in t for t in S.things)
-        out.append({"name": q["name"], "look": q["look"], "fill": fill, "edge": edge, "triangles": [] if line else land.laid(P, lift), "lines": land.line(P if line else [*P, P[0]], lift + .004, not lies), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
-    for t in S.things:
-        if t["id"] not in up:
-            continue
-        F, painted = dressed(S, t), []
+        rings = stones(P) if q["look"] == "steps" and len(P) == 4 and not line else [P]
+        look = q["look"] if rings[0] is P else "concrete"  # each stone is of one piece
+        out.append({"name": q["name"], "look": look, "fill": fill, "edge": edge, "triangles": [] if line else [f for R in rings for f in land.laid(R, lift)], "lines": [b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lies)], "told": {"id": q["id"], "does": q["does"], "state": "flat" if lies else "missing"}})
+    grown, water = {}, [known[q["id"]] for q in s["elements"] if q["look"] == "water"]
+    top = lambda k: lambda x, y: next(t["low_m"] for t in S.things if t["id"] == k)  # what grows in a raised bed
+    free = lambda x, y: not any(inside(P, x, y) for P in water)
+    for q in s["elements"]:
+        F = [("curve", f, "stone") for f in boulders(known[q["id"]], land.at)] if q["look"] == "water" and q["does"] == "go_around" else growing(known[q["id"]], q["look"], land.at if q["id"] not in up or q["id"] in open_below else top(q["id"]), free) if q["does"] == "go_around" else []
+        if F:
+            grown[q["id"]] = {"id": q["id"], "name": q["name"], "part": "", "does": q["does"], "form": "flat", "state": "flat", "margins_m": {}, "ground_m": 0}, F
+    for t, F in [*((t, dressed(S, t)) for t in S.things if t["id"] in up), *grown.values()]:
+        painted = []
         for look, bark in dict.fromkeys((l, l == "wood" and k == "curve") for k, _, l in F):
             L = [(k, f) for k, f, l in F if (l, l == "wood" and k == "curve") == (look, bark)]
             painted.append({"look": "bark" if bark else look, "fill": LOOK[look][0], "edge": LOOK[look][1], "thin": THIN.get(look, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})

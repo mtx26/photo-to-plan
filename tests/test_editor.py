@@ -97,7 +97,7 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
         buttons = "[...document.querySelectorAll('button, select, input')].filter(e => e.checkVisibility()).map(e => e.id || e.textContent).join()"
         with self.page(hand=False) as (b, until):
-            self.assertEqual(b.run(buttons).split(",")[-1], "hand")
+            self.assertEqual(b.run(buttons).split(",")[-2:], ["hand", "under"])
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [4, 5]}}}})
             until("mode === 'plan' && plan.textContent.includes('5.00 m')")
             self.assertEqual(b.run(buttons), "")

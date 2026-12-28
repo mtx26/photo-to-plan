@@ -1,0 +1,55 @@
+import json
+import re
+import shutil
+import subprocess
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from photo_to_plan import site as sitefile
+from photo_to_plan.editor import page
+
+SITE = sitefile.load("examples/site.json")
+
+
+def thing(look, points, does="go_around", **more):
+    return {"id": "x", "name": "x", "does": does, "look": look, "shape": {"form": "points", "points": points}, **more}
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node.js")
+class DrawingTest(unittest.TestCase):
+    """What draws the plan in detail (drawing.js), run as the page runs it."""
+
+    def drawn(self, *elements):
+        consts = "\n".join(re.search(rf"^const {k} = .*$", page(), re.M)[0] for k in ("LOOK", "RANK"))
+        code = f"{consts}\n{Path('photo_to_plan/drawing.js').read_text(encoding='utf-8')}\nconsole.log(JSON.stringify(dressed({json.dumps(elements)}, 20, 10, LOOK, true)))"
+        said = json.loads(subprocess.run(["node", "-"], input=code, capture_output=True, text=True, check=True).stdout)
+        return said["box"], ET.fromstring(said["svg"]), said["svg"]
+
+    def test_everything_of_a_plan_is_drawn_and_nothing_is_not_a_number(self):
+        _, root, text = self.drawn(*SITE["elements"])
+        self.assertGreater(len(list(root.iter())), len(SITE["elements"]))
+        self.assertNotRegex(text, "NaN|undefined|Infinity")
+
+    def test_what_goes_past_the_edges_is_drawn(self):
+        box, *_ = self.drawn(thing("water", [[-5, 2], [25, 2], [25, 4], [-5, 4]]))
+        self.assertLessEqual(box[0], -5)
+        self.assertGreaterEqual(box[0] + box[2], 25)
+
+    def test_what_is_kilometres_wide_by_mistake_is_drawn_with_as_few_pieces(self):
+        far = [[1, 1], [9e4, 1], [9e4, 6e4], [1, 6e4]]
+        for e in (thing("stone", far), thing("water", far), thing("steps", far, "ground"), thing("earth", far, thing="tunnel"), thing("earth", [[1, 1], [9e4, 1], [9e4, 1.3], [1, 1.3]])):
+            box, _, text = self.drawn(e)
+            self.assertLess(len(text), 3_000_000, e)
+            self.assertLessEqual(box[2], 60)
+
+    def test_a_name_never_becomes_code(self):
+        self.assertNotIn("<script", self.drawn(thing("earth", [[1, 1], [3, 1], [3, 3]], name="<script>", thing="<script>"))[2])
+
+    def test_the_drawing_is_the_same_each_time(self):
+        for look, points in (("stone", [[1, 1], [6, 1], [6, 5], [1, 5]]), ("stone", [[1, 1], [6, 1], [6, 1.3], [1, 1.3]]), ("earth", [[1, 1], [6, 1], [6, 5]])):
+            self.assertEqual(self.drawn(thing(look, points))[2], self.drawn(thing(look, points))[2])
+
+
+if __name__ == "__main__":
+    unittest.main()
