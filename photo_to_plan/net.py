@@ -582,12 +582,9 @@ class Net:
         return moved, names
 
     def disputed(self, names):
-        """The marks that one photo shows here and the others elsewhere, and two exchanged (`names`) that one other photo alone
-        shows: it may as well be the one that mixes them up. Nothing says which is right."""
-        agree, twice = {}, set()
-        for (photo, k, _), b in names.items():
-            if len({c["id"] for c in self.pics for p in c["marks"] if p["mark"] in (k, b)} - {photo}) == 1:
-                twice |= {k, b}
+        """The marks that one photo shows here and the others elsewhere, and two exchanged (`names`) in half of the
+        photos that show them: the others may as well be those that mix them up. Nothing says which is right."""
+        agree, twice = {}, {k for pair, (there, rest) in _swapped(self, names).items() if len(rest) <= len(there) for k in pair}
         for e, _, who in self.clicks(self.x, False):
             if who and "ground" not in self.marks[who[1]]:
                 L = agree.setdefault(who[1], {})
@@ -817,7 +814,34 @@ def _agreed(pics, done, at, left, aside, every, ties, s):
             n, more = m
             names = _then(names, more)
             aside.remove(k)
-    return n, left, aside, names
+    return n, left, aside, _fewest(n, names)
+
+
+def _swapped(n, names):
+    """The pairs exchanged, with the photos where they were and those that show either under the name told."""
+    out = {}
+    for (photo, k, _), b in names.items():
+        out.setdefault(tuple(sorted((k, b))), set()).add(photo)
+    return {pair: (there, {c["id"] for c in n.pics for p in c["marks"] if p["mark"] in pair} - there) for pair, there in out.items()}
+
+
+def _fewest(n, names):
+    """Two marks exchanged in more photos than not were mixed up in the others: the drawing is the same, their names are not."""
+    fixed = {k for t in n.ties for k in t["marks"]} | {k for k, m in n.marks.items() if m.get("ground") or "height_m" in m}
+    for (a, b), (there, rest) in _swapped(n, names).items():
+        if len(there) <= len(rest) or fixed & {a, b} or not {a, b} <= n.marks.keys():
+            continue
+        other, i, j = {a: b, b: a}, n.where["mark", a], n.where["mark", b]
+        n.x[i:i + 4], n.x[j:j + 4] = n.x[j:j + 4], n.x[i:i + 4]
+        n.held[a], n.held[b] = n.held[b], n.held[a]
+        told = {(c, now, how): k for (c, k, how), now in names.items()}
+        names = {q: k for q, k in names.items() if k not in other}
+        for c in n.pics:
+            for p in c["marks"]:
+                if p["mark"] in other and (k := told.get((c["id"], p["mark"], p.get("at")), p["mark"])) != other[p["mark"]]:
+                    names[c["id"], k, p.get("at")] = other[p["mark"]]
+        n.pics = [{**c, "marks": [{**p, "mark": other.get(p["mark"], p["mark"])} for p in c["marks"]]} for c in n.pics]
+    return names
 
 
 def _named(c, names):

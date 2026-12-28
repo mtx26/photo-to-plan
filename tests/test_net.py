@@ -169,6 +169,31 @@ class AdjustTest(unittest.TestCase):
         self.assertEqual(r["lost"], ["s1", "s2"])
         self.assertLess(max(off(r).values()), .15)
 
+    def test_two_marks_mixed_up_in_one_photo_of_three_keep_the_names_of_the_two_others(self):
+        P, marks, _ = ground()
+        P = [{**c, "marks": [p for p in c["marks"] if p["mark"] not in ("s1", "s5") or c["id"] != "east"]} for c in P]
+        a, b = (next(p for p in P[1]["marks"] if p["mark"] == k) for k in ("s1", "s5"))
+        a["image"], b["image"] = b["image"], a["image"]
+        r = net.adjust(P, marks, [], control=False)
+        self.assertEqual({k for k, G in r["clicks"].items() for g in G if "is" in g}, {"west"})
+        self.assertLess(max(off(r).values()), .15)
+
+    def test_two_marks_exchanged_in_most_photos_were_mixed_up_in_the_others(self):
+        P, marks, ties = ground()
+        r = adjusted(*ground(), control=False)
+        n, *_ = net.held(r["photos"], r["marks"], [])
+        both = {"s2": "s6", "s6": "s2"}
+        shown = [c["id"] for c in n.pics if {"s2", "s6"} & {p["mark"] for p in c["marks"]}]
+        # as if all but one had been exchanged: every name is wrong, and the places with them
+        n.pics = [{**c, "marks": [{**p, "mark": both.get(p["mark"], p["mark"])} for p in c["marks"]]} for c in n.pics]
+        i, j = n.where["mark", "s2"], n.where["mark", "s6"]
+        n.x[i:i + 4], n.x[j:j + 4] = n.x[j:j + 4], n.x[i:i + 4]
+        low = n.cost(n.x, 2)
+        names = net._fewest(n, {(c, k, None): b for c in shown[1:] for k, b in both.items()})
+        self.assertEqual({c for c, *_ in names}, {shown[0]})
+        self.assertLess(math.dist(n.x[i:i + 2], TRUE["s2"]), .15)
+        self.assertAlmostEqual(n.cost(n.x, 2), low, places=6)
+
     def test_a_post_far_from_its_place_goes_back_though_its_height_was_wrong_too(self):
         P, marks, ties = ground(slope=lambda x, y: .7)
         r = net.adjust(P, marks, [], {"ground_level_m": .5}, control=False)
