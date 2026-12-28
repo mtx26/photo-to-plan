@@ -728,6 +728,22 @@ class AiTest(unittest.TestCase):
         self.assertEqual(r["round"], {"x": 6, "y": 7, "length_m": 1.2, "width_m": 1.2, "angle_deg": 0})
         self.assertIn("three for a circle", self.tool("draw", things=[{"name": "Pond", "does": "go_around", "round": "circle", "points": [{"plan": [6, 7]}]}])[1])
 
+    def test_a_rectangle_stays_one_and_a_crown_goes_with_its_trunk(self):
+        site = json.loads(self.call("GET", "/api/site")[1])["site"]
+        site["elements"] += [{"id": "bench", "name": "Bench", "does": "go_around", "look": "wood", "shape": {"form": "rectangle", "x": 10, "y": 10, "length_m": 2, "width_m": 1, "angle_deg": 0}},
+                             {"id": "tree", "name": "Tree", "does": "go_around", "look": "leaves", "shape": {"form": "ellipse", "x": 5, "y": 5, "length_m": .4, "width_m": .4, "angle_deg": 0}, "crown": {"form": "ellipse", "x": 5.5, "y": 5, "length_m": 4, "width_m": 4, "angle_deg": 0}}]
+        self.call("PUT", "/api/site", site)
+        drawn = lambda: {e["id"]: e for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]}
+        for turn, side in ((0, 1), (0, -1), (30, 1)):  # its corners told one way round, then the other
+            c, n = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+            P = [[11 + a * 1.5 * c - b * side * .5 * n, 10 + a * 1.5 * n + b * side * .5 * c] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            self.tool("draw", things=[{"name": "Bench", "does": "go_around", "points": [{"plan": p} for p in P]}])
+            self.assertEqual(drawn()["bench"]["shape"], {"form": "rectangle", "x": 11, "y": 10, "length_m": 3, "width_m": 1, "angle_deg": turn})
+        self.tool("draw", things=[{"name": "Bench", "does": "go_around", "points": [{"plan": p} for p in ([9, 9], [12, 9], [12, 11], [10, 11])]}])
+        self.assertEqual(drawn()["bench"]["shape"]["form"], "points")
+        self.tool("draw", things=[{"name": "Tree", "does": "go_around", "round": "circle", "width_m": .4, "points": [{"plan": [6, 7]}]}])
+        self.assertEqual([drawn()["tree"]["crown"][k] for k in "xy"], [6.5, 7])
+
     def test_several_things_are_drawn_at_once_or_none(self):
         at = lambda *P: [{"plan": p} for p in P]
         cabin = {"name": "Cabin", "does": "enclosed", "points": at([1, 1], [5, 1], [5, 4], [1, 4])}
