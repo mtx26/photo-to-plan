@@ -852,7 +852,9 @@ def _click(h, b):
     known = {str(m[k]).strip().lower() for m in kept for k in ("id", "name")} | {q["mark"].strip().lower() for q in b["clicks"] if not q.get("remove") and not q.get("unseen")}
     if b.get("photo"):
         _find(P, b["photo"], "photo")
-    for q in b["clicks"]:  # all of them are right before any is kept
+    refused, twice, seen = [], [], {}
+
+    def put(q):
         if m := _same_name(kept, q["mark"]):
             q = {**q, "mark": m["name"]}
         if "is" in q and (m := _same_name(kept, q["is"])):
@@ -867,7 +869,22 @@ def _click(h, b):
             raise ValueError(f"{q['mark']}: {q['image']} is not in the image of {c['name']}, {c['image'][0]} x {c['image'][1]}; no click was kept")
         if not q.get("px", 1) > 0:
             raise ValueError(f"{q['mark']}: px is how many pixels the click may be off, more than 0; no click was kept")
+        if "image" in q and q.get("at") != "top":
+            if (key := (c["id"], q["mark"].strip().lower())) in seen:
+                twice.append(f"{q['mark']} in {c['name']}: {seen[key]}, then {q.get('at', 'foot')}")
+            seen[key] = q.get("at", "foot")
         by.setdefault(c["id"], []).append((q, given))
+
+    whole = any("is" in q for q in b["clicks"])  # names exchanged go together, or not at all
+    for q in b["clicks"]:
+        try:
+            put(q)
+        except ValueError as e:
+            if whole or len(b["clicks"]) == 1:
+                raise
+            refused.append({"mark": q["mark"], "why": re.sub(r"[;.] (no|nothing)[ \w]* was kept", "", str(e), flags=re.I)})
+    if not by:
+        raise ValueError("; ".join(o["why"] for o in refused) + "; no click was kept")
     told, out, sheets = iter(h.clicks({"clicks": [{**q, "photo": k} for k, L in by.items() for q, _ in L]})["clicks"]), [], []
     told = {k: [next(told) for _ in L] for k, L in by.items()}
     for c in P:
@@ -876,7 +893,7 @@ def _click(h, b):
             out += [{**({"photo": c["name"]} if len(by) > 1 else {}), **o} for o in r]
             sheets += sheet
     bent = {i for c in P if c["id"] in by for i in (photos.step([c], sitefile.EMPTY, Image is not None) or {"photos": ()})["photos"]}
-    return [{**(_first(h, "lens") if bent else {}), "clicks": out}, *sheets]
+    return [{**(_first(h, "lens") if bent else {}), "clicks": out, **({"refused": refused, "kept": "all the others"} if refused else {}), **({"given_twice": twice, "then": "a mark has one click in a photo, beside its top: only the last was kept"} if twice else {})}, *sheets]
 
 
 def _top_known(h, c, k):
@@ -1154,12 +1171,18 @@ def _changed(P, kept, t):
 def _tried(h, tries):
     P, kept, out, there = photos.load(h.path_of_site), net.load(h.path_of_site), [], {}
     name = {o["id"]: o["name"] for o in P + kept["marks"]}
-    for t in [{}, *tries]:
+    all_, works = [{}, *tries], {}
+    for n, t in enumerate(all_):
         try:
             Q, K = _changed(P, kept, t)
-            r = h.adjust({"photos": Q, **K, "control": False})
+            works[n] = (Q, K["marks"], K["ties"], _site(h).get("settings"), False, net.heights(h.path_of_site))
         except ValueError as e:
-            out.append({"tried": t or "as_is", "failed": str(e)})
+            works[n] = str(e)
+    done = dict(zip([n for n, w in works.items() if not isinstance(w, str)], net.choices([w for w in works.values() if not isinstance(w, str)], h.workers)))
+    for n, t in enumerate(all_):
+        r = done.get(n, works[n])
+        if isinstance(r, str):
+            out.append({"tried": t or "as_is", "failed": r})
             continue
         at = {m["id"]: (m["x"], m["y"]) for m in r["marks"] if "x" in m}
         moved = sorted(((math.dist(at[k], p), k) for k, p in there.items() if k in at), reverse=True)
@@ -1179,7 +1202,9 @@ def _adjust(h, b):
     name = {o["id"]: o["name"] for o in photos.load(h.path_of_site) + net.load(h.path_of_site)["marks"]}
     told = lambda a: {**({"farthest_clicks": _named(h, a["worst"])} if a.get("worst") else {}), "photo": _named(h, [a])[0]["photo"], "looks_like": [{"clicked_as": q["mark"], "is": q["is"], **({"at": q["at"]} if "at" in q else {})} for q in _named(h, a["names"])]}
     odd = r["odd"] and told(r["odd"])
-    moved = [{**{k: v for k, v in o.items() if k != "kind"}, "name": o["name"] if o["kind"] == "outline" else _named(h, [{"mark": o["name"]}])[0]["mark"], **({"photo": _named(h, [o])[0]["photo"]} if "photo" in o else {})} for o in r["strayed"]]
+    moved = [{**{k: v for k, v in o.items() if k != "kind"}, "name": o["name"] if o["kind"] == "outline" else _named(h, [{"mark": o["name"]}])[0]["mark"], **({"photo": _named(h, [o])[0]["photo"]} if "photo" in o else {}), **({"size": {**o["tie"], "marks": [name.get(k, k) for k in o["tie"]["marks"]]}} if "tie" in o else {})} for o in r["strayed"]]
+    for o in moved:
+        o.pop("tie", None)
     if r["contradicted"]:  # a tape misread, or two marks taken for one another: without this, the photos would be blamed
         bent["known_contradicted"] = [{**{k: v for k, v in t.items() if k not in ("marks", "photo")}, "marks": [name.get(k, k) for k in t["marks"]]} for t in r["contradicted"]]
     if r["shiftable"]:
@@ -1191,7 +1216,7 @@ def _adjust(h, b):
     if o := r["lens_looks"]:
         bent["lens_looks"] = {"photo": name[o["photo"]], "kind": o["kind"], "then": "its clicks fit this kind of lens much better: lens with this kind and confirm, then adjust"}
     if "kept" not in r and moved:
-        return [{**bent, "kept": False, "why": "the clicks move what is known for certain", "known_moved": moved, **({"odd": odd} if odd else {}), "then": "look again at the clicks of that photo, first those on what is known; or give what is known its true margin (sure_m)"}]
+        return [{**bent, "kept": False, "why": "the clicks move what is known for certain", "known_moved": moved, **({"odd": odd} if odd else {}), "then": ("without this size, what is known goes back to its place: it is probably wrong, or between other marks. Measure it another way, or take it off (known, remove)" if any("size" in o for o in moved) else "look again at the clicks of that photo, first those on what is known; or give what is known its true margin (sure_m)")}]
     if "kept" not in r:
         return [{**bent, "kept": False, "why": f"all agree but for {odd['photo']}: look at it again", **odd, "then": "remove the wrong clicks, click them under the right names, adjust again"}]
     return [{**bent, "sure": r["sure"], "whole_plan_may_be_off_m": r["whole_m"], "margins": "+- is beside the other marks, where a distance on the plan counts; on the ground, add how far the whole plan may be off: status gives both", "to_confirm": len(r["to_confirm"]), "least_sure": _some([f"{m['name']} +-{m['margin_m']} m, {m.get('views')} photos" for m in r["to_confirm"]]), **_hang(h, r["to_confirm"]), **_worse(h, before), "not_placed": _some([name[i] for i in r["not_placed"]]),

@@ -1021,6 +1021,24 @@ def _each(whats, workers, *work):
             raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
 
 
+def _choice(work):
+    try:
+        return adjust(*work)
+    except ValueError as e:
+        return str(e)
+
+
+def choices(works, workers=1):
+    """Several adjustments (what `adjust` is given), shared between processes. Returns the result of each, or why it failed."""
+    if min(workers, len(works)) < 2 or len(works[0][0]) < MANY:
+        return [_choice(w) for w in works]
+    with ProcessPoolExecutor(min(workers, len(works)), multiprocessing.get_context("spawn")) as pool:
+        try:
+            return list(pool.map(_choice, works))
+        except BrokenProcessPool:
+            raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
+
+
 def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1):
     """Places all the photos and marks together. Returns the photos and marks with their places, the photos that could
     not be placed (`left`: too few marks known in them; `aside`: they contradict the others), the gap of every click, and `misfit`, all gaps together: of two ways to name the posts of a fence, the
@@ -1082,10 +1100,13 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
             there = places.get(what) or rest.places()
             if what[0] == "photo":
                 alike[what[1]] = rest.low
+            if strayed and what[0] in ("photo", "tie") and not places.get(what):
                 still = rest.strayed()
-                for k, o in strayed.items():  # the photo without which it goes back to its place the most
+                for k, o in strayed.items():  # the photo, or the size told, without which it goes back to its place the most
                     if (d := still.get(k, (0, 0))[0]) < .7 * least[k]:
-                        least[k], o["photo"] = d, what[1]
+                        least[k] = d
+                        o.pop("photo", None), o.pop("tie", None)
+                        o.update({"photo": what[1]} if what[0] == "photo" else {"tie": {a: ties[what[1]][a] for a in ("kind", "marks", "metres") if a in ties[what[1]]}})
             # the plan may move as a whole, which is told apart
             a, b = _onto_plan(there, at)
             for k, q in there.items():
