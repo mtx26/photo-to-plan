@@ -111,6 +111,28 @@ class EditorTest(unittest.TestCase):
             b.run("window.old = 0; (f => { window.fetch = async (u, o) => { const r = await f(u, o); if (!String(u).startsWith('/api/live')) return r; const { step, ...rest } = await r.json(); old++; return new Response(JSON.stringify(rest)) } })(window.fetch)")
             until("old > 2")  # a film answers without the step: the page goes on asking
             self.assertTrue(b.run("$('live').hidden"))  # what this page asked for is not shown as the work of others
+            until("!ours && !frozen")
+            # while the program writes an image, nothing can be done here that would be lost
+            b.run("(f => { window.fetch = async (u, o) => { if (u === '/api/lens') await new Promise(ok => window.go = ok); return f(u, o) } })(window.fetch)")
+            b.run("(i => { i.focus(); i.value = 'South'; i.dispatchEvent(new Event('change', { bubbles: true })) })($('side').querySelector('[data-k=name]'))")
+            b.run(f"{tell}('ordinary')")
+            until("window.go")
+            self.assertTrue(b.run("document.querySelector('main').inert && $('undo').inert && !$('status').inert"))
+            b.run("const n = past.length; dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); go()")
+            until("!ours && !frozen")
+            self.assertEqual(b.run("[document.querySelector('main').inert, site.photos.find(p => p.id === 'p1').name].join()"), "false,South")
+            self.assertEqual(next(c["name"] for c in photos.load(self.file) if c["id"] == "p1"), "South")
+            # an image changed by someone else keeps the clicks made in it, even when all the rest here is kept
+            b.run("follow = false; site.photos.forEach(p => p.name += ' gate'); changed()")
+            theirs = photos.load(self.file)
+            theirs[0].update(image=[160, 120], marks=[{"mark": "new", "image": [10, 10]}])
+            self.assertEqual(self.call("PUT", "/api/marks", {"marks": [{"id": "new", "name": "New"}], "ties": []})[0], 200)
+            self.assertEqual(self.call("PUT", "/api/photos", theirs)[0], 200)
+            until("clash")
+            b.run("$('mine').click()")
+            until("!dirty && !clash")
+            self.assertIn(theirs[0]["name"], b.run("$('status').textContent"))
+            self.assertEqual([(c["name"][-5:], c["image"], len(c.get("marks", []))) for c in photos.load(self.file)], [(" gate", [160, 120], 1), (" gate", [320, 240], 0)])
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_the_step_follows_what_is_not_saved_yet(self):
