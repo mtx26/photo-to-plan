@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import pickle
 import shutil
 import struct
 import tempfile
@@ -424,6 +425,18 @@ class ToolsTest(unittest.TestCase):
             alone, several = (beside.painter(self.file, parts, n)(c, box)() for n in (1, 2))
             self.assertEqual(alone, several)
         self.assertEqual(beside.painter(self.file, model.parts(S), 2, {"p"})(c, box)()[2].get("p"), None)
+
+    def test_the_3d_is_kept_once_and_for_few_plans(self):
+        self.plan()
+        c, solid_ai = next(c for c in photos.load(self.file) if photos.laid(c)), ai.solid_ai
+        data = pickle.dumps(model.parts(solid.scene(self.file)))
+        self.addCleanup(beside._held.clear)
+        self.addCleanup(solid_ai._made.clear)
+        for n in range(4):
+            beside._seen(f"plan {n}", n, data, set(), c, (0, 0, *c["image"]))
+            beside._keep(solid_ai._made, f"plan {n}", (n,))
+        self.assertEqual([len(k) for k in (beside._held, solid_ai._made)], [beside.PLANS] * 2)
+        self.assertFalse([o for _, L in beside._held.values() for o in L if {"painted", "triangles"} & o.keys()])
 
     def test_what_other_processes_work_out_is_the_same(self):
         self.plan()

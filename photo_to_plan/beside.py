@@ -26,7 +26,13 @@ def _keep(kept, path, what):
 def _seen(path, mark, data, without, c, box):
     """`seen`, in a process of its own, which keeps the parts it was given as long as the plan does not change."""
     if _held.get(path, (None,))[0] != mark:
-        _keep(_held, path, (mark, pickle.loads(data)))
+        _held.pop(path, None)  # before the new one is read: never both
+        parts = pickle.loads(data)
+        for o in parts:  # only what is painted is kept, not what it was made of: each process has its own
+            _ready(o)
+            for k in ("painted", "triangles"):
+                o.pop(k, None)
+        _keep(_held, path, (mark, parts))
     return seen([o for o in _held[path][1] if o["told"].get("id") not in without], photos.eye(c), box)
 
 
@@ -66,8 +72,8 @@ def _sides(eye, box):
 def _ready(o):
     """The faces of a thing by colour, and the corners of the box that holds them: worked out once, it does not change."""
     if "ready" not in o:
-        faces = [([int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1), [[tuple(p) for p in tri] for tri in q["triangles"]]) for q in o.get("painted", [o])]
-        P = {p for *_, T in faces for tri in T for p in tri}
+        P = {}  # each corner once, however many faces meet there
+        faces = [([int(q["fill"][i:i + 2], 16) for i in (1, 3, 5)], q.get("thin", 1), [[P.setdefault(p, p) for p in map(tuple, tri)] for tri in q["triangles"]]) for q in o.get("painted", [o])]
         ends = [(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)] if P else []
         o["ready"] = faces, [(x, y, z) for x in ends[0] for y in ends[1] for z in ends[2]] if P else []
     return o["ready"]
