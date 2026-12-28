@@ -7,6 +7,7 @@ It listens on this machine only; `Remote` gives the tools of an AI, and nothing 
 import base64
 import concurrent.futures
 import functools
+import gzip
 import hashlib
 import hmac
 import importlib.util
@@ -133,6 +134,21 @@ def _when(t):
     return time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(t)).strip()
 
 
+LIGHT = {"small": 400, "screen": 2000}  # pixels: a photo among all the others, and one that fills a screen
+
+
+@functools.lru_cache(maxsize=24)
+def _light(path, tag, wide):  # `tag`: made again when the photo changes
+    from PIL import Image
+    f = io.BytesIO()
+    with Image.open(path) as im:
+        im.draft("RGB", (wide, wide))
+        im = im.convert("RGB")
+        im.thumbnail((wide, wide))
+        im.save(f, "JPEG", quality=80)
+    return f.getvalue()
+
+
 class Handler(BaseHTTPRequestHandler):
     path_of_site = None
     lock = looks = busy = None  # one writer at a time; where a script or an AI looks, and the long calculations under way: the page shows them live
@@ -159,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
     def looked(self, c, href, box, **more):
         """A script or an AI looks at a part of an image, [left, top, width]: who follows on the page sees the same, and the
         AI has nothing to do for it. What the page itself asks is not told: its look has no number."""
-        look = {**({"who": self.who} if self.who else {}), "id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more}
+        look = {**({"who": self.who} if self.who else {}), **{"tool": a["tool"] for a in self.doing if a.get("who") == (self.who or None)}, "id": c["id"], "href": href, "box": [round(v, 1) for v in box], **more}
         if self.quiet is not None:
             self.quiet.append(look)
         elif self.headers.get("X-From") != "page":
@@ -573,7 +589,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, code, body, kind="application/json", tag=None):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        small = len(data) > 1000 and kind not in PICTURES and "gzip" in self.headers.get("Accept-Encoding", "")  # photos are compressed already
+        if small:
+            data = gzip.compress(data, 5)
         self.send_response(code)
+        if small:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         if code != 304:  # what is said here would replace what the browser kept with the image
             self.send_header("Content-Type", kind + "; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
@@ -674,6 +696,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, data, next(k for k, start in PICTURES.items() if data.startswith(start)))
             except (OSError, StopIteration):
                 self.reply(404, {"errors": ["this photo is as it was taken"]})
+        elif m := re.fullmatch(r"/api/photo/([\w-]{1,60})/(small|screen)", self.path):  # lighter, to look at on a page: not for clicks
+            path = os.path.join(photos.folder(self.path_of_site), m[1])
+            if not PILLOW:
+                self.path = f"/api/photo/{m[1]}"
+                return self.photo()
+            try:
+                tag = f'"{os.stat(path).st_mtime_ns:x}-{m[2]}"'
+                self.reply(304, b"", tag=tag) if self.headers.get("If-None-Match") == tag else self.reply(200, _light(path, tag, LIGHT[m[2]]), "image/jpeg", tag)
+            except OSError:
+                self.reply(404, {"errors": ["not a photo"]})
+        elif m := re.fullmatch(r"/api/thing/([\w-]{1,60})", self.path):  # what is known of one thing: its heights, and whether it was checked
+            try:
+                self.reply(200, ai.solid_ai.known(self, m[1]))
+            except (ArithmeticError, LookupError, OSError, ValueError) as e:
+                self.reply(400, {"errors": [str(e) or type(e).__name__]})
         elif self.path.startswith("/api/photo/"):
             self.photo()
         elif m := re.fullmatch(r"/api/(best/)?given/(\d{1,12})", self.path):  # a picture given to an AI

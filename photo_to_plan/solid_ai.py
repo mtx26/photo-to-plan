@@ -521,6 +521,23 @@ def checked(h, zones):
     return _told[h.path_of_site][1]
 
 
+def _built(h):
+    """The parts of the 3D and how tall each thing is. Some seconds after a change, then kept."""
+    with h.making:
+        if _made.get(h.path_of_site, (None,))[0] != (now := h.version()):
+            S = _scene(h)
+            _made[h.path_of_site] = now, model.parts(S), {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
+        return _made[h.path_of_site][1:]
+
+
+def known(h, i):
+    """What is known of a thing, for who touches it on the page."""
+    if all(e["id"] != i for e in _site(h)["elements"]):
+        raise ValueError("no such thing")
+    alike, none = _state(h)
+    return {**next((o["told"] for o in _built(h)[0] if o["told"].get("id") == i), {}), "checked": "alike" if i in alike else "no_photo" if i in none else "left"}
+
+
 def _beside(h, b):
     from . import ai
     if Image is None:
@@ -542,11 +559,7 @@ def _beside(h, b):
     if not asked and not b.get("photo") and not keep:
         asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
     if asked or b.get("photo"):
-        with h.making:  # some seconds after a change, then kept
-            if _made.get(h.path_of_site, (None,))[0] != (now := h.version()):
-                S = _scene(h)
-                _made[h.path_of_site] = now, model.parts(S), {t["id"]: max(v for v in (t["low_m"], t["high_m"]) if v is not None) - t["ground_m"] for t in S.things if not t["part"] and (t["low_m"], t["high_m"]) != (None, None)}
-            _, parts, tall = _made[h.path_of_site]
+        parts, tall = _built(h)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         parts = [o for o in parts if o["told"].get("id") not in left_out]
         solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")}

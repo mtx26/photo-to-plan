@@ -1,4 +1,5 @@
 import contextlib
+import gzip
 import io
 import json
 import os
@@ -11,8 +12,10 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from tests.test_net import ground
+
 from photo_to_plan import ai, editor, photos
 from photo_to_plan import site as sitefile
 from photo_to_plan.editor import server, twins
@@ -44,6 +47,16 @@ class EditorTest(unittest.TestCase):
                 return f.status, f.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
+
+    def test_answers_are_compressed_for_who_can_read_it_and_photos_are_not(self):
+        plain, small = self.call("GET", "/")[1], self.call("GET", "/", headers={"Accept-Encoding": "gzip"})[1]
+        self.assertEqual(gzip.decompress(small), plain)
+        self.assertLess(len(small), len(plain) / 2)
+        photo = b"\xff\xd8" + bytes(5000)
+        folder = Path(photos.folder(self.file))
+        folder.mkdir(exist_ok=True)
+        (folder / "p1").write_bytes(photo)
+        self.assertEqual(self.call("GET", "/api/photo/p1", headers={"Accept-Encoding": "gzip"})[1], photo)
 
     def test_no_function_of_the_page_takes_the_place_of_another(self):
         names = re.findall(r"^(?:async )?function (\w+)", editor.PAGE.read_text(encoding="utf-8"), re.M)
@@ -101,14 +114,37 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
         buttons = "[...document.querySelectorAll('button, select, input')].filter(e => e.checkVisibility()).map(e => e.id || e.textContent).join()"
         with self.page(hand=False) as (b, until):
-            self.assertIn(",hand,under,", b.run(buttons))
+            self.assertEqual(b.run(buttons), "Photos,Plan,3D,more")
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [4, 5]}}}})
-            until("mode === 'plan' && plan.textContent.includes('5.00 m')")
-            self.assertEqual(b.run(buttons).split(",")[6:], ["followai"])  # the six screens, and the button that leads
+            until("$('who').querySelector('button')")
+            self.assertFalse(b.run("$('ground').textContent.includes('5.00 m')"))  # nobody is followed until one is chosen
+            b.run("$('who').querySelector('button').click()")
+            self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [4, 5]}}}})
+            until("mode === 'plan' && $('ground').textContent.includes('5.00 m')")
+            self.assertIn("quit", b.run(buttons))
             b.run("byHand(true)")
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [1, 3]}}}})
-            until("acts.length === 2")
-            self.assertEqual(b.run("[hand, plan.textContent.includes('2.00 m')].join()"), "true,false")  # who edits by hand is left alone
+            until("acts.length === 3")
+            self.assertEqual(b.run("[hand, $('ground').textContent.includes('2.00 m')].join()"), "true,false")  # who edits by hand is left alone
+
+    @unittest.skipUnless(editor.PILLOW, "needs Pillow")
+    def test_a_photo_is_sent_light_to_be_looked_at(self):
+        folder = Path(photos.folder(self.file))
+        folder.mkdir(exist_ok=True)
+        Image.effect_noise((3000, 1500), 60).convert("RGB").save(folder / "big", "JPEG")
+        for kind, wide in (("small", 400), ("screen", 2000)):
+            url = f"http://127.0.0.1:{self.srv.server_port}/api/photo/big/{kind}"
+            with urllib.request.urlopen(url) as r:
+                self.assertEqual(Image.open(io.BytesIO(r.read())).size, (wide, wide // 2))
+                tag = r.headers["ETag"]
+            self.assertEqual(self.call("GET", f"/api/photo/big/{kind}", headers={"If-None-Match": tag})[0], 304)
+        self.assertEqual([self.call("GET", f"/api/photo/{k}")[0] for k in ("none/small", "big/huge")], [404, 404])
+
+    def test_what_is_known_of_a_thing_is_told(self):
+        self.call("PUT", "/api/site", SITE)
+        code, r = self.call("GET", f"/api/thing/{SITE['elements'][0]['id']}")
+        self.assertEqual((code, json.loads(r)["checked"]), (200, "left"))
+        self.assertEqual(self.call("GET", "/api/thing/nowhere")[0], 400)
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_the_3d_shows_while_the_plan_keeps_changing_and_says_why_when_it_does_not_come(self):
@@ -142,17 +178,21 @@ class EditorTest(unittest.TestCase):
             time.sleep(2.2)
             self.assertEqual(b.run("[seen.length, mode].join()"), "0,solid")
             measure(3)
-            until("seen.length && !$('followai').hidden")
+            until("seen.length && $('who').querySelector('button')")
             self.assertEqual(b.run("mode"), "solid")
-            b.run("$('followai').click()")
+            b.run("$('who').querySelector('button').click()")
             measure(4)
-            until("mode === 'plan' && plan.textContent.includes('3.00 m')")
-            b.run("alone(); document.querySelector('[data-m=object]').click()")
+            until("mode === 'plan' && $('ground').textContent.includes('3.00 m')")
+            b.run("$('quit').click(); document.querySelector('[data-m=object]').click()")
             self.assertEqual(b.run("document.querySelectorAll('[data-object]').length - Object.keys(THINGS).length"), 0)  # all of them
             measure(5)
             until("acts.length === 3")
-            b.run("document.querySelector('[data-m=plan]').click(); $('side').querySelector('[data-drawn]').click()")
-            self.assertEqual(b.run("[mode, cur().id, chosen].join()"), f"plan,{SITE['elements'][0]['id']},true")
+            self.assertEqual(b.run("[mode, only].join()"), "solid,")
+            b.run("document.querySelector('[data-m=plan]').click(); sel = { part: 'elements', i: 0 }; panel()")
+            until("$('side').textContent.includes(t('ck_left'))")  # what is known of the thing touched
+            # what changes is patched into the drawing: it must be what a whole drawing gives
+            b.run("shut.click(); site.elements.splice(1, 1); site.elements.push({ ...site.elements[0], id: 'more', name: 'more' }); draw(); window.patched = plan.innerHTML; based = null; draw()")
+            self.assertEqual(*b.run("[patched, plan.innerHTML]"))
 
     @unittest.skipUnless(editor.PILLOW and any(map(shutil.which, BROWSERS)), "needs Pillow, and Chromium or Chrome")
     def test_the_page_says_what_comes_first_and_sends_the_kind_of_lens(self):
