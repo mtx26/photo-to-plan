@@ -165,7 +165,10 @@ flowchart LR
 - **The last result is a start, not a support**: when what comes out does not hold together, the photos in doubt are placed again from nothing (all of them when they are half, or when a known place has moved) and the better result is kept: more photos placed, then smaller gaps on the marks that both place.
 - **Accepting** moves what was drawn on a mark with it: the points of a free shape, the middle of a rectangle or an ellipse. A shape let go near a mark stands on it; its panel says which marks it stands on, and what they are worth.
 - **On the ground of a photo**: once a photo is laid, the edge of a road or of a pond is drawn by clicking along it in the photo.
-- **Drawn twice**: two outlines nowhere farther apart than `twin_m` are told, such as an official outline and the same thing measured again. Marks and ties are kept in `SITE.photos/marks.json`.
+- **Drawn twice**: two outlines nowhere farther apart than `twin_m` are told, such as an official outline and the same thing measured again.
+- **A narrow gap or overlap between two grounds** (`gaps`): their edges run side by side for `gap_long_m` or more with a strip of `gap_m` (0.15 m) at most between them, or that both cover. Told with its width and its place; under 0.02 m they touch. Nothing is told when something else is drawn in the gap (a border, a wall, the lawn under two paths), when they meet at a corner only, when one lies on the other, or when two of one material overlap. The page lists it with the rest to fix, `draw` answers it for either ground, `status` with `list: ["problems"]` gives them all.
+
+Marks and ties are kept in `SITE.photos/marks.json`.
 
 **What to do next** (`POST /api/next`, a button on the page, a tool of the AI) is worked out from the last result accepted, without leaving anything out again:
 

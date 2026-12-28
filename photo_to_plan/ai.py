@@ -78,7 +78,7 @@ def _list(told, need, /, **has):
 
 TOOLS = {
     "status": _tool("The plan as a picture, and the state of the work: how many photos and marks have a place, how sure, the worst of them, what is drawn, and `first`, the step that is missing. Start here.", (),
-                    list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files"]}, "description": "Instead: all of these one by one, each mark with its place and margin, each thing drawn with its points"}),
+                    list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files", "problems"]}, "description": "Instead: all of these one by one, each mark with its place and margin, each thing drawn with its points, all that is wrong with the plan"}),
     "add_photos": _tool("Adds photos. Each is set right: upright, the bend of its lens measured on the straight things it shows and taken out. Answers with what is known of each, and all of them on one picture.", ["files"],
                         files=_with(texts, "Paths of JPEG or PNG files, or of folders"), device=_with(text, "What took them, when the file does not say it: photos of one device share one lens"), from_above=_with(yes, "An aerial view, not taken on foot")),
     "camera_image": _tool("First thing to do for each of the `linked_cameras` of status. Looks through the days recorded for the images in which most can be read: nobody on them, little in front, well lit, sharp. Shows them, the best first; up to two minutes. Image 1 may be put together from several moments (`when`). Look at them, then call again with `choice`: it becomes a photo to click in. With `photo` too, it replaces the image of that photo, whose clicks stay, once checked that the camera did not move.", ["camera"],
@@ -114,7 +114,7 @@ TOOLS = {
     "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides.", ["a"], a=airy, b=airy),
     "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
                     things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn"), plan=_with(text, "Another plan of the same place, in summer for instance, to look at only: a wrong name tells which there are")),
-    "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
+    "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things, such as a narrow gap or overlap left between two grounds side by side. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
                   front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270"),
                   walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
@@ -730,7 +730,8 @@ def _status(h, b):
     weak, names = sorted((m for m in M if "x" in m and not m.get("sure")), key=lambda m: -m.get("margin_m", 0)), [o["name"] for o in drawn]
     whole = {"photos": lambda: [{"name": c["name"], "size": c["image"], "placed": photos.laid(c), "marks": len(c.get("marks", [])), **({"device": c["device"]} if "device" in c else {}), **({"set_right": True} if "was" in c else {}), **({"put_together_from": len(c["moments"])} if "joins" in c else {})} for c in P],
              "marks": lambda: {m["name"]: _said(m, _hangs(h, kept, m)) for m in M}, "files": lambda: files if h.files else "any file of this computer can be read, by its path",
-             "drawn": lambda: [{"name": e["name"], "id": e["id"], "does": e["does"], **{k: e[k] for k in ("thing", "front_deg") if k in e}, **({"points": e["shape"]["points"]} if e["shape"]["form"] == "points" else e["shape"])} for e in s["elements"]] + [{"name": o["name"], "id": o["id"], "does": "opening", "at": [o["x"], o["y"]]} for o in s["openings"]]}
+             "drawn": lambda: [{"name": e["name"], "id": e["id"], "does": e["does"], **{k: e[k] for k in ("thing", "front_deg") if k in e}, **({"points": e["shape"]["points"]} if e["shape"]["form"] == "points" else e["shape"])} for e in s["elements"]] + [{"name": o["name"], "id": o["id"], "does": "opening", "at": [o["x"], o["y"]]} for o in s["openings"]],
+             "problems": lambda: [p["en"] for p in _problems(h, s)]}
     asked = b.get("list", [])
     out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
            "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
@@ -1708,11 +1709,15 @@ def _draw(h, b):
     return lambda: _drew(h, b, s, mine, told, refused)
 
 
+def _problems(h, s):
+    from .editor import checked
+    return checked(s, h.workers)["problems"]
+
+
 def _drew(h, b, s, mine, told, refused):
     """What `draw` answers, once the plan is written and given back to the others."""
-    from .editor import checked
-    L = checked(s, h.workers)["problems"]
-    here = [p["en"] for p in L if p["id"] in mine]
+    L = _problems(h, s)
+    here = [p["en"] for p in L if {p["id"], p.get("with")} & mine]
     stood, pictures = solid_ai.placed(h, [i for i in mine if any(e["id"] == i and "thing" in e for e in s["elements"])]) if any("thing" in t or "front_deg" in t for t in b["things"]) else ({}, [])
     return [{**refused, "things": told, "problems": _some(here), **_outside(h, [p["plan"] for t in told for p in t["points"]]), **({"problems_elsewhere": len(L) - len(here)} if len(L) > len(here) else {}), **stood}, *pictures]
 

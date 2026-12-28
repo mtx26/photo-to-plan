@@ -1179,6 +1179,11 @@ class AiTest(unittest.TestCase):
         self.assertEqual(len(self.tool("draw", things=[{**door, "name": "Lost door", "points": at([20, 20], [21, 20])}])["problems"]), 1)
         r = self.tool("draw", things=[{"name": "Fence", "does": "line", "points": at([8, 8], [13, 8])}])
         self.assertEqual((r["problems"], r["problems_elsewhere"]), ([], 1))  # told once, when it was drawn
+        self.assertEqual(len(self.tool("status", list=["problems"])["problems"]), 1)
+        slab = lambda name, x: {"name": name, "does": "ground", "look": "grass" if name == "Lawn" else "gravel", "points": at([x, 24], [x + 2, 24], [x + 2, 27], [x, 27])}
+        self.assertIn("leave a gap of 0.10 m", self.tool("draw", things=[slab("Lawn", 20), slab("Path", 22.1)])["problems"][0])
+        self.assertIn("leave a gap of 0.05 m", self.tool("draw", things=[slab("Lawn", 20.05)])["problems"][0])  # whichever of the two is drawn again
+        self.assertEqual(self.tool("draw", things=[slab("Lawn", 20.1)])["problems"], [])
 
     def test_several_things_of_one_name_are_told_apart(self):
         square = lambda x: {"form": "points", "points": [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]}
