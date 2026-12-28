@@ -57,6 +57,7 @@ SETTINGS = {
     "tie_error_m": 0.05,        # a known distance or height, or things in line, are right to this, unless they say their own
     "mark_height_margin_m": 0.05,  # and a known height, or a survey of the ground, to this
     "ground_level_m": 0.05,     # without a survey, the ground is level to this; 0.5 where it slopes: the photos then find its height, a little less surely
+    "ai_away_min": 10,          # an AI that has not called for this long has left: its zone is free
     "mark_sure_m": 0.15,        # a mark is sure when it is within this of its place among the others, 19 times out of 20,
     "mark_sure_views": 3,       # and when it is held by this many: photos, or its place on the plan
     "click_checked_share": 0.1, # photos adjusted together: a click of which the others check less than this share is said to be checked by nothing

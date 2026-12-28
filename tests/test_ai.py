@@ -721,6 +721,7 @@ class AiTest(unittest.TestCase):
     def test_several_ais_change_one_plan_at_once_and_none_loses_its_work(self):
         self.scene()
         self.tool("adjust", who="first")
+        self.tool("zones", who="first", set=[{"who": k, "whole": True} for k in ("trees", "house", "nobody")])
         say, square = [], lambda x, y: [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]]
 
         def one(who, x):  # draws, and adjusts, while the other does the same
@@ -746,7 +747,7 @@ class AiTest(unittest.TestCase):
         self.tool("adjust")
         box = lambda x, y: [{"plan": p} for p in ([x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1])]
         self.tool("draw", who="chief", things=[{"name": "Near", "does": "closed", "points": box(1, 1)}, {"name": "Far", "does": "closed", "points": box(20, 20)}])
-        self.assertEqual(list(self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])["zones"]), ["trees"])
+        self.assertEqual(list(self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])["zones"]), ["chief", "trees"])
         saved = lambda: [Path(p).read_bytes() for p in (self.file, *(os.path.join(photos.folder(self.file), k) for k in ("marks.json", "photos.json")))]
         was = saved()
         far = next(m["name"] for m in net.load(self.file)["marks"] if m.get("x", 0) > 11)
@@ -757,22 +758,37 @@ class AiTest(unittest.TestCase):
         self.assertIn("larger than the zone", self.tool("adjust", who="trees")[1])
         self.assertIn("give `who`", self.tool("erase", name="Near")[1])
         give = lambda who, name, **zone: self.tool("zones", who=who, set=[{"who": name, **zone}])
-        self.assertIn("that is you", give("trees", "trees", whole=True)[1])
-        for zone in ({"whole": True}, {"zone": [[5, 5], [11, 5], [11, 8]]}):
-            self.assertIn("as large as yours, or smaller", give("trees", "pots", **zone)[1])
-        self.assertIn("outside your zone", give("trees", "chief", zone=[[1, 1], [2, 1], [2, 2]])[1])
-        self.assertEqual(set(give("trees", "pots", zone=[[0, 0], [10, 0], [10, 10], [0, 10]])["zones"]), {"trees", "pots"})  # as large as its own
-        self.assertIn("pots", give("trees", "pots", zone=[[1, 1], [5, 1], [5, 5], [1, 5]])["zones"])
+        for name, zone in (("trees", {"whole": True}), ("pots", {"whole": True}), ("pots", {"zone": [[5, 5], [11, 5], [11, 8]]})):
+            self.assertIn("as large as yours, or smaller", give("trees", name, **zone)[1])
+        self.assertIn("not yours to change", give("trees", "chief", zone=[[1, 1], [2, 1], [2, 2]])[1])
+        self.assertEqual(set(give("trees", "pots", zone=[[0, 0], [10, 0], [10, 10], [0, 10]])["zones"]), {"chief", "trees", "pots"})  # as large as its own
         give("chief", "hollow", zone=[[0, 0], [9, 0], [9, 9], [6, 9], [6, 3], [3, 3], [3, 9], [0, 9]])
         self.assertIn("as large as yours", give("hollow", "x", zone=[[1, 8], [8, 8], [8, 1], [1, 1]])[1])  # its corners are in, not its sides
-        for name in ("pots", "hollow"):
-            give("chief", name, whole=True)
         self.assertIn("things", self.tool("draw", who="trees", things=[{"name": "Near", "does": "closed", "points": box(3, 3)}]))  # drawn by another, but in its zone
         self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1}])
         self.assertIn("erased", self.tool("erase", who="chief", name="Far"))
-        self.assertEqual(list(json.loads(self.call("GET", "/api/live")[1])["zones"]), ["trees"])
+        self.assertEqual(json.loads(self.call("GET", "/api/live")[1])["free"], [])
         self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])
         self.assertIn("sure", self.tool("adjust", who="trees"))
+
+    def test_an_ai_takes_the_place_of_one_that_was_stopped(self):
+        self.scene()
+        draw = lambda who: self.tool("draw", who=who, things=[{"name": "Bed", "does": "closed", "points": [{"plan": p} for p in ([1, 1], [2, 1], [2, 2])]}])
+        zones = lambda: json.loads(self.call("GET", "/api/live")[1])["zones"]
+        small = [[0, 0], [5, 0], [5, 5], [0, 5]]
+        self.tool("zones", who="first", set=[{"who": "trees", "zone": small}])  # alone: it has the whole plan, and shares it
+        self.assertEqual(zones(), {"first": None, "trees": small})
+        self.assertIn("has no zone yet", draw("late")[1])
+        self.assertIn("marks", self.tool("status", who="late"))  # it can look
+        draw("trees")
+        with unittest.mock.patch.object(ai, "STARTED", 0):
+            self.srv.RequestHandlerClass.acts[:] = [a for a in self.srv.RequestHandlerClass.acts if a.get("who") != "first"]  # stopped long ago
+            self.assertEqual(json.loads(self.call("GET", "/api/live")[1])["free"], ["first"])
+            self.assertIn("things", draw("late"))
+            self.assertEqual(zones(), {"trees": small, "late": None})  # the largest that is free
+            self.srv.RequestHandlerClass.acts.clear()
+            self.tool("zones", who="new", set=[{"who": "new", "zone": small}])  # nobody is there: it says its own zone
+            self.assertEqual(zones(), {"new": small})
 
     def test_what_the_page_writes_while_a_tool_works_is_not_lost_in_silence(self):
         self.scene()
