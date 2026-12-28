@@ -27,11 +27,11 @@ def dressed(S, t):
 def _dressed(S, t):
     F = S.faces(t)
     e = next(e for e in S.site["elements"] if e["id"] == t["id"])
+    back = e["front_deg"] + 180 if "front_deg" in e else t["back_deg"]
     look, thing, roof = t["own_look"] or t["look"], e.get("thing"), e.get("roof", {})
     crowned = any(o["id"] == t["id"] and o["form"] == "round" for o in S.things)
     if F and t["form"] == "flat" and not t["part"] and t["under_m"] is None and not crowned and (model := things.of(S.site, thing)):
-        front = e.get("front_deg", None if t["back_deg"] is None else t["back_deg"] + 180)
-        return things.stood(model, e["shape"], t["points"], t["ground_m"], t["low_m"], S.ground, look, front)
+        return things.stood(model, e["shape"], t["points"], t["ground_m"], t["low_m"], S.ground, look, None if back is None else back - 180)
     if F and (t["form"] == "round" or thing == "conifer" and not crowned):  # the height of a conifer is enough for its cone
         return _tree(S, t, F, thing)
     if look == "leaves" and crowned:
@@ -52,8 +52,8 @@ def _dressed(S, t):
     flat = t["form"] == "flat" and t["does"] in ("closed", "go_around") and t["under_m"] is None
     if flat and len(t["points"]) == 4 and (t["round_top"] or thing == "table" or thing == "tunnel" and t["does"] == "closed"):
         return (_arch if t["round_top"] or thing == "tunnel" else _table)(S, t, look)
-    if flat and len(t["points"]) == 4 and thing in ("chair", "armchair") and t["back_deg"] is not None:
-        return _chairs(S, t, look)
+    if flat and len(t["points"]) == 4 and thing in ("chair", "armchair") and back is not None:
+        return _chairs(S, {**t, "back_deg": back}, look)
     if flat and t["low_m"] - t["ground_m"] > 1.5 and look == "wood" and _frame(t["points"])[1] < .25 and len(t["points"]) == 4:
         look = "timber"  # a post, of one piece from its foot to its top
     if flat and look == "stone" and not t["part"] and e["shape"]["form"] == "ellipse":  # a boulder
