@@ -11,7 +11,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, model, net, photos, shapes, solid
+from photo_to_plan import ai, beside, model, net, photos, shapes, solid
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -390,6 +390,18 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(first[0]["scenes"][0]["extras"], {"plans": ["summer"]})  # the page lets one choose
         self.assertEqual(("chair (height unknown)" in first[1], "chair (height unknown)" in summer[1]), (False, True))
         self.assertEqual(self.call("GET", "/api/solid.glb?plan=other")[0], 400)
+
+    def test_the_3d_beside_a_photo_is_the_same_from_several_processes(self):
+        self.plan()
+        S = solid.scene(self.file)
+        c = next(c for c in photos.load(self.file) if photos.laid(c))
+        box = (0, 0, *c["image"])
+        self.addCleanup(lambda: beside._pool and beside._pool.shutdown())
+        self.addCleanup(beside._packed.clear)
+        for parts in (model.parts(S), model.parts(S)[:1]):  # then the plan changes
+            alone, several = (beside.painter(self.file, parts, n)(c, box)() for n in (1, 2))
+            self.assertEqual(alone, several)
+        self.assertEqual(beside.painter(self.file, model.parts(S), 2, {"p"})(c, box)()[2].get("p"), None)
 
     def test_the_3d_of_who_is_followed_holds_its_zone_only(self):
         self.plan()

@@ -1,9 +1,72 @@
 """The 3D as a photo should show it: the same place, the same lens, the same frame, to be put beside that photo. Each pixel tells which
 thing it is of, so that what an AI says it has checked is what it had before its eyes."""
+import itertools
 import math
+import multiprocessing
+import os
+import pickle
+import threading
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+
+from . import photos
 
 SKY, WIDE = (214, 228, 238), 480  # the colour of what has none, and pixels across
 CLOSE = .1  # metres before the lens, where faces are cut
+
+
+PLANS = 2  # that each process keeps ready: the plan, and a copy where something is tried
+_pool, _packed, _held, _lock, _marks = None, {}, {}, threading.Lock(), itertools.count()
+
+
+def _keep(kept, path, what):
+    kept.pop(path, None)
+    while len(kept) >= PLANS:
+        del kept[next(iter(kept))]
+    kept[path] = what
+
+
+def _with_its_parent():
+    """A process that outlives the editor, when that one is killed, would wait for work for ever."""
+    threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(0)), daemon=True).start()
+
+
+def _seen(path, mark, data, without, c, box):
+    """`seen`, in a process of its own, which keeps the parts it was given as long as the plan does not change."""
+    if _held.get(path, (None,))[0] != mark:
+        _keep(_held, path, (mark, pickle.loads(data)))
+    return seen([o for o in _held[path][1] if o["told"].get("id") not in without], photos.eye(c), box)
+
+
+def painter(path, parts, workers=1, without=()):
+    """What draws the `parts` of a plan as a photo `c` shows them in `box`: asked for at once, shared between processes, and waited for by
+    calling what it returns."""
+    global _pool
+    here = lambda c, box: seen([o for o in parts if o["told"].get("id") not in without], photos.eye(c), box)
+    if workers < 2:
+        return lambda c, box: lambda: here(c, box)
+    with _lock:
+        if _packed.get(path, (None,))[0] is not parts:
+            _keep(_packed, path, (parts, next(_marks), pickle.dumps([{k: o[k] for k in ("told", "painted", "fill", "thin", "triangles") if k in o} for o in parts])))
+        kept = _packed[path]
+        # started afresh, not copied: a copy of a server with threads can stop for ever
+        pool = _pool = _pool or ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), _with_its_parent)
+
+    def ask(c, box):
+        def wait():
+            global _pool
+            try:
+                return asked.result()
+            except BrokenProcessPool:  # stopped, for want of memory perhaps: drawn here, and the next ones by new processes
+                with _lock:
+                    _pool = None if _pool is pool else _pool
+                return here(c, box)
+        try:
+            asked = pool.submit(_seen, path, *kept[1:], set(without), c, box)
+        except BrokenProcessPool:
+            return lambda: here(c, box)
+        return wait
+    return ask
 
 
 def _cut(P, ahead):

@@ -1,6 +1,7 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -533,7 +534,7 @@ def built(h):
 
 def forget(path):
     """What is kept in memory of a plan that is no more."""
-    for kept in (_made, _told):
+    for kept in (_made, _told, beside._packed):
         kept.pop(path, None)
 
 
@@ -568,18 +569,23 @@ def _beside(h, b):
     if asked or b.get("photo"):
         _, parts, tall = built(h)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
-        parts = [o for o in parts if o["told"].get("id") not in left_out]
-        solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")}
+        solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")} - left_out
+        paint = beside.painter(h.path_of_site, parts, h.workers, left_out)
 
-        def show(name, uv, w, of=None):
-            """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
+        def drawn(name, uv, w):
+            """The 3D from where a photo was taken, asked for."""
             c = ai._find(P, name, "photo")
             if not photos.laid(c) or c.get("view") == "above":
                 raise ValueError(f"{name} is not a placed photo taken from the ground")
             (u, v), (W, H) = uv, c["image"]
             w = max(40, min(W, w))
             box = max(0, min(W - w, u - w / 2)), max(0, min(H - w * H / W, v - w * H / W / 2)), w, w * H / W
-            size, data, count = beside.seen(parts, photos.eye(c), box)
+            return c, box, paint(c, box)
+
+        def show(name, uv, w, of=None, got=None):
+            """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
+            c, box, wait = got or drawn(name, uv, w)
+            size, data, count = wait()
             shows = [i for i, n in sorted(count.items(), key=lambda q: -q[1]) if n >= PLAIN and i in prints]
             if of and of not in shows:
                 return False
@@ -595,19 +601,23 @@ def _beside(h, b):
             h.looked(c, "/api/photo/" + c["id"], box[:3])
             out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows]}, _picture(both)])
             return True
+        enough, L = 3 if len(asked) < 3 else 2, []
         for e in asked:
             if e["id"] not in solid_there:
                 bare.append(e["name"])
                 continue
             (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*outline(e["shape"])))
-            up, n = max(0, tall.get(e["id"], 0)), 0
+            up = max(0, tall.get(e["id"], 0))
             wide = 1.5 * max(x1 - x0, y1 - y0, 1.3 * up, .4)
             sides = [(name, uv, wide * k) for k, _, uv, name in ai._sides(h, (x0 + x1) / 2, (y0 + y1) / 2, up / 2, math.dist((x0, y0), (x1, y1)) / 2)[:8]]
             if (o := was.get(e["id"], {})).get("print") == prints.get(e["id"]) and "in" in o and any(c["name"] == o["in"][0] for c in P):
                 sides.append(o["in"])
-            for name, uv, w in sides:
-                n += show(name, uv, w, e["id"])
-                if n == (3 if len(asked) < 3 else 2):
+            L.append((e, sides, [drawn(*o) for o in sides[:enough]] if h.workers > 1 else []))  # drawn together, by all the processes there are
+        for e, sides, got in L:
+            n = 0
+            for o, had in itertools.zip_longest(sides, got):
+                n += show(*o, e["id"], had)
+                if n == enough:
                     break
             if not n and not left_out:
                 keep[e["id"]] = {"no_photo": _laid(h)}
