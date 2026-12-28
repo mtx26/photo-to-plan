@@ -116,9 +116,9 @@ class EditorTest(unittest.TestCase):
         with self.page(hand=False) as (b, until):
             self.assertEqual(b.run(buttons), "Photos,Plan,3D,more")
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [4, 5]}}}})
-            until("$('who').querySelector('button')")
+            until("$('who').querySelector('[data-only]')")
             self.assertFalse(b.run("$('ground').textContent.includes('5.00 m')"))  # nobody is followed until one is chosen
-            b.run("$('who').querySelector('button').click()")
+            b.run("$('who').querySelector('[data-only]').click(); $('direct').click()")
             self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "measure", "arguments": {"a": {"plan": [1, 1]}, "b": {"plan": [4, 5]}}}})
             until("mode === 'plan' && $('ground').textContent.includes('5.00 m')")
             self.assertIn("quit", b.run(buttons))
@@ -182,14 +182,16 @@ class EditorTest(unittest.TestCase):
             b.run("document.querySelector('[data-m=solid]').click()")
             until("S3.data")
             self.assertEqual(b.run("[site.elements[0].id, 'far'].map(k => S3.data.things.some(o => o.id === k)).join()"), "false,true")  # a finger that looks around stays in the zone
-            self.assertEqual(b.run("[only, paused, " + follow % "corner" + ".getAttribute('aria-pressed')].join()"), "corner,true,true")  # it stays chosen
+            self.assertEqual(b.run("[only, paused, " + follow % "corner" + ".getAttribute('aria-pressed')].join()"), "corner,true,true")  # a zone is looked at; its AI is followed on demand
             b.run("document.querySelector('[data-m=plan]').click()")
             until(f"mode === 'plan' && {drawn} < {every}")
             b.run("$('direct').click()")
             until("led() && !$('direct')")
-            b.run("$('quit').click(); document.querySelector('[data-m=plan]').click()")
-            until(f"{drawn} === {every}")
-            b.run(follow % "chief" + ".click()")
+            b.run("$('quit').click()")
+            until(f"!led() && only === 'corner' && $('direct') && {drawn} < {every}")  # the zone stays
+            b.run("document.querySelector('[data-m=solid]').click(); $('allplan').click()")
+            until(f"mode === 'plan' && only == null && {drawn} === {every}")
+            b.run(follow % "chief" + ".click(); $('direct').click()")
             if b.run("!S3.wrong"):  # a browser with WebGL 2
                 tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
                 until("S3.thing === 'frog' && mode === 'solid' && S3.data")
@@ -202,7 +204,7 @@ class EditorTest(unittest.TestCase):
                 b.run(follow % "maker" + ".click()")
                 until("S3.thing === 'frog' && mode === 'solid'")  # the last object made, by whom it may be: never the plan
                 self.assertEqual(b.run("[area(), countRow()].join()"), ",")
-                b.run(follow % "chief" + ".click()")
+                b.run(follow % "chief" + ".click(); $('direct').click()")
             b.run("start3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
             tool("chief", "make_model", name="toad", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
             until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")
@@ -220,12 +222,12 @@ class EditorTest(unittest.TestCase):
             time.sleep(2.2)
             self.assertEqual(b.run("[seen.length, mode].join()"), "0,solid")
             measure(3)
-            until("seen.length && $('who').querySelector('button')")
+            until("seen.length && $('who').querySelector('[data-only]')")
             self.assertEqual(b.run("mode"), "solid")
-            b.run("$('who').querySelector('button').click()")
+            b.run("$('who').querySelector('[data-only]').click(); $('direct').click()")
             measure(4)
             until("mode === 'plan' && $('ground').textContent.includes('3.00 m')")
-            b.run("$('quit').click(); document.querySelector('[data-m=object]').click()")
+            b.run("$('allplan').click(); document.querySelector('[data-m=object]').click()")
             self.assertEqual(b.run("document.querySelectorAll('[data-object]').length - Object.keys(THINGS).length"), 0)  # all of them
             measure(5)
             until("acts.length === 3")

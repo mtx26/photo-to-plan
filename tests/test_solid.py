@@ -400,6 +400,19 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(tuple(data[-3:]), beside.SKY)
         self.assertGreater(n["roof"], .15 * W * H)
 
+    def test_a_pane_is_light_over_what_is_dark_and_a_wire_is_whole(self):
+        eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
+        wall = lambda id, fill, y, w, h, thin=1: {"told": {"id": id}, "painted": [{"fill": fill, "thin": thin, "triangles": [[(-w, y, 1 - h), (w, y, 1 - h), (w, y, 1 + h)], [(-w, y, 1 - h), (w, y, 1 + h), (-w, y, 1 + h)]]}]}
+        at = lambda parts, x, y: (lambda r: r[1][3 * (y * r[0][0] + x)])(beside.seen(parts, eye, (0, 0, 2000, 1500)))
+        dark, pane = wall("dark", "#202020", -6, 5, 5), lambda thin: wall("pane", "#f0f0f0", -4, 1, 1, thin)
+        bare, mesh, glass = at([dark], 240, 180), at([dark, pane(.3)], 240, 180), at([dark, pane(.5)], 240, 180)
+        self.assertTrue(bare < mesh < glass, (bare, mesh, glass))
+        n = beside.seen([dark, pane(.5)], eye, (0, 0, 2000, 1500))[2]
+        self.assertEqual(n["dark"], beside.seen([dark], eye, (0, 0, 2000, 1500))[2]["dark"])  # seen all the same through it
+        (W, H), data, _ = beside.seen([wall("wire", "#000000", -6, 5, .005)], eye, (0, 0, 2000, 1500))
+        drawn = [any(data[3 * (y * W + x)] < beside.SKY[0] - 40 for y in range(H)) for x in range(W)]
+        self.assertTrue(all(drawn[drawn.index(True):W - drawn[::-1].index(True)]))
+
     def test_the_3d_beside_a_photo_is_the_same_from_several_processes(self):
         self.plan()
         S = solid.scene(self.file)
