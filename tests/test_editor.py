@@ -182,6 +182,11 @@ class EditorTest(unittest.TestCase):
             b.run("document.querySelector('[data-m=solid]').click()")
             until("S3.data")
             self.assertEqual(b.run("[site.elements[0].id, 'far'].map(k => S3.data.things.some(o => o.id === k)).join()"), "false,true")  # a finger that looks around stays in the zone
+            self.assertEqual(b.run("[only, paused, " + follow % "corner" + ".getAttribute('aria-pressed')].join()"), "corner,true,true")  # it stays chosen
+            b.run("document.querySelector('[data-m=plan]').click()")
+            until(f"mode === 'plan' && {drawn} < {every}")
+            b.run("$('direct').click()")
+            until("led() && !$('direct')")
             b.run("$('quit').click(); document.querySelector('[data-m=plan]').click()")
             until(f"{drawn} === {every}")
             b.run(follow % "chief" + ".click()")
@@ -189,6 +194,8 @@ class EditorTest(unittest.TestCase):
                 tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
                 until("S3.thing === 'frog' && mode === 'solid' && S3.data")
                 self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
+                b.run("S3.sought = null; view = { x: 500, y: 500, w: 1 }; draw3()")  # wherever the view was left, the object comes back in the middle
+                until("!lost3()")
                 tool("chief", "zones", set=[{"who": "maker", "objects": True}])
                 tool("maker", "status")
                 until("zones.maker?.length === 0 && " + follow % "maker")

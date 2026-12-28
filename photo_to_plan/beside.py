@@ -42,16 +42,24 @@ def painter(path, parts, workers=1, without=()):
     return lambda c, box: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, here=lambda: here(c, box))
 
 
-def _cut(P, ahead):
-    """The part of a face that is before the lens."""
+def _cut(P, far, least=0):
+    """The part of a face where `far`, told for each corner, is `least` or more."""
     out = []
-    for p, q, a, b in zip(P, P[1:] + P[:1], ahead, ahead[1:] + ahead[:1]):
-        if a >= CLOSE:
+    for p, q, a, b in zip(P, P[1:] + P[:1], far, far[1:] + far[:1]):
+        if a >= least:
             out.append(p)
-        if (a >= CLOSE) != (b >= CLOSE):
-            k = (CLOSE - a) / (b - a)
+        if (a >= least) != (b >= least):
+            k = (least - a) / (b - a)
             out.append(tuple(i + (j - i) * k for i, j in zip(p, q)))
     return out
+
+
+def _sides(eye, box):
+    """What tells how far inside each of the four sides of this part of the photo a place is."""
+    left, top, wide, high = box
+    D = [eye._ahead(*(o + d for o, d in zip((eye.x, eye.y, eye.height), eye._sight(left + wide * a, top + high * b)))) for k in range(9) for a, b in ((k / 8, 0), (k / 8, 1), (0, k / 8), (1, k / 8))]
+    ends = [(i, f([d[i] / d[0] for d in D if d[0] > 1e-6]), s) for i in (1, 2) for f, s in ((min, 1), (max, -1))]
+    return [lambda p, i=i, m=m, s=s: (lambda q: s * (q[i] - m * q[0]))(eye._ahead(*p)) for i, m, s in ends]
 
 
 def _ready(o):
@@ -70,7 +78,7 @@ def seen(parts, eye, box):
     W, H = WIDE, max(1, round(WIDE * high / wide))
     k = W / wide
     depth, colour, whose = [0.0] * (W * H), [SKY] * (W * H), [None] * (W * H)
-    known = {}
+    known, sides = {}, _sides(eye, box)
 
     def on(p):  # its place in the picture, the inverse of how far it is, which goes evenly across a face, and how far
         far = eye._ahead(*p)[0]
@@ -92,8 +100,12 @@ def seen(parts, eye, box):
                 ahead = [q[3] for q in Q]
                 if max(ahead) < CLOSE:
                     continue
-                if min(ahead) < CLOSE:
-                    Q = [on(p) for p in _cut(P, ahead)]
+                if min(ahead) < CLOSE or any(q[0] is None for q in Q):
+                    P2 = _cut(P, ahead, CLOSE)
+                    if any(on(p)[0] is None for p in P2):  # a corner that the lens cannot show, as of a roof overhead: only what is in the photo is kept
+                        for inside in sides:
+                            P2 = _cut(P2, [inside(p) for p in P2])
+                    Q = [on(p) for p in P2]
                 X, Y = [q[0] for q in Q], [q[1] for q in Q]
                 if len(Q) < 3 or None in X:
                     continue

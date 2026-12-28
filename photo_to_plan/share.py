@@ -8,8 +8,9 @@ from concurrent.futures.process import BrokenProcessPool
 _pools, _lock = {}, threading.Lock()
 
 
-def _with_its_parent():
-    """A process that outlives the editor, when that one is killed, would wait for work for ever."""
+def _ready():
+    from . import ai  # noqa: F401  first of all: `solid_ai`, which a work may be of, is made of what it holds
+    # a process that outlives the editor, when that one is killed, would wait for work for ever
     threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(0)), daemon=True).start()
 
 
@@ -27,7 +28,7 @@ def ask(workers, work, *args, here=None, apart=False):
         return here
     with _lock:  # started afresh, not copied: a copy of a server with threads can stop for ever
         if apart not in _pools:
-            _pools[apart] = ProcessPoolExecutor(1 if apart else workers - 1, multiprocessing.get_context("spawn"), _with_its_parent)
+            _pools[apart] = ProcessPoolExecutor(1 if apart else workers - 1, multiprocessing.get_context("spawn"), _ready)
         pool = _pools[apart]
 
     def wait():
