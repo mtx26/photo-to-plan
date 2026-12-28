@@ -1328,7 +1328,7 @@ function followIt(w) { // what it did last is shown at once
   log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = false; only = w; stay(zones[w]?.length ? w : null); ended = null; scenes = []; const o = given.findLast(shown4);
   if (o) { $("watch").innerHTML = ""; from = null; watchIt({ given: o }) } else { leave(); const its = itsObject(); if (makes() && its) { alone3(its); setMode("solid") } else { alone3(""); setMode("plan"); whole() } } panel();
 }
-$("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") location.assign("/"); else if (b?.dataset.at != null) location.assign(`/?${new URLSearchParams({ ...(b.dataset.at && { trial: b.dataset.at }), follow: b.dataset.only })}`); else if (b) b.id === "direct" ? followIt(only) : b.id === "quit" ? quit() : b.id === "allplan" ? wholePlan() : zoneOf(b.dataset.only) });
+$("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") location.assign("/"); else if (b?.dataset.at != null) location.assign(`/?${new URLSearchParams({ ...(b.dataset.at && { trial: b.dataset.at }), ...(led() && { led: 1 }), follow: b.dataset.only })}`); else if (b) b.id === "direct" ? followIt(only) : b.id === "quit" ? quit() : b.id === "allplan" ? wholePlan() : (led() ? followIt : zoneOf)(b.dataset.only) }); // who follows an AI goes on with that of the zone chosen, who does not still does not
 function menuShow(on) {
   $("menu").hidden = !on; $("more")?.setAttribute("aria-expanded", on); if (!on) return; if ($("side").innerHTML) { log = false; sel = null; S3.on = null; panel(); draw() }
   $("menu").innerHTML = ["walk", ...(site.cameras.length ? ["cameras"] : []), "object"].map(m => `<button data-go="${m}">${t(m)}</button>`).join("") + `<button data-go="log">${t("logT")}</button>` + (lookOnly || innerWidth < 801 ? "" : `<button data-go="hand">${t("byHand")}</button>`);
@@ -1757,6 +1757,6 @@ $("side").addEventListener("change", ev => {
   follow = !hand; document.body.classList.toggle("hand", hand); $("hand").textContent = t(hand ? "justWatch" : "byHand");
   const wrong = await read().catch(e => status(e.message, true)); if (!wrong) return;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first
-  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); await live(); const w = new URLSearchParams(location.search).get("follow"); if (w && !hand && team().includes(w)) zoneOf(w);
+  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); await live(); const asks = new URLSearchParams(location.search), w = asks.get("follow"); if (w && !hand && team().includes(w)) (asks.has("led") ? followIt : zoneOf)(w);
 })();
 </script></body></html>

@@ -194,6 +194,9 @@ class EditorTest(unittest.TestCase):
             until(f"mode === 'plan' && {drawn} < {every}")
             b.run("$('direct').click()")
             until("led() && !$('direct')")
+            for w in ("chief", "corner"):  # following goes on from one zone to the next
+                b.run(follow % w + ".click()")
+                self.assertEqual(b.run("[only, led(), !!$('direct')].join()"), w + ",true,false")
             b.run("$('quit').click()")
             until(f"!led() && only === 'corner' && $('direct') && {drawn} < {every}")  # the zone stays
             # its photos only: one taken there, not one that looks the other way from far
@@ -220,7 +223,7 @@ class EditorTest(unittest.TestCase):
             b.run(follow % "maker" + ".click()")
             until("S3.thing === 'frog' && mode === 'solid'")  # the last object made, by whom it may be: never the plan
             self.assertEqual(b.run("[area(), countRow()].join()"), ",")
-            b.run(follow % "chief" + ".click(); $('direct').click()")
+            b.run(follow % "chief" + ".click()")
             b.run("start3 = soft3 = () => null; S3.g = null; S3.wrong = t('no3d')")  # without it, the picture the AI got takes all the place
             tool("chief", "make_model", name="toad", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
             until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")
