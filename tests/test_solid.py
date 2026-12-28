@@ -607,7 +607,7 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(t["ground_m"], -.6, places=2)
 
     def test_a_pond_has_stones_and_a_bed_has_plants_always_the_same(self):
-        for look, made in (("water", "stone"), ("earth", "leaves")):
+        for look, made in (("water", "concrete"), ("earth", "leaves")):  # each stone in one piece, without joints
             grown = lambda: [q for o in model.parts(told([], e=thing(BOX, "go_around", look))) for q in o.get("painted", [])]
             self.assertEqual([q["look"] for q in grown()], [made])
             self.assertEqual(grown(), grown())

@@ -33,7 +33,7 @@ def _dressed(S, t):
     look, thing, roof = t["own_look"] or t["look"], e.get("thing"), e.get("roof", {})
     crowned = next((o for o in S.things if o["id"] == t["id"] and o["part"] and o["form"] == "round"), None)
     pieces = t["under_m"] is not None and any(o["id"] == t["id"] and o["part"] for o in S.things)  # told piece by piece: this one is not the whole object
-    if F and t["form"] in ("flat", "round") and not t["part"] and not crowned and not pieces and (model := things.of(S.site, thing)):
+    if F and t["form"] in ("flat", "round") and not t["part"] and not pieces and (not crowned or thing in S.site.get("things", {})) and (model := things.of(S.site, thing)):
         hung = t["under_m"]  # a nest box, a lantern: it starts from its underside, not from the ground
         return things.stood(model, e["shape"], t["points"], t["ground_m"] if hung is None else hung, t["low_m"], S.ground if hung is None else lambda x, y: hung, look, None if back is None else back - 180)
     if F and (t["form"] == "round" or thing == "conifer" and not crowned):  # the height of a conifer is enough for its cone

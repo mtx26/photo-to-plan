@@ -241,10 +241,12 @@ def parts(S, zone=None):
         F = _coloured(F, t.get("own_look") or E[t["id"]]["look"], E[t["id"]].get("colour"))
         had = _painted.get((t["id"], t["part"]))
         painted = had[1] if had and had[0] == F else []
-        for look, bark in [] if painted else dict.fromkeys((l, l[:4] == "wood" and k == "curve") for k, _, l in F):
-            L = [(k, f) for k, f, l in F if (l, l[:4] == "wood" and k == "curve") == (look, bark)]
+        rock = any(k == "curve" and l[:5] == "stone" and .1 < abs(normal(f)[2]) < .95 for k, f, l in F)  # a boulder is of one piece: joints are for what was built, upright even when round
+        cut = lambda k, l: k == "curve" and ("bark" if l[:4] == "wood" else "concrete" if rock and l[:5] == "stone" else "")
+        for look, raw in [] if painted else dict.fromkeys((l, cut(k, l)) for k, _, l in F):
+            L = [(k, f) for k, f, l in F if (l, cut(k, l)) == (look, raw)]
             made, fill, edge = paint(look)
-            painted.append({"look": "bark" if bark else made, "fill": fill, "edge": edge, "thin": THIN.get(made, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+            painted.append({"look": raw or made, "fill": fill, "edge": edge, "thin": THIN.get(made, 1), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
         _painted[t["id"], t["part"]] = F, painted
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
