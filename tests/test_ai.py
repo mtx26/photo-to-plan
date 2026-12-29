@@ -298,6 +298,7 @@ class AiTest(unittest.TestCase):
         if own:
             self.assertEqual([(o["step"], o.get("and_to"), o["before"]) for o in r], [(3, 4, "click other"), (2, None, "add_photos"), (1, None, "erase south")])
             self.assertEqual((r[0]["was"]["photos"], r[2]["was"]["photos"]), ("0 of 4 placed", "0 of 4 placed"))
+            self.assertEqual([o.get("changed") for o in r], [["other"], None, ["south"]])
         else:
             self.assertEqual([o["before"] for o in r[:4]], ["click other", "click other", "add_photos", "erase south"])
         for old, told in ((0, 3), (700, 4)) if own else ():  # a step whose tool is still at work is not told; one that was stopped is
@@ -1161,6 +1162,12 @@ class AiTest(unittest.TestCase):
         self.assertEqual(([o["name"] for o in r["refused"]], r["left_to_check"]), (["Far"], 0))  # one that is wrong does not undo the others
         self.assertIn(photo, r["kept_seen_in"]["Near"])
         self.assertEqual((count("trees")["left"], count()["left"]), (0, 1))
+        self.tool("draw", who="chief", things=[{"name": "Far", "note": {"is": "supposed", "why": "behind the hedge"}}])
+        r = self.tool("status", who="chief", list=["to_check"])["to_check"]
+        self.assertEqual((r["left_to_check"], r["supposed"], count()["left"], count()["supposed"]), ([], {"Far": "behind the hedge"}, 0, 1))
+        self.assertEqual(self.tool("erase", who="chief", steps=True)["steps"][0]["changed"], ["Far"])
+        self.tool("draw", who="chief", things=[{"name": "Far", "note": {"is": "none"}}])
+        self.assertEqual(count()["left"], 1)
         self.tool("draw", who="trees", things=[{"name": "Near", "note": {"is": "again", "why": "seen from too far"}}])
         self.assertEqual(count("trees")["left"], 1)
         self.assertIn("take the note off", self.tool("beside", who="trees", alike=["Near"])[1])
