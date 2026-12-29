@@ -1144,6 +1144,8 @@ def _raise(h, b):
             kept = [o for o in kept if o is not old]
             told.append((e["id"], part))
             if q.get("remove"):
+                if part and not old:
+                    raise ValueError(f"{who}: no part {part} of it was told{f' for the plan {plan}' if plan else ''}; it has {', '.join(o['part'] for o in kept if o['id'] == e['id'] and o.get('part') and o.get('plan') == plan) or 'none'}; nothing was kept")
                 if not part and not slab and _scene(h, []).of_marks(e):  # or else what its marks tell would come back
                     kept.append({"id": e["id"], "form": "flat", "reads": []})
                 return
@@ -1197,6 +1199,9 @@ def _raise(h, b):
                     before = [*before, *_scene(h, []).of_marks(e)]  # what its marks tell counts too
                 gone = tops if new & tops and "round" in (q.get("form"), was.get("form")) else {"top"} if new & {"low", "high"} else {"low", "high"} if "top" in new else set()  # flat or sloping, not both
                 reads = [r for r in before if (not new & set(solid.OPENINGS) if hole(r) else r["what"] not in new | gone)] + reads
+            up = lambda *K: [r["metres"] for r in reads if r["what"] in K and "metres" in r]
+            if (top := up("top", "high")) and any(v > max(top) for v in up("under")):
+                raise ValueError(f"{who}: its underside, {max(up('under')):g} m, is above its top, {max(top):g} m; nothing was kept")
             had, sloping = was.get("form"), bool({"low", "high"} & {r["what"] for r in reads})
             form = q.get("form") or (had if had and (not reads or sloping == (had not in ("flat", "round"))) else "round" if part == "crown" else "flat")
             if sloping and form == "flat":

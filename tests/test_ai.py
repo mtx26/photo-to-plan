@@ -1743,6 +1743,17 @@ class AiTest(unittest.TestCase):
         self.assertIn("26 x 26 m", draw(name="Table", size_m=[120, 80])["outside_the_plan"])
         self.assertNotIn("outside_the_plan", draw(name="Table"))
 
+    def test_heights_upside_down_and_a_part_nobody_told_are_refused(self):
+        self.scene()
+        self.tool("draw", things=[{"name": "Oak", "does": "closed", "middle": {"plan": [5, 5]}, "size_m": [1, 1]}])
+        told = lambda **q: self.tool("raise", things=[{"thing": "Oak", **q}])
+        self.assertIn("is above its top, 1 m", told(height_m=1, under_m=2)[1])
+        told(height_m=1)
+        self.assertIn("is above its top, 1 m", told(under_m=2)[1])
+        told(part="crown", height_m=5, under_m=2, wide_m=3)
+        self.assertIn("no part leaves of it was told; it has crown", told(part="leaves", remove=True)[1])
+        self.assertNotIsInstance(told(part="crown", remove=True), tuple)
+
     def test_nobody_s_work_is_overwritten(self):
         self.scene()
         version = json.loads(self.call("GET", "/api/live")[1])["version"]
