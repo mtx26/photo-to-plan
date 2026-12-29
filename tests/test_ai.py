@@ -279,7 +279,7 @@ class AiTest(unittest.TestCase):
         self.tool("erase", back_to=5)
         self.assertEqual(files(), last)
         self.assertIn("steps", self.tool("erase", back_to=77)[1])
-        with unittest.mock.patch.object(ai, "STEPS", 3):
+        with unittest.mock.patch.dict(site.SETTINGS, {"steps_kept": 3}):
             self.tool("erase", name="p4")
         self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
 

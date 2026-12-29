@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import threading
+import types
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -83,6 +84,39 @@ class SafetyTest(unittest.TestCase):
         steps = sorted(Path(photos.folder(self.site), "steps").iterdir())
         (steps[1] / "about.json").unlink()
         self.assertEqual([o["step"] for o in self.tool("erase", steps=True)["steps"]], [1])
+
+    def test_the_steps_are_light_and_those_of_an_older_version_still_go_back(self):
+        folder = Path(photos.folder(self.site), "steps")
+        names = lambda: {m["name"] for m in net.load(self.site)["marks"]}
+        self.tool("base", who="one", extent=[26, 26])
+        self.tool("known", who="one", marks=[{"mark": "a", "plan": [1, 2]}])
+        self.tool("known", who="one", marks=[{"mark": "b", "plan": [2, 2]}])
+        one, two = sorted(folder.iterdir())[-2:]
+        self.assertTrue(os.path.samefile(one / "site.json", two / "site.json"))  # only the marks changed
+        whole = ai._changes(two)
+        self.assertEqual([len(whole["site.photos/marks.json"][k]["marks"]) for k in (0, 1)], [1, 2])
+        (two / "mine.json.gz").unlink()
+        (two / "mine.json").write_text(json.dumps(whole))
+        self.assertEqual(ai._changes(two), whole)
+        ai._back_alone(types.SimpleNamespace(path_of_site=self.site, who="one"), int(two.name), [two], ["two"])
+        self.assertEqual(names(), {"a"})
+
+    def test_a_full_disk_does_not_make_a_change_look_refused(self):
+        with unittest.mock.patch.object(ai.gzip, "compress", side_effect=OSError(28, "No space left on device")):
+            self.assertIn("cannot be taken back", self.tool("known", marks=[{"mark": "a", "plan": [1, 2]}])["undo"])
+        self.assertEqual([m["name"] for m in net.load(self.site)["marks"]], ["a"])
+        self.assertFalse(list(Path(photos.folder(self.site), "steps").iterdir()))
+
+    def test_a_change_cut_short_by_a_stop_is_told_to_who_made_it(self):
+        self.tool("known", marks=[{"mark": "a", "plan": [1, 2]}])
+        about = next(Path(photos.folder(self.site), "steps").iterdir()) / "about.json"
+        kept = {k: v for k, v in json.loads(about.read_text()).items() if k != "ended"}
+        about.write_text(json.dumps({**kept, "when": ai.STARTED - 5}))
+        told = lambda **b: (lambda r: r[0] if isinstance(r, tuple) else r)(self.tool("status", **b)).get("stopped_halfway")
+        self.assertIn("known", told())
+        self.assertIsNone(told(who="another"))
+        self.tool("known", marks=[{"mark": "b", "plan": [1, 2]}])
+        self.assertIsNone(told())
 
     @unittest.skipUnless(Image, "Pillow")
     def test_a_photo_added_does_not_take_the_image_of_one_taken_off(self):

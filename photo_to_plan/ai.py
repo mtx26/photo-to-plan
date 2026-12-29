@@ -6,7 +6,9 @@ Pictures need Pillow; the rest of the program does not.
 import base64
 import contextlib
 import difflib
+import filecmp
 import functools
+import gzip
 import hashlib
 import io
 import json
@@ -42,7 +44,6 @@ SHEET = 36  # images on one sheet
 SHEETS = 4  # sheets in one answer: a larger folder is looked at in parts
 HOLES = 40  # told at once, the largest first
 GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
-STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
 STANDS = ("line", "closed", "go_around", "covered", "movable")  # what may go a little beyond the edge of a zone
 QUICK = ("models", "status", "look", "click", "measure", "known", "erase", "zones", "trial")  # done in seconds: they do not wait behind the long ones
@@ -125,7 +126,7 @@ TOOLS = {
                    everywhere=_with(yes, "On the whole plan, not in your zone only")),
     "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
                     things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), around=_with(text, "The name of one thing drawn, to turn around it where it stands: the 3D alone, from its four sides and from above, with what is beside it. Does it float, sink, go into another one, face the right way, where no photo shows it?"),
-                    seen_from={"type": "object", "required": ["turn_deg", "up_deg"], "properties": {"turn_deg": _with(number, "0 from the bottom of the plan, 90 from its right, 180 from its top, 270 from its left"), "up_deg": {"type": "number", "minimum": 0, "maximum": 89, "description": "How high above the horizon"}, "wide_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Metres of the place that the picture shows across: small to come near, large to see what is around. Without it, the thing fills most of it"}}, "description": "With around, one large picture from where you choose, instead of the five"}, photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), colour_of=_with(colour_of, colour_of["description"] + ". The colour of the 3D at the same place comes with it, and the gap between both"), view=of_view, without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn"), plan=_with(text, "Another plan of the same place, in summer for instance, to look at only: a wrong name tells which there are")),
+                    seen_from={"type": "object", "required": ["turn_deg", "up_deg"], "properties": {"turn_deg": _with(number, "0 from the bottom of the plan, 90 from its right, 180 from its top, 270 from its left"), "up_deg": {"type": "number", "minimum": 0, "maximum": 89, "description": "How high above the horizon"}, "wide_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Metres of the place that the picture shows across: small to come near, large to see what is around. Without it, the thing fills most of it"}}, "description": "With around, one large picture from where you choose, instead of the five"}, photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), colour_of=_with(colour_of, colour_of["description"] + ". The colour of the 3D at the same place comes with it, and the gap between both"), view=of_view, without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn. `shows` and `only_small_here` are worked out from the 3D: check that the photo itself shows the thing, neither hidden nor blurred"), plan=_with(text, "Another plan of the same place, in summer for instance, to look at only: a wrong name tells which there are")),
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things, such as a narrow gap or overlap left between two grounds side by side. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   rename=_with(text, "Its new name, when it is drawn already and `name` is the one it has, or its identifier: all the rest is kept, its height too"),
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
@@ -306,7 +307,7 @@ def _noted(h, name, b):
         h.doing.remove(now)
         t = time.time()
         h.acts.append({"t": max(t, h.acts[-1]["t"] + 1e-4) if h.acts else t, "took_s": round(t - now["since"], 1), **{k: v for k, v in now.items() if k != "since"}, **came})
-        del h.acts[:-STEPS * 20]
+        del h.acts[:-2000]
 
 
 # --- what is kept before each change, to go back to it
@@ -371,6 +372,10 @@ def _kept(h, name, b):
         to = steps / f"{n:06}"
         (to / "site.photos").mkdir(parents=True)
         for k, p in _files(h).items():
+            if k.endswith(".json") and old and (had := old[-1] / k).exists() and filecmp.cmp(had, p, shallow=False):
+                with contextlib.suppress(OSError):  # the steps are never written over: what did not change is one file for all of them
+                    os.link(had, to / k)
+                    continue
             _same(p, to / k)
         (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k)), *b.get("names", [])[:3]]), "when": began, "who": h.who}), encoding="utf-8")
         before = stamp()
@@ -393,17 +398,23 @@ def _kept(h, name, b):
             put_back()
             raise ValueError(f"outside the zone of {h.who}: {'; '.join(far[:8])}. Nothing was changed; ask an AI whose zone holds it")
     finally:
+        full = False
         with h.lock:
             del sitefile.WATCH[threading.get_ident()]
             if same := not mine and "back_to" not in b or stamp() == before:  # what someone else wrote meanwhile is not a change of this tool
                 shutil.rmtree(to)
             else:
                 about, files = json.loads((to / "about.json").read_text(encoding="utf-8")), _files(h)
-                (to / "mine.json").write_text(json.dumps(_own_steps(steps, to, began, before, stamp())), encoding="utf-8")
-                sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
-            for p in [] if same else old[:1 - STEPS]:
-                shutil.rmtree(p, ignore_errors=True)
-    undo = lambda L: L if same else [{**L[0], "undo": f"erase, back_to {n}"}, *L[1:]]
+                try:
+                    (to / "mine.json.gz").write_bytes(gzip.compress(json.dumps(_own_steps(steps, to, began, before, stamp())).encode(), 3))
+                    sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
+                except OSError:  # the disk is full: what the tool did is done all the same, and must not be done twice
+                    full = True
+                    shutil.rmtree(to, ignore_errors=True)
+            if not same:
+                for p in old[:max(0, len(old) + 1 - max(1, int({**sitefile.SETTINGS, **_site(h).get("settings", {})}["steps_kept"])))]:
+                    shutil.rmtree(p, ignore_errors=True)
+    undo = lambda L: L if same else [{**L[0], "undo": "this change is kept but cannot be taken back: the disk is full. Tell the person" if full else f"erase, back_to {n}"}, *L[1:]]
     return (lambda: undo(out())) if callable(out) else undo(out)
 
 
@@ -533,15 +544,21 @@ def _outside_zone(was, files, zone):
     return list(dict.fromkeys(out))
 
 
+def _changes(d):
+    """What the tool of this step made of each file, {file: [from, to]}, or None when that was not kept. An older version kept it in full, in mine.json."""
+    p, was = next((p for n in ("mine.json.gz", "mine.json") if (p := d / n).exists()), None), lambda k: json.loads((d / k).read_text(encoding="utf-8")) if (d / k).exists() else None
+    return p and {k: L if len(L) == 2 else [was(k), *L] for k, L in json.loads(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()).items()}
+
+
 def _own_steps(steps, to, began, before, after):
-    """What this change made of each file, from and to: without what other tools finished while it was at work."""
+    """What this change made of each file, from and to: without what other tools finished while it was at work. When none did, where it comes from is in the step already."""
     out, read = {}, lambda d, k: json.loads(d[k]) if k in d else None
     for k in {k for k in {**before, **after} if k.endswith(".json") and before.get(k) != after.get(k)}:
-        was = read(before, k)
+        was, alone = read(before, k), True
         for d in sorted(steps.glob("[0-9]*")):
-            if d != to and (d / "mine.json").exists() and json.loads((d / "about.json").read_text(encoding="utf-8")).get("ended", 0) > began and (its := json.loads((d / "mine.json").read_text(encoding="utf-8")).get(k)):
-                was = sitefile.moved(was, *its, [])
-        out[k] = [was, read(after, k)]
+            if d != to and (d / "about.json").exists() and json.loads((d / "about.json").read_text(encoding="utf-8")).get("ended", 0) > began and (its := (_changes(d) or {}).get(k)):
+                was, alone = sitefile.moved(was, *its, []), False
+        out[k] = [read(after, k)] if alone else [was, read(after, k)]
     return out
 
 
@@ -554,7 +571,7 @@ def _state(path):
             **({"checks_off_m": off} if (off := {m["name"]: m["off_m"] for m in M if "off_m" in m}) else {}), "drawn": len(s["elements"]) + len(s["openings"])}
 
 
-def _steps(h, most=12):
+def _steps(h, most=30):
     """The latest changes, those of one kind in a row told as one."""
     out = []
     for d in sorted(Path(photos.folder(h.path_of_site), "steps").glob("[0-9]*"), reverse=True):
@@ -573,6 +590,15 @@ def _steps(h, most=12):
     return [{**o, "was": _state(str(o["was"] / "site.json"))} for o in out]
 
 
+def _cut_short(h):
+    """The last change of this AI, when the program was stopped in the middle of it."""
+    for d in sorted(Path(photos.folder(h.path_of_site), "steps").glob("[0-9]*"), reverse=True):
+        about = json.loads((d / "about.json").read_text(encoding="utf-8")) if (d / "about.json").exists() else {}
+        if about and about.get("who") == h.who:
+            return {} if "ended" in about or about["when"] > STARTED else {"stopped_halfway": f"{about['before']} (step {int(d.name)}): the program was stopped during it, and it may be half done. Look at what it was to change, then do it again or finish it"}
+    return {}
+
+
 def _back(h, n, everyone):
     d = Path(photos.folder(h.path_of_site), "steps", f"{n:06}")
     with h.lock:
@@ -586,10 +612,11 @@ def _back(h, n, everyone):
             about = json.loads((e / "about.json").read_text(encoding="utf-8")) if e and (e / "about.json").exists() else {}
             left, others = about.get("left"), others | set(about.get("others", []))
         since = [(e, json.loads((e / "about.json").read_text(encoding="utf-8"))) for e in sorted(p for p in d.parent.glob("[0-9]*") if int(p.name) >= n) if (e / "about.json").exists()]
-        after = [(e, a) for e, a in since if (e / "mine.json").exists()]
+        kept_whose = lambda e: any((e / k).exists() for k in ("mine.json.gz", "mine.json"))
+        after = [(e, a) for e, a in since if kept_whose(e)]
         who = sorted({a.get("who") or "an AI without a name" for _, a in after if a.get("who", "") != h.who})
         if (who or others) and not everyone:
-            if any("left" in a and not (e / "mine.json").exists() for e, a in since):
+            if any("left" in a and not kept_whose(e) for e, a in since):
                 raise ValueError("an older version kept some of these steps without telling whose they are: everyone goes back all the same, once the person agrees")
             return _back_alone(h, n, [e for e, a in after if a.get("who", "") == h.who], [*who, *(["the page"] if others else [])])
         named = {f"site.photos/{c['id']}{end}" for c in photos.load(h.path_of_site) for end in ("", ".asis")}
@@ -607,7 +634,7 @@ def _back_alone(h, n, steps, others):
         raise ValueError(f"since step {n} only others changed the plan ({', '.join(others)}): nothing of yours to undo. everyone undoes theirs, once the person agrees")
     files, now, lost = _files(h), {}, []
     for d in reversed(steps):
-        for k, (old, new) in json.loads((d / "mine.json").read_text(encoding="utf-8")).items():
+        for k, (old, new) in _changes(d).items():
             if k not in now:
                 now[k] = json.loads(files[k].read_text(encoding="utf-8")) if k in files else None
             now[k] = sitefile.moved(now[k], new, old, lost)
@@ -861,7 +888,7 @@ def _status(h, b):
     asked, zone = b.get("list", []), _zoned(h).get(h.who)
     mine = [o for o in drawn if not (zone and _past(h, zone, o))]
     notes = [{"name": e["name"], **e["note"]} for e in mine if "note" in e]
-    out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
+    out = {**_cut_short(h), **(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
            "grounds_in_usual_colour": _some(sorted({e["name"] for e in mine if e.get("does") == "ground" and "colour" not in e and e["look"] not in ("invisible", "steps")}), 40),
            "notes": _some(notes, 40), "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
