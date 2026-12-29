@@ -598,7 +598,7 @@ def _bytes(path):
     return _held(str(path), was) if (was := _version(path)) else None
 
 
-@functools.lru_cache(48)  # the files of some six plans and copies
+@functools.lru_cache(16)  # the files of the plan and of a copy or two: some are of megabytes, and quick to read again
 def _held(path, _was):
     return Path(path).read_bytes()
 

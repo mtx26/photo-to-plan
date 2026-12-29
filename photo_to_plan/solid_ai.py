@@ -655,8 +655,8 @@ def _make_material(h, b):
     from . import ai
     name = b["name"].strip()
     with h.lock:
-        s = json.loads(json.dumps(_site(h)))
-        own = s.setdefault("materials", {})
+        own = dict((now := _site(h)).get("materials", {}))
+        s = {**now, "materials": own}  # the rest is that of all who read the plan: never changed here
         plans = [("", s), *((f" (plan {k})", sitefile.load(f)) for k, f in solid.plans(h.path_of_site).items())]
         roofs = {o["id"] for o in solid.load(h.path_of_site) if o.get("cover_material") == name}
         users = [e["name"] + said for said, p in plans for e in p["elements"] if e["id"] in roofs or name in (e.get("material"), *materials.used(s, p.get("things", {}).get(e.get("thing"))))]
@@ -711,8 +711,8 @@ def _make_model(h, b):
     name = b["name"].strip()
     beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") and Image and not b.get("remove") else []  # first: with a wrong photo or place, nothing is kept
     with h.lock:
-        s = json.loads(json.dumps(_site(h)))
-        own = s.setdefault("things", {})
+        own = dict((now := _site(h)).get("things", {}))
+        s = {**now, "things": own}  # the rest is that of all who read the plan: never changed here
         users = [e for e in s["elements"] if e.get("thing") == name]
         if b.get("remove"):
             if name not in own:
