@@ -218,6 +218,8 @@ class EditorTest(unittest.TestCase):
             b.run("S3.sought = null; view = { x: 500, y: 500, w: 1 }; draw3()")  # wherever the view was left, the object comes back in the middle
             until("!lost3()")
             # without WebGL 2, the processor paints it on a canvas of its own
+            # the faces of one wall look one way, to the last bit, though its corners are to the millimetre; what has no stroke is left out
+            self.assertEqual(b.run("(m => { const P = [[30,40,0],[34,43,0],[34,43,2.5], [30,40,0],[34.001,43,2.5],[30,40.001,2.5], [31,40.751,1],[31.05,40.787,1],[31.05,40.788,1.03]], T = m => new Float32Array(P.flatMap(p => [...p, 0, 0, 0, 100 * m, 7])), N = facings(T(26)), one = [0, 1, 2].map(k => N[6 * k] + '/' + N[6 * k + 1]); return [new Set(one).size, Math.abs(Math.abs(N[0] / 32767 * 180) % 180 - 126.87) < .1 || Math.abs(Math.abs(N[0] / 32767 * 180) - 53.13) < .1, Math.abs(N[1]) < 20, facings(T(25)).some(v => v)] })().join()"), "1,true,true,false")
             b.run("window.sheet = document.createElement('canvas').getContext('2d'); sheet.canvas.width = eye3.width; sheet.canvas.height = eye3.height; eye3.getContext = () => sheet; window.soft = soft3(); delete eye3.getContext; soft.fill(S3.data); soft.draw(S3.data, turn3(), where3(), -1)")
             self.assertGreater(b.run("sheet.getImageData(0, 0, eye3.width, eye3.height).data.filter((v, i) => i % 4 === 3 && v).length"), 1000)
             tool("chief", "zones", set=[{"who": "maker", "objects": True}])
