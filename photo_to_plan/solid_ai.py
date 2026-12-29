@@ -804,13 +804,18 @@ def _seen_as(o):
     return o["print"] if isinstance(o, dict) else o  # a version before 0.30 kept that alone
 
 
+def _is_supposed(e):
+    return e.get("note", {}).get("is") == "supposed"
+
+
 def to_check(h, mine):
-    """Of the things of an AI, those left to check and those in no photo: by name, or by identifier when several have that name."""
+    """Of the things of an AI, those left to check, those in no photo and those no photo shows well enough: by name, or by identifier when several have that name."""
     s, prints, (alike, none) = _site(h), _prints(h), _state(h)
     names = [e["name"].strip().lower() for e in s["elements"]]
     L = [(e["id"] if names.count(e["name"].strip().lower()) > 1 else e["name"], e) for e in s["elements"] if e["id"] in prints and mine(e)]
-    left = [(n, e) for n, e in L if e["id"] not in alike | none]
-    return {"drawn": len(L), "like_their_photo": sum(e["id"] in alike for _, e in L), "left_to_check": [n for n, _ in left], "in_no_photo": [n for n, e in L if e["id"] in none], **({"of_one_name": same} if (same := {n: e["name"] for n, e in left if n != e["name"]}) else {})}
+    supposed = {n: e["note"].get("why", "") for n, e in L if e["id"] not in alike | none and _is_supposed(e)}  # apart: nobody can check them, and the rest could never come to an end
+    left = [(n, e) for n, e in L if e["id"] not in alike | none and n not in supposed]
+    return {"drawn": len(L), "like_their_photo": sum(e["id"] in alike for _, e in L), "left_to_check": [n for n, _ in left], "in_no_photo": [n for n, e in L if e["id"] in none], **({"supposed": supposed} if supposed else {}), **({"of_one_name": same} if (same := {n: e["name"] for n, e in left if n != e["name"]}) else {})}
 
 
 def _laid(h):
@@ -835,10 +840,11 @@ def checked(h, zones):
         alike, none = _state(h)
         s = _site(h)
         E = [e for e in s["elements"] if e["look"] != "invisible"]
+        guess = {e["id"] for e in E if _is_supposed(e)} - alike - none
 
         def count(zone):
             ids = {e["id"] for e in E if of_zone(zone, e, s)}
-            return {"drawn": len(ids), "alike": len(ids & alike), "no_photo": len(ids & none), "left": len(ids - alike - none)}
+            return {"drawn": len(ids), "alike": len(ids & alike), "no_photo": len(ids & none), "supposed": len(ids & guess), "left": len(ids - alike - none - guess)}
         _told[h.path_of_site] = now, {"all": count(None), "zones": {w: count(P) for w, P in zones.items()}}
     return _told[h.path_of_site][1]
 
