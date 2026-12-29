@@ -803,11 +803,9 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(t["low_m"], S.things[0]["low_m"], places=2)
         self.assertAlmostEqual(t["ground_m"], -.6, places=2)
 
-    def test_a_pond_has_stones_and_a_bed_has_plants_always_the_same(self):
-        for look, made in (("water", "concrete"), ("earth", "leaves")):  # each stone in one piece, without joints
-            grown = lambda: [q for o in model.parts(told([], e=thing(BOX, "go_around", look))) for q in o.get("painted", [])]
-            self.assertEqual([q["look"] for q in grown()], [made])
-            self.assertEqual(grown(), grown())
+    def test_nothing_stands_that_nobody_drew(self):
+        for look in ("water", "earth", "crops", "stone"):
+            self.assertEqual([o["name"] for o in model.parts(told([], e=thing(BOX, "go_around", look))) if "painted" in o], [])
 
     def test_what_is_kilometres_wide_by_mistake_costs_no_more_than_a_large_plan(self):
         far = [[1, 1], [9e4, 1], [9e4, 6e4], [1, 6e4]]
@@ -818,12 +816,12 @@ class ToolsTest(unittest.TestCase):
         long = model.Land(lambda x, y: 0, 1e6, .1)
         self.assertLess(long.nx * long.ny, 3 * model.MOST)
 
-    def test_a_round_thing_of_stone_is_a_boulder_and_a_pot_has_a_plant(self):
+    def test_a_round_thing_of_stone_is_a_boulder_and_a_pot_holds_earth(self):
         stone = {**thing(BOX, "closed", "stone", height_m=.5), "shape": {"form": "ellipse", "x": 10, "y": 9, "length_m": 1, "width_m": .6, "angle_deg": 30}}
         F = shapes.dressed(*(lambda S: (S, S.things[0]))(told([], e=stone)))
         self.assertTrue(all(math.dist(p[:2], (10, 9)) <= .5001 and -.001 <= p[2] <= .5001 for _, f, _ in F for p in f))
         pot = shapes.dressed(*(lambda S: (S, S.things[0]))(told([], e=thing([[9, 9], [10, 9], [10, 9.5], [9, 9.5]], "closed", "earth", height_m=.4))))
-        self.assertEqual({k for *_, k in pot}, {"earth", "leaves"})
+        self.assertEqual({k for *_, k in pot}, {"earth"})
 
     def test_a_crown_without_leaves_is_branches_inside_what_was_read(self):
         S = told([], "round", {**thing(BOX, "closed", "leaves"), "shape": {"form": "ellipse", "x": 10, "y": 9, "length_m": 4, "width_m": 4, "angle_deg": 0}, "height_m": 6}, look="wood")

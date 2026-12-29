@@ -65,10 +65,8 @@ def _dressed(S, t):
         s, a = e["shape"], math.radians(e["shape"].get("angle_deg", 0))
         turn = lambda p: [s["x"] + p[0] * math.cos(a) - p[1] * math.sin(a), s["y"] + p[0] * math.sin(a) + p[1] * math.cos(a), p[2]]
         return [("curve", [turn(p) for p in f], look) for f in _lump(0, 0, t["ground_m"], s["length_m"] / 2, s["width_m"] / 2, t["low_m"] - t["ground_m"], (s["x"] + s["y"]) % 1, 9)]
-    if flat and look == "earth" and t["does"] == "closed":  # a pot or a planter, and what grows in it over its edge
-        P = t["points"]
-        r = min(.3, math.sqrt(_area(P)) / 2)
-        return _tub(F, t, look, look) + [("curve", f, "leaves") for x, y, k in _spread(P, max(.02, _area(P) / 8)) for f in _lump(x, y, t["low_m"] - .06, r * (.5 + .3 * k), r * (.5 + .3 * k), r * (.7 + .6 * k), k, 6)]
+    if flat and look == "earth" and t["does"] == "closed":  # a pot or a planter
+        return _tub(F, t, look, look)
     if flat and look == "water" and t["low_m"] - t["ground_m"] > .05:
         return _tub(F, t, "wood" if thing == "hot_tub" else "stone" if t["does"] == "go_around" else "concrete")
     return [(k, f, look) for k, f in F]
@@ -150,32 +148,10 @@ def stones(P):
     return [[at((2 * i + 1 - n) * l / n + r * math.cos(k * math.pi / 8), (w - r) * (i % 2 * 2 - 1) + r * math.sin(k * math.pi / 8), 0)[:2] for k in range(16)] for i in range(n)]
 
 
-def _spread(P, each):
-    """Places spread evenly over an area, about one for `each` square metres, with a number from 0 to 1: always the same ones, and not counted."""
-    (x0, x1), (y0, y1) = ((min(p[k] for p in P), max(p[k] for p in P)) for k in (0, 1))
-    n = min(MANY, math.ceil((x1 - x0) * (y1 - y0) / each))
-    return [(x, y, i * .618034 % 1) for i in range(1, n + 1) for x, y in [(x0 + i * .7548777 % 1 * (x1 - x0), y0 + i * .5698403 % 1 * (y1 - y0))] if inside(P, x, y)]
-
-
 def _lump(x, y, z, l, w, h, seed=0, sides=7):
-    """Something uneven that lies on the ground, wider at its foot: a stone, a tuft."""
+    """Something uneven that lies on the ground, wider at its foot: a stone."""
     R = [[[x + k * l * u * math.cos(a), y + k * w * u * math.sin(a), z + v * h] for i in range(sides) for a in [2 * math.pi * (i + seed) / sides] for u in [.86 + .14 * math.sin(7 * i + 9 * seed)]] for k, v in ((1, 0), (.85, .62), (.35, 1))]
     return [[A[i], A[i - sides + 1], B[i - sides + 1], B[i]] for A, B in zip(R, R[1:]) for i in range(sides)] + [R[2]]
-
-
-def boulders(P, at):
-    """The stones around a pond, side by side; along a stream, which is long, one here and there. As the plan draws them, not counted."""
-    c = [sum(p[k] for p in P) / len(P) for k in (0, 1)]
-    length = sum(math.dist(p, q) for p, q in zip(P, P[1:] + P[:1]))
-    stream = (length / 2) ** 2 > 7 * _area(P)
-    n = min(MANY, max(3, round(length / (1.1 if stream else .5))))
-    out = []
-    for i, (x, y) in enumerate(_along(P + P[:1], n)):
-        r = .16 + .14 * (i * .618034 % 1)
-        k = r / (math.dist((x, y), c) or 1) if not stream else 0  # half of it in the water
-        x, y = x + (c[0] - x) * k * .5, y + (c[1] - y) * k * .5
-        out += _lump(x, y, at(x, y) - .05, r * 1.15, r, r * 1.3 + .05, i * .37 % 1)
-    return out
 
 
 def _area(P):
@@ -192,24 +168,6 @@ def _along(L, n):
             out.append((p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k))
         gone += d
     return out
-
-
-def rocks(P):
-    """The stones of a rockery, (x, y, radius, number from 0 to 1): spread over it, or side by side along a border that is narrow."""
-    if len(P) == 4 and (frame := _frame(P))[2] < .25:
-        at, l, w = frame
-        n = min(MANY, max(1, round(l / max(w, .01))))
-        return [(*at((2 * i + 1 - n) * l / n, 0, 0)[:2], w * (.8 + .3 * (i * .618034 % 1)), i * .618034 % 1) for i in range(n)]
-    return [(x, y, .12 + .13 * k, k) for x, y, k in _spread(P, .09)]
-
-
-def growing(P, look, at, free=lambda x, y: True):
-    """What a bed is made of besides its earth: tufts or stones, spread and not counted, where nothing else is (`free`)."""
-    if look == "stone":
-        return [("curve", f, look) for x, y, r, k in rocks(P) if free(x, y) for f in _lump(x, y, at(x, y) - .04, r * 1.1, r * .95, r * (.7 + .6 * (k * 5 % 1)) + .04, k)]
-    if look not in ("earth", "crops"):
-        return []
-    return [("curve", f, "leaves") for x, y, k in _spread(P, .3) if free(x, y) for f in _lump(x, y, at(x, y), .13 + .15 * k, .13 + .15 * k, .16 + .26 * (k * 7 % 1), k, 6)]
 
 
 def _bare(c, P, low, high):
