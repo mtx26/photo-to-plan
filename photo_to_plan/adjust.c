@@ -7,8 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-double quick_hypot(double x, double y); /* of quick.c */
+#include "quick.h"
 
 #define RADIANS (3.141592653589793 / 180)
 #define LEFT 1e-4      /* as in net.py */
@@ -20,22 +19,8 @@ double quick_hypot(double x, double y); /* of quick.c */
 static double (*volatile lib_cos)(double) = cos, (*volatile lib_sin)(double) = sin;
 static double (*volatile lib_pow)(double, double) = pow;
 
-static int makes_up = 1;
-void quick_sums(int yes) { makes_up = yes; } /* `sum` of Python 3.12 and later makes up for what each sum of two numbers loses */
-
-typedef struct { double all, lost; } sum;
-
-static void add(sum *s, double x) {
-    double t = s->all + x;
-    if (makes_up) s->lost += fabs(s->all) >= fabs(x) ? (s->all - t) + x : (x - t) + s->all;
-    s->all = t;
-}
-static double total(sum s) { return s.lost != 0 && isfinite(s.lost) ? s.all + s.lost : s.all; }
-
-static int finite_all(const double *v, int64_t n) {
-    for (int64_t i = 0; i < n; i++) if (!isfinite(v[i])) return 0;
-    return 1;
-}
+int quick_makes_up = 1;
+void quick_sums(int yes) { quick_makes_up = yes; }
 
 /* --- What a photo shows --- */
 
