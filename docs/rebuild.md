@@ -36,6 +36,7 @@ So the aim is not only quick answers: fewer calls for the same result, less text
 | Picture from a photo's place | Own rasteriser, faces first, colours after for what is seen | depth and thing of 1000 x 750: 31 ms on one thread; 12 at once in 180 ms on four. Colours not included |
 | Placing the photos | Own least squares, marks eliminated first (Schur) | invented case of the same size: 55 ms; each photo and support left out: 0.8 s on four threads |
 | Bare ground | Exact outlines ([i_overlay](https://github.com/iShape-Rust/iOverlay)) instead of a painted grid | 19 to 23 ms; same area as today within 0.5 % on two plans with grounds taken out, nothing found where there is nothing |
+| What floats, what crosses | Same rules as `holes.py`, on threads that share the plan | whole plan, nothing kept from before, four threads: 0.36 s and 0.09 s, on the 3D of an earlier copy (783 things, 31,346 pieces). What is found was not compared with the current version yet |
 | Keeping | [SQLite](https://www.sqlite.org/wal.html), one line for each thing, one for each change, on the disk before the answer | 0.6 ms a change, 5.6 at worst; the whole file written again: 14 ms |
 | Pictures | [zune-jpeg](https://docs.rs/zune-jpeg), [jpeg-encoder](https://docs.rs/jpeg-encoder) | photo of 1440 x 1920 read in 28 ms, once; 1000 x 750 written in 11 ms |
 | A trial | A shared version | 0.01 ms |
@@ -56,6 +57,6 @@ So the aim is not only quick answers: fewer calls for the same result, less text
 ## Not known yet
 
 - What the colours of materials cost at 1000 x 750 in the new program (40 ms at 480 pixels across on one thread, in C).
-- What floats, is buried or crosses: not tried.
+- What floats or crosses: that the same things are found as today. What is buried: not tried.
 - The real plan placed by the new adjustment, to the same accuracy: the trial above is invented.
 - An old computer without WebGL 2, and a weak tablet: nothing measured on the real ones.
