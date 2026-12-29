@@ -337,6 +337,10 @@ class ToolsTest(unittest.TestCase):
         c = self.tool("look", view=v["view"], colour_of=[540, 30, 120, 60])["colour"]
         self.assertEqual((c["photo"], c["of"]), ("#c8d0e0", [900, 50, 200, 100]))
         self.assertIn("mixed", c)
+        for name in ("look", "beside"):  # several parts of one photo in one call
+            one, two = self.tool(name, photo="front", colour_of=[wall, [0, 0, 50, 50]])["colour"]
+            self.assertEqual([one["photo"], two["photo"]], [self.tool(name, photo="front", colour_of=q)["colour"]["photo"] for q in (wall, [0, 0, 50, 50])])
+        self.assertIn("up to ten", self.tool("look", photo="front", colour_of=[[1, 2], [3]])[1])
         c = self.tool("beside", photo="front", colour_of=[0, 0, 50, 50])["colour"]
         self.assertEqual((c["photo"], c["3d"], c["why"]), ("#ffffff", None, "nothing is drawn there"))
         self.assertIn("% of that part", self.tool("beside", photo="front", colour_of=[l - 120, t, r - l, 100])["colour"]["3d_empty"])
@@ -933,6 +937,11 @@ class ToolsTest(unittest.TestCase):
                     self.assertAlmostEqual(min(Z), foot)
                     self.assertAlmostEqual(max(Z), foot + .5)
                     self.assertAlmostEqual(next(o for o in S.told() if o["id"] == "t")["ground_m"], foot)
+                    self.assertEqual("m below the bank" in S.water.get("t", ""), x == 7)
+                    self.assertEqual("goes beyond" in S.water.get("t", ""), x == 12 and "thing" in more)
+        sheet = {**thing(square(7, 7), "closed", "water", height_m=.02), "thing": "sheet"}  # a sheet of water on the water
+        S = solid.Scene({**s, "elements": [pond, sheet], "things": {"sheet": {"parts": [{"box": [.8, .8, .02], "look": "water"}]}}}, [], [], kept)
+        self.assertEqual((list(S.afloat), next(o for o in S.told() if o["id"] == "t")["ground_m"]), (["t"], -.6))
         fence = {**thing([[1, 7], [13, 7]], "line", "wood", height_m=1)}
         S = solid.Scene({**s, "elements": [pond, fence]}, [], [], kept)
         self.assertAlmostEqual(min(p[2] for t in S.things if t["id"] == "t" for _, f in S.faces(t) for p in f), 0)

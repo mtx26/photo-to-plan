@@ -268,13 +268,19 @@ def _coloured(F, look, colour):
     colours of their own, those that cover most of it."""
     if not colour:
         return F
+    main = main_looks(F, look)
+    return [(k, f, f"{l.rpartition('#')[0].strip() if '#' in l else l} {colour}".strip() if l in main else l) for k, f, l in F]
+
+
+def main_looks(F, look):
+    """What the faces that take the colour of a thing are drawn with."""
     main = {l for *_, l in F if NEAREST.get(l, l) == look}
     if not main:
         size = {}
         for _, f, l in F:
             size[l] = size.get(l, 0) + math.hypot(*(_area([p[i:] + p[:i] for p in map(tuple, f)]) for i in range(3)))
         main = {max(size, key=size.get)} if size else main
-    return [(k, f, f"{l.rpartition('#')[0].strip() if '#' in l else l} {colour}".strip() if l in main else l) for k, f, l in F]
+    return main
 
 
 def _lift(n):

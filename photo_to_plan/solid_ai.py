@@ -264,7 +264,7 @@ def record(h, names):
         e = _which(s, n)
         P = outline(e["shape"])
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
-        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]],
+        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}),
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]],
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
     return {**_each(names, str, one, "nothing was told"), "about": out}
@@ -739,8 +739,7 @@ def _beside(h, b):
             both.paste(_part(photo, box, k)[0].resize((k, both.height)), (0, 0))
             both.paste(there.resize((k, both.height)), (k, 0))
             if part:
-                x, y, w, hi = ((v - o) * k / box[2] for v, o in zip(part, (*box[:2], 0, 0)))
-                for left in (x, x + k):
+                for left, y, w, hi in [(q[0] + side, *q[1:]) for one in part for q in [[(v - o) * k / box[2] for v, o in zip(one, (*box[:2], 0, 0))]] for side in (0, k)]:
                     ImageDraw.Draw(both).rectangle((left, y, left + w, y + hi), outline=(255, 255, 0), width=2)
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
@@ -751,7 +750,7 @@ def _beside(h, b):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
             paler = [E[i]["name"] for i in shows if i in unsure]
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": _colours(photo, there, part, box)} if part else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": L[0] if len(L := [_colours(photo, there, one, box) for one in part]) == 1 else L} if part else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
 
         def shown_by(e, sides, got):
@@ -820,16 +819,20 @@ def placed(h, ids):
     if not ids or Image is None:
         return {}, []
     s, S = _site(h), _scene(h)
-    drawn, seen, pictures, low = _over(h, s, S) if S.photos else None, [], [], []
+    drawn, seen, pictures, low, coloured = _over(h, s, S) if S.photos else None, [], [], [], {}
     for i in ids:
         same = [t for t in S.things if t["id"] == i]
         F = [f for t in same for f in shapes.dressed(S, t)]
+        e = next(e for e in s["elements"] if e["id"] == i)
+        if F and "colour" in e and len(all_ := {look for *_, look in F}) > 1:
+            main = model.main_looks(F, same[0]["own_look"] or e["look"])
+            coloured[e["name"]] = {"given_to": sorted(main), "as_in_the_model": sorted(all_ - main)}
         if not F:
             low.append(next(e["name"] for e in s["elements"] if e["id"] == i))
             continue
         seen.append((same[0]["name"], _seen(F, 300, 30, 25)))
         pictures += drawn(same) if drawn and len(pictures) < SHOWN else []
-    return {**({"no_height_yet": low, "then": "raise tells how tall they are: they stand in 3D from then on"} if low else {})}, ([_sheet(seen[:12], 300, 4)] if seen else []) + pictures
+    return {**({"no_height_yet": low, "then": "raise tells how tall they are: they stand in 3D from then on"} if low else {}), **({"water": water} if (water := {t["name"]: S.water[t["id"]] for t in S.things if t["id"] in ids and t["id"] in S.water}) else {}), **({"colour": coloured} if coloured else {})}, ([_sheet(seen[:12], 300, 4)] if seen else []) + pictures
 
 
 def _raise(h, b):
