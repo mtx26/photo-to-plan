@@ -63,7 +63,7 @@ class AiTest(unittest.TestCase):
         said = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize"})[1])["result"]["instructions"]
         for name in ("status", "base", "add_photos", "look", "click", "adjust", "next", "draw", "erase"):
             self.assertIn(name, said)
-        for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
+        for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, only, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
                                  ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("known", {"sizes": [{"kind": "even", "marks": ["p1", "p2", "p3"], "remove": True}]}, "no such size is known"), ("look", {"views": [{"photo": "south"}] * 11}, "views: 10 or fewer expected, not 11"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
                                  ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "by image with its photo"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
                                  ("known", {"marks": 1}, "marks: array expected"), ("look", {"photo": "south", "mark": "p1"}, "compare shows a mark"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
@@ -1000,6 +1000,24 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[{"name": "deck", "does": "closed", "points": [click(x, y, 1, up_m=1) for x, y in ((9, 9), (11, 9), (11, 11), (9, 11))]}])
         P = json.loads(self.call("GET", "/api/site")[1])["site"]["elements"][-1]["shape"]["points"]
         self.assertTrue(all(math.dist(p, q) < .1 for p, q in zip(P, ((9, 9), (11, 9), (11, 11), (9, 11)))), P)
+
+    def test_one_photo_is_placed_and_nothing_else_moves(self):
+        self.scene()
+        self.tool("adjust")
+        P, marks = photos.load(self.file), net.load(self.file)
+        true = next(c for c in P if c["id"] == "south")
+        photos.save(self.file, [{k: v for k, v in c.items() if k not in photos.FOUND} if c is true else c for c in P])
+        r = self.tool("adjust", only=["south"])
+        self.assertEqual((r["kept"], r["placed"], r["doubtful"]), (True, ["south"], []))
+        now = photos.load(self.file)
+        south = next(c for c in now if c["id"] == "south")
+        self.assertLess(math.dist((south["x"], south["y"]), (true["x"], true["y"])), .1)
+        self.assertEqual(([c for c in now if c is not south], net.load(self.file)), ([c for c in P if c is not true], marks))
+        south["marks"][0]["image"][0] += 200
+        photos.save(self.file, now)
+        r = self.tool("adjust", only=["south"])
+        self.assertEqual((r["kept"], photos.load(self.file)), (False, now))
+        self.assertIn("no photo nowhere", self.tool("adjust", only=["nowhere"])[1])
 
     def test_a_thing_is_put_in_one_go(self):
         self.scene()
