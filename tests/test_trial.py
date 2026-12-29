@@ -180,6 +180,8 @@ class TrialTest(unittest.TestCase):
         self.box("chief", "yard", 2, material="grit")
         others = lambda who: [(o["name"], o["who"]) for o in self.tool("models", who=who).get("materials_made_elsewhere", {}).get("are", [])]
         self.assertEqual((others("chief"), others("paint")), ([("sand", "paint")], [("grit", "the plan")]))
+        for who, stuff, said in (("chief", "sand", "paint made it in its own copy"), ("paint", "grit", "the plan has it")):
+            self.assertIn(said, str(self.tool("draw", who=who, things=[{"name": "pit", "does": "closed", "material": stuff, "points": [{"plan": p} for p in ([12, 2], [13, 2], [13, 3])]}])))
         self.tool("trial", who="paint", update=True)
         self.assertEqual(others("paint"), [])
         self.tool("trial", who="paint", back=True)

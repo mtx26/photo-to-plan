@@ -1607,6 +1607,20 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": walls(12)}])  # redrawn elsewhere, its roof goes with it
         self.assertEqual(drawn()["roof"]["over"]["x"], 13.1)
 
+    def test_solar_panels_are_taken_off_a_roof_and_nothing_else_changes(self):
+        self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": [{"plan": p} for p in ([10, 10], [16, 10], [16, 14], [10, 14])]}])
+        s, field = site.load(self.file), lambda x: {"form": "rectangle", "x": x, "y": 11, "length_m": 2, "width_m": 1, "angle_deg": 0}
+        s["elements"][0].update(colour="#d0c0a0", roof={"form": "gable", "cover": "slate", "panels": [field(12), field(15)]})
+        site.save(self.file, s)
+        shed, off = lambda: site.load(self.file)["elements"][0], lambda *P: str(self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "panels_off": P}]))
+        had = shed()
+        self.assertIn("the middles of its fields: [[12.0, 11.0], [15.0, 11.0]]", off([10.1, 13]))
+        off([12.5, 11.2])
+        self.assertEqual(shed(), {**had, "roof": {**had["roof"], "panels": [field(15)]}})
+        off()
+        self.assertEqual(shed(), {**had, "roof": {"form": "gable", "cover": "slate"}})
+        self.assertIn("no solar panels", off())
+
     def test_an_object_is_drawn_as_what_it_is(self):
         self.scene()
         self.tool("adjust")

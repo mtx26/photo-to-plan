@@ -229,7 +229,7 @@ class Drawn(list):
 def _dressed(S, t, e):
     """What a thing is drawn with."""
     alone = not t["braces"]  # those go to the posts around
-    made = marshal.dumps((e, materials.of(S.site, e), [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t)), 2) if alone else None  # ten times quicker than `repr`: a model holds thousands of figures
+    made = marshal.dumps((e, materials.of(S.site, e, [t]), [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t)), 2) if alone else None  # ten times quicker than `repr`: a model holds thousands of figures
     had = _painted.get((t["id"], t["part"]))
     if had and alone and had[0] is S.rests_on and had[1] == made:
         return had[2]
@@ -321,6 +321,7 @@ def _coloured(F, look, colour, stuff=None):
 
 def main_looks(F, look):
     """What the faces that take the colour of a thing are drawn with."""
+    F = [f for f in F if not (materials.read(f[2]) or {}).get("roof")]
     main = {l for *_, l in F if NEAREST.get(l, m["near"] if (m := materials.read(l)) else l) == look}
     if not main:
         size = {}

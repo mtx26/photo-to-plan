@@ -144,6 +144,7 @@ TOOLS = {
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
                   roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
                   roof=_with({"type": "string", "enum": list(sitefile.ROOFS)}, "With roof_to: its form (gable: two slopes)"),
+                  panels_off=_with({"type": "array", "items": two}, "Solar panels to take off the roof of a building, nothing else of it changing: a place [x, y] on each field of them, or [] for all"),
                   over=_with(text, "For a ground: the name of the ground it goes over where both lie"), under=_with(text, "The same, for the ground that goes over it. Without these, what is drawn last goes over"),
                   points={"type": "array", "items": {**place, "description": place["description"] + '. {"along": name}, between two points: from one to the other the edge is that of this thing drawn, the shorter way round, and both points are brought onto it. No gap nor overlap is left between them', "properties": {**place["properties"], "along": text}}}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it: five for an ellipse, three for a circle; or one point, its middle, and `width_m`"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m=_with(number, "Of an opening told by its middle (0.9), or across a round thing told by its middle"))),
     "camera": _tool("Places a fixed camera of the plan from its image, a photo clicked and adjusted. Answers with its place, how far off each figure may be (`margin`), and `left_out_px`: how far the image shows a mark from where all the rest puts it, the honest measure; good when about 1. `look_again`: clicks to check; `find`: marks to click in this image to hold it better; `bare`: parts of it nothing holds. `shown_in`: photos where the camera itself should be seen: click its lens there (`at` top) as a mark, say so with known (kind camera), adjust; `outside` then says how far apart the two are. Not kept while a click is doubtful, unless `anyway`.", ["camera"],
@@ -651,7 +652,7 @@ def _outside_zone(was, files, zone):
     out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or "shape" in o and not held({**things[1].get(o["id"], {}), "shape": o["shape"]}))]
     own = [sitefile.kept(s).get("things", {}) if zone else {} for s in S]  # who makes objects changes them wherever they stand
     out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not held(o)]
-    out += [o["name"] for o in things[1].values() if zone and materials.of(S[0], o) != materials.of(S[1], o) and not held(o)]
+    out += [o["name"] for o in things[1].values() if zone and materials.of(S[0], o, H[0]) != materials.of(S[1], o, H[1]) and not held(o)]
     return list(dict.fromkeys(out))
 
 
@@ -2259,7 +2260,7 @@ def _draw(h, b):
                     new.pop("material", None)
                 if (stuff := t.get("material", "none")) != "none":
                     if stuff not in (known := s.get("materials", {})):
-                        raise ValueError(f"{t['name']}: no material is called {stuff}; this plan has {', '.join(known) or 'none of its own yet'}: make_material makes one; nothing was drawn")
+                        raise ValueError(f"{t['name']}: {solid_ai.no_material(h, stuff, known)}; nothing was drawn")
                     new.update(material=stuff, **({} if "look" in t else {"look": known[stuff]["near"]}))
                     if "colour" not in t:
                         new.pop("colour", None)
@@ -2287,6 +2288,13 @@ def _draw(h, b):
                         if not (over := net.squared([_spot(h, p)[:2] for p in t["roof_to"]], .3)):  # they are read up in the air, less well than a wall
                             raise ValueError(f"{t['name']}: roof_to is the four corners of a rectangle, in turn; nothing was drawn")
                         new["roof"]["over"] = over
+                if "panels_off" in t:
+                    fields = new.get("roof", {}).get("panels", [])
+                    on = lambda F, p: inside(outline(F), *p)
+                    if not fields or (bare := [p for p in t["panels_off"] if not any(on(F, p) for F in fields)]):
+                        raise ValueError(f"{t['name']}: " + (f"no panels at {bare}; the middles of its fields: {[[round(sum(v) / len(v), 2) for v in zip(*outline(F))] for F in fields]}" if fields else "its roof has no solar panels") + "; nothing was drawn")
+                    left = [F for F in fields if t["panels_off"] and not any(on(F, p) for p in t["panels_off"])]
+                    new["roof"] = {**{k: v for k, v in new["roof"].items() if k != "panels"}, **({"panels": left} if left else {})}
             if far := _past(h, zone, old, new):
                 raise ValueError(f"{new['name']}: {far}; nothing was drawn")
             if {"tall_m", "on"} & set(t):
@@ -2525,7 +2533,7 @@ def _trial(h, b):
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
         with h.lock, t["state"]["lock"]:
             lost = trial.update(t, _files(h), _files(_copy(t)), _same)
-        return [{"up_to_date": h.who, "still_changed": _some(_changed_there(t), 40), **({"plan_stands": lost} if lost else {})}]
+        return [{"up_to_date": h.who, "still_changed": _some(_changed_there(t), NAMED), **({"plan_stands": lost} if lost else {})}]
     if b.get("back"):
         t, zone = h.trials[n], _zoned(h).get(h.who)
         if any(a["tool"] not in READS for a in t["state"]["doing"]):  # a picture being made goes on with what it has read
@@ -2537,7 +2545,7 @@ def _trial(h, b):
             with h.lock, t["state"]["lock"]:
                 kept = trial.update(t, _files(h), _files(_copy(t)), _same, stands=2)
                 solid_ai.like_there(h, _copy(t), zone)
-            return [{"now_in_the_plan": _some(came, 40), **({"stays_in_the_trial": stays} if stays else {}), **({"plan_stands": lost} if lost else {}), **({"yours_only_in_your_copy": kept, "why": "both changed them: look at the one of the plan. update would put it in your copy, over yours"} if kept else {}), "then": "photos, clicks and marks do not come: do those in the plan. All you do still goes into your copy, until end; to take this back: end, then erase with the back_to of `undo`"}]
+            return [{"now_in_the_plan": _some(came, NAMED), **({"stays_in_the_trial": stays} if stays else {}), **({"plan_stands": lost} if lost else {}), **({"yours_only_in_your_copy": kept, "why": "both changed them: look at the one of the plan. update would put it in your copy, over yours"} if kept else {}), "then": "photos, clicks and marks do not come: do those in the plan. All you do still goes into your copy, until end; to take this back: end, then erase with the back_to of `undo`"}]
         return brought
     if "report" in b:
         trial.report(h.trials[n], b["report"][:4000])
@@ -2550,7 +2558,7 @@ def _trial(h, b):
             raise ValueError(f"this trial is not yours: {h.trials[n]['who']} ends it, or an AI whose zone is the whole plan; nothing was changed")
         if h.trials[n]["state"]["doing"]:
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
-        left = _some(_changed_there(h.trials[n]), 40)
+        left = _some(_changed_there(h.trials[n]), NAMED)
         if left and h.trials[n].get("warned") != left:  # told once, before it is lost
             h.trials[n]["warned"] = left
             raise ValueError(f"only in this trial, not in the plan: {', '.join(map(str, left))}. Ending it erases them for good. Bring them with back, or ask the AI whose zone it is; when nothing of it is to be kept, to erase them all the same, call end again. Nothing was changed")
@@ -2559,11 +2567,14 @@ def _trial(h, b):
             trial.end(h.trials, n)
         return [{"ended": b["end"], **({"erased_with_it": left} if left else {})}]
     when = lambda t: time.strftime("%m-%d %H:%M", time.localtime(t))
-    return [{"trials": [{"who": t["who"], "began": when(t["began"]), **({"updated": when(t["updated"])} if "updated" in t else {}), **({"changed": _some(_changed_there(t), 40)} if t["who"] == h.who else {}), **({"report": t["report"]} if "report" in t else {})} for t in list(h.trials.values())]}]
+    return [{"trials": [{"who": t["who"], "began": when(t["began"]), **({"updated": when(t["updated"])} if "updated" in t else {}), **({"changed": _some(_changed_there(t), NAMED)} if t["who"] == h.who else {}), **({"report": t["report"]} if "report" in t else {})} for t in list(h.trials.values())]}]
 
 
 def _copy(t):
     return types.SimpleNamespace(path_of_site=t["state"]["path_of_site"])
+
+
+NAMED = 300  # names of what a trial changed: who brings it back reads them all first
 
 
 def _changed_there(t):

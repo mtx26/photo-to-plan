@@ -66,7 +66,7 @@ TOOLS = {
                                 edge_colour=_with(text, "Of a ground with a level: the colour of its upright edge alone, as #4a4a48, as seen in a photo; `look` tells its material. none: that of its material, or of the ground"),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), bars=_with({"type": "array", "items": two, "maxItems": 60}, "Of a building with walls of glass only (for a window, `panes` of its clicks): where the upright bars of its walls stand, [x, y] on the plan. A wall that is told none has them spread, a metre apart; [] spreads them all again. None crosses an opening"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, bricks=_with({**texts, "maxItems": 3}, "Of a wall of bricks: the two or three colours they have, as #a0563c, seen in the photos where the light is even. They are mixed along the wall, in the page and in beside"), joint=_with(text, "The colour of what joins its bricks, as #cbbfae"), cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, cover_colour=_with(text, "Of a building or something covered: the colour of its roof alone, as #5a5048; `colour` of draw is that of its walls. none: that of what covers it"), panels_colour=_with(text, "The same for the solar panels on its roof; most are nearly black"), panels_joint=_with(text, "The colour of the lines of those panels (light)"), panels_joint_m=_with(number, "How wide these lines are, in metres (0.024)"), frames_colour=_with(text, "The same for the frames of its windows, doors and roof windows, and the bars of its walls of glass"), back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), bed_look={"type": "string", "enum": list(solid.BEDS), "description": "With flat, of a stream or a pond: what its banks and its bed are made of (earth, when not told)"}, bed_colour=_with(text, "The same: their colour, as #2f2a22; look at the bank in a photo"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path); a slab lies as the ground does again"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), bars=_with({"type": "array", "items": two, "maxItems": 60}, "Of a building with walls of glass only (for a window, `panes` of its clicks): where the upright bars of its walls stand, [x, y] on the plan. A wall that is told none has them spread, a metre apart; [] spreads them all again. None crosses an opening"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, bricks=_with({**texts, "maxItems": 3}, "Of a wall of bricks: the two or three colours they have, as #a0563c, seen in the photos where the light is even. They are mixed along the wall, in the page and in beside"), joint=_with(text, "The colour of what joins its bricks, as #cbbfae"), cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, cover_material=_with(text, "The same: the material of this plan (make_material) its roof is made of, as `material` of draw is that of its walls; its rows lie along the roof. With cover_colour, in that colour. none: what covers it again"), cover_colour=_with(text, "Of a building or something covered: the colour of its roof alone, as #5a5048; `colour` of draw is that of its walls. none: that of what covers it"), panels_colour=_with(text, "The same for the solar panels on its roof; most are nearly black"), panels_joint=_with(text, "The colour of the lines of those panels (light)"), panels_joint_m=_with(number, "How wide these lines are, in metres (0.024)"), frames_colour=_with(text, "The same for the frames of its windows, doors and roof windows, and the bars of its walls of glass"), back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), bed_look={"type": "string", "enum": list(solid.BEDS), "description": "With flat, of a stream or a pond: what its banks and its bed are made of (earth, when not told)"}, bed_colour=_with(text, "The same: their colour, as #2f2a22; look at the bank in a photo"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path); a slab lies as the ground does again"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
 }
 
 
@@ -555,6 +555,13 @@ def _made_elsewhere(h):
     return out
 
 
+def no_material(h, name, known):
+    """That this plan has no such material, and who has it."""
+    who = next((o["who"] for o in _made_elsewhere(h) if o["name"] == name), None)
+    where = {None: "make_material makes one", "the plan": "the plan has it: trial with update brings it into your copy"}.get(who, f"{who} made it in its own copy: it comes to the plan with what is made of it, when {who} calls trial with back")
+    return f"no material is called {name} here, there are: {', '.join(known) or 'none yet'}; {where}"
+
+
 def _models(h, b):
     s = _site(h)
     L = {**things.THINGS, **s.get("things", {})}
@@ -624,7 +631,8 @@ def _make_material(h, b):
         s = json.loads(json.dumps(_site(h)))
         own = s.setdefault("materials", {})
         plans = [("", s), *((f" (plan {k})", sitefile.load(f)) for k, f in solid.plans(h.path_of_site).items())]
-        users = [e["name"] + said for said, p in plans for e in p["elements"] if name in (e.get("material"), *materials.used(s, p.get("things", {}).get(e.get("thing"))))]
+        roofs = {o["id"] for o in solid.load(h.path_of_site) if o.get("cover_material") == name}
+        users = [e["name"] + said for said, p in plans for e in p["elements"] if e["id"] in roofs or name in (e.get("material"), *materials.used(s, p.get("things", {}).get(e.get("thing"))))]
         made = [k for k, m in s.get("things", {}).items() if name in materials.used(s, m)]
         if b.get("remove"):
             if name not in own:
@@ -634,7 +642,7 @@ def _make_material(h, b):
             del own[name]
         else:
             if b.get("like", name) not in own and "like" in b:
-                raise ValueError(f"this plan has no material called {b['like']}; it has {', '.join(own) or 'none of its own'}; nothing was kept")
+                raise ValueError(f"{no_material(h, b['like'], own)}; nothing was kept")
             m = {**own.get(b.get("like") or name, {}), **{k: b[k] for k in ("about", "near", "colour", "layers") if k in b}}
             if e := materials.errors(m, sitefile.LOOKS[:-1]):
                 raise ValueError("; ".join([*e[:8], "nothing was kept"]))
@@ -737,7 +745,7 @@ def _printed(path, *was):
     s, high = _site(SimpleNamespace(path_of_site=path)), {}
     for o in solid.load(path):
         high.setdefault(o["id"], []).append(o)
-    said = lambda e: [json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"])], sort_keys=True)[1:-1], things.told(m) if (m := s.get("things", {}).get(e.get("thing"))) else "null", *(json.dumps(v, sort_keys=True) for v in [materials.of(s, e)] if v)]
+    said = lambda e: [json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"])], sort_keys=True)[1:-1], things.told(m) if (m := s.get("things", {}).get(e.get("thing"))) else "null", *(json.dumps(v, sort_keys=True) for v in [materials.of(s, e, high.get(e["id"], ()))] if v)]
     return {e["id"]: hashlib.sha1(f"[{', '.join(said(e))}]".encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
 
 
@@ -1229,6 +1237,10 @@ def _raise(h, b):
             if {"bricks", "joint"} & set(q):
                 q = {"look": "brick", **q}
             was = {} if q.get("only") else old or {}
+            if (stuff := q.get("cover_material", "none")) != "none" and stuff not in (known := s.get("materials", {})):
+                raise ValueError(f"{who}: {no_material(h, stuff, known)}; nothing was kept")
+            if stuff != "none" and "cover_colour" not in q or "cover" in q and stuff == "none":  # as for walls: another material has its own colour, another cover is no longer of it
+                was = {k: v for k, v in was.items() if k != ("cover_colour" if stuff != "none" else "cover_material")}
             shape = old.get("shape") if old else None
             if {"wide_m", "points"} & set(q):
                 if not part:

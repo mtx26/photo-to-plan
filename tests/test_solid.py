@@ -317,7 +317,7 @@ class ToolsTest(unittest.TestCase):
         chips = {"shape": "chip", "size_m": [.03, .02], "every_m": [.02, .02], "colours": ["#8a9096", "#d0d4d6"], "any_way": True, "jitter": 1, "vary": .2, "rim": .3}
         make = lambda **b: self.tool("make_material", name="grit", **b)
         for wrong, said in (({"near": "gravel", "colour": "#444a50"}, "layers"), ({"near": "sand", "colour": "#444a50", "layers": [chips]}, "near"), ({"near": "gravel", "colour": "grey", "layers": [chips]}, "colour"),
-                            ({"near": "gravel", "colour": "#444a50", "layers": [{**chips, "size_m": [.1, .02]}]}, "too large"), ({"near": "gravel", "colour": "#444a50", "layers": [{**chips, "gloss": 1}]}, "no gloss"), ({"like": "sand"}, "no material called sand")):
+                            ({"near": "gravel", "colour": "#444a50", "layers": [{**chips, "size_m": [.1, .02]}]}, "too large"), ({"near": "gravel", "colour": "#444a50", "layers": [{**chips, "gloss": 1}]}, "no gloss"), ({"like": "sand"}, "no material is called sand")):
             self.assertIn(said, str(make(**wrong)), wrong)
         self.assertIn("not one of the tool", str(self.tool("make_material", name="grass", near="grass", colour="#444a50", layers=[chips])))
         r = make(near="gravel", colour="#444a50", layers=[chips])
@@ -1410,6 +1410,31 @@ class ToolsTest(unittest.TestCase):
         plain = {k: v for k, v in roof.items() if k != "cover"}
         self.assertIn(("frame", "#5a5048"), made({"roof": plain}, look="brick", cover_colour="#5a5048"))  # a roof is not of bricks
         self.assertIn(("glass", "#5a5048"), made({"roof": {**roof, "cover": "glass"}}, cover_colour="#5a5048"))
+
+    def test_a_roof_is_made_of_a_material_of_the_plan(self):
+        self.plan()
+        slates = lambda name, near: self.tool("make_material", name=name, near=near, colour="#303438", layers=[{"shape": "box", "size_m": [.2, .18], "every_m": [.2, .2], "colours": ["#50565c"]}])
+        slates("slates", "wood"), slates("boards", "wood")
+        self.assertIn("no material is called tiles here, there are: slates, boards; make_material", str(self.tool("raise", things=[{"thing": "post", "cover_material": "tiles"}])))
+        self.tool("raise", things=[{"thing": "post", "height_m": 1.2, "cover_colour": "#5a5048"}])
+        self.tool("raise", things=[{"thing": "post", "cover_material": "slates"}])
+        self.assertEqual([solid.load(self.file)[0].get(k) for k in ("cover_material", "cover_colour")], ["slates", None])  # another material has its own colour
+        with open(solid.path(self.file), encoding="utf-8") as f:
+            self.assertNotIn("slates", f.read())  # an older version opens the plan
+        self.assertIn("post", self.tool("make_material", name="slates", colour="#303030")["made_of_it"])
+        self.assertIn("made of it", str(self.tool("make_material", name="slates", remove=True)))
+        self.tool("raise", things=[{"thing": "post", "cover": "slate"}])
+        self.assertNotIn("cover_material", solid.load(self.file)[0])
+        site = sitefile.load(self.file)
+        clicks = [("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5), ("high", "south", 10, 9, 4)]
+        def made(e, **more):  # {kind of face: the names of what it is drawn with}
+            S = told(clicks, "gable", thing(BOX, look="wood", **e), **more)
+            S.site["materials"] = site["materials"]
+            F = model._coloured(shapes.dressed(S, S.things[0]), "wood", S.site["elements"][0].get("colour"), materials.told(S.site, S.site["elements"][0].get("material")))
+            return {(k == "wall", (materials.read(l) or {"name": l})["name"]) for k, _, l in F}
+        self.assertEqual(made({"material": "boards"}, cover_material="slates"), {(True, "boards"), (False, "slates")})  # both near wood: the walls do not paint the roof
+        self.assertEqual(made({"colour": "#802020"}, cover_material="slates"), {(True, "wood #802020"), (False, "slates")})
+        self.assertEqual(made({"roof": {"form": "gable", "cover": "slate"}}, cover_material="gone"), {(True, "wood"), (False, "gravel_dark")})  # taken off meanwhile: what covers it
 
     def test_the_colour_of_a_roof_is_told_and_taken_off(self):
         self.plan()
