@@ -1001,6 +1001,24 @@ class AiTest(unittest.TestCase):
         P = json.loads(self.call("GET", "/api/site")[1])["site"]["elements"][-1]["shape"]["points"]
         self.assertTrue(all(math.dist(p, q) < .1 for p, q in zip(P, ((9, 9), (11, 9), (11, 11), (9, 11)))), P)
 
+    def test_one_photo_is_placed_and_nothing_else_moves(self):
+        self.scene()
+        self.tool("adjust")
+        P, marks = photos.load(self.file), net.load(self.file)
+        true = next(c for c in P if c["id"] == "south")
+        photos.save(self.file, [{k: v for k, v in c.items() if k not in photos.FOUND} if c is true else c for c in P])
+        r = self.tool("adjust", only=["south"])
+        self.assertEqual((r["kept"], r["placed"], r["doubtful"]), (True, ["south"], []))
+        now = photos.load(self.file)
+        south = next(c for c in now if c["id"] == "south")
+        self.assertLess(math.dist((south["x"], south["y"]), (true["x"], true["y"])), .1)
+        self.assertEqual(([c for c in now if c is not south], net.load(self.file)), ([c for c in P if c is not true], marks))
+        south["marks"][0]["image"][0] += 200
+        photos.save(self.file, now)
+        r = self.tool("adjust", only=["south"])
+        self.assertEqual((r["kept"], photos.load(self.file)), (False, now))
+        self.assertIn("no photo nowhere", self.tool("adjust", only=["nowhere"])[1])
+
     def test_a_thing_is_put_in_one_go(self):
         self.scene()
         self.tool("make_model", name="bench", parts=[{"box": [2, .5, .4]}])

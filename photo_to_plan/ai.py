@@ -113,7 +113,7 @@ TOOLS = {
                   kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"], "description": "When it is known: it stands. cylinder: a panorama or a camera where upright things are straight and level ones bow"},
                   confirm=_with(yes, "Its straight things look straight: take the best lens found, though the lines do not settle it"), undo=_with(yes, "Back to the image as it was taken"), device=_with(text, "What took it, when the file did not say: photos of one device share one lens"), photos=_with(texts, "With device: others taken with it, at the same zoom"),
                   cropped=_with(yes, "Cut out of a larger image: adjust works out the middle of its lens, from six marks or more")),
-    "adjust": _tool("Places all photos and marks together, from the clicks and what is known; about a minute for thirty photos. `kept` false: a photo spoils the rest (`looks_like`: names it seems to mix up), or the clicks move what is known for certain (`known_moved`); set that right and adjust again. `known_contradicted`: a size or an alignment told that the photos do not follow (`found_m`): check it first. `put_aside`: photos that contradict the others, left out; correct their names. Margins (+-) are between marks of the plan; `whole_plan_may_be_off_m`: how far all of it may be shifted or turned together, which no photo tells, only a surer known place: say both. `gaps`: 1 or less is good, above 3 something is wrong. `doubtful`: clicks to look at again; with `is`, the mark it looks to be: look, and if so click both again under their right names. `things_moved`: things drawn that followed their marks, and how far. `margins_worse`: what makes marks less sure than before. `hang_on`: what many unsure marks hang on; check it first, then tie them to something else (a photo, a size). `only_lack_a_photo`: one more photo makes them sure. `photos_held_in_line`: click a mark away from that line. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway=_with(yes, "Keep the result even so"),
+    "adjust": _tool("Places all photos and marks together, from the clicks and what is known; about a minute for thirty photos. `kept` false: a photo spoils the rest (`looks_like`: names it seems to mix up), or the clicks move what is known for certain (`known_moved`); set that right and adjust again. `known_contradicted`: a size or an alignment told that the photos do not follow (`found_m`): check it first. `put_aside`: photos that contradict the others, left out; correct their names. Margins (+-) are between marks of the plan; `whole_plan_may_be_off_m`: how far all of it may be shifted or turned together, which no photo tells, only a surer known place: say both. `gaps`: 1 or less is good, above 3 something is wrong. `doubtful`: clicks to look at again; with `is`, the mark it looks to be: look, and if so click both again under their right names. `things_moved`: things drawn that followed their marks, and how far. `margins_worse`: what makes marks less sure than before. `hang_on`: what many unsure marks hang on; check it first, then tie them to something else (a photo, a size). `only_lack_a_photo`: one more photo makes them sure. `photos_held_in_line`: click a mark away from that line. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway=_with(yes, "Keep the result even so"), only=_with({**texts, "minItems": 1}, "Names of photos to place on the marks as they are, in a few seconds: neither the plan, nor a mark, nor another photo moves. For photos added once all the rest is sure"),
                     tries=_list("Each is one change, all else as it is; told beside `as_is`. The better one has smaller checks_off_m and gaps. How sure the marks become is not told: only adjust itself works it out (`margins_worse`), and undo goes back", (), without=_with(texts, "Photos or marks left out"), without_known={"type": "array", "items": texts, "description": "Each: one mark, whose known place is left out; or several, and the known sizes between them are"}, clicks=_list("", ["photo", "mark"], photo=text, mark=text, at=at, **{"is": _with(text, "The mark it would be instead; without it, the click is left out")}),
                                 lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
@@ -1626,7 +1626,32 @@ def _shifted(old, new):
     return [f"{n} {d:.2f} m" for n, d in sorted(far.items(), key=lambda q: -q[1]) if d >= .01]
 
 
+def _alone_placed(h, names, anyway):
+    """These photos placed on the marks as they are: nothing else moves, neither the marks nor the other photos."""
+    P, kept = photos.load(h.path_of_site), net.load(h.path_of_site)
+    asked = {_find(P, n, "photo")["id"] for n in names}
+    marks = [{"id": m["id"], "name": m["name"], "ground": [m["x"], m["y"]], "sure_m": max(.01, m.get("margin_m", 0)), "height_m": m.get("z", 0), **({"raised": True} if m.get("raised") else {})} for m in kept["marks"] if "x" in m]
+    held = {m["id"] for m in marks}
+    took = [{**{k: v for k, v in c.items() if k not in photos.FOUND}, "marks": [p for p in c.get("marks", []) if p["mark"] in held]} for c in P if c["id"] in asked]
+    r = h.long(lambda b: net.adjust(took, marks, [], b, False, net.heights(h.path_of_site)), _site(h).get("settings", {}))
+    found = {c["id"]: {k: v for k, v in c.items() if k in (*photos.FOUND, *photos.ABOVE)} for c in r["photos"] if photos.laid(c)}
+    doubt = [{"photo": i, **g} for i, G in r["clicks"].items() for g in G if g["doubt"]]
+    out = {"doubtful": _worst(h, doubt), **_alone(h, doubt), "photos_not_placed": _left(h, [i for i in asked if i not in found])}
+    if len(found) < len(asked) or doubt and not anyway:
+        return [{"kept": False, "why": "these clicks do not agree with the marks as they are" if len(found) == len(asked) else "too few clicks on marks that have a place, or they contradict each other", **out}]
+    with h.lock:
+        now = photos.load(h.path_of_site)
+        if [c for c in now if c["id"] in asked] != [c for c in P if c["id"] in asked]:
+            raise ValueError("these photos changed during the calculation: nothing was written, ask again")
+        photos.save(h.path_of_site, [{**{k: v for k, v in c.items() if k not in photos.FOUND}, **found[c["id"]]} if c["id"] in asked else c for c in now])
+    return [{"kept": True, "placed": [c["name"] for c in P if c["id"] in asked], "nothing_else_moved": True, **out, "then": "marks without a place got none from these photos: adjust without only, once it may move the rest"}]
+
+
 def _adjust(h, b):
+    if "only" in b:
+        if b.get("tries"):
+            raise ValueError("only goes without tries")
+        return _alone_placed(h, b["only"], b.get("anyway"))
     if b.get("tries"):
         return h.long(lambda tries: _tried(h, tries), b["tries"])
     was = _site(h)
