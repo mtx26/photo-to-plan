@@ -48,8 +48,7 @@ struct Shot<'a> {
 type Count = serde_json::Map<String, Value>;
 
 /// As much of a photo as asked, inside it: in its proportions.
-fn framed(eye: &Camera, [u, v]: Point, wide: f64) -> Frame {
-    let [w, h] = eye.size;
+pub fn framed([w, h]: [f64; 2], [u, v]: Point, wide: f64) -> Frame {
     let wide = wide.clamp(40., w.max(40.));
     let high = wide * h / w;
     Frame { left: (u - wide / 2.).clamp(0., (w - wide).max(0.)), top: (v - high / 2.).clamp(0., (h - high).max(0.)), wide, high }
@@ -77,7 +76,7 @@ fn best<'a>(b: &'a Built, id: &'a str, without: &HashSet<String>, most: usize) -
             return None;
         }
         let (x0, y0, x1, y1) = (x0.max(0.), y0.max(0.), x1.min(w), y1.min(h));
-        let part = framed(eye, [(x0 + x1) / 2., (y0 + y1) / 2.], (1.2 * (x1 - x0)).max(1.2 * (y1 - y0) * w / h).max(w / 12.));
+        let part = framed(eye.size, [(x0 + x1) / 2., (y0 + y1) / 2.], (1.2 * (x1 - x0)).max(1.2 * (y1 - y0) * w / h).max(w / 12.));
         // whole, rather than closer and cut by the edge
         let there = ends.iter().filter(|p| eye.project(**p).is_some_and(|q| (0. ..w).contains(&q[0]) && (0. ..h).contains(&q[1]))).count();
         let whole = ((1 + there) as f64 / (1. + n)).powi(2);
@@ -119,7 +118,7 @@ fn found_before<'a>(b: &'a Built, now: &Version, id: &'a str, without: &HashSet<
     let (name, centre, wide, left) = <(String, Point, f64, Vec<String>)>::deserialize(&row.body["in"]).ok()?;
     let c = photo(&b.scene, &name).ok()?;
     let eye = b.scene.eye(&c.id)?;
-    let part = framed(eye, centre, wide);
+    let part = framed(eye.size, centre, wide);
     let all: HashSet<String> = without.iter().chain(&left).cloned().collect();
     let there = seen(&b.ready, eye, part, TRIED, &all, None).seen.iter().find(|s| s.0 == id).map_or(0, |s| s.1);
     (there >= PLAIN).then_some(Shot { photo: c, eye, part, of: Some(id), without: Some(left) })
@@ -205,7 +204,7 @@ pub fn look(place: &Place, q: Asked) -> Answer {
         let c = photo(s, &v.photo)?;
         let eye = s.eye(&c.id).ok_or_else(|| format!("{} is not a placed photo taken from the ground", c.name))?;
         let [w, h] = eye.size;
-        shots.push(Shot { photo: c, eye, part: framed(eye, v.centre.unwrap_or([w / 2., h / 2.]), v.wide.unwrap_or(w)), of: None, without: None });
+        shots.push(Shot { photo: c, eye, part: framed(eye.size, v.centre.unwrap_or([w / 2., h / 2.]), v.wide.unwrap_or(w)), of: None, without: None });
     }
     if !nowhere.is_empty() {
         told["in_no_photo"] = json!(nowhere);

@@ -87,3 +87,31 @@ fn nothing_comes_out_of_a_trial_beyond_the_zone_of_an_ai() {
     assert!(got["stays_in_the_trial"].is_object(), "{got}");
     assert_eq!(told(&p, "status", json!({"about": ["Shared"]}))[0]["shape"], before);
 }
+
+#[test]
+fn a_model_is_made_changed_and_kept_whole_or_not_at_all() {
+    let p = place("model");
+    let ball = json!({"ball": [0.4, 0.4, 0.3], "look": "stone", "smooth": "true"});
+    let first = told(&p, "make_model", json!({"who": "a", "name": "old_frog", "about": "of stone", "parts": [ball, {"ball": [0.2, 0.2, 0.2], "at": [0, 0.2, 0.2]}]}));
+    assert_eq!((first["parts"].as_u64(), first["usual_size_m"].as_array().map(Vec::len)), (Some(2), Some(3)));
+    let kept = |n: &str| p.store.now(MAIN).unwrap().get(&Key::new("", "model", n)).map(|r| r.body.clone());
+    assert_eq!((&kept("old_frog").unwrap()["en"], &kept("old_frog").unwrap()["parts"][0]["smooth"]), (&json!("Old frog"), &json!(true)));
+    // another shape takes the place of the one it was; what is not told stays
+    told(&p, "make_model", json!({"who": "a", "name": "old_frog", "change": [{"part": 1, "to": {"look": null, "smooth": null, "box": [0.4, 0.4, 0.2]}}], "drop": [2], "add": [{"ball": [0.05, 0.05, 0.05], "at": [0.05, 0.3, 0.35], "mirror": "x"}]}));
+    assert_eq!(kept("old_frog").unwrap()["parts"], json!([{"box": [0.4, 0.4, 0.2]}, {"ball": [0.05, 0.05, 0.05], "at": [0.05, 0.3, 0.35], "mirror": "x"}]));
+    assert_eq!(kept("old_frog").unwrap()["about"], "of stone");
+    // the second one starts from the first of the same call, and one wrong keeps nothing
+    let two = told(&p, "make_model", json!({"who": "a", "name": "toad", "parts": [ball], "more": [{"name": "newt", "like": "toad"}]}));
+    assert_eq!(two["models"].as_array().unwrap().len(), 2);
+    let had = p.store.now(MAIN).unwrap().n;
+    for (asked, said) in [(json!({"name": "a frog", "parts": [ball]}), "letters"), (json!({"name": "eel"}), "needs its parts"), (json!({"name": "eel", "like": "throne"}), "throne"), (json!({"name": "toad", "drop": [9]}), "no part 9"),
+        (json!({"name": "eel", "parts": [{"ball": [0.4, 0.4, 0.3], "sides": 24, "repeat": {"n": 9, "step": [1, 0, 0]}}]}), "600 at most"), (json!({"name": "eel", "parts": [ball], "more": [{"name": "carp", "part": []}]}), "part"),
+        (json!({"name": "eel", "parts": [{"box": [1, 1, 0]}]}), "no height"), (json!({"name": "eel", "parts": [ball], "photo": "nowhere"}), "nowhere"), (json!({"name": "eel", "parts": [ball], "remove": true}), "remove")] {
+        let mut asked = asked;
+        asked["who"] = json!("a");
+        assert!(refused(&p, "make_model", asked.clone()).contains(said), "{asked}: {}", refused(&p, "make_model", asked.clone()));
+    }
+    assert_eq!(p.store.now(MAIN).unwrap().n, had);
+    told(&p, "erase", json!({"who": "a", "back_to": step(&two)}));
+    assert!(kept("toad").is_none() && kept("newt").is_none() && kept("old_frog").is_some());
+}

@@ -31,7 +31,7 @@ pub struct Served {
 }
 type Solid = (String, i64, String, String, bool); // the trial, its step, the plan, the zone, and whether it is made smaller
 const WAIT: Duration = Duration::from_secs(10); // for a picture of the page
-const QUICK: [&str; 11] = ["beside", "click", "draw", "erase", "known", "look", "measure", "models", "status", "trial", "zones"]; // the others may take minutes
+const QUICK: [&str; 12] = ["beside", "click", "draw", "erase", "known", "look", "make_model", "measure", "models", "status", "trial", "zones"]; // the others may take minutes
 const SOON: Duration = Duration::from_millis(400); // a plan that is given whole in less is never given as it was
 const SOLIDS: usize = 4; // 3D files kept: 5 to 15 MB each for a large plan
 const PHOTO: usize = 50 << 20; // bytes of a photo sent by the page
@@ -244,7 +244,7 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
             None => {
                 let (done, job) = watch::channel(None);
                 let place = on.place.clone();
-                let turns = if quick { (matches!(&*name, "beside" | "draw") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else if name == "holes" { Some(on.searches.clone()) } else { Some(on.long.clone()) };
+                let turns = if quick { (matches!(&*name, "beside" | "draw" | "make_model") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else if name == "holes" { Some(on.searches.clone()) } else { Some(on.long.clone()) };
                 let tool = name.clone();
                 tokio::spawn(async move {
                     // held until the work is done, even if who asked has left

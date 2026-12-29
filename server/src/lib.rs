@@ -13,6 +13,7 @@ pub mod images;
 pub mod kept;
 pub mod land;
 pub mod look;
+pub mod making;
 pub mod materials;
 pub mod models;
 pub mod paint;

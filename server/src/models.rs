@@ -245,6 +245,16 @@ fn spun(mut p: Place, deg: f64, i: usize, j: usize) -> Place {
 }
 
 impl Part {
+    /// How many triangles it is made of, told without making its copies.
+    pub fn triangles(&self) -> usize {
+        let each = match &self.repeat {
+            Repeats::One(r) => std::slice::from_ref(r),
+            Repeats::Each(r) => r,
+        };
+        let copies: usize = each.iter().map(|r| match r { Repeat::Places { places } => places.len(), Repeat::Steps { n, .. } => *n }).product();
+        shaped(self).0.iter().map(|f| f.len() - 2).sum::<usize>() * copies << self.mirror.len()
+    }
+
     fn rings(&self) -> (Rings, Kind) {
         let (mut rings, kind) = shaped(self);
         for q in &mut rings.corners {

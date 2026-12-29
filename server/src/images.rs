@@ -91,6 +91,24 @@ impl Image {
         }
     }
 
+    /// Thin lines, numbered in pixels of the full photo: `from`, its corner there, `k` times larger here.
+    pub fn ruler(&mut self, from: [f64; 2], k: f64) {
+        let step = [2, 5, 10, 20, 50, 100, 200, 500].into_iter().map(f64::from).find(|s| s * k * 12. >= self.wide as f64).unwrap_or(1000.);
+        for (a, long) in [self.wide, self.high].into_iter().enumerate() {
+            let mut g = (from[a] / step).ceil() * step;
+            while (g - from[a]) * k < long as f64 {
+                let q = ((g - from[a]) * k) as usize;
+                for i in 0..if a == 0 { self.high } else { self.wide } {
+                    let at = 3 * if a == 0 { i * self.wide + q } else { q * self.wide + i };
+                    self.pixels[at..at + 3].iter_mut().for_each(|c| *c += (255 - *c) / 3);
+                }
+                let (left, top) = if a == 0 { (q + 3, 3) } else { (3, q + 3) };
+                self.write(&g.to_string(), left, top);
+                g += step;
+            }
+        }
+    }
+
     /// A rectangle, by two of its corners: one point of it at least.
     pub fn fill(&mut self, a: [f64; 2], b: [f64; 2], colour: [u8; 3]) {
         let [x, y] = [0, 1].map(|k| a[k].max(0.) as i64..=b[k].min(ACROSS) as i64);

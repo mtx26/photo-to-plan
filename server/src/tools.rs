@@ -1,5 +1,5 @@
 //! The tools the AIs call: what each is for, what it takes, and the short ones that are not worth a file of their own.
-use crate::{draw::{self, LOOKS}, files::height_of, holes, look::{self, View}, place::{Answer, Place, Told, back, element, metres, said, some}, store::{Edit, Key, MAIN, PAGE, Refused, Version}, zones::{Held, Zone}};
+use crate::{draw::{self, LOOKS}, files::height_of, holes, look::{self, View}, making, place::{Answer, Place, Told, back, element, metres, said, some}, store::{Edit, Key, MAIN, PAGE, Refused, Version}, zones::{Held, Zone}};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -445,6 +445,7 @@ fn native(place: &Place, name: &str, asked: &Value) -> Result<Option<Vec<Told>>,
         "draw" if other && asked["things"].as_array().into_iter().flatten().any(|t| t["note"]["is"] == "wrong" || t["note"]["is"] == "settled") => Ok(None), // said of the thing of another
         "draw" => better(read(asked, other)?.map(|q| draw::draw(place, q)).transpose()),
         "holes" => read(asked, other)?.map(|q| holes::holes(place, q)).transpose(),
+        "make_model" => better(read(asked, other)?.map(|q| making::make(place, q)).transpose()),
         "erase" => better(match read(asked, other)? { Some(q) => erase(place, q), None => Ok(None) }),
         "trial" => read(asked, false)?.map(|q| trial(place, q)).transpose(),
         _ if other => Ok(None),
@@ -492,7 +493,7 @@ fn remarked(place: &Place, who: &str) -> bool {
 /// What was done here, for who follows on the page.
 fn tell_beside(place: &Place, branch: &str, who: &str, name: &str, asked: &Value, took: f64, out: &Answer) {
     let mut about: Vec<&str> = vec![];
-    for o in std::iter::once(asked).chain(["views", "things"].iter().flat_map(|k| asked[*k].as_array().into_iter().flatten())) {
+    for o in std::iter::once(asked).chain(["views", "things", "more"].iter().flat_map(|k| asked[*k].as_array().into_iter().flatten())) {
         about.extend(["photo", "name"].iter().filter_map(|k| o[*k].as_str()));
     }
     about.extend(["things", "names"].iter().flat_map(|k| asked[*k].as_array().into_iter().flatten()).filter_map(Value::as_str));
