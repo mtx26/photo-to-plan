@@ -921,7 +921,10 @@ class ToolsTest(unittest.TestCase):
                     self.assertFalse([T for T in o["triangles"] if min(model._shares(T, 6, 6)) >= 0 and shapes._area(T) > 1e-6])
                     self.assertTrue(all(abs(p[2]) < .05 for T in o["triangles"] for p in T))
                     self.assertTrue([T for T in o["triangles"] if min(model._shares(T, 12.05, 6.01)) >= 0 and shapes._area(T) > 1e-6])
-        self.assertTrue(solid.errors([{"id": "t", "flat": True, "bed_m": 0}]))
+            self.assertEqual([(o["look"], o["fill"]) for o in P if o["name"] == "thing (bed)"], [("earth", model.LOOK["earth"][0])])
+        S = solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [lawn, pond]}, [], [], [{"id": "pond", "flat": True, "deep_m": .4, "bed_look": "gravel_dark", "bed_colour": "#2f2a22"}])
+        self.assertEqual([(o["look"], o["fill"]) for o in model.parts(S) if o["name"] == "thing (bed)"], [("gravel_dark", "#2f2a22")])  # its banks are of the same piece
+        self.assertTrue(solid.errors([{"id": "t", "flat": True, "bed_m": 0}]) and solid.errors([{"id": "t", "flat": True, "bed_look": "water"}]) and solid.errors([{"id": "t", "flat": True, "bed_colour": "dark"}]))
 
     def test_no_slit_opens_in_the_ground_around_a_pond(self):
         def slits(L):  # the corners of a triangle that lie on the side of another one, above or below it
@@ -1111,6 +1114,9 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("one", self.tool("raise", things=[{"thing": "post", "cover_colour": "brown"}])[1])
         self.tool("raise", things=[{"thing": "post", "cover_colour": "none"}])
         self.assertEqual({"cover_colour", "frames_colour"} & set(solid.load(self.file)[0]), {"frames_colour"})
+        self.tool("raise", things=[{"thing": "post", "flat": True, "deep_m": .4}])
+        self.tool("raise", things=[{"thing": "post", "bed_look": "earth", "bed_colour": "#2f2a22"}])  # what lies flat still does when its look alone is told
+        self.assertEqual({k: solid.load(self.file)[0].get(k) for k in ("flat", "deep_m", "bed_colour")}, {"flat": True, "deep_m": .4, "bed_colour": "#2f2a22"})
 
     def test_the_marks_that_make_the_ground_under_a_thing_are_told(self):
         m, _ = self.plan()
