@@ -29,6 +29,7 @@ SHARE = .7  # of the places where the ground is known, those that its margin mus
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
 ASIDE = .5  # metres: the edge of a roof goes that far beyond the walls drawn; a click farther beside a thing is on something else
+FOLLOWS = .25  # metres between two places where the edge of a slab that is level with the ground is held to it
 EDGE = .02  # metres: what goes less beyond a slab is on it
 BEDS = tuple(k for k in sitefile.LOOKS if k not in ("invisible", "water"))
 NO_SLAB = ("water", "steps", "invisible")  # grounds that take no level of their own
@@ -260,7 +261,49 @@ def _on_one(slabs, P):
 
 
 def _high(plane, x, y):
-    return plane[0] * x + plane[1] * y + plane[2]
+    """How high the top of a slab is at a place. plane: (a, b, c), a x + b y + c; or (a, b, c, R), R the places in turn, (x, y, how far off that plane it is
+    there, whether it is level with the ground): it then goes through each, even along the line from one to the next (mean value coordinates)."""
+    z = plane[0] * x + plane[1] * y + plane[2]
+    if len(plane) < 4:
+        return z
+    V = [(px - x, py - y, off) for px, py, off, _ in plane[3]]
+    far, tan = [math.hypot(*v[:2]) for v in V], []
+    if min(far) < 1e-9:
+        return z + V[far.index(min(far))][2]
+    for i, (a, b) in enumerate(zip(V, V[1:] + V[:1])):
+        j = (i + 1) % len(V)
+        cross, dot = a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]
+        if abs(cross) < 1e-9 * far[i] * far[j]:
+            if dot < 0:  # right between them
+                return z + (a[2] * far[j] + b[2] * far[i]) / (far[i] + far[j])
+            tan.append(0)
+        else:
+            tan.append((far[i] * far[j] - dot) / cross)
+    W = [(tan[i - 1] + tan[i]) / far[i] for i in range(len(V))]
+    return z + sum(w * v[2] for w, v in zip(W, V)) / sum(W)
+
+
+def _along_ring(P, x, y):
+    """How far around an outline the place of it nearest to this one is."""
+    best, done = (math.inf, 0), 0
+    for a, b in zip(P, [*P[1:], P[0]]):
+        l = math.dist(a, b)
+        t = max(0, min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (l * l or 1)))
+        best, done = min(best, (round(math.dist((x, y), (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))), 6), done + t * l)), done + l
+    return best[1]
+
+
+def _between(P, a, b):
+    """The places of an outline from one of its places to the next, these two left out, FOLLOWS apart at most."""
+    ring = [_along_ring(P, *p) for p in (a, b)]
+    marks, done, whole = [], 0, sum(math.dist(p, q) for p, q in zip(P, [*P[1:], P[0]]))
+    long = (ring[1] - ring[0]) % whole
+    for p, q in zip(P, [*P[1:], P[0]]):
+        l = math.dist(p, q)
+        n = math.ceil(l / FOLLOWS) or 1
+        marks += [((done + l * k / n - ring[0]) % whole, (p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)) for k in range(n)]
+        done += l
+    return [p for t, p in sorted(marks) if .001 < t < long - .001]
 
 
 def _plane(P):
@@ -336,19 +379,31 @@ class Scene:
                 self.on[e["id"]] = under, self.slabs[under]["plane"]
             S, o = self.under(e["id"]), self.kept_of(e["id"])
             reads = [S._read(r, S._sides(e, o)) for r in o["reads"] if r["what"] == "top"]
+            reads = (each := [r for r in reads if "metres" in r and "at" in r]) or reads  # heights told place by place hold before all that was read
             ground, L = statistics.median(S.ground(*p) for p in P), [r for r in reads if "lost" not in r]
             if not L:
                 self.on.pop(e["id"], None)
                 self.slabs[e["id"]] = {"plane": None, "why": reads[0]["lost"]}
                 continue
-            L = [{**r, "z": ground + r["above"] if r["z"] is None else r["z"]} for r in L]
+            L = [{**r, "z": S.ground(*r["at"]) + r["above"], "place": r["at"]} if each else {**r, "z": ground + r["above"] if r["z"] is None else r["z"]} for r in L]
             z, margin, worst = self._together(L, "z")
             plane, tilt = (0, 0, z), _plane([(*r["place"], r["z"]) for r in L if "place" in r]) if worst else None
-            if tilt and max(r["z"] for r in L) - min(r["z"] for r in L) > 2 * math.hypot(*sorted(r["margin_m"] for r in L)[-2:]):  # its clicks tell a slope, more than they may be off
+            if tilt and (each or max(r["z"] for r in L) - min(r["z"] for r in L) > 2 * math.hypot(*sorted(r["margin_m"] for r in L)[-2:])):  # its clicks tell a slope, more than they may be off
                 plane, margin = tilt, max(min(r["margin_m"] for r in L), *(abs(_high(tilt, *r["place"]) - r["z"]) for r in L if "place" in r))
+            if each:  # no plane may go through all: the top is bent just enough to
+                L.sort(key=lambda r: _along_ring(P, *r["place"]))
+                T = [(*r["place"], r["z"], r["above"] == 0) for r in L]
+                for k in reversed(range(len(L))):  # between two places level with the ground it is so all along, whatever the ground does there
+                    if L[k]["above"] == 0 == L[(k + 1) % len(L)]["above"]:
+                        T[k + 1:k + 1] = [(*p, S.ground(*p), True) for p in _between(P, L[k]["place"], L[(k + 1) % len(L)]["place"])]
+                off = [(x, y, z - _high(tilt, x, y), level) for x, y, z, level in T] if tilt else []
+                if any(abs(q[2]) > .0005 for q in off):
+                    plane = (*tilt, tuple(off))
+                margin = min(r["margin_m"] for r in L)
             steps = [_high(plane, *p) - S.ground(*p) for p in P]
             single = len({r.get("photo") for r in L}) < 2 and "photo" in L[0]
-            self.slabs[e["id"]] = {"plane": plane, "margin_m": margin, "step_m": (min(steps), max(steps)), "reads": L, **({"why": "read in one photo only: nothing checks it"} if single else {})}
+            unsure = "photo" in L[0] and margin > abs(z - ground) and "its clicks are less sure than the step is high: tell heights_at, or height_m, as measured on site"
+            self.slabs[e["id"]] = {"plane": plane, "margin_m": margin, "step_m": (min(steps), max(steps)), "reads": L, **({"why": "read in one photo only: nothing checks it" if single else unsure} if single or unsure else {})}
         good = [s for s in slabs if self.slabs[s[0]["id"]]["plane"]]
         for e in self.site["elements"] if good else ():
             if e["id"] not in self.slabs and (i := _on_one([s for s in good if e["does"] != "ground" or order[s[0]["id"]] < order[e["id"]]], outline(e["shape"]))):
