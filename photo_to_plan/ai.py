@@ -384,7 +384,7 @@ KEPT = (("the plan", "site.json"), ("the photos and their clicks", "site.photos/
 def _now(h):
     """What the work is, file by file, to know later whether someone else changed it."""
     files = _files(h)
-    return {what: hashlib.sha1(files[k].read_bytes()).hexdigest() for what, k in KEPT if k in files}
+    return {what: hashlib.sha1(_bytes(files[k])).hexdigest() for what, k in KEPT if k in files}
 
 
 def _done(h, name, b):
@@ -415,7 +415,7 @@ def _done(h, name, b):
 
 def _kept(h, name, b):
     began = time.time()
-    steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: p.read_bytes() if n.endswith(".json") else name in BRIEF and name != "erase" or p.stat().st_mtime_ns for n, p in _files(h).items()}  # each look at the disk makes a call wait for all the others at work: none for the images where the tool changes none
+    steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: _bytes(p) if n.endswith(".json") else name in BRIEF and name != "erase" or p.stat().st_mtime_ns for n, p in _files(h).items()}  # each look at the disk makes a call wait for all the others at work: none for the images where the tool changes none
     with h.lock:
         old = sorted(steps.glob("[0-9]*"))
         n = int(old[-1].name) + 1 if old else 1
@@ -501,11 +501,14 @@ def _plan(h):
 def _whose(h):
     """What tells whose a thing drawn is: who was given it, else those whose zone holds it, else those who have the whole plan."""
     zones, lent, s = _zoned(h), _beside_plan(h, "lent.json"), _site(h)
+    over = max(.05, {**sitefile.SETTINGS, **s.get("settings", {})}["zone_over_m"])
+    boxes = {w: [(min(v) - over, max(v) + over) for v in zip(*Z)] for w, Z in zones.items() if Z}
 
     def of(e):
         if (o := lent.get(e["id"])) and o["to"] in zones:
             return [o["to"]]
-        return [w for w, Z in zones.items() if Z and of_zone(Z, e, s)] or [w for w, Z in zones.items() if Z is None]
+        box = [(min(v), max(v)) for v in zip(*_spots(e))]
+        return [w for w, B in boxes.items() if all(a >= low and b <= high for (a, b), (low, high) in zip(box, B)) and of_zone(zones[w], e, s)] or [w for w, Z in zones.items() if Z is None]
     return of
 
 
@@ -584,19 +587,37 @@ def of_zone(zone, o, s):
     most = max(.05, over)
     if any(p[k] < min(v) - most or p[k] > max(v) + most for k, v in enumerate(zip(*zone)) for p in P):  # told at once for nearly all of them
         return False
-    far = max((d for p in P if not inside(zone, *p) and (d := near(ring, *p)) >= .05), default=0)
-    return not far or o.get("does") in STANDS and far <= over and inside(zone, *(statistics.mean(v) for v in zip(*P)))
+    if not (out := [p for p in P if not inside(zone, *p)]):
+        return True
+    beyond = o.get("does") in STANDS and inside(zone, *(statistics.mean(v) for v in zip(*P)))  # first: most are told by it, sooner than by how far each corner is
+    return all((d := near(ring, *p)) < .05 or beyond and d <= over for p in out)
+
+
+def _bytes(path):
+    """What a file holds, read once for all who ask until it is written again; None when there is none. Each look at the disk makes a call wait for all the others at work."""
+    return _held(str(path), was) if (was := _version(path)) else None
+
+
+@functools.lru_cache(48)  # the files of some six plans and copies
+def _held(path, _was):
+    return Path(path).read_bytes()
 
 
 def kept_now(h):
     """All that is kept of the work, as written: read only when something changed (`_parts`), for each call takes one."""
     folder = Path(photos.folder(h.path_of_site))
-    return [p.read_bytes() if p.exists() else b"" for p in (Path(h.path_of_site), folder / "marks.json", folder / "photos.json", Path(solid_ai.solid.path(h.path_of_site)), folder / "materials.json", folder / "later.json")]
+    return [_bytes(p) or b"" for p in (Path(h.path_of_site), folder / "marks.json", folder / "photos.json", Path(solid_ai.solid.path(h.path_of_site)), folder / "materials.json", folder / "later.json")]
 
 
+@functools.lru_cache(12)  # two changes in a row leave most files as they were
+def _loaded(text):
+    return json.loads(text)
+
+
+@functools.lru_cache(4)  # each answer compares the work as it was with the work as it is, and what it is now serves the next one
 def _parts(kept):
-    """Each part of the work by its kind and its identifier."""
-    s, m, P, H, stuffs, later = (json.loads(t) if t else none for t, none in zip(kept, ({}, {}, [], [], {}, [])))
+    """Each part of the work by its kind and its identifier. Only to be read."""
+    s, (m, P, H, stuffs, later) = sitefile.parsed(kept[0].decode()) if kept[0] else {}, (_loaded(t) if t else none for t, none in zip(kept[1:], ({}, [], [], {}, [])))
     s, H = sitefile.whole(s, stuffs), solid_ai.solid.whole(H, later)
     big = ("elements", "openings", "spaces", "cameras")
     return {**{(k, o["id"]): o for k in big for o in s.get(k, [])}, **{("mark", o["id"]): o for o in m.get("marks", [])}, **{("photo", c["id"]): c for c in P},
@@ -605,7 +626,7 @@ def _parts(kept):
 
 def changed_since(h, was):
     """What changed since, by name, that who asks may care about: with a zone, only what touches it, or has no place of its own."""
-    was, now, zone, out = _parts(was), _parts(kept_now(h)), _zoned(h).get(h.who), {}
+    was, now, zone, out = _parts(tuple(was)), _parts(tuple(kept_now(h))), _zoned(h).get(h.who), {}
     for k in {**was, **now}:
         a, b = was.get(k), now.get(k)
         if a == b:
@@ -652,7 +673,9 @@ def _outside_zone(was, files, zone):
     out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or "shape" in o and not held({**things[1].get(o["id"], {}), "shape": o["shape"]}))]
     own = [sitefile.kept(s).get("things", {}) if zone else {} for s in S]  # who makes objects changes them wherever they stand
     out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not held(o)]
-    out += [o["name"] for o in things[1].values() if zone and materials.of(S[0], o, H[0]) != materials.of(S[1], o, H[1]) and not held(o)]
+    if zone and S[0].get("materials") != S[1].get("materials"):  # another roof is told with the heights, another model above
+        H = [[o for o in L if "cover_material" in o] for L in H]
+        out += [o["name"] for o in things[1].values() if materials.of(S[0], o, H[0]) != materials.of(S[1], o, H[1]) and not held(o)]
     return list(dict.fromkeys(out))
 
 
@@ -1021,6 +1044,12 @@ def _amid(o):
     return (o["x"], o["y"]) if "x" in o else [sum(v) / len(v) for v in zip(*outline(o["shape"]))]
 
 
+@functools.lru_cache(1 << 12)
+def _lettered(said):
+    """The room a name takes in a picture."""
+    return ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), said)
+
+
 def _status(h, b):
     s, P, kept = _site(h), photos.load(h.path_of_site), net.load(h.path_of_site)
     M, drawn, now = kept["marks"], [*s["elements"], *s["openings"]], _state(h.path_of_site, s)
@@ -1066,7 +1095,8 @@ def _status(h, b):
     d, on, taken = ImageDraw.Draw(im), lambda p: (p[0] * k, p[1] * k), []
 
     def name(x, y, said, fill):  # left out where another one is: all of them are in the answer, and none could be read
-        box = d.textbbox((x, y), said)
+        left, top, right, foot = _lettered(said)
+        box = x + left, y + top, x + right, y + foot
         if not any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in taken):
             taken.append(box)
             d.text((x, y), said, fill=fill)
