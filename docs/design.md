@@ -235,7 +235,7 @@ A test loads an export with the real code of footprint-map and compares where bo
 
 ### The plan drawn in detail
 
-`drawing.js` draws the plan as footprint-map draws its live map: roofs with their slopes, plants, stones, planks, water. The editor, the page that follows a work and the exported SVG all use it. It makes one picture, drawn again only when something changed, since hundreds of pieces would slow a weak machine; while a thing is dragged, it alone is drawn plainly. The photos under the drawing would be hidden by it: they are shown on the Plan screen with "Photos under" only, and the plan is then its outlines.
+`drawing.js` draws the plan as footprint-map draws its live map: roofs with their slopes, plants, stones, planks, water. The editor, the page that follows a work and the exported SVG all use it. It makes one picture, drawn again only when something changed, since hundreds of pieces would slow a weak machine; while a thing is dragged, it alone is drawn plainly. The photos under the drawing would be hidden by it: they are shown on the Plan screen with "Photos under" only, and the plan is then its outlines. The page keeps its last four drawings: from a zone to the whole plan and back is immediate. From afar, what is less than a pixel is left out, or is one shape of its mean colour when a thing is made only of that (a bush of small leaves).
 
 ### Models of things
 
