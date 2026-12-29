@@ -140,11 +140,7 @@ def near_zone(parts, zone=None):
     if not zone:
         return parts
     (x0, x1), (y0, y1) = ((min(v) - CELL, max(v) + CELL) for v in zip(*zone))
-    for o in parts:
-        if "box" not in o:  # a part does not change
-            P = [p for q in o.get("painted", [o]) for t in q["triangles"] for p in t]
-            o["box"] = _box(P)[:2] if P else None
-    return [o for o in parts if (B := o["box"]) and B[0][0] <= x1 and B[0][1] >= x0 and B[1][0] <= y1 and B[1][1] >= y0]
+    return [o for o in parts if (E := o["ends"]) and E[0][0] <= x1 and E[-1][0] >= x0 and E[0][1] <= y1 and E[-1][1] >= y0]
 
 
 def wrong(site, data, zone, places):
