@@ -1735,6 +1735,14 @@ class AiTest(unittest.TestCase):
         self.assertIn("up_m: -20 to 100 expected, not 250", self.tool("measure", a={"plan": [1, 1], "up_m": 250})[1])
         self.assertIn("part: 1 or more expected, not 0", self.tool("make_model", name="pot", drop=[], change=[{"part": 0, "to": {}}])[1])
 
+    def test_a_size_in_centimetres_and_a_thing_without_a_name_are_told(self):
+        self.scene()
+        draw = lambda **t: self.tool("draw", things=[{"does": "closed", "middle": {"plan": [5, 5]}, "size_m": [1, 1], **t}])
+        self.assertIn("in metres, above 0 and 50 at most", draw(name="Pot", tall_m=180)[1])
+        self.assertIn("needs a name", draw(name=" ")[1])
+        self.assertIn("26 x 26 m", draw(name="Table", size_m=[120, 80])["outside_the_plan"])
+        self.assertNotIn("outside_the_plan", draw(name="Table"))
+
     def test_nobody_s_work_is_overwritten(self):
         self.scene()
         version = json.loads(self.call("GET", "/api/live")[1])["version"]

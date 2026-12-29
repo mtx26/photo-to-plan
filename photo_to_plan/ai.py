@@ -2174,6 +2174,8 @@ def _draw(h, b):
                 raise ValueError(f"{t['name']} is not drawn yet: say what it does, and its points; nothing was drawn")
             part = "openings" if t["does"] == "opening" else "elements"
             old = _drawn(s, t["name"], (part,))
+            if not old and not t["name"].strip():
+                raise ValueError("a thing needs a name; nothing was drawn")
             used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]} | raised
             new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
             if "rename" in t:
@@ -2257,8 +2259,8 @@ def _draw(h, b):
             if {"tall_m", "on"} & set(t):
                 if t["does"] not in ("enclosed", "closed", "go_around", "movable"):
                     raise ValueError(f"{t['name']}: tall_m and on are of something that stands alone; raise tells the others; nothing was drawn")
-                if t.get("tall_m", 1) <= 0:
-                    raise ValueError(f"{t['name']}: tall_m is above 0; nothing was drawn")
+                if not 0 < t.get("tall_m", 1) <= solid_ai.solid.TALLEST:
+                    raise ValueError(f"{t['name']}: tall_m is in metres, above 0 and {solid_ai.solid.TALLEST} at most; nothing was drawn")
                 under = _drawn(s, t["on"], ("elements",)) if "on" in t else None
                 if "on" in t and (not under or under["id"] == new["id"]):
                     raise ValueError(f"{t['name']}: nothing drawn is called {t['on']}, for it to stand on; nothing was drawn")
@@ -2291,7 +2293,9 @@ def _drew(h, b, s, mine, told, refused):
     L = _problems(h, s)
     here = [p["en"] for p in L if {p["id"], p.get("with")} & mine]
     stood, pictures = solid_ai.placed(h, [i for i in mine if any(e["id"] == i and "thing" in e for e in s["elements"])]) if any({"thing", "front_deg", "middle", "tall_m", "on"} & set(t) for t in b["things"]) else ({}, [])
-    return [{**refused, "things": told, "problems": _some(here), **_outside(h, [p["plan"] for t in told for p in t["points"]]), **({"problems_elsewhere": len(L) - len(here)} if len(L) > len(here) else {}), **stood}, *pictures]
+    drew = {t["drawn"] for t in told if t["points"]}
+    P = [p for k in ("elements", "openings") for e in s[k] if e["id"] in mine and e["name"] in drew for p in _spots(e)]  # all its outline: a size in centimetres goes out of the plan, its middle does not
+    return [{**refused, "things": told, "problems": _some(here), **_outside(h, P), **({"problems_elsewhere": len(L) - len(here)} if len(L) > len(here) else {}), **stood}, *pictures]
 
 
 def _camera(h, b):
