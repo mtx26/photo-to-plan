@@ -401,7 +401,7 @@ class Scene:
                 if any(abs(q[2]) > .0005 for q in off):
                     plane = (*tilt, tuple(off))
                 margin = min(r["margin_m"] for r in L)
-            steps = [_high(plane, *p) - S.ground(*p) for p in P]
+            steps = [_high(plane, *p) - S.ground(*p) for p in (*P, *(r["place"] for r in L if each))]
             single = len({r.get("photo") for r in L}) < 2 and "photo" in L[0]
             unsure = "photo" in L[0] and margin > abs(z - ground) and "its clicks are less sure than the step is high: tell heights_at, or height_m, as measured on site"
             self.slabs[e["id"]] = {"plane": plane, "margin_m": margin, "step_m": (min(steps), max(steps)), "reads": L, **({"why": "read in one photo only: nothing checks it" if single else unsure} if single or unsure else {})}

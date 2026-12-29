@@ -281,7 +281,7 @@ def _level(s, S, i):
     on = next((o["name"] for o in s["elements"] if o["id"] == S.on.get(i, ("",))[0]), None)
     P, (low, high), slope = solid.outline(e["shape"]), q["step_m"], math.hypot(*q["plane"][:2])
     part = [o["name"] for o in s["elements"] if o["id"] != i and o["does"] in solid.STANDS and not _rests(S, o["id"], i) and 0 < sum(near([*P, P[0]], *p) > solid.EDGE and inside(P, *p) for p in solid.outline(o["shape"]))]
-    return {"thing": e["name"], "level": f"its top is {low:.2f} to {high:.2f} m above {on or 'the ground'} at its corners, +-{q['margin_m']:.2f}" + (", through each height told, not all on one slope" if len(q["plane"]) > 3 else f", with a slope of {100 * slope:.1f} %" if slope else ", level"), "state": "doubtful" if "why" in q else "done", **({"why": q["why"]} if "why" in q else {}),
+    return {"thing": e["name"], "level": f"its top is {low:.2f} to {high:.2f} m above {on or 'the ground'} along its edge, +-{q['margin_m']:.2f}" + (", through each height told, not all on one slope" if len(q["plane"]) > 3 else f", with a slope of {100 * slope:.1f} %" if slope else ", level"), "state": "doubtful" if "why" in q else "done", **({"why": q["why"]} if "why" in q else {}),
             **({"reads": reads} if len(reads := [f"{S.photos[r['photo']]['name']}: {r['z'] - S.under(i).ground(*r['place']):.2f}" for r in q["reads"] if "photo" in r]) > 1 else {}), "on_it": _some([o["name"] for o in s["elements"] if S.on.get(o["id"], ("",))[0] == i], 30), **({"only_partly_on_it": _some(part, 15), "these": "count their heights from the ground beside it, and their foot goes into it: name in carries those that stand on it all the same"} if part else {})}
 
 
@@ -476,6 +476,11 @@ def catalogued(site, name):
     return [f for t in S.things for f in shapes.dressed(S, t)]
 
 
+def _users(h, s):
+    """[(model, the thing drawn with it)], in this plan and in the others of the same place."""
+    return [(e["thing"], e["name"] + said) for said, L in (("", s["elements"]), *((f" (plan {k})", sitefile.load(f)["elements"]) for k, f in solid.plans(h.path_of_site).items())) for e in L if e.get("thing")]
+
+
 def _models(h, b):
     s = _site(h)
     L = {**things.THINGS, **s.get("things", {})}
@@ -485,7 +490,8 @@ def _models(h, b):
     if len(names) > 12 and b.get("names"):
         raise ValueError("twelve names at most in one call, or none for the list of the catalogue")
     some, short = (list, str) if b.get("names") else (lambda L: _some(L, 1), lambda v: v if len(v) <= 60 else v[:59] + "…")  # hundreds of them: all is told of those that are named
-    told = [{"name": n, "is": short(L[n].get("about") or L[n].get("en", n)), "usual_size_m": things.usual(L[n]), **({"of_this_plan": True, "used_by": some([e["name"] for e in s["elements"] if e.get("thing") == n])} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
+    users = _users(h, s)
+    told = [{"name": n, "is": short(L[n].get("about") or L[n].get("en", n)), "usual_size_m": things.usual(L[n]), **({"of_this_plan": True, "used_by": some([who for thing, who in users if thing == n])} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
     out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around: its `middle` (it takes the size of the model, height included, unless `size_m` and `tall_m` tell others), or its outline, as large as the object, and `tall_m`: without a height it shows on the plan, not in 3D"}
     if not b.get("names"):  # hundreds of pictures would be long to make and to look at
         return [{**out, "to_see_them": "models with names, twelve at most"}]
@@ -516,8 +522,8 @@ def _make_model(h, b):
         if b.get("remove"):
             if name not in own:
                 raise ValueError(f"{name} is not a model of this plan; it has {', '.join(own) or 'none of its own'}")
-            if users and name not in things.THINGS:
-                raise ValueError(f"{', '.join(e['name'] for e in users)}: drawn with this model. Give them another thing, or none, first; nothing was removed")
+            if (drawn := [who for thing, who in _users(h, s) if thing == name]) and name not in things.THINGS:
+                raise ValueError(f"{', '.join(drawn)}: drawn with this model. Give them another thing, or none, first; nothing was removed")
             del own[name]
             sitefile.save(h.path_of_site, s if own else {k: v for k, v in s.items() if k != "things"})
             return [{"removed": name, "models_of_this_plan": list(own)}]
