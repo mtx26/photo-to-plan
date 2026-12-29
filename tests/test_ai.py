@@ -1088,6 +1088,35 @@ class AiTest(unittest.TestCase):
         self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])  # that was not the plan itself
         self.assertIn("there is summer", self.tool("beside", who="trees", plan="winter", photo=photo)[1])
 
+    def test_the_parts_of_photos_nobody_compared_closely_are_told(self):
+        self.scene()
+        self.tool("adjust")
+        ask = lambda **k: self.tool("status", list=["never_compared"], **k)["never_compared"]
+        share = lambda r, n: int(r["photos"].get(n, "0 %").split()[0])
+        self.tool("draw", things=[{"name": "Box", "does": "closed", "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9], [8, 9])]}])
+        r = ask()
+        q = r["largest"][0]
+        self.assertEqual(share(r, q["photo"]), 100)
+        self.tool("beside", photo=q["photo"])  # the whole photo: from too far
+        self.assertEqual(ask(), r)
+        self.tool("beside", **q)
+        after = ask()
+        self.assertLess(share(after, q["photo"]), 100)
+        self.assertNotIn(q, after["largest"])
+        q = next(p for p in after["largest"] if p["photo"] == q["photo"])
+        self.tool("beside", **q, off_subject=True)
+        less = ask()
+        self.assertIn(q["photo"], less["off_subject"])
+        self.assertNotIn(q, less["largest"])
+        self.assertIn("goes with photo, centre", self.tool("beside", photo=q["photo"], off_subject=True)[1])
+        P = photos.load(self.file)
+        photos.save(self.file, [{**c, "x": c["x"] + (.1 if c["name"] == q["photo"] else 0)} for c in P])  # an adjustment moves it a little
+        self.assertEqual(share(ask(), q["photo"]), share(less, q["photo"]))
+        photos.save(self.file, [{**c, "x": c["x"] + (1 if c["name"] == q["photo"] else 0)} for c in P])
+        self.assertEqual(share(ask(), q["photo"]), 100)
+        self.tool("zones", who="chief", set=[{"who": "corner", "zone": [[0, 0], [2, 0], [2, 2], [0, 2]]}])
+        self.assertLess(ask(who="corner")["parts"], ask(who="chief")["parts"])
+
     def test_a_change_is_shown_beside_its_photo_in_the_same_answer(self):
         self.scene()
         self.tool("adjust")
