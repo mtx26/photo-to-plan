@@ -860,6 +860,18 @@ class AiTest(unittest.TestCase):
         self.assertEqual(told, [("pair in the air", 50, "ground"), ("pair in the air", 50, "ground"), ("hangs", 30, "ground"), ("two stones", 8, "ground")])
         self.assertEqual([o["thing"] for o in holes.floats(parts, [(1.8, -1), (2.5, -1), (2.5, 1), (1.8, 1)])], ["hangs"])
 
+    def test_what_is_drawn_takes_another_name_and_keeps_the_rest(self):
+        self.scene()
+        box = lambda x: [{"plan": p} for p in ([x, 2], [x + 1, 2], [x + 1, 3], [x, 3])]
+        self.tool("draw", things=[{"name": n, "does": "closed", "colour": "#445566", "points": box(x)} for n, x in (("elm", 2), ("oak", 5))])
+        read = lambda: {e["id"]: e for e in json.loads(Path(self.file).read_text(encoding="utf-8"))["elements"] if e["name"] in ("elm", "oak")}
+        was = read()
+        self.tool("raise", things=[{"thing": "elm", "height_m": 4}])
+        r = self.tool("draw", things=[{"name": i, "rename": "oak" if e["name"] == "elm" else "elm"} for i, e in was.items()] + [{"name": "ash", "rename": "fir"}])  # one for the other, by their identifiers
+        self.assertIn("not drawn yet", r["refused"][0]["why"])
+        self.assertEqual(read(), {i: {**e, "name": "oak" if e["name"] == "elm" else "elm"} for i, e in was.items()})
+        self.assertEqual([o["id"] for o in ai.solid_ai.solid.load(self.file)], [i for i, e in was.items() if e["name"] == "elm"])
+
     def test_a_ground_that_comes_apart_is_a_slit_but_not_where_a_wall_holds_it(self):
         from photo_to_plan import holes
         flat = [((0, 0, 0), (4, 0, 0), (4, 4, 0)), ((0, 0, 0), (4, 4, 0), (0, 4, 0)), ((4, 0, .1), (8, 0, 0), (4, 4, 0))]
