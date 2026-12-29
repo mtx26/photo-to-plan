@@ -1,11 +1,12 @@
 """The site file: the plan of one site, drawn with the editor, and the only file to change. The walking model is computed from it (walk.py)."""
+import hashlib
 import json
 import os
 import shutil
 import threading
 
 from . import materials
-from .things import THINGS as _MODELS, kept, own_colour
+from .things import THINGS as _MODELS, kept, own_colour, shared, written
 from .things import errors as _model
 
 VERSION = 1
@@ -276,7 +277,8 @@ def fitted(camera):
 def text(site):
     """The file as it is written: one element per line, easy to read and to compare."""
     one = lambda v: json.dumps(v, ensure_ascii=False)
-    return "{\n" + ",\n".join(f' "{k}": ' + ("[\n  " + ",\n  ".join(map(one, v)) + "\n ]" if isinstance(v, list) and v else one(v)) for k, v in site.items()) + "\n}\n"
+    models = lambda v: "{" + ", ".join(f"{one(n)}: {written(m)}" for n, m in v.items()) + "}"  # nearly all the weight of the file: only those that changed are written out again
+    return "{\n" + ",\n".join(f' "{k}": ' + (models(v) if k == "things" else "[\n  " + ",\n  ".join(map(one, v)) + "\n ]" if isinstance(v, list) and v else one(v)) for k, v in site.items()) + "\n}\n"
 
 
 ASIDE = {"site.photos/materials.json": {"materials": {}, "elements": [], "things": {}}, "site.photos/later.json": []}  # the files that complete those any version reads, and what each says when it is not there
@@ -287,10 +289,34 @@ def stuffs(path):
     return os.path.splitext(str(path))[0] + ".photos/materials.json"
 
 
+_things = {}  # by what its line of the file is, the models of a plan
+
+
+def parsed(text):
+    """What `text` wrote, or any site file. Its models are nearly all its weight and seldom change: they are read once for each line that
+    holds them, and are the very same for all who read the plan. Never to be changed in place."""
+    start = text.find('\n "things": {') + 12
+    line = text[start:text.find("\n", start)].rstrip(",") if start > 11 else ""
+    key = hashlib.sha1(line.encode("utf-8", "surrogatepass")).digest()
+    if (models := _things.get(key)) is None:
+        try:
+            models = json.loads(line)
+        except ValueError:  # written by hand, on several lines, or there is none
+            return json.loads(text)
+        last = next(reversed(list(_things.values())), {})
+        _things[key] = models = shared({n: last[n] if last.get(n) == m else m for n, m in models.items()})
+        for k in list(_things)[:-16]:
+            _things.pop(k, None)
+    site = json.loads(f'{text[:start]}"apart"{text[start + len(line):]}')
+    if not isinstance(site, dict) or site.get("things") != "apart":  # of something else in the file
+        return json.loads(text)
+    return {**site, "things": {**models}}
+
+
 def raw(path):
     """A plan as it is on the disk, with its materials, not checked."""
     with open(path, encoding="utf-8") as f:
-        site = json.load(f)
+        site = parsed(f.read())
     return whole(site, json.loads(_read(stuffs(path)) or "{}"))
 
 

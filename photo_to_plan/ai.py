@@ -828,7 +828,7 @@ def _read(path, was):
     alike = lambda o, had: had if had == o else o  # a copy of the plan is nearly the same: kept once
     s["elements"] = [alike(e, had.get(e["id"])) for had in [known("elements")] for e in s["elements"]]
     if "things" in s:
-        s["things"] = {n: alike(m, _lately.get("things", {}).get(n)) for n, m in s["things"].items()}
+        s["things"] = things.shared({n: alike(m, _lately.get("things", {}).get(n)) for n, m in s["things"].items()})
     _lately = s
     return s
 
