@@ -17,7 +17,7 @@ const EDGE: f64 = 0.02; // metres: what goes less beyond a slab is on it
 const STANDS: [Does; 6] = [Does::Enclosed, Does::Line, Does::Closed, Does::GoAround, Does::Covered, Does::Movable]; // what has a height
 
 /// A reading of a height: where it was read, how high, how sure.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Reading {
     pub what: What,
     pub photo: Option<String>, // none when it was told in metres
@@ -37,7 +37,7 @@ pub enum State {
     Missing,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Margins {
     pub low: Option<f64>,
     pub high: Option<f64>,
@@ -53,7 +53,7 @@ impl Margins {
 }
 
 /// A thing that stands, or a part of one.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Thing {
     pub element: usize, // its place in the plan
     pub id: String,
@@ -78,7 +78,7 @@ pub struct Thing {
     pub reads: Vec<Reading>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Slab {
     pub plane: Option<Plane>,
     pub margin: f64,

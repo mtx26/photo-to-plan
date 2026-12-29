@@ -1,4 +1,5 @@
 //! Photos in, an exact plan out. Places are in metres, x to the right and y down the plan, heights from its zero.
+pub mod built;
 pub mod camera;
 pub mod colour;
 pub mod drawing;

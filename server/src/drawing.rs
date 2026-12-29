@@ -435,6 +435,33 @@ impl Scene {
 
     /// What there is to draw. With a `zone`, what is in it and nothing else.
     pub fn parts(&self, zone: Option<&[Point]>) -> Vec<Part> {
+        let mut out = self.lying(zone);
+        out.par_extend(self.standing(zone).par_iter().map(|t| self.drawn(t)));
+        out
+    }
+
+    /// The things that stand, whose height is known.
+    pub fn standing(&self, zone: Option<&[Point]>) -> Vec<&Thing> {
+        let here = |t: &Thing| zone.is_none_or(|z| touches(&self.outlines[t.element], z, t.does == Does::Line));
+        self.things.iter().filter(|t| !t.lies && t.low.is_some() && t.high.is_some() && here(t)).collect()
+    }
+
+    /// Whether the ground shows under a thing that stands: the place of cars under their roof, a bed under hoops.
+    fn open_below(&self, t: &Thing) -> bool {
+        t.does == Does::Movable && t.under.is_some() || hooped(self.element(t), t)
+    }
+
+    /// The elements drawn on the ground, and not only as what stands there: what `lying` draws comes from these.
+    pub fn on_ground(&self) -> Vec<usize> {
+        let mut up: HashMap<usize, bool> = HashMap::new();
+        for t in self.standing(None) {
+            *up.entry(t.element).or_default() |= self.open_below(t);
+        }
+        (0..self.outlines.len()).filter(|i| up.get(i).is_none_or(|open| *open)).collect()
+    }
+
+    /// The ground, what lies on it, the slabs and the waters.
+    pub fn lying(&self, zone: Option<&[Point]>) -> Vec<Part> {
         let site = &self.plan.site;
         let elements = &site.elements;
         let ring = |i: usize| &*self.outlines[i];
@@ -450,7 +477,7 @@ impl Scene {
                 Frame { lo: f.lo.map(|v| v.max(-span)), hi: [0, 1].map(|k| f.hi[k].min(e[k] + span)) }
             }
         };
-        let stands: Vec<&Thing> = self.things.iter().filter(|t| !t.lies && t.low.is_some() && t.high.is_some() && here(t.element)).collect();
+        let stands = self.standing(zone);
         let up: HashSet<usize> = stands.iter().map(|t| t.element).collect();
         let lies: HashSet<usize> = self.things.iter().filter(|t| t.lies).map(|t| t.element).collect();
         let is_pond = |i: usize| {
@@ -468,8 +495,7 @@ impl Scene {
         let slab = |i: usize| slabs.iter().find(|s| s.element == i);
         let surface = |i: usize| slab(i).is_some() || ponds.iter().any(|w| w.element == i);
 
-        // the place of cars under their roof, a bed under hoops: the ground is seen
-        let open_below = |i: usize| stands.iter().any(|t| t.element == i && (t.does == Does::Movable && t.under.is_some() || hooped(&elements[i], t)));
+        let open_below = |i: usize| stands.iter().any(|t| t.element == i && self.open_below(t));
         let mut order: Vec<usize> = (0..elements.len()).filter(|&i| elements[i].look != "invisible" && here(i) && (!up.contains(&i) || open_below(i))).collect();
         order.sort_by_key(|&i| RANK.iter().position(|d| *d == elements[i].does));
         let does = |i: usize| if up.contains(&i) { Does::Ground } else { elements[i].does };
@@ -585,7 +611,6 @@ impl Scene {
             let look = told.and_then(|o| o.bed_colour.as_ref()).map_or(look.into(), |c| format!("{look} {c}"));
             out.push(part(format!("{} (bed)", elements[i].name), painted(&self.stuffs, &look).with(&faces, &[]), flat(i, false, true)));
         }
-        out.par_extend(stands.par_iter().map(|t| self.raised_part(t)));
         out
     }
 
@@ -596,7 +621,7 @@ impl Scene {
     }
 
     /// A thing that stands, as it is drawn.
-    fn raised_part(&self, t: &Thing) -> Part {
+    pub fn drawn(&self, t: &Thing) -> Part {
         let e = self.element(t);
         let mut faces = self.dressed(t);
         if e.colour.is_some() || e.material.is_some() {

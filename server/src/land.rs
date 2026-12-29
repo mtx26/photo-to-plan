@@ -25,7 +25,7 @@ fn first(a: &(f64, Place), b: &(f64, Place)) -> std::cmp::Ordering {
     a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Known {
     pub places: Vec<Place>,
     pub walls: Vec<[Point; 2]>,
@@ -109,7 +109,7 @@ impl Known {
 }
 
 /// The ground of a plan: a survey, or what the marks and the feet clicked tell.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Ground {
     Survey(Arc<Survey>),
     Known(Arc<Known>),
@@ -133,7 +133,7 @@ impl Ground {
 
 /// The top of a slab: a plane, a x + b y + c; and, when it is bent, places in turn that it goes through: how far off that plane each is, and
 /// whether it is level with the ground. It then goes through each, even along the line from one to the next (mean value coordinates).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plane {
     pub flat: Place,
     pub bent: Vec<(Point, f64, bool)>,

@@ -49,14 +49,14 @@ pub struct Pieces {
     pub joint: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub struct Extent {
     pub width_m: f64,
     pub height_m: f64,
 }
 
 /// The settings the 3D uses; docs/design.md tells what each is.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub plan_error_m: f64,
@@ -136,7 +136,7 @@ impl What {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub enum Clicked {
     One(Point),
@@ -144,7 +144,7 @@ pub enum Clicked {
 }
 
 /// One height told or clicked, or an opening told by two of its corners.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Read {
     pub what: What,
     pub photo: Option<String>,
@@ -162,7 +162,7 @@ pub struct Read {
 }
 
 /// All that was told of the height of a thing, or of one of its parts.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Told {
     pub id: String,
@@ -266,7 +266,7 @@ impl<'de> Deserialize<'de> for Photo {
 }
 
 /// A survey of the ground: heights every `step_m` in the frame of the country.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Survey {
     rows: Vec<Vec<f64>>,
     zero: f64,
