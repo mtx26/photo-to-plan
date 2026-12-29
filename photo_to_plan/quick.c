@@ -1,5 +1,5 @@
-/* What `seen` of beside.py works out before the colours, a hundred times sooner: the faces put in place as a perfect lens shows them,
-   that picture bent to the lens of the photo, the pixels of each thing counted, the wires and the lines. It is the Python there, sum for sum and in the same
+/* What `seen` of beside.py works out, a hundred times sooner: the faces put in place as a perfect lens shows them,
+   that picture bent to the lens of the photo, the pixels of each thing counted, the wires and the lines, then the colours. It is the Python there, sum for sum and in the same
    order, so that a picture is the same to the byte: change both together (tests/test_quick.py draws with both). quick.py calls it.
 
    cc -O2 -ffp-contract=off -shared -fPIC photo_to_plan/quick.c -o photo_to_plan/_quick.so -lm
@@ -16,7 +16,7 @@
 #error "sums are not made in 64 bits here: they would not be those of Python"
 #endif
 
-#define VERSION 2 /* of what is passed between quick.py and here: a part built from an older file is not used */
+#define VERSION 3 /* of what is passed between quick.py and here: a part built from an older file is not used */
 #define LEAST .05 /* metres before the lens, under which `on` gives no place */
 
 typedef struct { /* in the order of quick.py */
@@ -435,4 +435,467 @@ end:
     for (int i = 0; i < 3; i++) free(raw[i].far), free(raw[i].whose), free(out[i].far), free(out[i].whose);
     free(F), free(C), free(S.at), free(sides), free(number);
     return told;
+}
+
+/* The colours: `_coloured` of beside.py and what it calls for each pixel, under the same names there. What is worked out once for a face or a
+   material comes from Python (`coloured` of quick.py). */
+
+/* Through pointers the compiler cannot see behind, so that it is the C library that works these out, as for Python: it would put `x * x` for a power
+   and do a sine and a cosine in one go, whose last bit may differ. */
+static double (*volatile lib_cos)(double) = cos, (*volatile lib_sin)(double) = sin, (*volatile lib_log2)(double) = log2;
+static double (*volatile lib_atan2)(double, double) = atan2, (*volatile lib_pow)(double, double) = pow;
+
+enum { PLAIN, GRASS, GRAVEL, WOOD, BARK, LEAVES, WATER, EARTH, CROPS, PAVING, CONCRETE, SETTS, STONE, LOGS, MESH, GLASS, PANEL, METAL, BUILDING, TARP, ASPHALT,
+       PAPER, PANE, BRICK, SLATS, FROSTED, TIMBER, LAYERS, STROKES, PIECES, BRICKS }; /* LOOKS of quick.py */
+
+#define TOLD 9    /* numbers before those of its own look, for each material */
+#define A_LAYER 30 /* numbers: the 28 of `materials.packed`, then the cosine and the sine of its turn */
+#define A_FACE 19  /* numbers */
+
+typedef struct { double x, y, up, scale, sun[3]; } sight; /* in the order of quick.py */
+
+typedef struct { /* a face as `turned` tells it */
+    const double *look, *soft;
+    double n[3], along[3], light[3];
+    int what, known;
+} turned;
+
+static double least(double a, double b) { return b < a ? b : a; }
+static double most(double a, double b) { return b > a ? b : a; }
+
+static double rest(double v) { /* v % 1 of Python */
+    double r = fabs(v) < 1e15 ? v - (double)(int64_t)v : fmod(v, 1);
+    return r < 0 ? r + 1 : r;
+}
+
+static int64_t whole(double v, int *lost) { /* math.floor; `lost`: too far for its number to be told */
+    if (!(fabs(v) < 1e15)) return *lost = 1, 0;
+    int64_t i = (int64_t)v;
+    return i - ((double)i > v);
+}
+
+static double hash(int64_t i, int64_t j) {
+    double x = rest((double)i * .1031), y = rest((double)j * .1030), d = x * (y + 33.33) + y * (x + 33.33);
+    x += d, y += d;
+    return rest((x + y) * x * y * 7);
+}
+
+static double step(double a, double b, double x) {
+    x = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a);
+    return x * x * (3 - 2 * x);
+}
+
+static double fade(double size, double px) { return 1 - step(.2, .6, px / size); }
+
+static double soft(double x, double y, double px, int *lost) {
+    if (px >= .6) return .5;
+    int64_t i = whole(x, lost), j = whole(y, lost);
+    double a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1);
+    x -= (double)i, y -= (double)j;
+    x = x * x * (3 - 2 * x), y = y * y * (3 - 2 * y);
+    a += (b - a) * x;
+    double t = a + (c + (d - c) * x - a) * y;
+    return px <= .2 ? t : .5 + (t - .5) * fade(1, px);
+}
+
+static double rule(double x, double every, double wide, double px) {
+    double d;
+    if (px >= .6 * every || (d = fabs(rest(x / every + .5) - .5) * every) >= wide + px) return 0;
+    return (1 - step(wide, wide + px, d)) * fade(every, px);
+}
+
+static double dots(double x, double y, double every, double r, double px, int *lost) {
+    if (px >= .6 * every) return 0;
+    x /= every, y /= every;
+    int64_t i = whole(x, lost), j = whole(y, lost);
+    double d = quick_hypot(x - (double)i - .5 - (hash(i, j) - .5) * .5, y - (double)j - .5 - (hash(i + 7, j + 7) - .5) * .5);
+    return (1 - step(r - px / every, r + px / every, d)) * fade(every, px);
+}
+
+static double grain(double x, double y, double size, double px, int *lost) {
+    return px < .9 * size ? (soft(x / size, y / size, 0, lost) - .5) * fade(size * 1.5, px) : 0;
+}
+
+typedef struct { double h, x, y; int64_t a, b; } shape; /* of a layer: how high it lies, its middle, which it is */
+
+static int above(const shape *s, const shape *t) {
+    if (s->h != t->h) return s->h > t->h;
+    if (s->x != t->x) return s->x > t->x;
+    if (s->y != t->y) return s->y > t->y;
+    return s->a != t->a ? s->a > t->a : s->b > t->b;
+}
+
+/* `_layer`, with `_shapes` and `_shape`: a colour under one more layer. */
+static void layered(double *c, const double *l, double u, double v, double px, int *lost) {
+    static const double RIMMED[4] = {.59, .52, .66, .58}; /* AREA of materials.py */
+    int what = (int)l[0], count = (int)l[15];
+    double strength = l[1], cover = l[2], fine = l[3], ex = l[4], ey = l[5], hl = l[6], hw = l[7], shift = l[10], jitter = l[11], share = l[12], vary = l[13], rim = l[14];
+    int64_t any = (int64_t)l[9], seed = any / 2 * 31;
+    double f = fade(fine, px), x = u * l[28] + v * l[29], y = v * l[28] - u * l[29], under[3], d[3], k;
+    for (int i = 0; i < 3; i++) under[i] = c[i], c[i] = c[i] + (l[19 + 4 * i] - c[i]) * strength * cover * (1 - f);
+    if (what < 4 && f < 1) {
+        double n = most(0, ceil(lib_log2(px / fine)));
+        if (!(n < 1000)) { *lost = 1; return; }
+        double s = fine * ldexp(1, (int)n), one = hash(whole(u / s, lost) + seed + 17, whole(v / s, lost) + 9) / cover;
+        double lit = 1 - rim * (1 - RIMMED[what]);
+        k = strength * (1 - f) / (1 + lib_pow(px / fine, 2));
+        const double *own = l + 16 + (one < 1 ? 4 * (int)least(one * count, count - 1) : 0);
+        for (int i = 0; i < 3; i++) c[i] += ((one < 1 ? own[i] * lit - under[i] : 0) - cover * (l[19 + 4 * i] - under[i])) * k;
+    }
+    if (f == 0) return;
+    if (what == 5) {
+        memcpy(d, l + 16, sizeof d);
+        k = step(.3, .7, soft(x / hl / 2, y / hw / 2, 0, lost));
+    } else if (what == 4) {
+        y += rim * lib_sin(6.2832 * x / ex);
+        int64_t i = whole(y / ey + .5, lost) + seed;
+        if (hash(i + 7, 15) >= share) return;
+        const double *own = l + 16 + 4 * (int)least(hash(i + 13, 2) * count, count - 1);
+        double lit = 1 + vary * (2 * hash(i + 4, 11) - 1);
+        for (int n = 0; n < 3; n++) d[n] = own[n] * lit;
+        k = rule(y, ey, hw, px), f = 1;
+    } else {
+        double edge = px / least(hl, hw) / 4, wide = 1 + edge, far = (hl * hl + hw * hw) * wide * wide;
+        int64_t i = whole(x / ex, lost), j = whole(y / ey, lost);
+        shape S[12];
+        int n = 0, found = 0;
+        for (int64_t b = j - 1 + seed; b <= j + 1 + seed; b++) {
+            double s = rest(shift * (double)(b - seed));
+            for (int64_t a = i - 1 + seed; a <= i + 2 + seed; a++) {
+                if (share != 1 && !(hash(a + 7, b + 15) < share)) continue;
+                shape t = {0, ((double)(a - seed) + .5 + jitter * (hash(a, b) - .5) - s) * ex, ((double)(b - seed) + .5 + jitter * (hash(a + 5, b + 5) - .5)) * ey, a, b};
+                double p = x - t.x, q = y - t.y;
+                if (p * p + q * q > far) continue;
+                t.h = hash(a + 3, b + 3);
+                int m = n++;
+                for (; m && above(&t, S + m - 1); m--) S[m] = S[m - 1];
+                S[m] = t;
+            }
+        }
+        for (int m = 0; m < n && !found; m++) {
+            int64_t a = S[m].a, b = S[m].b;
+            double p = x - S[m].x, q = y - S[m].y, t = any % 2 ? 6.2832 * hash(a + 9, b + 1) : 0, cs = lib_cos(t), sn = lib_sin(t), e;
+            double g = (p * cs + q * sn) / hl, h = (q * cs - p * sn) / hw;
+            if (g > wide || g < -wide || h > wide || h < -wide) continue;
+            if (what == 0) e = 1 - sqrt(g * g + h * h);
+            else if (what == 1) {
+                e = INFINITY;
+                for (int z = 0; z < 5; z++) {
+                    double w = 1.2566 * z + 1.1 * hash(a + z, b + 20);
+                    e = least(e, .6 + .4 * hash(a + 20, b + z) - g * lib_cos(w) - h * lib_sin(w));
+                }
+            } else e = what == 2 ? 1 - g * g - fabs(h) : 1 - most(fabs(g), fabs(h));
+            if (!(e > -edge)) continue;
+            const double *own = l + 16 + 4 * (int)least(hash(a + 13, b + 2) * count, count - 1);
+            double lit = 1 + vary * (2 * hash(a + 4, b + 11) - 1), rimmed = 1 - rim * (1 - most(0, least(1, 2 * e)));
+            for (int z = 0; z < 3; z++) d[z] = own[z] * lit * rimmed;
+            k = step(-edge, edge, e), found = 1;
+        }
+        if (!found) return;
+    }
+    k *= strength * f;
+    for (int i = 0; i < 3; i++) c[i] += (d[i] - c[i]) * k;
+}
+
+/* `_made`: `c` comes as the colour of the thing and how much it hides, and leaves as those of the place. */
+static void made(const turned *t, double *c, double x, double y, double z, double u, double v, double px, int *lost) {
+    const double *n = t->n, *own = t->look + TOLD;
+    double r = c[0], s = c[1], b = c[2], a = c[3], k = 1, white = 0, w, f, d;
+    int up = n[2] > .97, wall = fabs(n[2]) < .3;
+    int64_t i, j;
+    switch (t->what) {
+    case LAYERS:
+        memcpy(c, own + 1, 3 * sizeof *c);
+        for (int m = 0; m < (int)own[0]; m++) layered(c, own + 4 + A_LAYER * m, u, v, px, lost);
+        return;
+    case STROKES:
+        w = most(rule(u, .5, own[3] / 2, px), rule(v, .5, own[3] / 2, px));
+        for (int m = 0; m < 3; m++) c[m] += (own[m] - c[m]) * w;
+        return;
+    case PIECES: {
+        double lng = own[1], wide = own[2], joint = own[3];
+        f = up ? fade(least(lng, wide), px) : 0;
+        i = whole(v / wide, lost);
+        if (own[0] != 0) u += (double)(i & 1) * lng / 2;
+        k = .93 + .14 * hash(i, whole(u / lng, lost)), w = most(rule(v, wide, joint / 2, px), rule(u, lng, joint / 2, px));
+        for (int m = 0; m < 3; m++) d = own[4 + m], c[m] += (d * k + (own[7 + m] - d * k) * w - c[m]) * f;
+        return;
+    }
+    case BRICKS: {
+        f = wall ? fade(.09, px) : 0;
+        if (f == 0) return;
+        i = whole(v / .09, lost), j = whole(u / .25 + (double)(i & 1) * .5, lost);
+        int count = (int)own[0];
+        const double *joint = own + 1, *one = own + 4 + 3 * (int)least(hash(j + 5, i) * count, count - 1);
+        k = .93 + .14 * hash(i, j), w = most(rule(v, .09, .006, px), rule(u + (double)(i & 1) * .125, .25, .006, px));
+        for (int m = 0; m < 3; m++) d = one[m], c[m] += (d * k + (joint[m] - d * k) * w - c[m]) * f;
+        return;
+    }
+    case GRASS:
+        k = .93 + .17 * (soft(x * .45, y * .45, px * .45, lost) * .5 + soft(x * 1.7, y * 1.7, px * 1.7, lost) * .3);
+        w = grain(x, y * .6, .045, px, lost) + .6 * grain(x, y, .16, px, lost);
+        r *= 1 + .17 * w, s *= 1 + .12 * w, b *= 1 + .2 * w;
+        break;
+    case GRAVEL:
+        if (up || wall) {
+            k = (.95 + .1 * soft(x * 1.3, y * 1.3, px * 1.3, lost)) * (1 + .3 * grain(x, y, .1, px, lost));
+            if (px < .024) {
+                i = whole(y / .04, lost);
+                x += .04 * hash(i, 1);
+                k *= 1 + (.8 * hash(whole(x / .04, lost), i) - .38) * dots(x, y, .04, .42, px, lost);
+            }
+        } else if (px < .18) {
+            i = whole(v / .3, lost);
+            k = (.95 + .1 * hash(i, whole(u / .35 + (double)(i & 1) * .5, lost))) * (1 - .2 * rule(v, .3, .012, px) - .1 * rule(u + (double)(i & 1) * .175, .35, .006, px));
+        }
+        break;
+    case WOOD:
+        w = wall ? v : u;
+        k = px < .1 ? (.95 + .1 * hash(whole(w / .16 + .5, lost), 3)) * (1 - .22 * rule(w, .16, .008, px)) : 1;
+        break;
+    case BARK:
+        k = .88 + .24 * soft(lib_atan2(n[1], n[0]) * 5, z * 1.3, px * 1.3, lost);
+        break;
+    case LEAVES:
+        x *= 3.2, y *= 3.2, z *= 3.2, px *= 3.2;
+        k = .84 + .32 * (soft(x * 1.8 + z * 1.3, y * 1.8 + z * 1.3, px * 1.8, lost) * .6 + soft(y * 3.1 + x, z * 3.1 + x, px * 3.1, lost) * .4);
+        break;
+    case WATER:
+        w = y + .12 * lib_sin(x * 2.6) + .1 * soft(x * 1.4, y * 1.4, px * 1.4, lost);
+        white = rule(w, .55, .018, px) * step(.5, .85, soft(x * 1.1, y * 2.3, px * 2.3, lost)) * .55;
+        k = .96 + .08 * soft(x * .8, y * .8, px * .8, lost);
+        break;
+    case EARTH:
+    case CROPS:
+        k = (.93 + .14 * soft(x * 1.6, y * 1.6, px * 1.6, lost)) * (1 + .35 * grain(x, y, .05, px, lost) + .25 * grain(x, y, .18, px, lost));
+        if (t->what == CROPS && (w = dots(x + .1, y + .1, .4, .26, px, lost)) != 0) r = r * k * (1 - w) + 115 * w, s = s * k * (1 - w) + 166 * w, b = b * k * (1 - w) + 89 * w, k = 1;
+        break;
+    case PAVING:
+    case CONCRETE:
+        w = t->what == PAVING ? .8 : 2.5;
+        k = 1 - .05 * most(rule(u, w, .012, px), rule(v, w, .012, px));
+        break;
+    case SETTS:
+        if (!(px < .14)) break;
+        i = whole(v / .18, lost);
+        k = (.93 + .14 * hash(i, whole(u / .24 + (double)(i & 1) * .5, lost))) * (1 - .15 * most(rule(v, .18, .01, px), rule(u + (double)(i & 1) * .12, .24, .01, px)));
+        break;
+    case STONE: { /* with `_stones`: the two nearest */
+        if (!(px < .2)) break;
+        double e = INFINITY, h = 0;
+        u /= .34, v /= .34, f = fade(.34, px), d = INFINITY;
+        i = whole(u, lost), j = whole(v, lost);
+        for (int64_t p = i - 1; p <= i + 1; p++)
+            for (int64_t q = j - 1; q <= j + 1; q++) {
+                double far = quick_hypot((double)p + .2 + .6 * hash(p, q) - u, (double)q + .2 + .6 * hash(p + 5, q + 5) - v), one = hash(p + 3, q + 3);
+                if (far < d || (far == d && one < h)) e = d, d = far, h = one;
+                else if (far < e) e = far;
+            }
+        k = (1 + f * (.2 * h - .1)) * (1 - .25 * f * (1 - step(.04, .12 + px / .34, e - d)));
+        break;
+    }
+    case LOGS:
+        if (!(wall && px < .1)) {
+            k = 1 - .18 * rule(u, .17, .01, px);
+            break;
+        }
+        j = whole(v / .17, lost), f = fade(.17, px);
+        u = u / .17 + (double)(j & 1) * .5;
+        i = whole(u, lost);
+        d = quick_hypot(u - (double)i - .5, v / .17 - (double)j - .5);
+        w = 1 - step(.4, .47, d);
+        k = (1 - f + f * (.55 * (1 - w) + (1.05 + .25 * hash(i, j)) * w)) * (1 - .18 * f * (1 - step(.03, .06 + px / .17, fabs(d - .22))));
+        break;
+    case MESH:
+        w = most(rule(u + v, .22, .008, px), rule(u - v, .22, .008, px)), f = fade(.22, px);
+        k = 1 - .38 * w * f, a = a + (.12 + .83 * w - a) * f;
+        break;
+    case GLASS:
+        w = u + v * .9;
+        w = rule(w, 2.7, .16, px) * .5 + rule(w + .45, 2.7, .05, px) * .5;
+        white = w * .5, a = a + w * .12;
+        break;
+    case PANEL:
+        w = .6 * most(rule(u, .5, .012, px), rule(v, .5, .012, px));
+        r = r + (191 - r) * w, s = s + (217 - s) * w, b = b + (242 - b) * w;
+        break;
+    case METAL:
+        if (wall) k = 1 - .1 * rule(u, .2, .015, px);
+        break;
+    case BUILDING:
+        k = .985 + .03 * soft(u * 1.3, v * 1.3, px * 1.3, lost);
+        break;
+    case TARP:
+        k = .96 + .08 * soft(u * 2.2, v * 2.2, px * 2.2, lost);
+        break;
+    case ASPHALT:
+        k = .97 + .06 * soft(x * 6, y * 6, px * 6, lost);
+        break;
+    case PAPER:
+        w = .03 * soft(x * 3, y * 3, px * 3, lost);
+        r *= .915 + w, s *= .93 + w, b *= .915 + w;
+        break;
+    case PANE:
+        w = u + v * .9;
+        white = (rule(w, 1.3, .09, px) + rule(w + .24, 1.3, .03, px)) * .35;
+        break;
+    case BRICK:
+        if (!(wall && px < .15)) break;
+        i = whole(v / .09, lost);
+        k = .93 + .14 * hash(i, whole(u / .25 + (double)(i & 1) * .5, lost));
+        w = .7 * most(rule(v, .09, .006, px), rule(u + (double)(i & 1) * .125, .25, .006, px));
+        r *= 1 + .16 * w, s *= 1 + .2 * w, b *= 1 + .22 * w;
+        break;
+    case SLATS:
+        if (wall) k = 1 - .3 * rule(v, .14, .014, px);
+        break;
+    case FROSTED:
+        k = .95 + .1 * soft(u * 2.2, v * 1.1, px * 2.2, lost);
+        break;
+    case TIMBER:
+        k = .93 + .14 * soft(u * 28, v * 1.6, px * 28, lost);
+        break;
+    default:
+        break;
+    }
+    k *= 1 - white;
+    white *= 255;
+    c[0] = r * k + white, c[1] = s * k + white, c[2] = b * k + white, c[3] = a;
+}
+
+static void lit(const sight *e, const double *n, const double *way, double thin, int land, double *L) { /* `_light` */
+    double sun = way[0] * e->sun[0] + way[1] * e->sun[1] + way[2] * e->sun[2] > 0 ? 1 : thin < 1 ? .6 : 0;
+    if (sun != 0) sun *= step(-.1, .75, n[0] * e->sun[0] + n[1] * e->sun[1] + n[2] * e->sun[2]);
+    double up = .03 * most(n[2], 0);
+    L[0] = .69 + .33 * sun + up, L[1] = .7 + .3 * sun + up, L[2] = .72 + .23 * sun + up;
+    for (int i = 0; land && i < 3; i++) L[i] = L[i] + (1 - L[i]) * .35;
+}
+
+static void lit_along(const sight *e, const double *w, const double *way, double thin, double *L) { /* the same, for a way of any length */
+    double s = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    if (s == 0) s = 1;
+    double n[3] = {w[0] / s, w[1] / s, w[2] / s};
+    lit(e, n, way, thin, 0, L);
+}
+
+/* `turned`, for the first pixel that shows the face: `F` holds what quick.py worked out of it. */
+static void turn_to(const sight *e, turned *t, const double *F, const double *ray) {
+    double size = F[0] * ray[0] + F[1] * ray[1] + F[2] * ray[2] > 0 ? -F[3] : F[3], *n = t->n;
+    for (int i = 0; i < 3; i++) n[i] = F[i] / size;
+    double flat = quick_hypot(n[0], n[1]);
+    if (flat == 0) flat = 1;
+    if (n[2] > .97) t->along[0] = t->look[7], t->along[1] = t->look[8], t->along[2] = 0;
+    else t->along[0] = -n[1] / flat, t->along[1] = n[0] / flat, t->along[2] = 1 / most(.2, flat);
+    lit(e, n, n, t->look[4], t->look[6] != 0, t->light);
+    t->known = size < 0 ? -1 : 1;
+}
+
+/* `shade`: a colour, and how much it hides. 0: a number Python would refuse, or nearly. */
+static int shade(const sight *e, turned *t, const double *F, const double *ray, double z, double *c) {
+    if (!t->look) return memcpy(c, F, 3 * sizeof *c), c[3] = 1, 1;
+    if (!(z > 0)) return 0;
+    if (!t->known) turn_to(e, t, F, ray);
+    const double *n = t->n, *A = t->along, *L = t->light;
+    double thin = t->look[4], pale = t->look[5], p = ray[0], q = ray[1], r = ray[2], turn[3] = {n[0], n[1], n[2]}, own[3];
+    double x = e->x + p / z, y = e->y + q / z, up = e->up + r / z, far = sqrt(p * p + q * q + r * r);
+    double px = 1 / (z * e->scale * sqrt(most(.02, fabs(p * n[0] + q * n[1] + r * n[2]) / far)));
+    int lost = 0;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(up) || !isfinite(far) || !(far > 0) || !isfinite(px) || !(px > 0)) return 0;
+    if (t->soft) {
+        double i = x - t->soft[0], j = y - t->soft[1], k = up - t->soft[2];
+        for (int m = 0; m < 3; m++) {
+            const double *S = t->soft + 3 + 4 * m;
+            turn[m] = t->known * S[0] + t->known * S[1] * i + t->known * S[2] * j + t->known * S[3] * k;
+        }
+        lit_along(e, turn, turn, thin, own), L = own;
+    }
+    if (t->what == LEAVES && px < .18) {
+        double X = 3.2 * x, Y = 3.2 * y, Z = 3.2 * up, s = 1.1 * fade(.3, px);
+        double w[3] = {turn[0] + s * (soft(X + Z * .7, Y + Z * .7, 0, &lost) - .5), turn[1] + s * (soft(Y + X * .7 + 9, Z + X * .7 + 9, 0, &lost) - .5), turn[2] + s * (soft(Z + Y * .7 + 17, X + Y * .7 + 17, 0, &lost) - .5)};
+        lit_along(e, w, turn, thin, own), L = own;
+    }
+    memcpy(c, t->look + 1, 4 * sizeof *c);
+    double u = x * A[0] + y * A[1], v = up * A[2];
+    if (t->soft && t->what == TARP) u = x, v = y;
+    else if (n[2] > .97) v = y * A[0] - x * A[1];
+    made(t, c, x, y, up, u, v, px, &lost);
+    for (int i = 0; i < 3; i++) {
+        if (pale != 0) c[i] = c[i] + (255 - c[i]) * pale;
+        c[i] *= L[i];
+        c[i] = c[i] < 255 ? c[i] : 255;
+        if (!isfinite(c[i])) return 0;
+    }
+    return !lost && isfinite(c[3]);
+}
+
+/* What a material is made of, or -1 when its `n` numbers do not hold together. */
+static int looked(const double *l, int64_t n) {
+    if (n < TOLD) return -1;
+    for (int64_t i = 0; i < n; i++)
+        if (!isfinite(l[i])) return -1;
+    if (!(l[0] >= PLAIN && l[0] <= BRICKS)) return -1;
+    int what = (int)l[0];
+    const double *own = l + TOLD;
+    n -= TOLD;
+    if (what < LAYERS) return n ? -1 : what;
+    if (what == STROKES) return n == 4 ? what : -1;
+    if (what == PIECES) return n == 10 && own[1] > 0 && own[2] > 0 ? what : -1;
+    if (n < 1 || !(own[0] >= 1 && own[0] <= 1000)) return -1;
+    if (what == BRICKS) return n == 4 + 3 * (int64_t)own[0] ? what : -1;
+    if (n != 4 + A_LAYER * (int64_t)own[0]) return -1;
+    for (const double *L = own + 4; L < own + n; L += A_LAYER) {
+        if (!(L[0] >= 0 && L[0] <= 5 && L[9] >= 0 && L[9] < 1e6 && L[15] >= 1 && L[15] <= 3)) return -1;
+        for (int i = 2; i < 8; i++) /* what is divided by */
+            if (!(L[i] > 0)) return -1;
+    }
+    return what;
+}
+
+/* The pixels of a picture in `out`, 3 for each, or a negative number. `ways`: the way of every 16th pixel, W / 16 + 1 for each row. `far` and `whose`: those of
+   `quick_draw`. Each of the `faces` has a material (-1: none, its colour is in place of its numbers) and whether it is smooth in `made_of`, and A_FACE `numbers`: the way it
+   faces, and how long that is; then, when it is smooth, its first corner, and which way it looks there and how much that changes along each axis.
+   The numbers of material `m` are from `from[m]` to `from[m + 1]` in `looks`. */
+int64_t quick_coloured(const sight *e, int W, int H, const double *ways, const double *far, const int32_t *whose, int32_t faces, const int32_t *made_of, const double *numbers,
+                       int32_t materials, const int64_t *from, const double *looks, uint8_t *out) {
+    if (W < 16 || H < 1 || W % 16 || W > 1 << 15 || H > 1 << 15 || faces < 1 || materials < 0 || from[0] != 0) return -1;
+    int64_t N = (int64_t)W * H, done = -1;
+    int *what = malloc(((size_t)materials + 1) * sizeof *what);
+    turned *T = calloc((size_t)faces, sizeof *T);
+    if (!what || !T) goto end;
+    for (int32_t m = 0; m < materials; m++)
+        if (from[m + 1] < from[m] || (what[m] = looked(looks + from[m], from[m + 1] - from[m])) < 0) goto end;
+    for (int32_t f = 0; f < faces; f++) {
+        int32_t m = made_of[2 * (int64_t)f];
+        if (m < -1 || m >= materials) goto end;
+        for (int i = 0; i < A_FACE; i++)
+            if (!isfinite(numbers[A_FACE * (int64_t)f + i])) goto end;
+        if (m < 0) continue;
+        if (!(numbers[A_FACE * (int64_t)f + 3] > 0)) goto end;
+        T[f].look = looks + from[m], T[f].what = what[m];
+        if (made_of[2 * (int64_t)f + 1]) T[f].soft = numbers + A_FACE * (int64_t)f + 4;
+    }
+    for (int64_t i = 0; i < N; i++) {
+        int x = (int)(i % W);
+        const double *K = ways + 3 * (i / W * (W / 16 + 1) + x / 16);
+        double k = x % 16 / 16., ray[3], c[4], g[4];
+        for (int n = 0; n < 3; n++) ray[n] = K[n] + (K[3 + n] - K[n]) * k;
+        int layers[3] = {0, 1, 2};
+        if (!(far[2 * N + i] > far[N + i])) layers[1] = 2, layers[2] = 1; /* the farther first */
+        for (int n = 0; n < 3; n++) {
+            int64_t at = layers[n] * N + i;
+            int32_t f = whose[at];
+            if (f < 0 || f >= faces) goto end;
+            if (n && !f) continue;
+            if (!shade(e, T + f, numbers + A_FACE * (int64_t)f, ray, far[at], n ? g : c)) goto end;
+            for (int m = 0; n && m < 3; m++) c[m] = g[m] * g[3] + c[m] * (1 - g[3]);
+        }
+        for (int m = 0; m < 3; m++) {
+            if (!(c[m] > -1 && c[m] < 256)) goto end;
+            out[3 * i + m] = (uint8_t)c[m];
+        }
+    }
+    done = N;
+end:
+    free(what), free(T);
+    return done;
 }

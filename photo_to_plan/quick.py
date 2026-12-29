@@ -1,11 +1,13 @@
-"""`quick.c`, when it was built: what `beside.seen` works out before the colours, a hundred times sooner and the same to the byte.
+"""`quick.c`, when it was built: what `beside.seen` works out, a hundred times sooner and the same to the byte.
 Without it, or with PHOTO_TO_PLAN_QUICK=0, Python does it all."""
 import array
 import ctypes
+import itertools
+import math
 import os
 from pathlib import Path
 
-VERSION = 2  # of what is passed: the same as in quick.c
+VERSION = 3  # of what is passed: the same as in quick.c
 
 
 def _built():
@@ -21,6 +23,7 @@ def _built():
     p, i, n = ctypes.c_void_p, ctypes.c_int, ctypes.c_int64
     lib.quick_draw.restype, lib.quick_draw.argtypes = n, [p, i, i, i, i, n, p, p, p, ctypes.c_int32, p, p, p, p, p, p, p, p]
     lib.quick_cover.restype, lib.quick_cover.argtypes = None, [p, p, n]
+    lib.quick_coloured.restype, lib.quick_coloured.argtypes = n, [p, i, i, p, p, p, ctypes.c_int32, p, p, ctypes.c_int32, p, p, p]
     lib.quick_hypot.restype, lib.quick_hypot.argtypes = ctypes.c_double, [ctypes.c_double] * 2
     return lib
 
@@ -45,7 +48,7 @@ def flat(corners, faces, ends):
 
 def draw(parts, eye, frame, part, size, close, limit, grid, only):
     """What `seen` has before the colours: what is seen in each pixel (what is plain, then what is clear, then what is cloudy: the inverse of
-    how far, and the number of a face), those faces, what puts the wires over the picture, and how many pixels each thing has; that alone with
+    how far, and the number of a face; the three one after the other), those faces, what puts the wires over the picture, and how many pixels each thing has; that alone with
     `only`. None when Python is to draw. `frame`: the picture of the perfect lens, its corner, its scale and its size; `part`: the corner and the
     scale of that of the photo. `grid`: see quick.c."""
     pieces = [(flat, o["told"].get("id")) for o in parts for flat in o.get("flat", (None,))]
@@ -74,4 +77,45 @@ def draw(parts, eye, frame, part, size, close, limit, grid, only):
             data = array.array("B", data)
             LIB.quick_cover(_at(veil), _at(data), N)
         return bytes(data)
-    return [(far[i:i + N].tolist(), whose[i:i + N].tolist()) for i in (0, N, 2 * N)], list(zip(*[iter(shows[3:3 * told])] * 3)), cover, count
+    return (far, whose), list(zip(*[iter(shows[3:3 * told])] * 3)), cover, count
+
+
+LOOKS = {n: i for i, L in enumerate(("frame", "grass", ("gravel", "gravel_dark"), "wood", "bark", "leaves", "water", "earth", "crops", "paving", "concrete", "setts", ("stone", "steps"), "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "asphalt",
+                                     "paper", "pane", "brick", "slats", "frosted", "timber", "=layers", "=panel", "=pieces", "=brick")) for n in ([L] if isinstance(L, str) else L)}  # as in quick.c; "=": told by its own numbers
+
+
+def _look(paint, pale):
+    """A material as C reads it (`made`): what it is, its colour, how much it hides, how much paler it is, whether it is land, its way, then the numbers of its own."""
+    look, c, thin, kind, way = paint
+    what, own = LOOKS.get(look, 0) if isinstance(look, str) else LOOKS.get("=" + look[0], LOOKS["=pieces"]), ()
+    if what == LOOKS["=layers"]:
+        own = len(look[2]), *look[1], *(v for l in look[2] for v in (*l, math.cos(l[8]), math.sin(l[8])))
+    elif what == LOOKS["=panel"]:
+        own = *look[1], look[2]
+    elif what == LOOKS["=pieces"]:
+        own = look[0] == "setts", *look[1:4], *look[4], *look[5]
+    elif what == LOOKS["=brick"]:
+        own = len(look) - 2, *look[-1], *(v for c in look[1:-1] for v in c)
+    return what, *c, thin, pale, kind == "land", math.cos(way), math.sin(way), *own
+
+
+def coloured(eye, sun, scale, ways, size, shown, facing, pale, places):
+    """The pixels, as `beside._coloured` gives them, or None when Python is to draw. `ways`: the way of every 16th pixel; `shown`: the faces,
+    with `facing` which says how each is turned; `pale`: how much paler what is not sure is; `places`: what `draw` found in each pixel."""
+    known, of, numbers, looks, starts = {}, [], [], [], [0]
+    for _, paint, corners, t, _ in shown:
+        if not paint:
+            of.extend((-1, 0))
+            numbers.extend((*corners, *[0] * 16))
+            continue
+        if (m := known.get(id(paint))) is None:  # one for all the faces of a piece: `shown` holds them, so that no other takes its number
+            m = known[id(paint)] = len(starts) - 1
+            looks.extend(_look(paint, pale.get(paint[3], 0)))
+            starts.append(len(looks))
+        n, long, soft = facing(corners, t)
+        of.extend((m, bool(soft)))
+        numbers.extend((*n, long, *soft[0], *itertools.chain(*soft[1])) if soft else (*n, long, *[0] * 15))
+    view, ways, of, numbers, at, looks = (array.array(t, v) for t, v in (("d", (eye.x, eye.y, eye.height, scale, *sun)), ("d", ways), ("i", of), ("d", numbers), ("q", starts), ("d", looks)))
+    out = array.array("B", bytes(3 * size[0] * size[1]))
+    n = LIB.quick_coloured(_at(view), *size, _at(ways), *map(_at, places), len(shown), _at(of), _at(numbers), len(starts) - 1, _at(at), _at(looks), _at(out))
+    return None if n < 0 else bytes(out)
