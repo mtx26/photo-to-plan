@@ -305,6 +305,22 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("shed", r["shows"])
         self.assertIn("shed", self.tool("beside", photo="front")["shows"])
 
+    def test_one_height_given_alone_leaves_the_others(self):
+        self.lay([("carport", BOX, 0, {"does": "covered"}), ("shelter", [[v + 6, w] for v, w in BOX], 0, {"does": "covered", "height_m": 2.5})])
+        id = "carport"
+        solid.save(self.file, [o for o in solid.load(self.file) if o["id"] != id] + [{"id": id, "form": "lean", "posts": True, "reads": [{"what": "low", "metres": 2.2}, {"what": "high", "metres": 3}]}])
+        now = lambda: next((o["form"], o.get("posts"), {r["what"]: r["metres"] for r in o["reads"]}) for o in solid.load(self.file) if o["id"] == id)
+        self.tool("raise", things=[{"thing": "carport", "under_m": 2}])
+        self.assertEqual(now(), ("lean", True, {"low": 2.2, "high": 3, "under": 2}))
+        self.tool("raise", things=[{"thing": "carport", "height_m": 3.2}])
+        self.assertEqual(now(), ("lean", True, {"low": 2.2, "high": 3.2, "under": 2}))
+        self.tool("raise", things=[{"thing": "carport", "form": "flat", "height_m": 2.8, "posts": False}])  # another form: its slope goes
+        self.assertEqual(now(), ("flat", None, {"top": 2.8, "under": 2}))
+        r = self.tool("raise", things=[{"thing": "shelter", "under_m": 2}])["things"][0]  # its top is told by the plan
+        self.assertEqual((r["state"], solid.load(self.file)[-1]["reads"]), ("done", [{"what": "top", "metres": 2.5}, {"what": "under", "metres": 2}]))
+        self.tool("raise", things=[{"thing": "carport", "only": True, "height_m": 2}])
+        self.assertEqual(now(), ("flat", None, {"top": 2}))
+
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_a_thing_found_behind_another_does_not_leave_the_count_again(self):
         self.lay([("wall", [[11, 8], [12, 8], [12, 9], [11, 9]], 1.5, {}), ("pane", [[10, 18], [13, 18], [13, 18.1], [10, 18.1]], 3, {})], {"name": "front", "x": 11.5, "y": 20})

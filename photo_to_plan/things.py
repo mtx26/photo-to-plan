@@ -253,7 +253,7 @@ def stood(model, shape, P, low, high, ground, look, front=None):
 @_once
 def usual(model):
     """Its [length, width, height] in metres, as it was made."""
-    return model.get("size") or [round(v, 2) for v in size(built(model))]
+    return model.get("size") or [max(.01, round(v, 2)) for v in size(built(model))]  # a sheet laid flat too: a thing without any height is not drawn
 
 
 @_once

@@ -77,7 +77,8 @@ class TrialTest(unittest.TestCase):
         self.box("chief", "table", 4.5)
         r = self.tool("trial", who="paint", back=True)
         self.assertNotIsInstance(r, tuple, r)
-        self.assertEqual((sorted(r["now_in_the_plan"]), r["stays_in_the_trial"], r["plan_stands"]), (["bench", "model seat", "red seat"], {"tree": "not all in your zone"}, ["table"]))
+        self.assertEqual((sorted(r["now_in_the_plan"]), list(r["stays_in_the_trial"]), r["plan_stands"]), (["bench", "model seat", "red seat"], ["tree"], ["table"]))
+        self.assertRegex(r["stays_in_the_trial"]["tree"], r"outside the zone of paint: .* by \d.*chief can do it")
         self.assertEqual(self.names(), ["red seat", "table", "tree"])
         at = lambda name: next(e for e in self.get("/api/site")["site"]["elements"] if e["name"] == name)["shape"]["points"][0][0]
         self.assertEqual((at("table"), at("tree")), (4.5, 12))
@@ -89,7 +90,8 @@ class TrialTest(unittest.TestCase):
         self.box("maker", "mine", 3)
         r2 = self.tool("trial", who="maker", back=True)
         self.assertEqual((r2["now_in_the_plan"], list(r2["stays_in_the_trial"])), (["model stool"], ["mine"]))
-        self.tool("trial", who="paint", end="paint")
+        self.assertIn("not in the plan: tree", self.tool("trial", who="paint", end="paint")[1])  # told once, before it is lost
+        self.assertEqual(self.tool("trial", who="paint", end="paint")["erased_with_it"], ["tree"])
         self.tool("erase", who="paint", back_to=int(r["undo"].split()[-1]))
         self.assertEqual(self.names(), ["bench", "table", "tree"])
 
