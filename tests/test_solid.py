@@ -803,6 +803,14 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(t["low_m"], S.things[0]["low_m"], places=2)
         self.assertAlmostEqual(t["ground_m"], -.6, places=2)
 
+    def test_a_colour_goes_on_a_model_that_has_its_own(self):
+        look = lambda parts, **more: {l for *_, l in model._coloured([(k, f, m) for k, m, f in things.built({"look": "stone", "parts": parts}, "stone")], "stone", more.get("colour"))}
+        big, small = {"box": [1, 1, 1], "look": "#d9a72c"}, {"box": [.2, .2, .2], "at": [0, 0, 1], "look": "leaves #2f5b2c"}
+        self.assertEqual(look([big, small]), {"#d9a72c", "leaves #2f5b2c"})
+        self.assertEqual(look([big, small], colour="#102030"), {"#102030", "leaves #2f5b2c"})
+        self.assertEqual(look([{**small, "box": [2, 2, 2]}, big], colour="#102030"), {"#d9a72c", "leaves #102030"})  # its material stays
+        self.assertEqual(look([big, {**small, "look": "stone"}], colour="#102030"), {"#d9a72c", "stone #102030"})  # what is of the main material first, as before
+
     def test_a_large_thing_told_by_squares_is_seen_the_same(self):
         lawn = thing([[1, 1], [19, 1], [19, 19], [1, 19]], "ground", "grass")
         parts = model.parts(solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**lawn, "id": "lawn", "name": "lawn"}, {**thing([[9, 9], [11, 9], [11, 11], [9, 11]], "closed", height_m=1), "id": "box", "name": "box"}]}, [], [], []))

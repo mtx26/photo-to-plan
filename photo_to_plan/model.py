@@ -252,8 +252,17 @@ def painting(F, t={}):
 
 
 def _coloured(F, look, colour):
-    """The faces of a thing that are of its main material, in the colour it was given."""
-    return [(k, f, f"{l} {colour}" if NEAREST.get(l, l) == look else l) for k, f, l in F] if colour else F
+    """The faces of a thing that are of its main material, in the colour it was given; when none is, as in a model whose parts have
+    colours of their own, those that cover most of it."""
+    if not colour:
+        return F
+    main = {l for *_, l in F if NEAREST.get(l, l) == look}
+    if not main:
+        size = {}
+        for _, f, l in F:
+            size[l] = size.get(l, 0) + math.hypot(*(_area([p[i:] + p[:i] for p in map(tuple, f)]) for i in range(3)))
+        main = {max(size, key=size.get)} if size else main
+    return [(k, f, f"{l.rpartition('#')[0].strip() if '#' in l else l} {colour}".strip() if l in main else l) for k, f, l in F]
 
 
 def _lift(n):
