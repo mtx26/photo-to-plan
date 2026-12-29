@@ -850,6 +850,16 @@ class AiTest(unittest.TestCase):
             self.assertIs(ai._find(L, "and shed.jpg", what), L[0])
             self.assertRaises(ValueError, ai._find, L, "2026-05-01", what)
 
+    def test_what_rests_on_nothing_is_told_with_the_gap_below(self):
+        from photo_to_plan import holes
+        box = lambda x, z, h=.2, w=.2: [f for a, b in ((z, z), (z + h, z + h)) for f in (((x, 0, a), (x + w, 0, a), (x + w, w, b)), ((x, 0, a), (x + w, w, b), (x, w, b)))] + [((x, 0, z), (x + w, 0, z), (x, 0, z + h)), ((x + w, w, z), (x, w, z), (x + w, w, z + h))]
+        thing = lambda name, *L: {"name": name, "told": {"id": name}, "painted": [{"triangles": [t for b in L for t in b]}]}
+        parts = [{"name": "ground", "told": {"does": "land"}, "triangles": [((-9, -9, 0), (9, -9, 0), (0, 9, 0))]}, thing("lies", box(0, .01)), thing("sunk", box(1, -.1)), thing("hangs", box(2, .3)),
+                 thing("on it", box(0, .21)), thing("shelf", box(1.2, .05, .04)), thing("two stones", box(3, 0), box(3.5, .08)), thing("pair in the air", box(4, .5), box(4.21, .5))]
+        told = [(o["thing"], o["gap_cm"], o["above"]) for o in holes.floats(parts)]
+        self.assertEqual(told, [("pair in the air", 50, "ground"), ("pair in the air", 50, "ground"), ("hangs", 30, "ground"), ("two stones", 8, "ground")])
+        self.assertEqual([o["thing"] for o in holes.floats(parts, [(1.8, -1), (2.5, -1), (2.5, 1), (1.8, 1)])], ["hangs"])
+
     def test_a_ground_that_comes_apart_is_a_slit_but_not_where_a_wall_holds_it(self):
         from photo_to_plan import holes
         flat = [((0, 0, 0), (4, 0, 0), (4, 4, 0)), ((0, 0, 0), (4, 4, 0), (0, 4, 0)), ((4, 0, .1), (8, 0, 0), (4, 4, 0))]

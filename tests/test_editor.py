@@ -167,6 +167,7 @@ class EditorTest(unittest.TestCase):
                 until("S3.data && S3.loading == null")
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    @unittest.skipUnless(editor.PILLOW, "needs Pillow")
     def test_who_is_followed_shows_its_zone_only_and_an_object_alone(self):
         far = {"id": "far", "name": "far", "does": "closed", "look": "wood", "shape": {"form": "rectangle", "x": 28, "y": 18, "length_m": 1, "width_m": 1, "angle_deg": 0}}
         self.assertEqual(self.call("PUT", "/api/site", {**SITE, "elements": [*SITE["elements"], far]})[0], 200)
