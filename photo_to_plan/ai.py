@@ -1166,7 +1166,7 @@ def _unadded(h, b):
         return [{"files": [os.path.basename(p) for p in files[:SHEET * SHEETS]], **({"not_shown": [os.path.basename(p) for p in files[SHEET * SHEETS:]]} if len(files) > SHEET * SHEETS else {}), "then": "look with one file to see it closely; add_photos adds those chosen"}, *_sheets([(os.path.basename(p), p) for p in files])]
     im, told = lens.read(files[0])
     (W, H), w = im.size, max(8, min(im.width, float(b.get("wide") or im.width)))
-    u, v = b.get("centre") or (W / 2, H / 2)
+    u, v = _middle_of(b, os.path.basename(files[0]), W, H)
     part, k = _part(im, (u - w / 2, v - w * H / W / 2, w, w * H / W), WIDE)
     _ruler(part, u - w / 2, v - w * H / W / 2, k)
     return [{"file": os.path.basename(files[0]), "size": [W, H], "device": told.get("device"), "added": False}, _picture(part)]
@@ -1365,6 +1365,14 @@ def _above(h, b):
     return [{"middle": [round(x, 2), round(y, 2)], **({"up_m": up} if up else {}), "wide_m": wide, "photos": [c["name"] for _, _, c, _ in seen]}, _picture(sheet)]
 
 
+def _middle_of(b, name, W, H):
+    """The middle asked for of a picture, in pixels of the full photo: past its edges, there is only black."""
+    u, v = b.get("centre") or (W / 2, H / 2)
+    if not (0 <= u <= W and 0 <= v <= H):
+        raise ValueError(f"centre {[u, v]} is not in {name}, {W} x {H} pixels: it is told in pixels of the full photo")
+    return u, v
+
+
 def _look(h, b):
     from .editor import view as laid_over
     if Image is None:
@@ -1382,7 +1390,7 @@ def _look(h, b):
     c, kept, s = _find(photos.load(h.path_of_site), b["photo"], "photo"), net.load(h.path_of_site)["marks"], _site(h)
     W, H = c["image"]
     w = max(8, min(W, float(b.get("wide") or W)))
-    u, v = b.get("centre") or (W / 2, H / 2)
+    u, v = _middle_of(b, c["name"], W, H)
     x, y, tall = u - w / 2, v - w * H / W / 2, w * H / W
     view = h.looked(c, "/api/photo/" + c["id"], (x, y, w), taken=[c["image"], c.get("was")]).get("n")
     whole = _open(h, c)

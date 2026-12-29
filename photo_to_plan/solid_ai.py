@@ -916,6 +916,8 @@ def _beside(h, b):
         raise ValueError("seen_from goes with around: the thing to look at")
     if {"colour_of", "view"} & set(b):
         b = _swatch(h, b)
+    if {"centre", "wide"} & set(b) and not b.get("photo"):
+        raise ValueError("centre and wide are of a photo: give photo too; things frames each thing by itself")
     if "off_subject" in b and (b.get("plan") or not {"photo", "centre", "wide"} <= set(b)):
         raise ValueError("off_subject goes with photo, centre and wide: the part of the photo it is said of")
     if b.get("outline") and not b.get("photo"):
@@ -1048,7 +1050,7 @@ def _beside(h, b):
                 keep[e["id"]] = {"unseen": _laid(h)}
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
-            at, every, traced = (c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0])), {o["told"].get("id") for o in parts}, []
+            at, every, traced = (c["name"], ai._middle_of(b, c["name"], *c["image"]), float(b.get("wide") or c["image"][0])), {o["told"].get("id") for o in parts}, []
             for q in b.get("outline", []):
                 e = _which(s, q["thing"])
                 if e["id"] not in solid_there:

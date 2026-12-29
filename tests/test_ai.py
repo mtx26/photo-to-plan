@@ -1772,6 +1772,12 @@ class AiTest(unittest.TestCase):
         self.tool("make_model", name="stone_pot", parts=[{"box": [1, 1, 1]}])
         self.assertIn("the closest: stone_pot", self.tool("models", names=["Stone pot"])[1])
 
+    def test_a_middle_out_of_the_photo_shows_no_black_picture(self):
+        self.scene()
+        self.assertIn("is not in south, 2000 x 1500 pixels", self.tool("look", photo="south", centre=[2400, 700], wide=300)[1])
+        self.assertIn("photo", self.tool("look", photo="south", centre=[2000, 0], wide=300))  # a corner is in it
+        self.assertIn("give photo too", self.tool("beside", centre=[5, 5], wide=100)[1])
+
     def test_nobody_s_work_is_overwritten(self):
         self.scene()
         version = json.loads(self.call("GET", "/api/live")[1])["version"]
