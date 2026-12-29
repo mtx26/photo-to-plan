@@ -29,6 +29,8 @@ class TrialTest(unittest.TestCase):
         self.box("chief", "bench", 2)
         self.tool("trial", who="paint", start=True)
         self.box("paint", "red bench", 5)
+        one, two = (next(e for e in ai._site(types.SimpleNamespace(path_of_site=str(p)))["elements"] if e["name"] == "bench") for p in (self.file, Path(photos.folder(self.file), "trials", "1", "site.json")))
+        self.assertIs(one, two)  # what is the same in both is kept once in memory
         self.tool("trial", who="wood", start=True)  # another one: they do not mix
         self.box("wood", "wood bench", 8)
         self.assertEqual((self.names(), self.names("?trial=1"), self.names("?trial=2")), (["bench"], ["bench", "red bench"], ["bench", "wood bench"]))
