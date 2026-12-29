@@ -537,6 +537,18 @@ class ToolsTest(unittest.TestCase):
             self.assertEqual(alone, several)
         self.assertEqual(beside.painter(self.file, model.parts(S), 2, {"p"})(c, box)()[2].get("p"), None)
 
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_a_thing_is_seen_from_all_its_sides_where_it_stands(self):
+        box = lambda i, x, y, l, w, **k: {**thing([[x, y], [x + l, y], [x + l, y + w], [x, y + w]], "closed", "stone", **k), "id": i, "name": i}
+        sitefile.save(self.file, {**sitefile.EMPTY, "extent": {"width_m": 12, "height_m": 12}, "elements": [box("crate", 6, 6, .5, .5, height_m=.5, colour="#c02020"), box("wall", 5, 6.7, 3, .2, height_m=.7)]})
+        r = self.tool("beside", around="crate")
+        self.assertEqual((r["around"], r["hidden_from"]), ("crate", ["from the bottom of the plan"]))
+        red = lambda k: (lambda c: c[0] > 2 * c[1])(self.pictures[0].convert("RGB").getpixel((k % 3 * 390 + 195, k // 3 * 412 + 217)))
+        self.assertEqual([red(k) for k in range(5)], [False, True, True, True, True])
+        self.assertEqual(self.tool("beside", around="crate", without=["wall"]).get("hidden_from"), None)
+        self.assertTrue(red(0))
+        self.assertIn("around goes alone", self.tool("beside", around="crate", things=["wall"])[1])
+
     def test_the_3d_is_kept_once_and_for_few_plans(self):
         self.plan()
         c, solid_ai = next(c for c in photos.load(self.file) if photos.laid(c)), ai.solid_ai
