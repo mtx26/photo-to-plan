@@ -535,7 +535,7 @@ class AiTest(unittest.TestCase):
                 im.save(f"{photos.folder(self.file)}/{c['id']}", "JPEG")
         self.tool("adjust")
         self.assertIn("wide_m is", self.tool("above", at={"mark": "s1"}, wide_m=0)[1])
-        self.assertIn("is out of all", self.tool("look", at={"plan": [900, 900]})[1])
+        self.assertIn("is out of the picture in all", self.tool("look", at={"plan": [900, 900]})[1])
         r = self.tool("above", at={"mark": "s1"}, wide_m=4)
         self.assertGreater(len(r["photos"]), 1)
         for n in range(len(r["photos"])):
@@ -842,6 +842,8 @@ class AiTest(unittest.TestCase):
         self.assertEqual((len(r["holes"]), len(self.pictures)), (2, 1))
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)
         self.tool("zones", who="a", set=[{"who": "a", "zone": [[1, 1], [9, 1], [9, 9], [1, 9]]}])
+        self.assertIn("no hole", self.tool("holes", who="a")["then"])
+        self.tool("zones", who="a", set=[{"who": "a", "zone": [[-5, -5], [9, -5], [9, 9], [-5, 9]]}])  # beyond the edge there is no plan
         self.assertIn("no hole", self.tool("holes", who="a")["then"])
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)  # those of elsewhere are still there
 
@@ -1230,6 +1232,14 @@ class AiTest(unittest.TestCase):
         self.assertEqual(r["round"], {"x": 6, "y": 7, "length_m": 1.2, "width_m": 1.2, "angle_deg": 0})
         self.assertIn("three for a circle", self.tool("draw", things=[{"name": "Pond", "does": "go_around", "round": "circle", "points": [{"plan": [6, 7]}]}])[1])
 
+    def test_a_colour_that_goes_with_its_material_is_told(self):
+        self.scene()
+        put = lambda **k: self.tool("draw", things=[{"name": "path", "does": "ground", **k}])["things"][0].get("colour_taken_off", "")
+        self.assertEqual(put(look="earth", colour="#604020", points=[{"plan": p} for p in ([1, 1], [3, 1], [3, 3])]), "")
+        self.assertNotIn("grounds_in_usual_colour", self.tool("status"))
+        self.assertIn("#604020", put(look="gravel"))
+        self.assertEqual(self.tool("status")["grounds_in_usual_colour"], ["path"])
+
     def test_the_things_that_moved_are_named_the_farthest_first(self):
         plan = lambda **at: {"elements": [{"id": n, "name": n, "shape": {"form": "points", "points": [[x, 0], [x + 1, 0], [x, 1]]}} for n, x in at.items()]}
         self.assertEqual(ai._shifted(plan(a=1, b=1, c=1, gone=1), plan(a=1.004, b=1.2, c=4, new=1)), ["c 3.00 m", "b 0.20 m"])
@@ -1452,8 +1462,20 @@ class RemoteTest(unittest.TestCase):
             self.assertIn("running", self.tool("status")[1])
             net.save(self.file, {"marks": [{"id": "a", "name": "a"}], "ties": []})
             time.sleep(.6)
-            self.assertIn("out_of_date", self.tool("status")[1])
+            self.assertIn("a.", json.loads(self.tool("status")[1])["out_of_date"])
         self.assertNotIn("out_of_date", self.tool("status")[1])
+
+    def test_what_changed_far_from_a_zone_is_not_told(self):
+        self.serve()
+        h, slab = type("H", (), {"path_of_site": self.file, "who": "a"}), lambda n, x, **k: {"id": n, "name": n, "does": "ground", "look": "earth", "shape": {"form": "points", "points": [[x, 0], [x + 1, 0], [x, 1]]}, **k}
+        put = lambda *E: site.save(self.file, {**site.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [*E]})
+        put(slab("near", 1), slab("far", 15))
+        was = ai.kept_now(h)
+        put(slab("near", 1), slab("far", 15, colour="#604020"), slab("new", 2))
+        with unittest.mock.patch.object(ai, "_zoned", return_value={"a": [[0, 0], [5, 0], [5, 5], [0, 5]]}):
+            self.assertEqual(ai.changed_since(h, was), ["new"])
+        with unittest.mock.patch.object(ai, "_zoned", return_value={}):
+            self.assertEqual(ai.changed_since(h, was), ["far", "new"])
 
     def test_nothing_is_read_outside_its_folder(self):
         self.serve()

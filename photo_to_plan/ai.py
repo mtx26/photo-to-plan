@@ -460,6 +460,29 @@ def _spots(o):
     return outline(o["shape"]) + (outline(o["crown"]) if "crown" in o else []) if "shape" in o else [(o["x"], o["y"])] if "x" in o else [o["plan"]] if "plan" in o else []
 
 
+def kept_now(h):
+    """All that is kept of the work, each part by its kind and its identifier, to tell later what changed."""
+    s, kept = _site(h), net.load(h.path_of_site)
+    return {**{(k, o["id"]): o for k in ("elements", "openings", "spaces", "cameras") for o in s[k]}, **{("mark", m["id"]): m for m in kept["marks"]}, **{("photo", c["id"]): c for c in photos.load(h.path_of_site)},
+            **{("height", o["id"], o.get("part"), o.get("plan")): o for o in solid_ai.solid.load(h.path_of_site)}, ("sizes", ""): kept["ties"], ("plan", ""): {k: v for k, v in s.items() if k not in ("elements", "openings", "spaces", "cameras")}}
+
+
+def changed_since(h, was):
+    """What changed since, by name, that who asks may care about: with a zone, only what touches it, or has no place of its own."""
+    now, zone, out = kept_now(h), _zoned(h).get(h.who), {}
+    for k in {**was, **now}:
+        a, b = was.get(k), now.get(k)
+        if a == b:
+            continue
+        o = b or a
+        things = [q for d in (was, now) if (q := d.get(("elements", k[1]) if k[0] == "height" else k))]
+        P = [_spots(q) for q in things if isinstance(q, dict)] if k[0] not in ("photo", "plan") else []
+        if zone and any(P) and not any(inside(zone, *p[:2]) for L in P for p in L) and not any(len(L) > 2 and any(inside(L, *q) for q in zone) for L in P):
+            continue
+        out[things[0].get("name", k[1]) if things and isinstance(things[0], dict) and k[0] != "plan" else {"plan": "the plan itself", "sizes": "known sizes"}.get(k[0], k[1])] = 1
+    return sorted(out)
+
+
 def _past(h, zone, *things):
     """Which points of these things are out of a zone, how far, and the AIs whose zone holds them all; nothing when all is in it."""
     P, ring = list(dict.fromkeys(tuple(p[:2]) for o in things if o for p in _spots(o))), zone and [*zone, zone[0]]
@@ -790,6 +813,7 @@ def _status(h, b):
     asked, zone = b.get("list", []), _zoned(h).get(h.who)
     notes = [{"name": e["name"], **e["note"]} for e in s["elements"] if "note" in e and not (zone and _past(h, zone, e))]
     out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
+           "grounds_in_usual_colour": _some(sorted({e["name"] for e in s["elements"] if e["does"] == "ground" and "colour" not in e and e["look"] not in ("invisible", "steps") and not (zone and _past(h, zone, e))}), 40),
            "notes": _some(notes, 40), "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
     if asked:
@@ -1052,8 +1076,14 @@ def _base(h, b):
     return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {up} m" if (up := _site(h).get("settings", {}).get("ground_level_m", sitefile.SETTINGS["ground_level_m"])) <= sitefile.SETTINGS["ground_level_m"] else f"not level, as told: the photos find how high each mark is, about {up} m more or less", **out}, *_status(h, {})[1:]]
 
 
-def _unseen(placed, do):
-    return f"no placed photo shows this place: {f'it is out of all {len(placed)} of them, too far or hidden' if placed else 'none is placed yet, adjust first'}; or {do}"
+def _unseen(h, placed, x, y, do):
+    """Why no photo shows a place: the closest that would, were nothing before it, are named."""
+    if not placed:
+        return f"no placed photo shows this place: none is placed yet, adjust first; or {do}"
+    z = photos.relief(net.load(h.path_of_site)["marks"])(x, y)
+    near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["name"]) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
+    why = f"what is drawn stands before it, or it is too far or too near, in {', '.join(f'{n} ({d:.0f} m away)' for d, n in near_by[:3])}" if near_by else f"it is out of the picture in all {len(placed)} of them"
+    return f"no placed photo shows this place: {why}; or {do}"
 
 
 def _above(h, b):
@@ -1071,7 +1101,7 @@ def _above(h, b):
         if uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (b.get("photos") or not far or far < 40 and not g.hides(c, x, y, up + .05)):
             seen.append((far / c["focal_px"] * max(c["image"]) if far else 0, c["id"], c, uv))
     if not seen:
-        raise ValueError(_unseen(P, "name the photos to look in"))
+        raise ValueError(_unseen(h, P, x, y, "name the photos to look in"))
     first = 1 if b.get("plan") else 0
     seen = sorted(seen, key=lambda q: q[:2])[:6 - first]
     n, cols = 13, min(3, len(seen) + first)
@@ -1185,7 +1215,7 @@ def _around(h, b):
         raise ValueError("wide_m is 0.05 to 50 metres")
     x, y, _ = _spot(h, b["at"])
     if not (best := _sides(h, x, y, wide / 5, wide / 2)):
-        raise ValueError(_unseen([c for c in photos.load(h.path_of_site) if photos.laid(c)], "look at the photos one by one"))
+        raise ValueError(_unseen(h, [c for c in photos.load(h.path_of_site) if photos.laid(c)], x, y, "look at the photos one by one"))
     for k, way, uv, name in best[:8]:
         said, im = _look(h, {"photo": name, "centre": [round(v, 1) for v in uv], "wide": round(max(40, wide * k)), "bare": b.get("bare")})
         out += [{**said, "seen_from_deg": round(way), "pixels_per_metre": round(k, 1)}, im]
@@ -1938,7 +1968,7 @@ def _draw(h, b):
             tall = t.get("tall_m") or ("middle" in t and "size_m" not in t and not old and new.get("thing") and things.usual(things.of(s, new["thing"]))[2]) or None
             if tall or "on" in t:
                 foot[new["id"]] = tall, under["id"] if "on" in t else None
-            told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
+            told.append({"drawn": new["name"], **({"colour_taken_off": f"{old['colour']}: it was that of its former material; give colour for the new one"} if old and "colour" in old and "colour" not in new and t.get("colour") != "none" else {}), "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
         refused = _each(b["things"], lambda t: t["name"], one, "nothing was drawn")
         kept = _standing(h, s, solid_ai.solid.load(h.path_of_site), foot) if foot else None
         sitefile.save(h.path_of_site, s)

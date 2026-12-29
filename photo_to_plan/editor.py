@@ -1036,13 +1036,14 @@ class Remote(Handler):
         """A long calculation goes on when its answer would come too late: the same call, made again
         by the same caller, gives it, and says so when the files changed since."""
         def run():
-            before = self.version()
+            before, was = self.version(), ai.kept_now(self)
             out = work()
-            return out, self.version() if "undo" in out[0] else before  # undo: it wrote something itself
+            return (out, self.version(), ai.kept_now(self)) if "undo" in out[0] else (out, before, was)  # undo: it wrote something itself
 
         def told(r):
-            out, version = r
-            return out if version == self.version() else [{**out[0], "out_of_date": f"the photos, the marks or the plan changed since this was worked out: call {name} again for them to count"}, *out[1:]]
+            out, version, was = r
+            since = version != self.version() and ai.changed_since(self, was)
+            return [{**out[0], "out_of_date": f"changed since this was worked out: {', '.join(ai._some(since))}. Call {name} again only if that counts for you"}, *out[1:]] if since else out
         key = self.caller, self.trial, name, json.dumps(asked, sort_keys=True)
         with self.counting:
             if not (job := self.jobs.get(key)):
