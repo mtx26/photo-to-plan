@@ -260,12 +260,13 @@ def _said(S, t):
 def record(h, names):
     """All that is kept about these things, and what is around each."""
     s, S, kept, out = _site(h), _scene(h), solid.load(h.path_of_site), []
-    photo = {c["id"]: c["name"] for c in photos.load(h.path_of_site)}
+    photo, alike, prints = {c["id"]: c["name"] for c in photos.load(h.path_of_site)}, _alike(h), _prints(h)
     def one(n):
         e = _which(s, n)
         P = outline(e["shape"])
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
         out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}),
+                    **({"said_alike": {"by": a.get("who"), "largest_in": dict(zip(("photo", "centre", "wide", "points"), a["seen"]))}} if (a := alike.get(e["id"], {})).get("print") == prints.get(e["id"], 0) and "seen" in a else {}),
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]], **({"openings": holes, "to_change_one": "give them all again as clicks of raise: those given replace all it had"} if (holes := [{**r, "photo": photo.get(r["photo"], r["photo"])} for o in kept if o["id"] == e["id"] for r in o.get("reads", []) if r["what"] in solid.OPENINGS]) else {}),
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
     return {**_each(names, str, one, "nothing was told"), "about": out}
@@ -536,9 +537,13 @@ def _alike(h):
 
 
 def _shown(h):
-    """{name of an AI: {a thing: what it was when a picture of `beside` showed it to that AI}}: kept in a file, for the program may start again meanwhile."""
+    """{name of an AI: {a thing: what it was when pictures of `beside` showed it to that AI, and the one where it is the largest}}: kept in a file, for the program may start again meanwhile."""
     p = Path(photos.folder(h.path_of_site), "shown.json")
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def _seen_as(o):
+    return o["print"] if isinstance(o, dict) else o  # a version before 0.30 kept that alone
 
 
 def _laid(h):
@@ -703,6 +708,7 @@ def _beside(h, b):
     if b.get("alike") and zones and h.who not in zones:
         raise ValueError("only an AI that has a zone says what looks like its photo: give `who`, or ask for a zone (zones); nothing was kept")
     mine, had, saw = lambda e: of_zone(zone, e, s), _shown(h).get(h.who or "", {}) if b.get("alike") else {}, {}
+    small = []  # said alike, and never shown large enough to be judged
 
     def like(name):
         e = _which(s, name)
@@ -710,9 +716,13 @@ def _beside(h, b):
             raise ValueError(f"{e['name']}: {_past(h, zone, e) or 'not all in the zone of ' + h.who}; nothing was kept")
         if e.get("note", {}).get("is") == "again":
             raise ValueError(f"{e['name']}: its note says it is to be made again: take the note off first (draw, note none); nothing was kept")
-        if e["id"] not in prints or had.get(e["id"]) != prints[e["id"]]:
+        if e["id"] not in prints or _seen_as(had.get(e["id"])) != prints[e["id"]]:
             raise ValueError(f"{e['name']}: no picture has shown it to you since it was last changed: look at it with beside first; nothing was kept")
-        keep[e["id"]] = {}
+        if isinstance(o := had[e["id"]], dict):
+            keep[e["id"]] = {"seen": o["seen"]}
+            small.extend([e["name"]] if o["seen"][3] < LARGE else [])
+        else:  # shown by an older version
+            keep[e["id"]] = {}
     refused = _each(b.get("alike", []), str, like, "nothing was kept")
     out, bare, asked, was, P = [], [], [_which(s, n) for n in b.get("things", [])], {} if plan else _alike(h), photos.load(h.path_of_site)
     done = {*keep}.union(*_state(h))
@@ -750,7 +760,7 @@ def _beside(h, b):
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
-                saw.update({i: prints[i] for i in shows})
+                saw.update({i: {"print": prints[i], "seen": [name, [round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)], round(box[2]), count[i]]} for i in shows if count[i] > saw.get(i, {"seen": [0]})["seen"][-1]})
             for i in shows:  # told to be in no photo, for what hides it: without that, or closer, this one shows it all the same
                 if "unseen" in was.get(i, {}):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
@@ -796,7 +806,8 @@ def _beside(h, b):
     if saw:
         with h.lock:
             kept = _shown(h)
-            kept[h.who or ""] = {**{i: o for i, o in kept.get(h.who or "", {}).items() if prints.get(i) == o}, **saw}
+            known = {i: o for i, o in kept.get(h.who or "", {}).items() if prints.get(i) == _seen_as(o)}
+            kept[h.who or ""] = {**known, **{i: o for i, o in saw.items() if not isinstance(known.get(i), dict) or known[i]["seen"][3] <= o["seen"][3]}}
             sitefile.write(os.path.join(photos.folder(h.path_of_site), "shown.json"), json.dumps(kept))
     if keep:
         with h.lock:
@@ -810,7 +821,7 @@ def _beside(h, b):
     shared = {i: E[i]["name"] for i in left[:40] if i in E}
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
-    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:40], **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
+    told = {**refused, **({"kept_but_seen_small": small, "then": "no picture showed them large: look closer (wide smaller, or things) to be sure"} if small else {}), "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:40], **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
     return [{**told, **(out[0] if out else {})}, *out[1:]]
 
 

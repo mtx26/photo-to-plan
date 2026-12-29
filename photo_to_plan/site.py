@@ -58,6 +58,7 @@ SETTINGS = {
     "tie_error_m": 0.05,        # a known distance or height, or things in line, are right to this, unless they say their own
     "mark_height_margin_m": 0.05,  # and a known height, or a survey of the ground, to this
     "ground_level_m": 0.05,     # without a survey, the ground is level to this; 0.5 where it slopes: the photos then find its height, a little less surely
+    "steps_kept": 300,          # changes of the AIs that can be taken back, the latest: some 2 MB each for a plan of 700 things
     "ai_away_min": 10,          # an AI that has not called for this long has left: its zone is free
     "zone_over_m": 1.6,         # an AI may draw a thing of its zone that goes beyond its edge by this much, as a branch or the end of a fence; 0: none
     "models_most": 600,         # models of objects a plan can have of its own: the page and the 3D stay quick with this many

@@ -279,7 +279,7 @@ class AiTest(unittest.TestCase):
         self.tool("erase", back_to=5)
         self.assertEqual(files(), last)
         self.assertIn("steps", self.tool("erase", back_to=77)[1])
-        with unittest.mock.patch.object(ai, "STEPS", 3):
+        with unittest.mock.patch.dict(site.SETTINGS, {"steps_kept": 3}):
             self.tool("erase", name="p4")
         self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
 
@@ -858,6 +858,9 @@ class AiTest(unittest.TestCase):
         self.tool("zones", who="a", set=[{"who": "a", "zone": [[-5, -5], [9, -5], [9, 9], [-5, 9]]}])  # beyond the edge there is no plan
         self.assertIn("no hole", self.tool("holes", who="a")["then"])
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)  # those of elsewhere are still there
+        with unittest.mock.patch.object(ai.share, "run", lambda *_: ([], {"floating": [{"thing": "x"}] * 43, "buried": []})):
+            r = self.tool("holes", who="a")
+        self.assertEqual((len(r["floating"]), r["not_listed"]), (40, {"floating": 3}))
 
     @unittest.skipUnless(Image, "needs Pillow")
     def test_holes_are_searched_one_at_a_time(self):
@@ -890,6 +893,7 @@ class AiTest(unittest.TestCase):
                  thing("on it", box(0, .21)), thing("shelf", box(1.2, .05, .04)), thing("two stones", box(3, 0), box(3.5, .08)), thing("pair in the air", box(4, .5), box(4.21, .5))]
         told = [(o["thing"], o["gap_cm"], o["above"]) for o in holes.floats(*holes.pieces_of(parts))]
         self.assertEqual(told, [("pair in the air", 50, "ground"), ("pair in the air", 50, "ground"), ("hangs", 30, "ground"), ("two stones", 8, "ground")])
+        self.assertEqual([(o["thing"], o.get("pieces")) for o in holes.by_thing(holes.floats(*holes.pieces_of(parts)))], [("pair in the air", 2), ("hangs", None), ("two stones", None)])
         zone = [(1.8, -1), (2.5, -1), (2.5, 1), (1.8, 1)]
         self.assertEqual([o["thing"] for o in holes.floats(*holes.pieces_of(parts, zone), zone)], ["hangs"])
 

@@ -13,7 +13,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, beside, editor, holes, model, net, photos, shapes, share, solid, things, walk
+from photo_to_plan import ai, beside, editor, holes, model, net, photos, shapes, share, solid, solid_ai, things, walk
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -312,7 +312,11 @@ class ToolsTest(unittest.TestCase):
         self.tool("beside", photo="front", without=["pane"])
         r = self.tool("beside", things=["wall"])  # shown the same way
         self.assertEqual((r["shows"], r["without"], r["in_no_photo"]), (["wall"], ["pane"], []))
-        self.assertEqual(self.tool("beside", alike=["wall"])["like_their_photo"], 1)
+        r = self.tool("beside", alike=["wall"])
+        self.assertEqual((r["like_their_photo"], "kept_but_seen_small" in r), (1, False))
+        with unittest.mock.patch.object(solid_ai, "LARGE", 10 ** 9):
+            self.assertEqual(self.tool("beside", alike=["wall"])["kept_but_seen_small"], ["wall"])
+        self.assertEqual(self.tool("status", about=["wall"])["about"][0]["said_alike"]["largest_in"]["photo"], "front")
         self.assertEqual(self.tool("beside", things=["wall"])["like_their_photo"], 1)
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
