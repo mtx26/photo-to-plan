@@ -169,11 +169,11 @@ ADVICE = {"do not hold the photo": "click more: each photo needs three marks or 
           "no mark ": "status with list marks gives their names"}
 
 
-KINDS = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}
+JSON_IS = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}
 
 
 def _is(v, kind):
-    return isinstance(v, KINDS[kind]) and isinstance(v, bool) == (kind == "boolean")
+    return isinstance(v, JSON_IS[kind]) and isinstance(v, bool) == (kind == "boolean")
 
 
 def _read_as(v, s):
@@ -203,7 +203,7 @@ def _listed(v, s):
 
 def _wrong(v, s, name):
     """What is wrong in an argument, from what its tool says of it: a word misspelt must not be passed in silence."""
-    kind = KINDS.get(s.get("type"))
+    kind = JSON_IS.get(s.get("type"))
     if kind and not _is(v, s["type"]):
         return f"{name}: {s['type']} expected"
     if kind in (int, (int, float)) and not abs(v) <= 1e12:  # no pixel, metre or map coordinate is that large; drawing would fail on it
