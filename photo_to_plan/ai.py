@@ -169,8 +169,31 @@ ADVICE = {"do not hold the photo": "click more: each photo needs three marks or 
           "no mark ": "status with list marks gives their names"}
 
 
+JSON_IS = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}
+
+
+def _is(v, kind):
+    return isinstance(v, JSON_IS[kind]) and isinstance(v, bool) == (kind == "boolean")
+
+
+def _read_as(v, s):
+    """The same argument, read from its JSON when text came for something else: a program that learnt the tools before an option was added
+    sends that option as text. What is not of the kind expected stays the text it is, and is refused as such; a name is never read."""
+    kind, one = s.get("type"), s.get("items", {}).get("type")
+    if not isinstance(v, str) or kind in (None, "string"):
+        return v
+    try:
+        told = json.loads(v)
+    except (ValueError, RecursionError):
+        return v
+    if kind == "array" and one == "string":  # a name alone may look like a list
+        return told if isinstance(told, list) and all(isinstance(o, str) for o in told) else v
+    return told if _is(told, kind) or kind == "array" and one == "object" and isinstance(told, dict) else v
+
+
 def _listed(v, s):
-    """The same argument, one thing given alone where several may be being a list of one."""
+    """The same argument, one thing given alone where several may be being a list of one, and text read where something else is expected."""
+    v = _read_as(v, s)
     if s.get("type") == "array":
         v = [v] if isinstance(v, {"string": str, "object": dict}.get(s["items"].get("type"), ())) else v
         return [_listed(o, s["items"]) for o in v] if isinstance(v, list) else v
@@ -180,8 +203,8 @@ def _listed(v, s):
 
 def _wrong(v, s, name):
     """What is wrong in an argument, from what its tool says of it: a word misspelt must not be passed in silence."""
-    kind = {"string": str, "object": dict, "array": list, "number": (int, float), "integer": int, "boolean": bool}.get(s.get("type"))
-    if kind and (not isinstance(v, kind) or isinstance(v, bool) != (kind is bool)):
+    kind = JSON_IS.get(s.get("type"))
+    if kind and not _is(v, s["type"]):
         return f"{name}: {s['type']} expected"
     if kind in (int, (int, float)) and not abs(v) <= 1e12:  # no pixel, metre or map coordinate is that large; drawing would fail on it
         return f"{name}: too large a number"

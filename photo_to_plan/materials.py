@@ -91,7 +91,19 @@ def apart(site):
     if any(own.values()):
         flat["things"] = {n: plain(site, m) for n, m in site["things"].items()}
     flat["elements"] = [_flat(e, stuffs) if "material" in e else e for e in site["elements"]]
-    return flat, {"materials": stuffs, "elements": [{k: e[k] for k in ("id", "name", "material", "colour") if k in e} for e in site["elements"] if "material" in e], "things": {n: L for n, L in own.items() if L}}
+    own = {n: L for n, L in own.items() if L}
+    return flat, {"materials": stuffs, "elements": [{**{k: e[k] for k in ("id", "name", "material", "colour") if k in e}, "left": f["colour"]} for e, f in zip(site["elements"], flat["elements"]) if "material" in e],
+                  "things": own, "left": {n: {i: flat["things"][n]["parts"][int(i)]["look"] for i in L} for n, L in own.items()}}  # left: as written in the site file, for `whole` to know what changed there since
+
+
+NEAR = 24  # of 255, how far the colour a material has from afar may be from the one written with the plan: how it is worked out changes with the versions
+
+
+def _left(a, b):
+    """Whether two looks are one: the same but for the last digits of their colour, which another version worked out its own way. Versions
+    before 0.40.1 did not keep the look they wrote."""
+    (a, _, c), (b, _, d) = ((v or "").partition("#") for v in (a, b))
+    return a == b and (c == d or len(c) == len(d) == 6 and max(abs(i - j) for i, j in zip(_rgb("#" + c), _rgb("#" + d))) <= NEAR)
 
 
 def whole(site, kept, looks):
@@ -100,17 +112,18 @@ def whole(site, kept, looks):
     if not (stuffs := {k: m for k, m in kept.get("materials", {}).items() if not errors(m, looks)}):
         return site
     made = {o["id"]: {k: o[k] for k in ("material", "colour") if k in o} for o in kept.get("elements", []) if o.get("material") in stuffs}
+    left = {o["id"]: o["left"] for o in kept.get("elements", []) if "left" in o}
     own, site = kept.get("things", {}), {**site, "materials": stuffs}
 
     def thing(e):
         was = {**{k: v for k, v in e.items() if k != "colour"}, **made[e["id"]]} if e["id"] in made else e
-        return was if was is not e and _flat(was, stuffs) == e else e
+        return was if was is not e and _left(left.get(e["id"]) or _flat(was, stuffs)["colour"], e.get("colour")) else e
 
-    def model(m, L):
+    def model(m, L, seen):
         was = {**m, "parts": [{**p, "look": L[str(i)]} if str(i) in L else p for i, p in enumerate(m["parts"])]}
         flat = plain(site, was)["parts"]
-        return {**m, "parts": [w if f == p else p for w, f, p in zip(was["parts"], flat, m["parts"])]}
-    return {**site, "elements": [thing(e) for e in site.get("elements", [])], **({"things": {n: model(m, own[n]) if n in own and "parts" in m else m for n, m in site["things"].items()}} if own and "things" in site else {})}
+        return {**m, "parts": [w if _left(seen.get(str(i)) or f.get("look"), p.get("look")) else p for i, (w, f, p) in enumerate(zip(was["parts"], flat, m["parts"]))]}
+    return {**site, "elements": [thing(e) for e in site.get("elements", [])], **({"things": {n: model(m, own[n], kept.get("left", {}).get(n, {})) if n in own and "parts" in m else m for n, m in site["things"].items()}} if own and "things" in site else {})}
 
 
 _rgb = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)]
