@@ -1285,6 +1285,8 @@ class ToolsTest(unittest.TestCase):
             self.assertTrue(all(o["painted"] is p["painted"] for o, p in zip(before, made(E)) if "painted" in o))
             after = made(*args)
             self.assertNotEqual(before, after)
+            for L in (before, after):  # as it goes to the other processes
+                self.assertEqual([pickle.loads(solid_ai._packed(o)["packed"]) for o in L], L)
             model._painted.clear()
             model._lands.clear()
             self.assertEqual(after, made(*args))

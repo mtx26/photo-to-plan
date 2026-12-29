@@ -1,6 +1,7 @@
 """The plan in 3D as one glTF file (GLB): what the 3D screen of the editor shows, and what another program opens. Plain shapes in the
 colours of the plan, never an image. A thing whose height nobody read lies on the ground as its outline, and says so."""
 import json
+import marshal
 import math
 import re
 import struct
@@ -212,7 +213,7 @@ LANDS = 4  # the plan, and the zones that are looked at
 def _dressed(S, t, e):
     """What a thing is drawn with."""
     alone = not t["braces"]  # those go to the posts around
-    made = repr((e, materials.of(S.site, e), [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t))) if alone else None
+    made = marshal.dumps((e, materials.of(S.site, e), [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t)), 2) if alone else None  # ten times quicker than `repr`: a model holds thousands of figures
     had = _painted.get((t["id"], t["part"]))
     if had and alone and had[0] is S.rests_on and had[1] == made:
         return had[2]
@@ -304,6 +305,7 @@ def _gap(P, Q):
     return max(min(p[k] for p in A) - max(q[k] for q in B) for A, B in ((P, Q), (Q, P)) for k in (0, 1))
 
 
+@lru_cache(maxsize=8192)  # most outlines are where they were at the last change
 def _over(P, Q, line):
     """Whether an outline, or a line, covers a part of another one: sharing a side is not covering."""
     if (gap := _gap(P, Q)) > 0 or gap > -SEAM and not line:  # a straight line has no width
@@ -387,13 +389,13 @@ def parts(S, zone=None):
     box = lambda P: (*(min(p[k] for p in P) for k in (0, 1)), *(max(p[k] for p in P) for k in (0, 1)))
     laid, boxes, apart = [], {}, lambda A, B: A[0] > B[2] or B[0] > A[2] or A[1] > B[3] or B[1] > A[3]  # told at once for nearly all of them
     for q in flat:
-        P, line = [tuple(p) for p in outline(q["shape"])], q["does"] == "line"
+        P, line = tuple(tuple(p) for p in outline(q["shape"])), q["does"] == "line"
         boxes[q["id"]] = B = box(P)
         # one level above what it covers, and no higher: the grounds side by side are level, and nothing shows between them
         laid.append((q, P, line, q["does"] == "ground" or q["id"] in lies, 1 + max((n for o, Q, other, _, n in laid if not other and not apart(B, boxes[o["id"]]) and _over(P, Q, line)), default=-1)))
     def beside_it(i, p, q, past_it):  # up to what is laid on the ground there: the bare ground would show below its edge
         B = box([p, q, past_it])
-        up_to = max((_lift(n) for o, Q, line, _, n in laid if o["id"] != i and not line and not apart(B, boxes[o["id"]]) and _gap(Q, [p, q]) < SEAM and inside(Q, *past_it)), default=0)
+        up_to = max((_lift(n) for o, Q, line, _, n in laid if o["id"] != i and not line and not apart(B, boxes[o["id"]]) and inside(Q, *past_it) and _gap(Q, [p, q]) < SEAM), default=0)
         return ((*a[:2], a[2] + up_to) for a in (p, q))
     for i, u, v, q, p, past_it in banks:
         p, q = beside_it(i, p, q, past_it)
