@@ -178,6 +178,10 @@ class TrialTest(unittest.TestCase):
         self.assertEqual((before["elements"][0]["material"], sorted(before["materials"])), ("slab", ["grit", "slab", "tile"]))
         self.assertNotIn("plan_stands", self.tool("trial", who="paint", update=True))
         self.assertEqual(there(), before)
+        for who, name in (("chief", "shore"), ("paint", "rock")):  # the first smooth part on each side
+            self.tool("make_model", who=who, name=name, change=[{"part": 2, "to": {"smooth": True}}])
+        self.assertNotIn("plan_stands", self.tool("trial", who="paint", update=True))
+        self.assertEqual([there()["things"][n]["parts"][1].get("smooth") for n in ("rock", "shore", "post")], [True, True, None])
         self.tool("zones", who="chief", set=[{"who": "paint", "whole": True}])
         self.tool("make_model", who="chief", name="rock", change=[{"part": 2, "to": {"look": "tile"}}])
         r = self.tool("trial", who="paint", back=True)
