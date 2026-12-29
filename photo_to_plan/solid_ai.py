@@ -667,12 +667,13 @@ def _prints(h):
     return _printed(h.path_of_site, _version(h.path_of_site), _version(solid.path(h.path_of_site)))
 
 
-@functools.lru_cache(maxsize=3)
+@share.once(beside.PLANS)
 def _printed(path, *was):
     s, high = _site(SimpleNamespace(path_of_site=path)), {}
     for o in solid.load(path):
         high.setdefault(o["id"], []).append(o)
-    return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"]), s.get("things", {}).get(e.get("thing")), *filter(None, [materials.of(s, e)])], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
+    said = lambda e: [json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"])], sort_keys=True)[1:-1], things.told(m) if (m := s.get("things", {}).get(e.get("thing"))) else "null", *(json.dumps(v, sort_keys=True) for v in [materials.of(s, e)] if v)]
+    return {e["id"]: hashlib.sha1(f"[{', '.join(said(e))}]".encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
 
 
 def _alike(h):

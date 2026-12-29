@@ -35,6 +35,12 @@ def _once(work):
     return functools.wraps(work)(lambda model, *more: kept(marshal.dumps(model, 2), more))  # ten times quicker than as JSON; the 2nd form is the same bytes for the same model, and 1, 1.0 and true stay three
 
 
+@_once
+def told(model):
+    """A model as text, always the same for the same one."""
+    return json.dumps(model, sort_keys=True)
+
+
 def own_colour(v):
     return isinstance(v, str) and len(v) == 7 and v[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in v[1:])
 
