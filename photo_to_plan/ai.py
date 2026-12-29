@@ -85,7 +85,7 @@ def _list(told, need, /, **has):
 
 TOOLS = {
     "status": _tool("The plan as a picture, and the state of the work: how many photos and marks have a place, how sure, the worst of them, what is drawn, and `first`, the step that is missing. Start here.", (),
-                    list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files", "problems"]}, "description": "Instead: all of these one by one, each mark with its place and margin, each thing drawn with its points, all that is wrong with the plan"},
+                    list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files", "problems"]}, "description": "Instead: all of these one by one, each mark with its place and margin, the things drawn in your zone (identifier: name, middle, model; `about` tells the rest), all that is wrong with the plan"},
                     about=_with({**texts, "maxItems": 6}, "Instead: all that is kept about these things drawn, by name (outline with its sides and angles, heights and where they come from, the ground under its middle and the marks that make its height: a bump or a sunken thing often comes from one of them, badly clicked, material, colour, model, note), and what is within a metre of each")),
     "add_photos": _tool("Adds photos. Each is set right: upright, the bend of its lens measured on the straight things it shows and taken out. Answers with what is known of each, and all of them on one picture.", ["files"],
                         files=_with(texts, "Paths of JPEG or PNG files, or of folders"), device=_with(text, "What took them, when the file does not say it: photos of one device share one lens"), from_above=_with(yes, "An aerial view, not taken on foot")),
@@ -561,6 +561,8 @@ def _steps(h, most=12):
         if not (d / "about.json").exists():  # stopped while it was being kept
             continue
         about, n = json.loads((d / "about.json").read_text(encoding="utf-8")), int(d.name)
+        if "ended" not in about and time.time() - about["when"] < 600:  # its tool is at work: the step goes away if nothing changes
+            continue
         if out and out[-1]["before"].split()[0] == about["before"].split()[0] and out[-1].get("who", "") == about.get("who", ""):
             out[-1].update(step=n, and_to=out[-1].get("and_to", out[-1]["step"]))
         elif len(out) == most:
@@ -679,8 +681,18 @@ def _first(h, *only):
     return {"first": {"do": FIRST[s["do"]], **({"photos": [c["name"] for c in P if c["id"] in s["photos"]]} if s["photos"] else {})}} if s and (not only or s["do"] in only) else {}
 
 
+@functools.lru_cache(maxsize=3)  # the plan, and copies where something is tried
+def _read(path, was):
+    return sitefile.load(path)
+
+
 def _site(h):
-    return sitefile.load(h.path_of_site) if os.path.exists(h.path_of_site) else sitefile.EMPTY
+    """The plan as its file is now, read once for all who ask: never to be changed, only copied."""
+    try:
+        st = os.stat(h.path_of_site)
+    except FileNotFoundError:
+        return sitefile.EMPTY
+    return _read(h.path_of_site, (st.st_ino, st.st_mtime_ns, st.st_size))
 
 
 def _jpeg(im):
@@ -819,6 +831,10 @@ def _said(m, hangs=None):
     return ", ".join([f"at {place((m['x'], m['y']))} +-{m.get('margin_m', 0):.2f} m{' sure' if m.get('sure') else ''} beside the other marks{ground}, {m.get('views', 0)} photos" if "x" in m else "no place", *([f"{m['z']:.2f} m high"] if "x" in m and m.get("raised") else [f"ground at {m['z']:.2f} m"] if "x" in m and abs(m.get("z", 0)) >= .05 else []), *([f"{'to check' if m.get('check') else 'known'} at {place(m['ground'])}"] if "ground" in m else []), *([f"off by {m['off_m']} m"] if "off_m" in m else []), *([f"moves most without {hangs}"] if hangs else [])])
 
 
+def _amid(o):
+    return (o["x"], o["y"]) if "x" in o else [sum(v) / len(v) for v in zip(*outline(o["shape"]))]
+
+
 def _status(h, b):
     s, P, kept = _site(h), photos.load(h.path_of_site), net.load(h.path_of_site)
     M, drawn, now = kept["marks"], [*s["elements"], *s["openings"]], _state(h.path_of_site)
@@ -827,18 +843,21 @@ def _status(h, b):
     weak, names = sorted((m for m in M if "x" in m and not m.get("sure")), key=lambda m: -m.get("margin_m", 0)), [o["name"] for o in drawn]
     whole = {"photos": lambda: [{"name": c["name"], "size": c["image"], "placed": photos.laid(c), "marks": len(c.get("marks", [])), **({"device": c["device"]} if "device" in c else {}), **({"set_right": True} if "was" in c else {}), **({"put_together_from": len(c["moments"])} if "joins" in c else {})} for c in P],
              "marks": lambda: {m["name"]: _said(m, _hangs(h, kept, m)) for m in M}, "files": lambda: files if h.files else "any file of this computer can be read, by its path",
-             "drawn": lambda: [{"name": e["name"], "id": e["id"], "does": e["does"], **{k: e[k] for k in ("thing", "front_deg") if k in e}, **({"points": e["shape"]["points"]} if e["shape"]["form"] == "points" else e["shape"])} for e in s["elements"]] + [{"name": o["name"], "id": o["id"], "does": "opening", "at": [o["x"], o["y"]]} for o in s["openings"]],
+             "drawn": lambda: {does: {o["id"]: f"{o['name']} [{x:.1f}, {y:.1f}]" + (f" {o['thing']}" if "thing" in o else "") for o in L for x, y in [_amid(o)]} for does in dict.fromkeys(o.get("does", "opening") for o in mine) for L in [[o for o in mine if o.get("does", "opening") == does]]},
              "problems": lambda: [p["en"] for p in _problems(h, s)]}
     if b.get("about"):
-        return [{"about": solid_ai.record(h, b["about"])}]
+        return [solid_ai.record(h, b["about"])]
     asked, zone = b.get("list", []), _zoned(h).get(h.who)
-    notes = [{"name": e["name"], **e["note"]} for e in s["elements"] if "note" in e and not (zone and _past(h, zone, e))]
+    mine = [o for o in drawn if not (zone and _past(h, zone, o))]
+    notes = [{"name": e["name"], **e["note"]} for e in mine if "note" in e]
     out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
-           "grounds_in_usual_colour": _some(sorted({e["name"] for e in s["elements"] if e["does"] == "ground" and "colour" not in e and e["look"] not in ("invisible", "steps") and not (zone and _past(h, zone, e))}), 40),
+           "grounds_in_usual_colour": _some(sorted({e["name"] for e in mine if e.get("does") == "ground" and "colour" not in e and e["look"] not in ("invisible", "steps")}), 40),
            "notes": _some(notes, 40), "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
     if asked:
         out = {k: whole[k]() for k in asked}
+        if "drawn" in asked and len(mine) < len(drawn):
+            out["out_of_your_zone"] = len(drawn) - len(mine)
     elif len(M) > 10:
         out["more"] = "with list: every mark, photo, thing drawn or file"
     elif M:

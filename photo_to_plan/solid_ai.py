@@ -260,13 +260,14 @@ def _said(S, t):
 def record(h, names):
     """All that is kept about these things, and what is around each."""
     s, S, kept, out = _site(h), _scene(h), solid.load(h.path_of_site), []
-    for e in (_which(s, n) for n in names):
+    def one(n):
+        e = _which(s, n)
         P = outline(e["shape"])
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
         out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]],
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]],
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
-    return out
+    return {**_each(names, str, one, "nothing was told"), "about": out}
 
 
 TREE = "a tree: part crown, form round, with top, under and sides (its trunk then goes up to it); a mere post: top"
@@ -441,7 +442,8 @@ def _models(h, b):
     names = b.get("names") or list(L)
     if len(names) > 12 and b.get("names"):
         raise ValueError("twelve names at most in one call, or none for the list of the catalogue")
-    told = [{"name": n, "is": L[n].get("about") or L[n].get("en", n), "usual_size_m": things.usual(L[n]), **({"of_this_plan": True, "used_by": [e["name"] for e in s["elements"] if e.get("thing") == n]} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
+    some, short = (list, str) if b.get("names") else (lambda L: _some(L, 1), lambda v: v if len(v) <= 60 else v[:59] + "…")  # hundreds of them: all is told of those that are named
+    told = [{"name": n, "is": short(L[n].get("about") or L[n].get("en", n)), "usual_size_m": things.usual(L[n]), **({"of_this_plan": True, "used_by": some([e["name"] for e in s["elements"] if e.get("thing") == n])} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
     out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around: its `middle` (it takes the size of the model, height included, unless `size_m` and `tall_m` tell others), or its outline, as large as the object, and `tall_m`: without a height it shows on the plan, not in 3D"}
     if not b.get("names"):  # hundreds of pictures would be long to make and to look at
         return [{**out, "to_see_them": "models with names, twelve at most"}]
@@ -765,7 +767,7 @@ def _beside(h, b):
                     n += 1
                     yield o
         late, short = time.monotonic() + 40, set()
-        enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, plan=plan), h.workers).g if asked else None
+        enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, s, plan=plan), h.workers).g if asked else None
         for e in asked:
             if e["id"] not in solid_there:
                 bare.append(e["name"])

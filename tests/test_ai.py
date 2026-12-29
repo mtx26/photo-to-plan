@@ -269,6 +269,11 @@ class AiTest(unittest.TestCase):
         r = self.tool("erase", steps=True)["steps"]
         self.assertEqual([(o["step"], o.get("and_to"), o["before"]) for o in r], [(3, 4, "click other"), (2, None, "add_photos"), (1, None, "erase south")])
         self.assertEqual((r[0]["was"]["photos"], r[2]["was"]["photos"]), ("0 of 4 placed", "0 of 4 placed"))
+        for old, told in ((0, 3), (700, 4)):  # a step whose tool is still at work is not told; one that was stopped is
+            Path(f"{folder}/steps/000009").mkdir(exist_ok=True)
+            Path(f"{folder}/steps/000009/about.json").write_text(json.dumps({"before": "draw 1", "when": time.time() - old}))
+            self.assertEqual(len(self.tool("erase", steps=True)["steps"]), told)
+        shutil.rmtree(f"{folder}/steps/000009")
         self.tool("erase", back_to=1)
         self.assertEqual(files(), start)
         self.tool("erase", back_to=5)
@@ -1112,6 +1117,14 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["sides_m"], r["angles_deg"]), ([2, 1, 1, 2, 1, 3], [90, 90, 90, 270, 90, 90]))
         r = self.tool("status", about=["Ell"])["about"][0]
         self.assertEqual((r["angles_deg"], "nothing" in r["ground_there"]["from"]), ([90, 90, 90, 270, 90, 90], True))
+        r = self.tool("status", about=["Nobody", "Ell"])  # one wrong name does not keep the others
+        self.assertEqual(([o["name"] for o in r["about"]], [o["name"] for o in r["refused"]]), (["Ell"], ["Nobody"]))
+        ell = next(e["id"] for e in site.load(self.file)["elements"] if e["name"] == "Ell")
+        self.assertEqual(self.tool("status", list=["drawn"])["drawn"]["ground"][ell], "Ell [2.3, 2.0]")
+        self.tool("zones", who="b", set=[{"who": "b", "zone": [[15, 0], [20, 0], [20, 20], [15, 20]]}])
+        r = self.tool("status", who="b", list=["drawn"])
+        self.assertNotIn(ell, r["drawn"].get("ground", {}))
+        self.assertGreater(r["out_of_your_zone"], 0)
 
     def test_a_line_in_the_air_is_followed_in_two_photos(self):
         self.scene()
