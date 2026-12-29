@@ -11,5 +11,5 @@ description = "Photos in, an exact plan out: the server"
 name = "plan"
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

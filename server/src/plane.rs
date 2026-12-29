@@ -39,6 +39,14 @@ impl Shape {
     }
 }
 
+/// The number written with so many digits, 1 to 6, that is nearest to the exact value: heights hang on the side a place right between two goes to.
+pub fn round(v: f64, digits: i32) -> f64 {
+    let ten = 10f64.powi(digits);
+    let (at, near) = (v * ten, (v * ten).round_ties_even());
+    // the product is off by less than its last bit: only right in the middle of two is the exact value to be looked at
+    if at.abs() < 1e9 && ((at - near).abs() - 0.5).abs() > 1e-6 { near / ten } else { format!("{v:.*}", digits as usize).parse().unwrap_or(v) }
+}
+
 pub fn dist(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }

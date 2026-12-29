@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from photo_to_plan import photos, site as sitefile, things, walk  # noqa: E402
+from photo_to_plan import photos, site as sitefile, solid, things, walk  # noqa: E402
 
 
 def models(site):
@@ -42,10 +42,20 @@ def cameras(P):
     return out
 
 
+def scene(path, site):
+    S = solid.scene(path, site)
+    e = site["extent"]
+    spots = [[e["width_m"] * i / 20, e["height_m"] * j / 20] for i in range(21) for j in range(21)]
+    keys = ("id", "part", "form", "points", "ground_m", "low_m", "high_m", "under_m", "ridge", "up", "margins_m", "state", "why")
+    return {"ground": [[*p, S.ground(*p), S.ground_m(*p)] for p in spots], "things": [{k: t.get(k) for k in keys} for t in S.things],
+            "slabs": [[i, [[x, y, solid._high(s["plane"], x, y)] for x, y in spots]] for i, s in S.slabs.items() if s["plane"]],
+            "on": sorted([i, s] for i, (s, _) in S.on.items()), "afloat": sorted(S.afloat.items())}
+
+
 def main(path, to):
     site = sitefile.load(path)
     outlines = [{"shape": e["shape"], "outline": walk.outline(e["shape"]), "core": walk.core(walk.outline(e["shape"]))} for e in site["elements"] if e["does"] != "line"]
-    Path(to).write_text(json.dumps({"models": models(site), "stood": stood(site), "cameras": cameras(photos.load(path)), "outlines": outlines}))
+    Path(to).write_text(json.dumps({"models": models(site), "stood": stood(site), "cameras": cameras(photos.load(path)), "outlines": outlines, "scene": scene(path, site)}))
 
 
 main(*sys.argv[1:])
