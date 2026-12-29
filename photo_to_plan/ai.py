@@ -43,7 +43,7 @@ GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows
 STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
 READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "holes", "trial")  # these change nothing of the plan
-BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones")  # done at once: one after the other when several AIs ask together
+BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones", "trial")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -138,8 +138,9 @@ TOOLS = {
     "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing. It can make its own smaller too.", (),
                    set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"), objects=_with(yes, "Instead of a zone: it makes objects (make_model), looks at everything and draws nothing. Who follows it sees its object, or the photo it looks at, never the plan")),
                    remove=_with(texts, "Names to take off the list, of AIs that will not come back: what they drew stays. Theirs must be as large as your zone, or smaller")),
-    "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself. Without anything: the trials, with what each changed and its report.", (),
+    "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself: `back` puts there what you drew, when you are asked to or your zone is yours to draw. Without anything: the trials, with what each changed and its report.", (),
                    start=_with(yes, "A copy of the plan as it is now, for you"), update=_with(yes, "Your copy brought up to date: the plan as it is now, with your changes on it. `plan_stands`: what both changed, left as the plan has it. The steps before this can no longer be taken back"),
+                   back=_with(yes, "What you drew in your trial goes into the plan: things, their heights, models, in your zone of the plan only. What others changed meanwhile stays as they left it (`plan_stands`), and what is out of your zone stays in the trial. Look at it first (beside)"),
                    report=_with(text, "What the trial showed, in short: kept with it"), end=_with(text, "The `who` of the trial to end, when its report was read: its copy is erased for good, and that AI works on the plan again. Yours, or any when your zone is the whole plan")),
     "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts plan, photos and marks as they were then; that can be taken back too.", (),
                    name=text, names=_with(texts, "Several at once, in one step to take back; when one is wrong, none is taken off"), back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, everyone=_with(yes, "With back_to: undoes what the others changed since then too. Ask the person first"), steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
@@ -331,12 +332,12 @@ def _now(h):
 
 def _done(h, name, b):
     """A tool at work. When it changes something, what was there before is kept, and its answer says how to go back."""
-    if name in READS or b.get("steps") or name == "zones" and not (b.get("set") or b.get("remove")):
+    if name in READS and not b.get("back") or b.get("steps") or name == "zones" and not (b.get("set") or b.get("remove")):
         return globals()["_" + name](h, b)
     if h.quiet is None:  # what the person does on the page has no zone
         with h.lock:
             _place(h, name)
-    if _zoned(h).get(h.who) == [] and name not in ("make_model", "zones") and not b.get("back_to"):
+    if _zoned(h).get(h.who) == [] and name not in ("make_model", "zones", "trial") and not b.get("back_to"):
         raise ValueError(f"{h.who} makes objects and draws nothing ({name}): ask the AI whose zone holds the place; nothing was changed")
     if _zoned(h).get(h.who) and name not in (*BRIEF, "add_photos") and not (name == "adjust" and b.get("tries")):
         raise ValueError(f"{name} changes the whole plan, which is larger than the zone of {h.who}: ask an AI whose zone is the whole plan; nothing was changed")
@@ -1941,12 +1942,12 @@ def _trial_of(h, who):
 
 
 def _trial(h, b):
-    if sum(k in b for k in ("start", "update", "report", "end")) > 1:
-        raise ValueError("one at a time: start, update, report or end; nothing was changed")
+    if sum(k in b for k in ("start", "update", "back", "report", "end")) > 1:
+        raise ValueError("one at a time: start, update, back, report or end; nothing was changed")
     n = _trial_of(h, h.who)
     if b and not h.who:
         raise ValueError("give `who`, your short name: it tells which copy is yours")
-    if (b.get("update") or "report" in b) and not n:
+    if (b.get("update") or b.get("back") or "report" in b) and not n:
         raise ValueError(f"{h.who} has no trial: call trial with start first")
     if b.get("start"):
         if n:
@@ -1961,6 +1962,18 @@ def _trial(h, b):
         with h.lock, t["state"]["lock"]:
             lost = trial.update(t, _files(h), _files(_copy(t)), _same)
         return [{"up_to_date": h.who, "still_changed": _some(_changed_there(t), 40), **({"plan_stands": lost} if lost else {})}]
+    if b.get("back"):
+        t, zone = h.trials[n], _zoned(h).get(h.who)
+        if t["state"]["doing"]:
+            raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
+        with t["state"]["lock"]:
+            came, stays, lost = trial.back(t, h.path_of_site, _files(h), _files(_copy(t)), lambda *L: zone is not None and bool(_past(h, zone, *L)), bool(zone))
+
+        def brought():  # once it is kept: the copy starts again from the plan as it is now
+            with h.lock, t["state"]["lock"]:
+                trial.update(t, _files(h), _files(_copy(t)), _same)
+            return [{"now_in_the_plan": _some(came, 40), **({"stays_in_the_trial": stays} if stays else {}), **({"plan_stands": lost} if lost else {}), "then": "photos, clicks and marks do not come: do those in the plan. All you do still goes into your copy, until end; to take this back: end, then erase with the back_to of `undo`"}]
+        return brought
     if "report" in b:
         trial.report(h.trials[n], b["report"][:4000])
         return [{"kept": True, "then": "tell the AI that asked for this trial: it reads the report with trial, then ends it"}]

@@ -61,6 +61,38 @@ class TrialTest(unittest.TestCase):
         self.assertFalse(Path(photos.folder(copy), gone["id"]).exists())
         self.assertEqual(self.tool("trial", who="paint", update=True)["still_changed"], ["red bench"])  # nothing new: nothing moves
 
+    def test_what_was_tried_goes_back_into_the_plan_when_asked(self):
+        self.scene()
+        for name, x in (("bench", 2), ("table", 4), ("tree", 12)):
+            self.box("chief", name, x)
+        self.tool("make_model", who="chief", name="stool", parts=[{"box": [1, 1, 1]}])
+        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}, {"who": "maker", "objects": True}])
+        self.assertIn("no trial", self.tool("trial", who="paint", back=True)[1])
+        self.tool("trial", who="paint", start=True)
+        self.tool("make_model", who="paint", name="seat", parts=[{"box": [1, 1, .4]}])
+        self.box("paint", "red seat", 7, thing="seat", tall_m=.4)
+        self.box("paint", "table", 5)
+        self.box("paint", "tree", 14)  # out of its zone
+        self.tool("erase", who="paint", name="bench")
+        self.box("chief", "table", 4.5)
+        r = self.tool("trial", who="paint", back=True)
+        self.assertNotIsInstance(r, tuple, r)
+        self.assertEqual((sorted(r["now_in_the_plan"]), r["stays_in_the_trial"], r["plan_stands"]), (["bench", "model seat", "red seat"], {"tree": "not all in your zone"}, ["table"]))
+        self.assertEqual(self.names(), ["red seat", "table", "tree"])
+        at = lambda name: next(e for e in self.get("/api/site")["site"]["elements"] if e["name"] == name)["shape"]["points"][0][0]
+        self.assertEqual((at("table"), at("tree")), (4.5, 12))
+        self.assertEqual([o["reads"][0]["metres"] for o in ai.solid_ai.solid.load(self.file)], [.4])
+        self.assertEqual(self.tool("trial", who="paint")["trials"][0]["changed"], ["tree"])  # the copy goes on from there
+        self.assertEqual(self.tool("trial", who="paint", back=True)["now_in_the_plan"], [])
+        self.tool("trial", who="maker", start=True)  # who makes objects brings its models, and nothing else
+        self.tool("make_model", who="maker", name="stool", change=[{"part": 1, "to": {"box": [1, 1, .5]}}])
+        self.box("maker", "mine", 3)
+        r2 = self.tool("trial", who="maker", back=True)
+        self.assertEqual((r2["now_in_the_plan"], list(r2["stays_in_the_trial"])), (["model stool"], ["mine"]))
+        self.tool("trial", who="paint", end="paint")
+        self.tool("erase", who="paint", back_to=int(r["undo"].split()[-1]))
+        self.assertEqual(self.names(), ["bench", "table", "tree"])
+
     def test_a_photo_set_right_on_the_plan_keeps_its_clicks(self):
         self.scene()
         self.tool("trial", who="paint", start=True)

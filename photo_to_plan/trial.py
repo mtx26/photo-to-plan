@@ -87,6 +87,51 @@ def put(path, now):
             sitefile.write(str(to), json.dumps(v))
 
 
+def back(t, path, plan, copy, past, apart):
+    """What the trial drew put on the plan, thing by thing: things, their heights and the models. `past` tells whether a thing, as it was
+    and as it is, is out of the zone; `apart`, whether the zone holds only a part of the plan. Answers with what came, what stays in
+    the trial with the reason, and what the plan keeps since both changed it."""
+    base, read = Path(t["state"]["path_of_site"]).parent / "base", lambda p, none: json.loads(p.read_text(encoding="utf-8")) if p and p.exists() else none
+    (now, was, tried), (up, low, high), P = ([read(f, none) for f in (plan.get(k), base / k, copy.get(k))] for k, none in (("site.json", sitefile.EMPTY), ("site.photos/solids.json", []), ("site.photos/photos.json", [])))
+    by, ids, seen = lambda L: {o["id"]: o for o in L}, lambda *L: dict.fromkeys(o["id"] for l in L for o in l), {c["id"] for c in P[0]}
+    came, stays, lost, new = [], {}, [], dict(was)
+    everything = {i: o for s in (was, now, tried) for p in ("elements", "openings", "spaces", "cameras") for i, o in by(s.get(p, [])).items()}
+    heights = lambda L, i: [o for o in L if o["id"] == i]
+    took = set()
+    for p in ("elements", "openings", "spaces"):
+        a, z, n = (by(s.get(p, [])) for s in (was, tried, now))
+        out = []
+        for i in ids(was.get(p, []), tried.get(p, [])):
+            changed = a.get(i) != z.get(i) or heights(low, i) != heights(high, i)
+            if changed:
+                name = everything[i]["name"]
+                if past(a.get(i), z.get(i), n.get(i), *({"shape": o["shape"]} for L in (low, high) for o in heights(L, i) if "shape" in o)):
+                    stays[name] = "not all in your zone"
+                elif any("photo" in r and r["photo"] not in seen for o in heights(high, i) for r in o.get("reads", [])):
+                    stays[name] = "its height was clicked in a photo that only the trial has: add that photo to the plan, or give its height (tall_m, height_m)"
+                else:
+                    took.add(i)
+                    came.append(name)
+            o = (z if not changed or i in took else a).get(i)
+            out += [o] if o else []
+        new[p] = out
+    models = {**was.get("things", {})}
+    for k in {**models, **tried.get("things", {})}:
+        if (m := tried.get("things", {}).get(k)) != was.get("things", {}).get(k):
+            if apart and any(o.get("thing") == k and past(o) for o in now["elements"]) and k in now.get("things", {}):
+                stays[f"model {k}"] = "things out of your zone are drawn with it"
+                continue
+            came.append(f"model {k}")
+            models.pop(k, None) if m is None else models.update({k: m})
+    if models:
+        new["things"] = models
+    out = {"site.json": sitefile.moved(now, was, new, lost), "site.photos/solids.json": sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost)}
+    if e := sound(path, out):
+        raise ValueError(f"what this trial did does not go with the plan as it is now ({'; '.join(e[:3])}): nothing was changed. Call update first, and look at it in the trial")
+    put(path, out)
+    return [n for n in dict.fromkeys(came) if n not in lost], stays, lost
+
+
 def update(t, plan, copy, same):
     """The copy brought up to date: the plan as it is now, with what the trial changed put again on it. Where both changed the same
     thing the plan stands, and the thing is named. `plan` and `copy` are the files of each."""
