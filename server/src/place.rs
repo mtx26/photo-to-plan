@@ -1,7 +1,7 @@
 //! A place at work: what is kept of it, its 3D, its photos, and what goes on, for who follows.
 use crate::{bridge::Bridge, built::{Built, Ready3D}, images::{Image, Photos}, plane::{Point, dist}, scene::Scene, site::{Element, Photo}, store::{Key, MAIN, Refused, Store, Version}, zones::Held};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, OnceLock, mpsc::{SyncSender, sync_channel}}};
+use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, OnceLock, mpsc::{RecvTimeoutError, SyncSender, sync_channel}}, time::{Duration, Instant}};
 use tokio::sync::broadcast;
 
 pub struct Place {
@@ -13,6 +13,7 @@ pub struct Place {
     beside: OnceLock<(Arc<Bridge>, SyncSender<(String, Value)>)>, // the tools seldom called, and what is told to who follows there
 }
 
+const TOGETHER: Duration = Duration::from_secs(3); // what was compared is told together, this often
 const TOLD: usize = 64; // things done that wait to be told: more are not
 
 impl Place {
@@ -26,9 +27,19 @@ impl Place {
         let (send, all) = sync_channel::<(String, Value)>(TOLD);
         let bridge = Arc::new(bridge);
         let to = bridge.clone();
-        std::thread::spawn(move || for (branch, what) in all {
-            if let Err(e) = to.did(&branch, what) {
-                eprintln!("not told to who follows: {e}");
+        std::thread::spawn(move || {
+            let mut last = Instant::now();
+            loop {
+                let done = match all.recv_timeout(TOGETHER) {
+                    Ok((branch, what)) => to.did(&branch, what),
+                    Err(RecvTimeoutError::Timeout) => Ok(()),
+                    Err(RecvTimeoutError::Disconnected) => return,
+                };
+                // the plan is written there before what was compared is told: not for each picture
+                let done = if last.elapsed() < TOGETHER { done } else { last = Instant::now(); done.and(to.tell_seen()) };
+                if let Err(e) = done {
+                    eprintln!("not told to who follows: {e}");
+                }
             }
         });
         let _ = self.beside.set((bridge, send));

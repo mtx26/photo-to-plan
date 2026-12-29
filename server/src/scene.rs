@@ -1,5 +1,6 @@
 //! How tall each thing drawn stands, worked out from what was clicked in the photos as they are laid now. A thing is its outline on the plan,
 //! from the ground, or from an underside when it is carried, up to a top that is flat, has one slope or two.
+use rayon::prelude::*;
 use crate::{
     camera::Camera,
     land::{Ground, Known, Plane},
@@ -338,14 +339,14 @@ impl Scene {
         for o in &scene.kept {
             by.entry(&o.id).or_default().push(o);
         }
-        let made: Vec<(usize, Vec<Thing>)> = stands.iter().map(|&i| (i, scene.thing(i, by.get(&*s.elements[i].id).map_or(&[], |v| v)))).collect();
+        let made: Vec<(usize, Vec<Thing>)> = stands.par_iter().map(|&i| (i, scene.thing(i, by.get(&*s.elements[i].id).map_or(&[], |v| v)))).collect();
         let k = agreement(made.iter().flat_map(|m| &m.1));
         let least = s.settings.plan_error_m;
         if k < 1. && scene.loose.values().any(|&v| v > least) {
             let read = |id: &str, things: &[Thing]| by.get(id).is_some_and(|o| o.iter().any(|o| o.reads.iter().flatten().any(|r| r.photo.is_some()))) || things.iter().any(|t| t.reads.iter().any(|r| r.photo.is_some()));
             let surer = scene.loose.iter().map(|(i, &v)| (i.clone(), v.min(least.max(k * v)))).collect();
             let had = std::mem::replace(&mut scene.loose, surer); // what no photo tells is not changed by how sure they are
-            let things = made.into_iter().flat_map(|(i, t)| if read(&s.elements[i].id, &t) { scene.thing(i, by.get(&*s.elements[i].id).map_or(&[], |v| v)) } else { t }).collect();
+            let things = made.into_par_iter().flat_map_iter(|(i, t)| if read(&s.elements[i].id, &t) { scene.thing(i, by.get(&*s.elements[i].id).map_or(&[], |v| v)) } else { t }).collect();
             drop((had, by));
             scene.things = things;
         } else {

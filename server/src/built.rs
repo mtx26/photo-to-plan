@@ -120,32 +120,51 @@ impl<'a> Kept<'a> {
     }
 }
 
+/// The 3D of one plan or trial: the last made, for all to read, and who makes the next.
+#[derive(Default)]
+struct Slot {
+    last: Mutex<Option<Arc<Built>>>,
+    making: Mutex<()>,
+}
+impl Slot {
+    fn last(&self) -> Option<Arc<Built>> {
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 /// The 3D of the plans of a store, and of their trials: the last version of each is kept.
 pub struct Ready3D {
     store: Arc<Store>,
-    kept: Mutex<HashMap<(String, String), Arc<Mutex<Option<Arc<Built>>>>>>,
+    kept: Mutex<HashMap<(String, String), Arc<Slot>>>,
 }
 impl Ready3D {
     pub fn new(store: Arc<Store>) -> Self {
         Ready3D { store, kept: Mutex::default() }
     }
 
-    fn slot(&self, branch: &str, season: &str) -> Arc<Mutex<Option<Arc<Built>>>> {
+    fn slot(&self, branch: &str, season: &str) -> Arc<Slot> {
         self.kept.lock().unwrap().entry((branch.into(), season.into())).or_default().clone()
     }
 
     /// The plan as it is now. Those who ask while it is being made wait for it, and it is made once.
     pub fn now(&self, branch: &str, season: &str) -> Result<Arc<Built>, String> {
+        let now = || self.store.now(branch).ok_or_else(|| format!("no trial is called {branch}"));
+        let asked = now()?;
         let slot = self.slot(branch, season);
-        let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-        let version = self.store.now(branch).ok_or_else(|| format!("no trial is called {branch}"))?;
-        if let Some(b) = slot.as_ref().filter(|b| b.version.as_drawn(&version)) {
+        // one made while this one waited has all that was there when it was asked for: with many at work the next would be out of date as soon
+        let fits = |b: &Arc<Built>| b.version.n >= asked.n || b.version.as_drawn(&asked);
+        if let Some(b) = slot.last().filter(fits) {
+            return Ok(b);
+        }
+        let _one = slot.making.lock().unwrap_or_else(|e| e.into_inner());
+        let had = slot.last();
+        if let Some(b) = had.as_ref().filter(|b| fits(b)) {
             return Ok(b.clone());
         }
-        // a trial begins as the plan is
-        let main = if slot.is_none() && branch != MAIN { self.slot(MAIN, season).try_lock().ok().and_then(|m| m.clone()) } else { None };
-        let built = Arc::new(Built::new(version, season, slot.as_deref().or(main.as_deref()))?);
-        *slot = Some(built.clone());
+        // a trial begins as the plan is, or as it was just before
+        let had = had.or_else(|| if branch == MAIN { None } else { self.slot(MAIN, season).last() });
+        let built = Arc::new(Built::new(now()?, season, had.as_deref())?);
+        *slot.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(built.clone());
         Ok(built)
     }
 

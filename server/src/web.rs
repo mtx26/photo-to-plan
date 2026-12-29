@@ -17,6 +17,7 @@ pub struct Served {
     pub looks: Arc<Semaphore>,
     /// Long calculations at once: the next ones wait.
     pub long: Arc<Semaphore>,
+    pub searches: Arc<Semaphore>, // one at a time: each uses all the processors
     /// How long an AI waits for one before it is told to ask again: what stands between often cuts at 60 s.
     pub within: Duration,
     pub jobs: Mutex<HashMap<String, watch::Receiver<Option<Reply>>>>,
@@ -243,7 +244,7 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
             None => {
                 let (done, job) = watch::channel(None);
                 let place = on.place.clone();
-                let turns = if quick { (matches!(&*name, "beside" | "draw") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else { Some(on.long.clone()) };
+                let turns = if quick { (matches!(&*name, "beside" | "draw") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else if name == "holes" { Some(on.searches.clone()) } else { Some(on.long.clone()) };
                 let tool = name.clone();
                 tokio::spawn(async move {
                     // held until the work is done, even if who asked has left

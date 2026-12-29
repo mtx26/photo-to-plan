@@ -310,6 +310,9 @@ fn trial(place: &Place, q: Trial) -> Answer {
         }
         return Ok(vec![Told::Json(o)]);
     }
+    if q.back && let Some(b) = place.bridge() {
+        b.tell_seen_in(who)?; // what was found alike comes with it
+    }
     let there = store.now(who).filter(|_| !who.is_empty());
     let mut zone = store.now(MAIN).and_then(|v| Held::of(&v, who));
     if q.back && zone.is_none() && let Some(b) = place.bridge() {

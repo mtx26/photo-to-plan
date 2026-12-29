@@ -162,7 +162,7 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     }
     place.built("", "")?; // the first call does not wait for it
     let (first, tools) = tools::all(&place)?;
-    let served = Arc::new(web::Served { place, tokens, first, tools, looks: Arc::new(Semaphore::new(LOOKS)), long: Arc::new(Semaphore::new(LONG)), within: Duration::from_secs_f64(within), jobs: Default::default(), page: Arc::new(Semaphore::new(1)), solids: Default::default(), wholes: Default::default(), making: Default::default() });
+    let served = Arc::new(web::Served { place, tokens, first, tools, looks: Arc::new(Semaphore::new(LOOKS)), long: Arc::new(Semaphore::new(LONG)), searches: Arc::new(Semaphore::new(1)), within: Duration::from_secs_f64(within), jobs: Default::default(), page: Arc::new(Semaphore::new(1)), solids: Default::default(), wholes: Default::default(), making: Default::default() });
     if let Some(bridge) = served.place.bridge().cloned() {
         let on = served.clone(); // nor the first page
         std::thread::spawn(move || {

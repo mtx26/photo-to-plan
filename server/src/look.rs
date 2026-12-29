@@ -191,7 +191,7 @@ pub fn look(place: &Place, q: Asked) -> Answer {
         let mut found = best(&b, &e.id, &without, q.most.unwrap_or(if q.things.len() > 1 { SIDES - 1 } else { SIDES }));
         if found.is_empty() && q.plan.is_empty() {
             if let Some(bridge) = place.bridge() {
-                bridge.tell_seen()?; // seen a moment ago perhaps
+                bridge.tell_seen_of(&e.id)?; // seen a moment ago perhaps
             }
             found.extend(place.store.now(&place.branch(&q.who)).and_then(|v| found_before(&b, &v, &e.id, &without)));
         }

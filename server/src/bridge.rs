@@ -5,7 +5,7 @@
 use crate::{files::{self, COMMON}, images::Photos, place::said, store::{Key, MAIN, PAGE, QUIET, Refused, Store, Version}};
 use axum::body::Bytes;
 use serde_json::{Map, Value, json};
-use std::{collections::{BTreeMap, HashMap}, fs, io::{BufRead, BufReader, Read, Write}, net::TcpStream, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
+use std::{collections::{BTreeMap, HashMap, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, net::TcpStream, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
 
 const LONGEST: Duration = Duration::from_secs(3600); // for a tool to answer
 const COUNTS: [&str; 4] = ["beside", "status", "next", "trial"]; // tools that ask what was compared
@@ -45,7 +45,8 @@ pub struct Bridge {
     store: Arc<Store>,
     photos: Arc<Photos>,
     at: Mutex<At>,
-    seen: Mutex<Vec<Seen>>, // told before the next tool that asks what was compared, and nobody waits for it meanwhile
+    seen: Mutex<VecDeque<Arc<Seen>>>, // told before the next tool that asks what was compared, and nobody waits for it meanwhile
+    telling: Mutex<()>, // one at a time; each stays in `seen` until it is told
 }
 
 /// Pictures of `beside` made here: what they showed of the plan as it was then.
@@ -72,7 +73,7 @@ fn key() -> Result<String, String> {
 impl Bridge {
     /// `work` is a folder of its own, on the disk of the images: it is made anew.
     pub fn new(work: PathBuf, how: Started, store: Arc<Store>, photos: Arc<Photos>) -> Result<Self, String> {
-        let b = Bridge { work, key: key()?, how, store, photos, at: Mutex::default(), seen: Mutex::default() };
+        let b = Bridge { work, key: key()?, how, store, photos, at: Mutex::default(), seen: Mutex::default(), telling: Mutex::default() };
         b.sync("")?;
         Ok(b)
     }
@@ -152,16 +153,22 @@ impl Bridge {
     fn sync(&self, branch: &str) -> Result<u16, String> {
         let mut at = self.at();
         let port = self.awake(&mut at)?;
+        self.trials(&mut at, port)?;
+        for b in [MAIN, branch].into_iter().take(if branch == MAIN { 1 } else { 2 }) {
+            self.put(&mut at, port, b)?;
+        }
+        Ok(port)
+    }
+
+    /// Which trials there are.
+    fn trials(&self, at: &mut At, port: u16) -> Result<(), String> {
         let trials: Map<String, Value> = self.store.trials().into_iter().map(|t| Ok((self.number(&t)?, json!(t)))).collect::<Result<_, String>>()?;
         if at.trials != Value::Object(trials.clone()) {
             self.told(port, "trials", &json!({"trials": trials}))?;
             at.had.retain(|b, _| b == MAIN || trials.values().any(|t| t == b));
             at.trials = Value::Object(trials);
         }
-        for b in [MAIN, branch].into_iter().take(if branch == MAIN { 1 } else { 2 }) {
-            self.put(&mut at, port, b)?;
-        }
-        Ok(port)
+        Ok(())
     }
 
     fn put(&self, at: &mut At, port: u16, branch: &str) -> Result<(), String> {
@@ -261,35 +268,57 @@ impl Bridge {
     }
 
     pub fn saw(&self, seen: Seen) {
-        self.seen.lock().unwrap_or_else(|e| e.into_inner()).push(seen);
+        self.waiting().push_back(Arc::new(seen));
+    }
+    fn waiting(&self) -> MutexGuard<'_, VecDeque<Arc<Seen>>> {
+        self.seen.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// The same, when something seen in this trial waits to be told.
+    pub fn tell_seen_in(&self, branch: &str) -> Result<(), String> {
+        let its = self.waiting().iter().any(|s| s.branch == branch);
+        if its { self.tell_seen() } else { Ok(()) }
+    }
+    /// The same, when something of this thing waits to be told: nobody waits for the rest.
+    pub fn tell_seen_of(&self, id: &str) -> Result<(), String> {
+        let its = self.waiting().iter().any(|s| s.shots.iter().any(|o| o["of"] == id || o["count"].get(id).is_some()));
+        if its { self.tell_seen() } else { Ok(()) }
     }
 
     /// Tells what was compared here. A thing changed since is left out: that picture says nothing of it as it is.
     pub fn tell_seen(&self) -> Result<(), String> {
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner()); // held: who asks next finds it told
-        for s in std::mem::take(&mut *seen) {
-            let Some(now) = self.store.now(&s.branch) else { continue };
-            let of = |v: &Version, kind: &str, id: &str| v.get(&Key::new("", kind, id)).map(|r| r.body.clone());
-            let heights = |v: &Version, id: &str| v.all("", "height").iter().filter(|r| r.id.split('/').next() == Some(id)).map(|r| r.body.clone()).collect::<Vec<_>>();
-            let stuff = now.same(&s.version, "", "material");
-            let as_was = |id: &str| {
-                let e = of(&now, "element", id);
-                let model = e.as_ref().and_then(|e| e["thing"].as_str()).unwrap_or("").to_string();
-                stuff && e.is_some() && e == of(&s.version, "element", id) && heights(&now, id) == heights(&s.version, id) && of(&now, "model", &model) == of(&s.version, "model", &model)
-            };
-            let mut shots = s.shots;
-            for shot in &mut shots {
-                if let Some(count) = shot["count"].as_object_mut() {
-                    count.retain(|id, _| as_was(id));
-                }
+        let _one = self.telling.lock().unwrap_or_else(|e| e.into_inner()); // who asks next finds it told
+        let many = self.waiting().len(); // and what comes meanwhile is for the next
+        for _ in 0..many {
+            let Some(s) = self.waiting().front().cloned() else { break };
+            let told = self.tell_one(&s);
+            self.waiting().pop_front();
+            told?;
+        }
+        Ok(())
+    }
+
+    fn tell_one(&self, s: &Seen) -> Result<(), String> {
+        let Some(now) = self.store.now(&s.branch) else { return Ok(()) };
+        let of = |v: &Version, kind: &str, id: &str| v.get(&Key::new("", kind, id)).map(|r| r.body.clone());
+        let heights = |v: &Version, id: &str| v.all("", "height").iter().filter(|r| r.id.split('/').next() == Some(id)).map(|r| r.body.clone()).collect::<Vec<_>>();
+        let stuff = now.same(&s.version, "", "material");
+        let as_was = |id: &str| {
+            let e = of(&now, "element", id);
+            let model = e.as_ref().and_then(|e| e["thing"].as_str()).unwrap_or("").to_string();
+            stuff && e.is_some() && e == of(&s.version, "element", id) && heights(&now, id) == heights(&s.version, id) && of(&now, "model", &model) == of(&s.version, "model", &model)
+        };
+        let mut shots = s.shots.clone();
+        for shot in &mut shots {
+            if let Some(count) = shot["count"].as_object_mut() {
+                count.retain(|id, _| as_was(id));
             }
-            let nowhere: Vec<_> = s.nowhere.into_iter().filter(|id| as_was(id)).collect();
-            let port = self.sync(&s.branch)?;
-            let r = self.told(port, "saw", &json!({"trial": self.number(&s.branch)?, "who": s.who, "shots": shots, "nowhere": nowhere}))?;
-            self.steps(port, &json!([]))?;
-            if let Some(e) = r["error"].as_str() {
-                return Err(e.into());
-            }
+        }
+        let nowhere: Vec<_> = s.nowhere.iter().filter(|id| as_was(id)).collect();
+        let port = self.sync(&s.branch)?;
+        let r = self.told(port, "saw", &json!({"trial": self.number(&s.branch)?, "who": s.who, "shots": shots, "nowhere": nowhere}))?;
+        self.steps(port, &json!([]))?;
+        if let Some(e) = r["error"].as_str() {
+            return Err(e.into());
         }
         Ok(())
     }
@@ -337,13 +366,11 @@ impl Bridge {
 
     /// Tells it what was done here, for who follows on the page.
     pub fn did(&self, branch: &str, mut what: Value) -> Result<(), String> {
-        let port = { let mut at = self.at(); self.awake(&mut at)? };
+        let port = { let mut at = self.at(); let port = self.awake(&mut at)?; self.trials(&mut at, port)?; port };
         if branch != MAIN {
-            self.sync(branch)?;
             what["trial"] = json!(self.number(branch)?);
         }
-        self.told(port, "did", &what)?;
-        self.tell_seen()
+        self.told(port, "did", &what).map(drop)
     }
 
     /// A request of the page, and the step it made. `trial`: its number, as the page tells it.

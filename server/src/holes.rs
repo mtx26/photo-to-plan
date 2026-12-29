@@ -11,12 +11,14 @@ const WIDEST: f64 = 1600.; // points of that picture
 const LEAST_M2: f64 = 0.02; // a hole smaller, or narrower, is not seen
 const LEAST_M: f64 = 0.03;
 const REST: f64 = 0.02; // metres: what is less high above something lies on it
-const CELL: f64 = 0.5; // metres: the side of the squares in which triangles are looked for
+const CELL: f64 = 0.2; // metres: the side of the squares in which triangles are looked for
+const NEAR: f64 = 0.5; // metres beyond a zone: what is there may hold what is in it
 const STEP: f64 = 0.01; // metres: a slit in the ground less high is not seen
 const SHIFT: f64 = 0.4871; // of a point of the net: its lines go through no edge that two triangles share
 const NET: f64 = 24.; // lines at most along each side of what two things may share
 const DEEP: f64 = 0.05; // metres: what is less deep in the ground, or in another thing, is only set in it
 const SOFT: [&str; 8] = ["leaves", "bark", "grass", "mesh", "earth", "gravel", "gravel_dark", "water"]; // what other things grow in, lean on or stand in
+const MANY: f64 = 4096.; // squares under one triangle
 const MOST: usize = 40; // of each kind told at once, the worst first
 const ACROSS: f64 = 1000.; // pixels of the picture
 const AROUND: f64 = 0.5; // metres around the things asked about
@@ -269,7 +271,9 @@ fn steps(part: &Part) -> Vec<(Place, f64)> {
     }
     let lone: Vec<(Place, Place)> = order.iter().filter_map(|e| seen[e]).collect(); // shared by no other triangle: the end of this ground, or a slit
     let mut cells: HashMap<Square, Vec<(Place, Place)>> = HashMap::new();
-    let least = |a: f64, b: f64| a.min(b).floor() as i32..=a.max(b).floor() as i32;
+    // squares as wide as the longest edge: each is in a few, however large the site
+    let side = lone.iter().map(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs())).fold(1., f64::max);
+    let least = |a: f64, b: f64| (a.min(b) / side).floor() as i32..=(a.max(b) / side).floor() as i32;
     for (a, b) in &lone {
         for i in least(a[0], b[0]) {
             least(a[1], b[1]).for_each(|j| cells.entry((i, j)).or_default().push((*a, *b)));
@@ -277,7 +281,7 @@ fn steps(part: &Part) -> Vec<(Place, f64)> {
     }
     let mut done = HashSet::new();
     lone.iter().flat_map(|e| [e.0, e.1]).filter(|p| done.insert(p.map(f64::to_bits))).filter_map(|p| {
-        let high = cells.get(&(p[0].floor() as i32, p[1].floor() as i32)).into_iter().flatten().filter_map(|(a, b)| {
+        let high = cells.get(&((p[0] / side).floor() as i32, (p[1] / side).floor() as i32)).into_iter().flatten().filter_map(|(a, b)| {
             let l = dist(flat(*a), flat(*b));
             let k = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (l * l);
             let there = [0, 1, 2].map(|i| a[i] + k * (b[i] - a[i]));
@@ -356,13 +360,33 @@ fn square(p: Point) -> Square {
     (i, j)
 }
 
-type Squares = HashMap<Square, Vec<(u32, u32)>>; // the triangles over each: the piece, and which of it
+/// The triangles over each square: the piece, and which of it.
+#[derive(Default)]
+struct Squares {
+    by: HashMap<Square, Vec<(u32, u32)>>,
+    large: Vec<(u32, u32)>, // over so many that they are looked at every time: a thing drawn by mistake over kilometres
+}
+impl Squares {
+    fn at(&self, p: Point) -> impl Iterator<Item = &(u32, u32)> {
+        self.by.get(&square(p)).into_iter().flatten().chain(&self.large)
+    }
+    /// The triangles of the first pieces that may be near this one, some of them several times.
+    fn near<'a>(&'a self, b: &Box3, pieces: u32) -> impl Iterator<Item = &'a (u32, u32)> {
+        let first = move |all: &'a Vec<(u32, u32)>| all.iter().take_while(move |t| t.0 < pieces);
+        let (all, some) = if large(b) { (Some(self.by.values()), None) } else { (None, Some(over(b).filter_map(|k| self.by.get(&k)))) };
+        all.into_iter().flatten().chain(some.into_iter().flatten()).chain([&self.large]).flat_map(first)
+    }
+}
+fn large(b: &Box3) -> bool {
+    ((b[0][1] - b[0][0]) / CELL + 1.) * ((b[1][1] - b[1][0]) / CELL + 1.) > MANY
+}
 
 fn squares(all: &[Piece]) -> Squares {
-    let mut out = Squares::new();
+    let mut out = Squares::default();
     for (n, p) in all.iter().enumerate() {
         for (i, t) in p.all.iter().enumerate() {
-            over(&t.2).for_each(|k| out.entry(k).or_default().push((n as u32, i as u32)));
+            let one = (n as u32, i as u32);
+            if large(&t.2) { out.large.push(one) } else { over(&t.2).for_each(|k| out.by.entry(k).or_default().push(one)) }
         }
     }
     out
@@ -420,30 +444,10 @@ fn by_thing(pieces: &[Piece], all: Vec<Off>, keys: [&str; 3]) -> Vec<Value> {
 /// Each piece with nothing under its foot from REST on, and that touches nothing that stands, the widest gap first. Two triangles touch when their
 /// boxes do, REST apart: what hangs very near something is taken as held.
 fn floating(all: &[Piece], cells: &Squares, zone: Option<&[Point]>) -> Vec<Off> {
-    let touched = |n: usize| -> Option<Vec<u32>> { // none: it touches a ground
-        let mut got = vec![];
-        for (.., b) in &all[n].all {
-            for (m, i) in over(b).filter_map(|k| cells.get(&k)).flatten() {
-                let other = &all[*m as usize];
-                if *m as usize != n && got.last() != Some(m) && meet(b, &other.all[*i as usize].2, REST) {
-                    if other.ground {
-                        return None;
-                    }
-                    got.push(*m);
-                }
-            }
-            if got.len() > 4096 {
-                got.sort_unstable();
-                got.dedup();
-            }
-        }
-        got.sort_unstable();
-        got.dedup();
-        Some(got)
-    };
-    let hung = |n: usize| -> Option<(Off, Vec<u32>)> {
+    let grounds = all.iter().take_while(|p| p.ground).count() as u32; // they come first, among those of a square too
+    let lies = |n: usize| all[n].all.iter().any(|(.., b)| cells.near(b, grounds).any(|(m, i)| meet(b, &all[*m as usize].all[*i as usize].2, REST)));
+    let hung = |n: usize| -> Option<Off> {
         let p = &all[n];
-        let touch = touched(n)?;
         let [low, high] = p.ends[2];
         let mut foot: Vec<Point> = p.all.iter().flat_map(|t| t.0).filter(|q| q[2] < low + REST).map(flat).collect();
         foot.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -451,7 +455,7 @@ fn floating(all: &[Piece], cells: &Squares, zone: Option<&[Point]>) -> Vec<Off> 
         let mid = crate::plane::mean(&foot);
         let mut gap: Option<(f64, usize)> = None;
         for q in few(&foot).into_iter().chain([mid]) {
-            for (m, i) in cells.get(&square(q)).into_iter().flatten() {
+            for (m, i) in cells.at(q) {
                 let (t, _, b) = &all[*m as usize].all[*i as usize];
                 if *m as usize != n && (0..2).all(|k| b[k][0] <= q[k] && q[k] <= b[k][1]) && b[2][0] <= high && holds(t, q) {
                     let z = on(t, q);
@@ -466,9 +470,27 @@ fn floating(all: &[Piece], cells: &Squares, zone: Option<&[Point]>) -> Vec<Off> 
         }
         let (gap, below) = gap?;
         let place = middle(&corners(p));
-        within(zone, place).then(|| (Off { piece: n, place, much: [cm(gap), 0], of: all[below].name.clone() }, touch))
+        within(zone, place).then(|| Off { piece: n, place, much: [cm(gap), 0], of: all[below].name.clone() })
     };
-    let mut up: Vec<Option<(Off, Vec<u32>)>> = (0..all.len()).into_par_iter().map(|n| if all[n].ground { None } else { hung(n) }).collect();
+    let hang: Vec<Option<Off>> = (0..all.len()).into_par_iter().map(|n| if all[n].ground || lies(n) { None } else { hung(n) }).collect();
+    // the pieces each one touches, or none when one of them stands. `known`: those found for this one, so as not to look at them again
+    let touched = |known: &mut Vec<u32>, n: usize| -> Option<Vec<u32>> {
+        let mut got = vec![];
+        for (.., b) in &all[n].all {
+            for (m, i) in cells.near(b, u32::MAX) {
+                if *m as usize != n && known[*m as usize] != n as u32 && meet(b, &all[*m as usize].all[*i as usize].2, REST) {
+                    if hang[*m as usize].is_none() {
+                        return None;
+                    }
+                    known[*m as usize] = n as u32;
+                    got.push(*m);
+                }
+            }
+        }
+        Some(got)
+    };
+    let touch: Vec<Option<Vec<u32>>> = (0..all.len()).into_par_iter().map_init(|| vec![u32::MAX; all.len()], |known, n| hang[n].as_ref().and_then(|_| touched(known, n))).collect();
+    let mut up: Vec<Option<(Off, Vec<u32>)>> = hang.into_iter().zip(touch).map(|(h, t)| h.zip(t)).collect();
     // by what stands, then by what that holds
     let mut held: Vec<usize> = (0..up.len()).filter(|n| up[*n].as_ref().is_some_and(|u| u.1.iter().any(|m| up[*m as usize].is_none()))).collect();
     let mut by: HashMap<u32, Vec<usize>> = HashMap::new();
@@ -491,7 +513,7 @@ fn buried(all: &[Piece], bare: &[bool], cells: &Squares, zone: Option<&[Point]>)
         let [low, high] = p.ends[2];
         // the highest ground at some places of it: on a slope, one alone would mislead
         let tops: Vec<(f64, &str)> = few(&points).into_iter().map(flat).filter_map(|q| {
-            cells.get(&square(q)).into_iter().flatten().filter(|(m, _)| bare[*m as usize]).filter_map(|(m, i)| {
+            cells.at(q).filter(|(m, _)| bare[*m as usize]).filter_map(|(m, i)| {
                 let (t, _, b) = &all[*m as usize].all[*i as usize];
                 ((0..2).all(|k| b[k][0] <= q[k] && q[k] <= b[k][1]) && holds(t, q)).then(|| (on(t, q), &*all[*m as usize].name))
             }).max_by(|a, b| a.partial_cmp(b).unwrap())
@@ -579,7 +601,7 @@ fn crossing(all: &[Piece], hollow: &[bool], zone: Option<&[Point]>) -> Vec<Value
 
 /// All that is wrong but the empty places, each kind with its worst first.
 fn wrong(b: &Built, zone: Option<&[Point]>) -> [(&'static str, Vec<Value>); 4] {
-    let near = zone.map(|z| ends(z.iter().map(|p| [p[0], p[1], 0.])).map(|[a, b]| [a - CELL, b + CELL]));
+    let near = zone.map(|z| ends(z.iter().map(|p| [p[0], p[1], 0.])).map(|[a, b]| [a - NEAR, b + NEAR]));
     let parts: Vec<(&Part, bool)> = b.lying.iter().map(|s| (&*s.part, true)).chain(b.standing.iter().map(|s| (&*s.part, false))).collect();
     let all: Vec<Piece> = parts.par_iter().enumerate().flat_map_iter(|(n, (p, ground))| pieces(n, p, *ground, near.as_ref())).collect();
     let cells = squares(&all);
@@ -659,14 +681,12 @@ pub fn holes(place: &Site, q: Asked) -> Answer {
         o["why"] = json!(format!("{MOST} of each at most, the worst first: set these right, then call holes again"));
     }
     o["then"] = json!(if !found.is_empty() { "look at each place in the photos (look, at), draw what is there, then call holes again" } else if !only.is_empty() { "no hole there" } else { "no hole left: every place has a ground or a thing" });
-    if q.plan.is_empty() && let Some(bridge) = place.bridge() {
+    if q.plan.is_empty() {
         // for who follows on the page, in red
         let land: Vec<Triangle> = b.lying.iter().filter(|s| s.part.told.does.is_none()).flat_map(|s| s.part.painted.iter().flat_map(triangles).map(|t| t.0)).collect();
         let at = |p: Point| land.iter().find(|t| shares(t, p).into_iter().all(|s| s >= 0.)).map_or(0., |t| round(on(t, p), 2));
         let all: Vec<Value> = found.iter().map(|h| json!({"who": q.who, "place": h.place, "z": at(h.place), "d": h.path()})).collect();
-        if let Err(e) = bridge.did(&place.branch(&q.who), json!({"holes": all, "zone": zone, "who": q.who})) {
-            eprintln!("not told to who follows: {e}");
-        }
+        place.did(&place.branch(&q.who), json!({"holes": all, "zone": zone, "who": q.who}));
     }
     let [x, y, _] = zone.map_or([[0., extent[0]], [0., extent[1]], [0.; 2]], |z| ends(z.iter().map(|p| [p[0], p[1], 0.])));
     let im = picture(&site.elements, [x[0], x[1], y[0], y[1]], &found);
@@ -708,6 +728,9 @@ mod tests {
         assert_eq!((met.len(), &met[0]["thing"], &met[0]["into"]), (1, &json!("in it"), &json!("gone")));
         assert!((9..=10).contains(&met[0]["deep_cm"].as_i64().unwrap()), "{met:?}"); // by the lines of the net
         assert!(crossing(&p, &vec![true; p.len()], None).is_empty());
+        // a thing drawn by mistake over kilometres is found, and does not fill the memory
+        let (p, cells) = all(&[part("ground", None, "paper", &[[[-9., -9., 0.], [9., -9., 0.], [0., 9., 0.]]]), part("wall", Some(Does::Closed), "wood", &cube(0., 0., 1., 9e6, 0.2))]);
+        assert!(cells.by.len() < 5000 && floating(&p, &cells, None).iter().map(|o| &*p[o.piece].name).eq(["wall"]));
     }
 
     #[test]
