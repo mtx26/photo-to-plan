@@ -348,6 +348,8 @@ def _scene(h, solids=None):
 
 def _which(s, name):
     """The thing drawn that is told so by these tools."""
+    if e := _drawn(s, name, ("elements",)):  # its whole name first: a thing may itself be called "Oak crown"
+        return e
     name = re.sub(r" (wing \d|crown)$", "", name)
     e = next((e for e in s["elements"] if name.endswith(f"({e['id']})")), None)
     return e or _drawn(s, name, ("elements",)) or _find(s["elements"], name, "thing drawn")
