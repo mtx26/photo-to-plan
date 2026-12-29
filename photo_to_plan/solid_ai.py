@@ -1,5 +1,6 @@
 """The two tools of an AI for the heights: `heights` shows what is left to read, each thing in the photos that tell it best, and
 `raise` takes the clicks and draws the result over the photos, to be judged at once. The geometry is in `solid`."""
+import copy
 import functools
 import hashlib
 import io
@@ -202,8 +203,9 @@ def _wires(d, S, eye, L, on):
 
 
 def _tiles(h, whole, L):
-    """One picture of a thing in several photos, side by side: [(things, photo, place)]. A click in it is brought back by `_clicked`."""
-    size, number, done = WIDE // 2, None, []
+    """One picture of a thing in several photos, side by side: [(things, photo, place)]. A click in it is brought back by `_in_tile`.
+    Gives what `_viewed` takes: the picture, and what is looked at in it, [(photo, part of it, part of the picture)]."""
+    size, done = WIDE // 2, []
     for i, (things, k, at, tall) in enumerate(L):
         S = whole.under(things[0]["id"])
         c, eye, (x, y, w, high) = S.photos[k], S.eyes[k], _frame(S, things, k, at, tall)
@@ -230,15 +232,23 @@ def _tiles(h, whole, L):
                 if r.get("photo") == k and r["what"] != "sides" and "image" in r:
                     _cross(d, *on(r["image"]), GREEN, 7)
         _write(d, (6, 4), f"{things[0]['name']} {things[0]['part']}".strip() + f" · {c['name']}", (255, 255, 255), 14)
-        o = h.looked(c, "/api/photo/" + c["id"], (x, y, w), taken=[c["image"], c.get("was")])
-        number = number or o.get("n")
-        done.append((part, o, (x, y, w)))
+        done.append((part, c, (x, y, w)))
     tall = [max(q[0].height for q in done[j:j + 2]) + 4 for j in range(0, len(done), 2)]  # two photos a row
     sheet = Image.new("RGB", (WIDE if len(done) > 1 else size, sum(tall)))
-    for i, (part, o, box) in enumerate(done):
+    looks = []
+    for i, (part, c, box) in enumerate(done):
         left, top = i % 2 * size, sum(tall[:i // 2])
-        o.update(sheet=number, tile=[left, top, part.width, part.height, *box])
+        looks.append(({k: c[k] for k in ("id", "image", "was") if k in c}, box, [left, top, part.width, part.height]))
         sheet.paste(part, (left, top))
+    return sheet, looks
+
+
+def _viewed(h, sheet, looks):
+    """A picture of `_tiles` with its number, and who follows told of it."""
+    done = [(h.looked(c, "/api/photo/" + c["id"], box, taken=[c["image"], c.get("was")]), box, tile) for c, box, tile in looks]
+    number = next((n for o, *_ in done if (n := o.get("n"))), None)
+    for o, box, tile in done:
+        o.update(sheet=number, tile=[*tile, *box])
     if number:
         _write(ImageDraw.Draw(sheet), (sheet.width - 140, sheet.height - 26), f"view {number}", (255, 255, 0))
     return number, _picture(sheet)
@@ -336,9 +346,32 @@ TREE = "a tree: part crown, form round, with top, under and sides (its trunk the
 ASK = {"enclosed": "flat roof: top. Sloping roof: its form, then low and high", "covered": "form, then top (or low and high) and under", "line": "top", "closed": "top", "go_around": "top, or flat if it lies on the ground", "movable": "top"}
 
 
+def _as_kept(path, solids=None):
+    """What `_worked` asks for: the heights of a plan, or others in their place, and what tells that nothing else has changed."""
+    files = path, sitefile.stuffs(path), *(os.path.join(photos.folder(path), f"{k}.json") for k in ("photos", "marks", "heights"))
+    return path, json.dumps(solid.load(path) if solids is None else solids, sort_keys=True), (*map(_version, files), *solid.plans(path))
+
+
+@share.once(2)
+def _worked(path, solids, _versions):
+    """The scene of a plan, once for all that is asked of it after a change, by the process that has this plan. Never to be changed."""
+    return solid.scene(path, _site(SimpleNamespace(path_of_site=path)), json.loads(solids))
+
+
+def _tried(path, solids):
+    """Whether these heights can be worked out, before they are kept: nothing if not, but an error. Then what asks for that scene again."""
+    _worked(*(asked := _as_kept(path, solids)))
+    return asked
+
+
 def _scene(h, solids=None):
     """The things, told by their name and, when several have the same, by their identifier too."""
-    S = solid.scene(h.path_of_site, _site(h), solids)
+    return _named(_worked(*_as_kept(h.path_of_site, solids)))
+
+
+def _named(S):
+    S = copy.copy(S)
+    S.things = [{**t} for t in S.things]
     named = {t["id"]: t["name"] for t in S.things}
     for t in S.things:
         if list(named.values()).count(named[t["id"]]) > 1:
@@ -366,6 +399,16 @@ def _todo(S):
 def _heights(h, b):
     if Image is None:
         raise ValueError(PILLOW)
+    out, sheets = share.run(h.workers, _to_read, h.path_of_site, b, apart=h.path_of_site)
+    pictures = [_viewed(h, *o) for o in sheets]
+    if pictures:
+        out["shown"] = [{"view": n, **o} for (n, _), o in zip(pictures, out["shown"])]
+    return [out, *(picture for _, picture in pictures)]
+
+
+def _to_read(path, b):
+    """What `heights` answers, its pictures without their numbers."""
+    h = SimpleNamespace(path_of_site=path, workers=1)
     s, S = _site(h), _scene(h)
     if not S.things:
         raise ValueError("nothing that stands is drawn: draw the plan first")
@@ -404,9 +447,8 @@ def _heights(h, b):
             behind.append(f"{t['name']}: {', '.join(S.photos[k]['name'] for k, _ in where if k not in [i for i, _ in kept])}")
         if not kept:
             continue
-        n, picture = _tiles(h, S, [(same, k, at, tall) for k, at in kept[:4]])
-        shown.append({"id": t["id"], "view": n, "thing": t["name"], **({"has": [_said(S, o) for o in same]} if t["state"] != "missing" else {"click": TREE if solid.slender(t) and t["look"] in ("wood", "logs") else ASK[t["does"]]})})
-        pictures.append(picture)
+        pictures.append(_tiles(h, S, [(same, k, at, tall) for k, at in kept[:4]]))
+        shown.append({"id": t["id"], "thing": t["name"], **({"has": [_said(S, o) for o in same]} if t["state"] != "missing" else {"click": TREE if solid.slender(t) and t["look"] in ("wood", "logs") else ASK[t["does"]]})})
     if shown:
         out["shown"] = [{k: v for k, v in o.items() if k != "id"} for o in shown]
     if enough:
@@ -418,7 +460,7 @@ def _heights(h, b):
     if blind:
         out["in_no_photo"] = blind
     out["then"] = "raise, with clicks in these pictures. Where the orange outline is not at the foot of the thing, the ground is not well known there: click its foot too" + ("" if count("missing") else ". Nothing is without a height any more: go on only where a photo shown tells more than those already clicked") if shown else "all that these photos tell is done; what is still doubtful is drawn as doubtful. A tree or a lamp seen in the photos but not drawn on the plan is not in the 3D: say so"
-    return [{k: v for k, v in out.items() if v != []}, *pictures]
+    return {k: v for k, v in out.items() if v != []}, pictures
 
 
 def _over(h, s, S):
@@ -430,7 +472,7 @@ def _over(h, s, S):
         tall = max(_tall(t) for t in same)
         look = [(k, (best.seen(same[0], k) or (0, same[0]["points"][0]))[1]) for k in used[:2]]
         look += best.photos(same[0], 1, used) if len(look) < 3 else []  # one that was not clicked in: the honest check
-        return [_tiles(h, S, [(same, k, at, tall) for k, at in look])[1]] if look else []
+        return [_tiles(h, S, [(same, k, at, tall) for k, at in look])] if look else []
     return drawn
 
 
@@ -760,7 +802,7 @@ def _packed(o):
 
 
 def _built(path, plan=""):
-    S = solid.scene(path, plan=plan)
+    S = solid.scene(path, plan=plan) if plan else _worked(*_as_kept(path))
     return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [_packed(o) for o in model.parts(S)], _hides(S.site, S)  # the first: what `model.glb` asks of a scene, which does not go from one process to another
 
 
@@ -1091,6 +1133,13 @@ def placed(h, ids):
     """What an AI is shown of the objects it just gave a model: each in 3D, and over the photos. What has no height yet is said."""
     if not ids or Image is None:
         return {}, []
+    told, seen, sheets = share.run(h.workers, _stood, h.path_of_site, ids, apart=h.path_of_site)
+    return told, ([_sheet(seen, 300, 4)] if seen else []) + [_viewed(h, *o)[1] for o in sheets]
+
+
+def _stood(path, ids):
+    """What `placed` shows, before it is put together: what is said, each thing in 3D by its name, and the pictures over the photos."""
+    h = SimpleNamespace(path_of_site=path, workers=1)
     s, S = _site(h), _scene(h)
     drawn, seen, pictures, low, coloured = _over(h, s, S) if S.photos else None, [], [], [], {}
     for i in ids:
@@ -1106,7 +1155,7 @@ def placed(h, ids):
             continue
         seen.append((same[0]["name"], _seen(model._coloured(F, same[0]["own_look"] or e["look"], e.get("colour"), materials.told(s, e.get("material"))), 300, 30, 25)))
         pictures += drawn(same) if drawn and len(pictures) < SHOWN else []
-    return {**({"no_height_yet": low, "then": "raise tells how tall they are: they stand in 3D from then on"} if low else {}), **({"water": water} if (water := {t["name"]: S.water[t["id"]] for t in S.things if t["id"] in ids and t["id"] in S.water}) else {}), **({"colour": coloured} if coloured else {})}, ([_sheet(seen[:12], 300, 4)] if seen else []) + pictures
+    return {**({"no_height_yet": low, "then": "raise tells how tall they are: they stand in 3D from then on"} if low else {}), **({"water": water} if (water := {t["name"]: S.water[t["id"]] for t in S.things if t["id"] in ids and t["id"] in S.water}) else {}), **({"colour": coloured} if coloured else {})}, seen[:12], pictures
 
 
 def _raise(h, b):
@@ -1204,14 +1253,19 @@ def _raise(h, b):
                 raise ValueError(f"{who}: {form} is told by {' and '.join(sorted(need))}; nothing was kept")
             kept.append({"id": e["id"], **({"part": part} if part else {}), **({"plan": plan} if plan else {}), **{k: v for k in solid.LOOKS if (v := q.get(k, was.get(k))) not in (None, "none")}, **({"shape": shape} if shape else {}), **{k: True for k in solid.FLAGS if q.get(k, k in was)}, **({"flat": True} if q.get("flat", was.get("flat") and not reads and "form" not in q) else {"form": form, **({"ridge": r} if (r := q.get("ridge") or was.get("ridge")) else {}), "reads": reads or was.get("reads", [])})})
         refused = _each(b["things"], lambda q: q["thing"], one, "nothing was kept")
-        S = _scene(h, kept)  # first: what cannot be worked out is not kept
+        asked = share.run(h.workers, _tried, h.path_of_site, kept, apart=h.path_of_site)  # first: what cannot be worked out is not kept
         solid.save(h.path_of_site, kept)
-    return lambda: _raised(h, s, S, told, refused)
+
+    def answer():  # once the heights are written and the plan given back to the others
+        out, sheets = share.run(h.workers, _raised, asked, told, refused, apart=h.path_of_site)
+        return [out, *(_viewed(h, *o)[1] for o in sheets)]
+    return answer
 
 
-def _raised(h, s, S, told, refused):
-    """What `raise` answers, once the heights are written and the plan given back to the others."""
-    pictures, out, bare = [], [], []
+def _raised(asked, told, refused):
+    """What `raise` answers, its pictures without their numbers. `asked`: the scene, as `_tried` said it."""
+    S, h, pictures, out, bare = _named(_worked(*asked)), SimpleNamespace(path_of_site=asked[0], workers=1), [], [], []
+    s = S.site
     drawn = _over(h, s, S)
     for i in dict.fromkeys(k for k, _ in told):
         same = [t for t in S.things if t["id"] == i]
@@ -1224,4 +1278,4 @@ def _raised(h, s, S, told, refused):
             continue
         pictures += drawn(same) or (drawn([{k: v for k, v in t.items() if k != "steps"} for t in same]) if "steps" in same[0] else [])  # no photo may show its high side
     left = _todo(S)
-    return [{**refused, "things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), **({"not_pictured": bare} if bare else {}), "then": ("compare the pink lines with the photos, the last one of each picture was not clicked in; then heights" if pictures else "beside shows a ground next to the photos; heights") + " shows what is left"}, *pictures]
+    return {**refused, "things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), **({"not_pictured": bare} if bare else {}), "then": ("compare the pink lines with the photos, the last one of each picture was not clicked in; then heights" if pictures else "beside shows a ground next to the photos; heights") + " shows what is left"}, pictures
