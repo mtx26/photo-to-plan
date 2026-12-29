@@ -87,7 +87,7 @@ def errors(model, looks):
     if not out:
         N = [_count(p) for p in model["parts"]]  # before anything is repeated
         if sum(N) > MOST:
-            out.append(f"{sum(N)} triangles, {MOST} at most: fewer sides, places or repeats. Its heaviest part is the {N.index(max(N)) + 1}, with {max(N)}")
+            out.append(f"{sum(N)} triangles, {MOST} at most: {sum(N) - MOST} to take off, by fewer sides, places or repeats. Its heaviest parts: {', '.join(f'the {i + 1} with {N[i]}' for i in sorted(range(len(N)), key=lambda i: -N[i])[:3])}")
         elif min(size(built(model))) < .001:
             out.append("it has no length, no width or no height")
         elif all("above" in p for p in model["parts"]):

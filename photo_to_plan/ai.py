@@ -10,6 +10,7 @@ import filecmp
 import functools
 import gzip
 import hashlib
+import html
 import io
 import json
 import math
@@ -759,10 +760,15 @@ def _ground(h, s):
     return _hiding(json.dumps({k: v for k, v in s.items() if k != "things"}), h.workers)  # models hide nothing here, and are nearly all the weight of a plan
 
 
+def _bare(name):
+    """A name without its accents, nor the codes some programs send in their place (&#244;)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", html.unescape(name)) if not unicodedata.combining(c))
+
+
 def _same_name(L, name):
     """What has this identifier or this name; else the only one whose name differs by its commas, dashes or spaces."""
     name, loose = str(name).strip(), lambda k: [v for v in re.split(r"[\s,._-]+", k.lower()) if v]
-    alike = [o for o in L if loose(o["name"]) == loose(name)]
+    alike = [o for o in L if loose(o["name"]) == loose(name)] or [o for o in L if loose(_bare(o["name"])) == loose(_bare(name))]
     return next((o for o in L if o["id"] == name), None) or next((o for o in L if o["name"].strip().lower() == name.lower()), None) or (alike[0] if len(alike) == 1 else None)
 
 
@@ -1254,8 +1260,17 @@ def _unseen(h, placed, x, y, do, far=math.inf, up=.05):
         return f"no placed photo shows this place: none is placed yet, adjust first; or {do}"
     z = photos.relief(net.load(h.path_of_site)["marks"])(x, y)
     near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["id"], c) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
-    g = _ground(h, _site(h))
-    wrong = lambda c, d: "too far" if d >= far else "something drawn stands before it" if g.hides(c, x, y, up) else "too near"
+    g, s = _ground(h, _site(h)), _site(h)
+
+    def wrong(c, d):
+        if d >= far or not (p := g.hides(c, x, y, up)):
+            return "too far" if d >= far else "too near"
+
+        def off(e):
+            P, line = outline(e["shape"]), e["does"] == "line"
+            return 0 if not line and inside(P, *p) else near(P if line else [*P, P[0]], *p)
+        who = min((e for e in s["elements"] if e["does"] in solid_ai.solid.STANDS), key=off, default=None)
+        return f"{who['name'] if who else 'something drawn'} stands before it"
     why = "in " + ", in ".join(f"{c['name']}, {d:.0f} m away, {wrong(c, d)}" for d, _, c in near_by[:3]) if near_by else f"it is out of the picture in all {len(placed)} of them"
     return f"no placed photo shows this place: {why}; or {do}"
 

@@ -240,7 +240,8 @@ class Ground:
 
     def hides(self, c, x, y, z=0):
         """Whether something of the plan stands between a camera and a point at height z: taller, where the line of
-        sight passes, than that line. The feet of a person (z = 0) behind a crate are hidden while the person is seen."""
+        sight passes, than that line. The feet of a person (z = 0) behind a crate are hidden while the person is seen. Answers with
+        the place where it stands."""
         cx, cy = c["x"], c["y"]
         # The image is fitted from where the camera is drawn: the line of sight starts there, and is moved out only as
         # far as it takes to clear the wall that carries the camera. A place behind that wall is looked at from in front.
@@ -250,9 +251,10 @@ class Ground:
         q = self.step
         while q < d - 2 * self.set["person_radius_m"]:  # what the person stands against does not hide them
             out = max(0, 1 - q / d * clears)
-            k = self.at(cx + (x - cx) * q / d + ox * out, cy + (y - cy) * q / d + oy * out)
+            px, py = cx + (x - cx) * q / d + ox * out, cy + (y - cy) * q / d + oy * out
+            k = self.at(px, py)
             if k >= 0 and self.tall[k] > up + (z - up) * q / d:
-                return True
+                return px, py
             q += self.step * .7
         return False
 

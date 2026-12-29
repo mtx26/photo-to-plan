@@ -165,7 +165,7 @@ class ThingsTest(unittest.TestCase):
 
     def test_what_is_wrong_with_a_model_is_said(self):
         for change, said in (({"parts": []}, "1 to 64"), ({"parts": [{"sphere": 1}]}, "holds one of"), ({"parts": [{"box": [1, 1]}]}, r"box is \[length"), ({"parts": [{"box": [1, 1, 1], "r": 2}]}, "does not take r"),
-                             ({"parts": [{"box": [1, 1, 1], "look": "<script>"}]}, "look is one of"), ({"parts": [{"ball": [1, 1, 1], "sides": 24, "repeat": {"n": 9}}]}, r"triangles, 600 at most.*part is the 1"),
+                             ({"parts": [{"box": [1, 1, 1], "look": "<script>"}]}, "look is one of"), ({"parts": [{"ball": [1, 1, 1], "sides": 24, "repeat": {"n": 9}}]}, r"triangles, 600 at most: [0-9]+ to take off.*parts: the 1 with"),
                              ({"parts": [{"box": [1, 1, 1], "repeat": [{"n": 300}, {"n": 300}]}]}, "more than 300"), ({"parts": [{"box": [1, 1, 0]}]}, "no height"), ({"parts": [{"cloth": [[[0, 0, 0], [1, 0, 0]], [[0, 1, 0]]]}]}, "cloth is"), ({"parts": [{"box": [1, 1, 1], "repeat": {"places": [[1, 2]]}}]}, "places goes alone"), ({"parts": [{"bar": [[0, 0, 0], [0, 0, 1]], "r": [1]}]}, "r is a radius"),
                              ({"parts": [{"box": [1, 1, float("nan")]}]}, "box is"), ({"parts": [{"box": [1, 1, 1], "above": False}]}, "from above"), ({"run": "x"}, "a model holds")):
             with self.subTest(said):

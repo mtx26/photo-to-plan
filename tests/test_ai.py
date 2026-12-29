@@ -360,6 +360,8 @@ class AiTest(unittest.TestCase):
                 else:  # a name stays a name
                     self.assertEqual(ai._asked(name, {**need, k: some(s)})[k], some(s))
         self.assertGreater(n, 80)
+        E = [{"id": "a", "name": "Étang et poteau"}, {"id": "b", "name": "東京 1"}]
+        self.assertEqual([ai._same_name(E, q) for q in ("Etang et poteau", "&#201;tang et poteau", "大阪 1")], [E[0], E[0], None])
         self.assertEqual(ai._asked("beside", {"things": "[12]"})["things"], ["[12]"])
         for wrong in ("yes", "[1", "null", "12", '{"photo": 3}', "[" * 5000):
             with self.assertRaises(ValueError):
@@ -1594,7 +1596,7 @@ class AiTest(unittest.TestCase):
         self.assertAlmostEqual(r["shown"]["wide"] / r["pixels_per_metre"], 1.5, delta=.05)
         self.assertIn("no placed photo", self.tool("look", at={"plan": [900, 900]})[1])
         self.tool("draw", things=[{"name": "House", "does": "enclosed", "tall_m": 5, "points": [{"plan": p} for p in ([10, 10], [14, 10], [14, 14], [10, 14])]}])
-        self.assertIn("something drawn stands before it", self.tool("look", at={"plan": [12, 12]}, wide_m=.5)[1])
+        self.assertIn("House stands before it", self.tool("look", at={"plan": [12, 12]}, wide_m=.5)[1])
         self.assertIn("0.05 to 50", self.tool("look", at={"plan": [12, 12]}, wide_m=0.001)[1])
 
     def test_an_ai_makes_a_model_of_its_own_then_draws_with_it(self):
