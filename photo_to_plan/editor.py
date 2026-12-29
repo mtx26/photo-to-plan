@@ -19,6 +19,7 @@ import re
 import sys
 import threading
 import time
+import types
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -142,7 +143,7 @@ def check(site):
 
 
 def _check(site):
-    return check(json.loads(site))
+    return check(sitefile.parsed(site))
 
 
 @share.once(2)
@@ -152,7 +153,7 @@ def _checked(site, workers):
 
 def checked(site, workers=1):
     """`check`, worked out again only when the plan changes: the page asks for it after each click. Only to be read."""
-    return _checked(json.dumps(site), workers)
+    return _checked(json.dumps(site) if sitefile.errors(site) else sitefile.text(site), workers)  # as its file: read and written much sooner
 
 
 @functools.lru_cache(maxsize=2048)
@@ -181,7 +182,7 @@ def _apart(site, has):
 
 @functools.lru_cache(maxsize=2)
 def _step(path, _version):  # asked every second, worked out again only when a file changes
-    return photos.step(photos.load(path), sitefile.load(path) if os.path.exists(path) else sitefile.EMPTY, PILLOW)
+    return photos.step(photos.load(path), ai._site(types.SimpleNamespace(path_of_site=path)), PILLOW)
 
 
 # The plan drawn over an image, by what each thing does: the colours of the page.
