@@ -1500,6 +1500,9 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual(ai.changed_since(h, was), ["new"])
         with unittest.mock.patch.object(ai, "_zoned", return_value={}):
             self.assertEqual(ai.changed_since(h, was), ["far", "new"])
+        was, s = ai.kept_now(h), site.load(self.file)
+        site.save(self.file, {**s, "things": {"frog": {"parts": [{"box": [1, 1, 1]}]}}})
+        self.assertEqual(ai.changed_since(h, was), [])  # a model that nothing drawn uses
 
     def test_nothing_is_read_outside_its_folder(self):
         self.serve()
