@@ -472,21 +472,29 @@ def of_zone(zone, o, s):
 
 
 def kept_now(h):
-    """All that is kept of the work, each part by its kind and its identifier, to tell later what changed."""
-    s, kept = _site(h), net.load(h.path_of_site)
-    return {**{(k, o["id"]): o for k in ("elements", "openings", "spaces", "cameras") for o in s[k]}, **{("mark", m["id"]): m for m in kept["marks"]}, **{("photo", c["id"]): c for c in photos.load(h.path_of_site)},
-            **{("height", o["id"], o.get("part"), o.get("plan")): o for o in solid_ai.solid.load(h.path_of_site)}, ("sizes", ""): kept["ties"], ("plan", ""): {k: v for k, v in s.items() if k not in ("elements", "openings", "spaces", "cameras")}}
+    """All that is kept of the work, as written: read only when something changed (`_parts`), for each call takes one."""
+    folder = Path(photos.folder(h.path_of_site))
+    return [p.read_bytes() if p.exists() else b"" for p in (Path(h.path_of_site), folder / "marks.json", folder / "photos.json", Path(solid_ai.solid.path(h.path_of_site)))]
+
+
+def _parts(kept):
+    """Each part of the work by its kind and its identifier."""
+    s, m, P, H = (json.loads(t) if t else none for t, none in zip(kept, ({}, {}, [], [])))
+    big = ("elements", "openings", "spaces", "cameras")
+    return {**{(k, o["id"]): o for k in big for o in s.get(k, [])}, **{("mark", o["id"]): o for o in m.get("marks", [])}, **{("photo", c["id"]): c for c in P},
+            **{("height", o["id"], o.get("part"), o.get("plan")): o for o in H}, **{("model", n): o for n, o in s.get("things", {}).items()}, ("sizes", ""): m.get("ties", []), ("plan", ""): {k: v for k, v in s.items() if k not in (*big, "things")}}
 
 
 def changed_since(h, was):
     """What changed since, by name, that who asks may care about: with a zone, only what touches it, or has no place of its own."""
-    now, zone, out = kept_now(h), _zoned(h).get(h.who), {}
+    was, now, zone, out = _parts(was), _parts(kept_now(h)), _zoned(h).get(h.who), {}
     for k in {**was, **now}:
         a, b = was.get(k), now.get(k)
         if a == b:
             continue
-        o = b or a
         things = [q for d in (was, now) if (q := d.get(("elements", k[1]) if k[0] == "height" else k))]
+        if k[0] == "model" and not (things := [e for q, e in now.items() if q[0] == "elements" and e.get("thing") == k[1]]):  # drawn nowhere yet
+            continue
         P = [_spots(q) for q in things if isinstance(q, dict)] if k[0] not in ("photo", "plan") else []
         if zone and any(P) and not any(inside(zone, *p[:2]) for L in P for p in L) and not any(len(L) > 2 and any(inside(L, *q) for q in zone) for L in P):
             continue
