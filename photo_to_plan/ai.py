@@ -1998,6 +1998,7 @@ def _ordered(E, new, t):
             o = _drawn({"elements": E}, t[way], ("elements",))
             if not o or o is new or new["does"] != "ground" or o["does"] != "ground":
                 raise ValueError(f"{t['name']}: {way} is between two grounds that are drawn, and {t[way]} is not one, or it is not itself; nothing was drawn")
+            new["laps"] = sorted({*new.get("laps", []), o["id"]})  # they overlap on purpose: `gaps` says nothing of it
             if (E.index(new) < E.index(o)) == (way == "over"):
                 E = [e for e in E if e is not new]
                 i = E.index(o) + (way == "over")

@@ -96,7 +96,7 @@ _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
 _TOP = ("version", "extent", "settings", "background", "things", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour", "pieces", "note"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour", "pieces", "note", "laps"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -139,6 +139,8 @@ def _element(e, own=()):
     out += _shape(e.get("shape"), e.get("does") == "line")
     if "colour" in e and not own_colour(e["colour"]):
         out.append("colour is the colour of its material, as #2f3b2c")
+    if not isinstance(e.get("laps", []), list) or not all(isinstance(i, str) for i in e.get("laps", [])):
+        out.append("laps are the identifiers of the grounds it overlaps on purpose")
     if "pieces" in e and (e.get("look") not in PIECES or not isinstance(p := e["pieces"], dict) or set(p) - {"size_m", "joint_m", "joint"}
                           or not isinstance(size := p.get("size_m", PIECES[e["look"]][0]), list) or len(size) != 2 or not all(_num(v) and .02 <= v <= 5 for v in size)
                           or not _num(p.get("joint_m", 0)) or not 0 <= p.get("joint_m", 0) <= min(size) / 2 or not own_colour(p.get("joint", "#000000"))):
@@ -252,7 +254,7 @@ def export(site):
     thing looks here: it is then drawn by its material."""
     if e := errors(site):
         raise ValueError("; ".join(e))
-    plain = lambda e: {k: v for k, v in e.items() if k not in ("front_deg", "note") and (k != "thing" or v in SHARED)}
+    plain = lambda e: {k: v for k, v in e.items() if k not in ("front_deg", "note", "laps") and (k != "thing" or v in SHARED)}
     site = {k: [plain(e) for e in v] if k == "elements" else v for k, v in site.items() if k != "things"}
     return {**site, "settings": {k: v for k, v in site.get("settings", {}).items() if k not in OWN}}
 
