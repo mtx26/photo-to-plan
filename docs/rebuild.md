@@ -36,7 +36,7 @@ The whole round took 40 s for one AI and 113 s for twelve at once; most memory 1
 
 - The new one had less to do: models, holes and adjusting are not there yet, so nothing slowed the rest. To be measured again with them.
 - Without a pause, comparing is held by the processor alone: about 0.7 s of it for a call of three photos, more than half in the colours of the materials. AIs at work asked for a call every 30 s or so each.
-- The pictures are those of 0.44.1: of 41 at 480 pixels across, 32 are the same to the pixel, and 27 pixels of 129,600 differ in the worst.
+- The pictures are those of 0.44.1: of 43 at 480 pixels across (39 of the real plan, 4 of the invented one), 32 are the same to the pixel, and 27 pixels of 129,600 differ in the worst.
 - Not measured: hours of work, a plan three times bigger, a weak tablet, an old computer.
 
 ## Where the time goes today
