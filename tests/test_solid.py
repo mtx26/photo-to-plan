@@ -987,9 +987,27 @@ class ToolsTest(unittest.TestCase):
             self.assertAlmostEqual(solid._high(S.slabs["slab"]["plane"], x, 5), high, places=6)
         self.assertFalse([T for T in edge["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T)])
         self.assertEqual(holes.slits(site, P), [])
-        twisted = self.slab(at((3, 3, .09), (3, 8, .09), (9, 3, 0), (9, 8, .4)))[1].slabs["slab"]  # no slope holds these four: as near as can be, and how far off is told
-        self.assertAlmostEqual(solid._high(twisted["plane"], 9, 8), .3, places=6)
-        self.assertAlmostEqual(twisted["margin_m"], .1, places=6)
+        twisted = self.slab(at((3, 3, .09), (3, 8, .09), (9, 3, 0), (9, 8, .4)))[1].slabs["slab"]
+        for x, y, z in ((9, 8, .4), (3, 3, .09), (9, 3, 0), (9, 5.5, .2), (6, 3, .045)):  # no slope holds these four: it goes through each, and is even between two
+            self.assertAlmostEqual(solid._high(twisted["plane"], x, y), z, places=6)
+        site, S = self.slab(at((9, 8, 0), (3, 3, .09), (9, 3, 0), (3, 8, 0)), [{**thing([[4, 4], [5, 4], [5, 5], [4, 5]], "closed", "wood", height_m=1), "id": "box", "name": "box"}])  # told in any order
+        P = model.parts(S)
+        edge, = (o for o in P if o["name"] == "slab (edge)")
+        self.assertFalse([T for T in edge["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T) or all(abs(p[1] - 8) < 1e-6 for p in T)])  # nothing where it is level with the ground, all along
+        self.assertEqual(holes.slits(site, P), [])
+        for told_ in (holes.floats, holes.buried):
+            self.assertEqual(told_(*holes.pieces_of(P)), [])
+
+    def test_a_slab_level_with_uneven_ground_on_one_side_has_no_edge_there(self):
+        bumps = lambda x, y: .06 * math.sin(x) + .05 * math.cos(1.3 * y)
+        rug = {**thing([[2.99, 3], [4, 3], [4, 8], [2.99, 8]], "ground", "stone"), "id": "rug", "name": "rug"}  # a hair beyond the slab it lies on
+        site, S = self.slab([{"what": "top", "metres": z, "at": [x, y]} for x, y, z in ((3, 3, .09), (3, 8, .09), (9, 3, 0), (9, 8, 0))], [rug], bumps)
+        P = model.parts(S)
+        edge, = (o for o in P if o["name"] == "slab (edge)")
+        high = [max(p[2] for p in T) - min(p[2] for p in T) for T in edge["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T)]
+        self.assertLess(max(high, default=0), .03)
+        self.assertEqual(S.on["rug"][0], "slab")
+        self.assertEqual([o for o in holes.slits(site, P) if o["of"] == "rug"], [])
 
     def test_a_slab_whose_clicks_are_lost_lies_as_the_ground_and_carries_nothing(self):
         step = {**thing([[4, 4], [6, 4], [6, 6], [4, 6]], "ground", "stone"), "id": "step", "name": "step"}
@@ -1221,7 +1239,7 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("is a ground", str(self.tool("raise", things=[{"thing": "deck", "form": "gable", "height_m": 1}])))
         for bad in ([[0, 0, .1], [10, 0, .1], [20, 0, 0]], [[0, 0, .1], [10, 0, .1], [90, 90, 0]]):
             self.assertIn("nothing was kept", str(self.tool("raise", things=[{"thing": "deck", "heights_at": bad}])))
-        self.assertIn("slope of 0.5 %", str(self.tool("raise", things=[{"thing": "deck", "heights_at": [[0, 0, .1], [20, 0, 0], [20, 20, 0], [0, 20, .1]]}])))
+        self.assertIn("0.00 to 0.10 m above the ground", str(self.tool("raise", things=[{"thing": "deck", "heights_at": [[0, 0, .1], [20, 0, 0], [20, 20, 0], [0, 20, .1]]}])))
         self.assertIn("is of a ground", str(self.tool("raise", things=[{"thing": "post", "heights_at": [[0, 0, .1], [20, 0, 0], [20, 20, 0]]}])))
         self.tool("raise", things=[{"thing": "deck", "flat": True}])
         self.assertNotIn("slab", self.tool("status", about=["deck"])["about"][0])
