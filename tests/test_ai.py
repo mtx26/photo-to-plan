@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from photo_to_plan import ai, editor, net, photos, site, things
+from photo_to_plan import ai, editor, net, photos, share, site, things
 from photo_to_plan.camera import Camera, bent
 from tests import test_editor, test_lens
 from tests.test_net import FROM, POSTS, TRUE, adjusted, ground
@@ -1472,6 +1472,21 @@ class RemoteTest(unittest.TestCase):
             os.symlink(os.path.join(self.files, "yard.jpg"), os.path.join(self.files, "again.jpg"))
             self.assertIn("yard.jpg", json.loads(self.tool("status")[1])["files"])
             self.assertFalse(self.tool("add_photos", files=["yard.jpg"])[0])
+
+    def test_the_places_are_shared_between_the_ais(self):
+        turns, free, order = share.Turns(4), threading.Event(), []
+        slow = lambda n: lambda: (order.append(n), free.wait(20))
+        first = [turns.submit("a", False, slow(f"a{n}")) for n in range(5)]
+        self.assertEqual(turns.submit("b", True, lambda: "told").result(5), "told")  # a place is kept for it
+        last = turns.submit("b", False, slow("b"))
+        self.assertEqual(sum(not o[2] for o in turns.at_work), 3)
+        free.set()
+        for o in [*first, last]:
+            o.result(5)
+        self.assertEqual(order[3], "b")  # who holds nothing comes before who asked first
+        with self.assertRaises(ValueError):
+            turns.submit("a", False, lambda: int("x")).result(5)
+        self.assertEqual(turns.submit("a", False, lambda: 1).result(5), 1)
 
     def test_an_answer_that_would_come_too_late_is_given_next_time(self):
         self.serve(.2)
