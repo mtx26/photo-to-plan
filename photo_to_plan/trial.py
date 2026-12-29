@@ -112,10 +112,10 @@ def _named(lost, *sites):
     return list(dict.fromkeys(names.get(n, n) for n in lost))
 
 
-def back(t, path, plan, copy, past, apart):
+def back(t, path, plan, copy, past, apart, told_only=False):
     """What the trial drew put on the plan, thing by thing: things, their heights and the models. `past` tells how a thing, as it was
     and as it is, is out of the zone; `apart`, whether the zone holds only a part of the plan. Answers with what came, what stays in
-    the trial with the reason, and what the plan keeps since both changed it."""
+    the trial with the reason, and what the plan keeps since both changed it. `told_only`: what would stay, nothing being written."""
     base, read = Path(t["state"]["path_of_site"]).parent / "base", lambda p, none, by: by(str(p)) if p and p.exists() else none
     (now, was, tried), (up, low, high), P = ([read(f, none, by) for f in (plan.get(k), base / k, copy.get(k))] for k, none, by in (("site.json", sitefile.EMPTY, sitefile.raw), ("site.photos/solids.json", [], solid.raw), ("site.photos/photos.json", [], lambda p: json.loads(Path(p).read_text(encoding="utf-8")))))
     by, ids, seen = lambda L: {o["id"]: o for o in L}, lambda *L: dict.fromkeys(o["id"] for l in L for o in l), {c["id"] for c in P[0]}
@@ -152,6 +152,8 @@ def back(t, path, plan, copy, past, apart):
                 own.pop(k, None) if m is None else own.update({k: m})
         if own:
             new[part] = own
+    if told_only:
+        return stays
     site = _met(now, was, new, lost)
     out = _files(site, sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost), plan)
     lost = _named(lost, was, now, tried)
