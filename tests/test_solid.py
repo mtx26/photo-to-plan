@@ -1448,6 +1448,7 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual((first["mark"], first["away_m"], first["counts_percent"]), (m["name"], 0, 100))
         self.assertAlmostEqual(first["height_m"], r["height_m"], delta=.01)
         self.assertGreater(first["margin_m"], 0)
+        self.assertTrue(all(o["counts_percent"] >= 5 for o in r["from"]))
 
     def test_a_cloudy_pane_keeps_most_of_its_colour(self):
         F = things.built({"parts": [{"box": [1, 1, 1], "look": "frosted"}, {"box": [1, 1, 1], "at": [2, 0, 0], "look": "glass"}]})

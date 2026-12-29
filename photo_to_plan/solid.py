@@ -457,7 +457,7 @@ class Scene:
         whole = sum(w for w, _ in W)
         said = lambda p: {"mark": m["name"], **({"margin_m": r(m["margin_m"])} if "margin_m" in m else {})} if (m := near.get(tuple(p))) else {"foot": "clicked with raise"}
         return {"height_m": r(self.ground(x, y)), "margin_m": r(self.ground_m(x, y)),
-                "from": [{**said(p), "height_m": r(p[2]), "away_m": r(math.dist((x, y), p[:2])), "counts_percent": n} for w, p in W if (n := round(100 * w / whole))]}
+                "from": [{**said(p), "height_m": r(p[2]), "away_m": r(math.dist((x, y), p[:2])), "counts_percent": n} for w, p in W if (n := round(100 * w / whole)) >= 5]}  # less moves the height by a hair: ten lines of them for each thing
 
     # what a reading is worth
 
