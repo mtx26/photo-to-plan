@@ -44,6 +44,7 @@ HOLES = 40  # told at once, the largest first
 GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
 STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
+STANDS = ("line", "closed", "go_around", "covered", "movable")  # what may go a little beyond the edge of a zone
 READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "holes", "trial")  # these change nothing of the plan
 BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones", "trial")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
@@ -142,7 +143,7 @@ TOOLS = {
                     camera=_with(text, "Its name on the plan; for a new one, the name the program that reads the images gives it"), photo=_with(text, "Its image, an adjusted photo"), image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked"},
                     part=_with(four, "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"), range_m=_with(number, "How far it sees people, in metres"), anyway=_with(yes, "Keep it even so"), undo=_with(yes, "Back where it was before")),
     "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras. Names the cameras that are not fitted."),
-    "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing. It can make its own smaller too.", (),
+    "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing; what stands with its middle there may go a little beyond the edge. It can make its own smaller too.", (),
                    set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"), objects=_with(yes, "Instead of a zone: it makes objects (make_model), looks at everything and draws nothing. Who follows it sees its object, or the photo it looks at, never the plan")),
                    remove=_with(texts, "Names to take off the list, of AIs that will not come back: what they drew stays. Theirs must be as large as your zone, or smaller")),
     "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself: `back` puts there what you drew, when you are asked to or your zone is yours to draw. Without anything: the trials, with what each changed and its report.", (),
@@ -459,14 +460,23 @@ def _spots(o):
     return outline(o["shape"]) + (outline(o["crown"]) if "crown" in o else []) if "shape" in o else [(o["x"], o["y"])] if "x" in o else [o["plan"]] if "plan" in o else []
 
 
+def of_zone(zone, o, s):
+    """Whether a thing or a mark is in a zone. One that stands belongs to it by its middle, and may go beyond the edge by `zone_over_m`; a ground stops there."""
+    if not zone:
+        return zone is None
+    P, ring = [p[:2] for p in _spots(o)], [*zone, zone[0]]
+    far = max((d for p in P if not inside(zone, *p) and (d := near(ring, *p)) >= .05), default=0)
+    return not far or o.get("does") in STANDS and far <= {**sitefile.SETTINGS, **s.get("settings", {})}["zone_over_m"] and inside(zone, *(statistics.mean(v) for v in zip(*P)))
+
+
 def _past(h, zone, *things):
     """Which points of these things are out of a zone, how far, and the AIs whose zone holds them all; nothing when all is in it."""
-    P, ring = list(dict.fromkeys(tuple(p[:2]) for o in things if o for p in _spots(o))), zone and [*zone, zone[0]]
+    P, ring = list(dict.fromkeys(tuple(p[:2]) for o in things if o and not of_zone(zone, o, _site(h)) for p in _spots(o))), zone and [*zone, zone[0]]
     far = [] if zone is None else [(p, near(ring, *p) if zone else 0) for p in P if not zone or not inside(zone, *p) and near(ring, *p) >= .05]
     if not far:
         return ""
     can = [w for w, Z in _zoned(h).items() if w != h.who and (Z is None or Z and all(inside(Z, *p) or near([*Z, Z[0]], *p) < .05 for p in P))]
-    return f"outside the zone of {h.who}: " + ", ".join(f"[{p[0]:.2f}, {p[1]:.2f}] by {d:.2f} m" for p, d in far[:6]) + (f" and {len(far) - 6} more" if len(far) > 6 else "") + (f". {', '.join(can[:3])} can do it" if can else "")
+    return f"outside the zone of {h.who}: " + ", ".join(f"[{p[0]:.2f}, {p[1]:.2f}] by {d:.2f} m" for p, d in far[:6]) + (f" and {len(far) - 6} more" if len(far) > 6 else "") + (f". {', '.join(can[:3])} can do it" if can else "") + f". What stands with its middle in the zone may go beyond it by {({**sitefile.SETTINGS, **_site(h).get('settings', {})})['zone_over_m']:g} m"
 
 
 def _outside_zone(was, files, zone):
@@ -474,20 +484,18 @@ def _outside_zone(was, files, zone):
     read = lambda d, k, none: json.loads(d.read_text(encoding="utf-8")) if d and d.exists() else none
     both = lambda k, none: [read(was / k, k, none), read(files.get(k), k, none)]
     S, M, P, H = (both(k, none) for k, none in (("site.json", sitefile.EMPTY), ("site.photos/marks.json", {"marks": [], "ties": []}), ("site.photos/photos.json", []), ("site.photos/solids.json", [])))
-    ring = [*zone, *zone[:1]]
-    held = lambda q: bool(zone) and (inside(zone, *q) or near(ring, *q) < .05)
-    spots = _spots
+    held = lambda o: of_zone(zone, o, S[1])
     things = [{o["id"]: o for part in ("elements", "openings", "spaces", "cameras") for o in s.get(part, [])} for s in S]
     marks = [{m["id"]: m for m in k["marks"]} for k in M]
-    out = [o.get("name", i) for a, z in (things, marks, reversed(things), reversed(marks)) for i, o in a.items() if o != z.get(i) and not all(map(held, spots(o)))]
-    far = lambda i: any(not all(map(held, spots(d[i]))) for d in (*things, *marks) if i in d)
+    out = [o.get("name", i) for a, z in (things, marks, reversed(things), reversed(marks)) for i, o in a.items() if o != z.get(i) and not held(o)]
+    far = lambda i: any(not held(d[i]) for d in (*things, *marks) if i in d)
     out += [marks[1].get(i, {"name": i})["name"] for a, z in (M, M[::-1]) for t in a["ties"] if t not in z["ties"] for i in t["marks"] if far(i)]
     clicks = [{(c["id"], json.dumps(p, sort_keys=True)): p["mark"] for c in L for p in [*c.get("marks", []), *c.get("unseen", [])]} for L in P]
     out += [marks[1].get(i, {"name": i})["name"] for a, z in (clicks, clicks[::-1]) for k, i in a.items() if k not in z and far(i)]
     out += [f"photo {c['name']}" for c in P[0] if c["id"] not in {c["id"] for c in P[1]}]
-    out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or "shape" in o and not all(map(held, outline(o["shape"]))))]
+    out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or "shape" in o and not held({**things[1].get(o["id"], {}), "shape": o["shape"]}))]
     own = [sitefile.kept(s).get("things", {}) if zone else {} for s in S]  # who makes objects changes them wherever they stand
-    out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not all(map(held, spots(o)))]
+    out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not held(o)]
     return list(dict.fromkeys(out))
 
 

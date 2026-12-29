@@ -762,10 +762,16 @@ class AiTest(unittest.TestCase):
         saved = lambda: [Path(p).read_bytes() for p in (self.file, *(os.path.join(photos.folder(self.file), k) for k in ("marks.json", "photos.json")))]
         was = saved()
         far = next(m["name"] for m in net.load(self.file)["marks"] if m.get("x", 0) > 11)
-        for name, args in (("draw", {"things": [{"name": "Far", "does": "closed", "points": box(2, 2)}]}), ("draw", {"things": [{"name": "New", "does": "closed", "points": box(9.5, 2)}]}), ("erase", {"name": "Far"}),
+        for name, args in (("draw", {"things": [{"name": "Far", "does": "closed", "points": box(2, 2)}]}), ("draw", {"things": [{"name": "New", "does": "closed", "points": box(9.7, 2)}]}), ("erase", {"name": "Far"}),
                            ("raise", {"things": [{"thing": "Far", "height_m": 1}]}), ("known", {"marks": [{"mark": far, "plan": [1, 1]}]}), ("erase", {"name": far})):
             self.assertIn("outside the zone of trees", self.tool(name, who="trees", **args)[1], (name, args))
             self.assertEqual(saved(), was)
+        fence = lambda x, **k: self.tool("draw", who="trees", things=[{"name": "Fence", "does": "line", "points": [{"plan": [2, 5]}, {"plan": [x, 5]}], **k}])
+        self.assertIn("by 1.70 m", fence(11.7)[1])
+        self.assertIn("things", fence(11.5))  # its middle is in the zone, its end a little beyond
+        self.assertIn("things", self.tool("raise", who="trees", things=[{"thing": "Fence", "height_m": 1}]))
+        self.assertIn("outside the zone", self.tool("draw", who="trees", things=[{"name": "Lawn", "does": "ground", "points": [{"plan": p} for p in ([2, 5], [11, 5], [11, 7])]}])[1])
+        self.tool("erase", who="trees", name="Fence")
         self.assertIn("larger than the zone", self.tool("adjust", who="trees")[1])
         self.assertIn("give `who`", self.tool("erase", name="Near")[1])
         give = lambda who, name, **zone: self.tool("zones", who=who, set=[{"who": name, **zone}])

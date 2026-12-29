@@ -15,9 +15,9 @@ from types import SimpleNamespace
 
 from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _cross, _drawn, _each, _find, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _cross, _drawn, _each, _find, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, of_zone, text, texts, two, yes
 from .ground import Ground
-from .walk import inside, near, outline
+from .walk import near, outline
 
 if Image:
     from PIL import ImageDraw
@@ -531,10 +531,6 @@ def _alike(h):
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
-def _within(zone, e):
-    return zone is None or bool(zone) and all(inside(zone, *p) or near([*zone, zone[0]], *p) < .05 for p in outline(e["shape"]))
-
-
 def _laid(h):
     return sum(photos.laid(c) for c in photos.load(h.path_of_site))
 
@@ -553,10 +549,11 @@ def checked(h, zones):
     now = h.version(), p.stat().st_mtime_ns if p.exists() else 0, json.dumps(zones)
     if _told.get(h.path_of_site, (None,))[0] != now:
         alike, none = _state(h)
-        E = [e for e in _site(h)["elements"] if e["look"] != "invisible"]
+        s = _site(h)
+        E = [e for e in s["elements"] if e["look"] != "invisible"]
 
         def count(zone):
-            ids = {e["id"] for e in E if _within(zone, e)}
+            ids = {e["id"] for e in E if of_zone(zone, e, s)}
             return {"drawn": len(ids), "alike": len(ids & alike), "no_photo": len(ids & none), "left": len(ids - alike - none)}
         _told[h.path_of_site] = now, {"all": count(None), "zones": {w: count(P) for w, P in zones.items()}}
     return _told[h.path_of_site][1]
@@ -689,7 +686,7 @@ def _beside(h, b):
     zone = zones.get(h.who)
     if b.get("alike") and zones and h.who not in zones:
         raise ValueError("only an AI that has a zone says what looks like its photo: give `who`, or ask for a zone (zones); nothing was kept")
-    mine = lambda e: _within(zone, e)
+    mine = lambda e: of_zone(zone, e, s)
 
     def like(name):
         e = _which(s, name)
