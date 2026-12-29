@@ -257,7 +257,7 @@ function snapPt(p, but) { // to a point of another element when close, else to 5
 /* DRAWING */
 // The plan drawn in detail, as pictures: the last four are kept, to go from a zone to the whole plan and back at once. While something is being moved the last one stays: what
 // differs from it is drawn plainly over it.
-let drawn = { said: [], of: [], made: {} }; const kept4 = new Map();
+let drawn = { said: [], of: [], made: {} }, blunt = false; const kept4 = new Map();
 function detailed(fine, live) {
   const Z = area(), said = site.elements.map(e => JSON.stringify(Z && !touches(corners(e.shape), Z, e.does === "line") ? { ...e, look: "invisible" } : e)), key = JSON.stringify([said, STUFF, had.has, site.extent]);
   if (key !== drawn.key && !(live && drag?.moved)) {
@@ -267,12 +267,11 @@ function detailed(fine, live) {
   const m = drawn.made[fine] ||= (({ svg, box }) => ({ box, url: URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })) }))(dressed(drawn.of.map(dyed), site.extent.width_m, site.extent.height_m, LOOK, fine)), [x, y, w, h] = m.box;
   return [`<image class="detailed" href="${m.url}" x="${x}" y="${y}" width="${w}" height="${h}" style="pointer-events:none"/>`, said.map((v, i) => v !== drawn.said[i])];
 }
-let blunt = false;
 // The plan as it is drawn. u: metres per pixel on screen. live: selectable. plain: only its outlines and colours, to see what is under it.
 let STUFF = {}; const dyed = e => e.material && !e.colour ? { ...e, colour: STUFF[e.material] } : e; // the materials made for this plan, each by its colour from afar
 function planSvg(u, live, plain) {
-  if (!plain && !drawn.key && !kept4.size && !blunt) { blunt = true; setTimeout(() => { blunt = false; draw(!hand) }, 30) } // the first time its outlines come at once, and the detail right after
-  plain ||= blunt; let [h, moved] = plain ? ["", []] : detailed(u < .075, live);
+  if (live && !plain && !drawn.key && !kept4.size && !blunt) { blunt = true; setTimeout(() => { blunt = false; draw(!hand) }, 30) } // the first time its outlines come at once, and the detail right after
+  plain ||= live && blunt; let [h, moved] = plain ? ["", []] : detailed(u < .075, live);
   const Z = live && area(); site.elements.map((e, i) => [e, i]).filter(([e]) => !Z || touches(corners(e.shape), Z, e.does === "line")).sort((a, b) => RANK[a[0].does] - RANK[b[0].does]).forEach(([e, i]) => {
     e = dyed(e); const s = e.shape, [fill, edge] = e.colour ? [e.colour, e.colour] : LOOK[e.look], hid = e.look === "invisible", isLine = e.does === "line", on = sel?.part === "elements" && sel.i === i && live, seen = plain || moved[i] || hid;
     if (!live && (hid || !seen)) return;

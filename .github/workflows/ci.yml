@@ -50,6 +50,7 @@ jobs:
       - run: pip install "pillow>=10.1" pytest-xdist  # Pillow is optional: the pictures given to an AI
       - if: matrix.film
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg  # the test that writes a film, with the Chrome of the runner
+      - run: rustup toolchain install 1.92.0 --profile minimal --component clippy && rustup default 1.92.0  # that of the Dockerfile: a newer one finds other things to say
       - run: cargo clippy --release --locked --manifest-path quick/Cargo.toml -- -D warnings && cargo test --release --locked --manifest-path quick/Cargo.toml && cargo build --release --locked --manifest-path quick/Cargo.toml && cp quick/target/release/libquick.so photo_to_plan/_quick.so && python -c "from photo_to_plan import quick; assert quick.LIB"
       - run: ${{ matrix.run }}  # the tests are those of `python -m unittest`, shared between the cores
       - name: A vX.Y.Z tag is the version in pyproject.toml
