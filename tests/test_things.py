@@ -109,6 +109,23 @@ class ThingsTest(unittest.TestCase):
                             volume += sum(a[i] * (b[j] * c[k] - b[k] * c[j]) for i, j, k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)))
                     self.assertGreater(volume, 0)
 
+    def test_a_cloth_is_one_skin_without_lines_whichever_way_it_is_told(self):
+        rows = [[[x, y, .2 * (x % 2)] for x in range(4)] for y in range(3)]
+        for R in (rows, rows[::-1]):
+            m = {"parts": [{"cloth": R, "look": "tarp"}]}
+            F = [(kind, f) for kind, _, f in things.built(m)]
+            self.assertEqual((things.errors(m, sitefile.MADE), things.count(m), len(F), model.edges(F)), ([], 12, 12, []))
+            self.assertEqual(sum(len(rings) for *_, rings in things.view(m)["seen"]), 12)
+
+    def test_copies_go_where_they_are_told(self):
+        m = {"parts": [{"box": [1, 1, 1], "repeat": {"places": [[0, 0, 0], [5, 1, 0, 90, 2], [9, 3, 1, 45]]}}]}
+        self.assertEqual((things.errors(m, sitefile.MADE), things.count(m)), ([], 36))
+        F = things.built(m)
+        for i, (x, y, z, high) in enumerate(((0, 0, 0, 1), (5, 1, 0, 2), (9, 3, 1, 1))):
+            P = [p for *_, f in F[6 * i:6 * i + 6] for p in f]
+            mid = [(min(p[k] for p in P) + max(p[k] for p in P)) / 2 for k in (0, 1)]
+            self.assertTrue(all(math.isclose(a, b, abs_tol=1e-9) for a, b in zip((*mid, min(p[2] for p in P), max(p[2] for p in P)), (x, y, z, z + high))), P)
+
     def test_the_front_looks_where_it_is_said(self):
         arrow = {"arrow": {"parts": [{"box": [1, 1, .1]}, {"box": [.1, .1, 1], "at": [0, .45, 0], "look": "metal"}]}}
         for shape in ({"form": "rectangle", "x": 9, "y": 8, "length_m": 1, "width_m": 1, "angle_deg": 10}, {"form": "points", "points": [[8.5, 7.5], [8.5, 8.5], [9.5, 8.5], [9.5, 7.5]]}):
@@ -122,11 +139,11 @@ class ThingsTest(unittest.TestCase):
     def test_what_is_wrong_with_a_model_is_said(self):
         for change, said in (({"parts": []}, "1 to 64"), ({"parts": [{"sphere": 1}]}, "holds one of"), ({"parts": [{"box": [1, 1]}]}, r"box is \[length"), ({"parts": [{"box": [1, 1, 1], "r": 2}]}, "does not take r"),
                              ({"parts": [{"box": [1, 1, 1], "look": "<script>"}]}, "look is one of"), ({"parts": [{"ball": [1, 1, 1], "sides": 24, "repeat": {"n": 9}}]}, r"triangles, 600 at most.*part is the 1"),
-                             ({"parts": [{"box": [1, 1, 1], "repeat": [{"n": 300}, {"n": 300}]}]}, "more than 300"), ({"parts": [{"box": [1, 1, 0]}]}, "no height"), ({"parts": [{"bar": [[0, 0, 0], [0, 0, 1]], "r": [1]}]}, "r is a radius"),
+                             ({"parts": [{"box": [1, 1, 1], "repeat": [{"n": 300}, {"n": 300}]}]}, "more than 300"), ({"parts": [{"box": [1, 1, 0]}]}, "no height"), ({"parts": [{"cloth": [[[0, 0, 0], [1, 0, 0]], [[0, 1, 0]]]}]}, "cloth is"), ({"parts": [{"box": [1, 1, 1], "repeat": {"places": [[1, 2]]}}]}, "places goes alone"), ({"parts": [{"bar": [[0, 0, 0], [0, 0, 1]], "r": [1]}]}, "r is a radius"),
                              ({"parts": [{"box": [1, 1, float("nan")]}]}, "box is"), ({"parts": [{"box": [1, 1, 1], "above": False}]}, "from above"), ({"run": "x"}, "a model holds")):
             with self.subTest(said):
                 self.assertRegex("; ".join(things.errors({**STOOL, **change}, sitefile.MADE)), said)
-        for bad in (None, [], {"parts": None}, {"parts": [None, 3, {"box": None}, {"bar": [], "r": []}, {"lathe": "x"}, {"plate": [[1]]}]}, {"parts": [{"box": [1, 1, 1], "at": 1, "turn": {}, "repeat": 4, "mirror": [], "sides": []}]}):
+        for bad in (None, [], {"parts": None}, {"parts": [None, 3, {"box": None}, {"bar": [], "r": []}, {"lathe": "x"}, {"plate": [[1]]}, {"cloth": [1, [2]]}, {"cloth": None}, {"box": [1, 1, 1], "repeat": {"places": [None]}}]}, {"parts": [{"box": [1, 1, 1], "at": 1, "turn": {}, "repeat": 4, "mirror": [], "sides": []}]}):
             self.assertTrue(things.errors(bad, sitefile.MADE))
 
     def test_a_model_that_hangs_starts_from_its_underside(self):

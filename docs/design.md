@@ -249,13 +249,14 @@ A model is written in metres, at the usual size of the thing: `x` to its right, 
 | `lathe` | `[[radius, z], ...]`, a profile turned around: a pot, a cone, a pillar, a trunk; `sides` |
 | `bar` | `[[x, y, z], ...]`, along these places; `r` one radius or one for each; `sides`, 2 for a ribbon as a blade of grass, drawn without a line around it |
 | `plate` | `[[x, y], ...]`, a form cut in a sheet as thick as `thick`; it lies flat until it is turned |
+| `cloth` | `[[[x, y, z], ...], ...]`, rows of as many places each: one skin through them all, without a line inside, seen from both sides: a tarp with its folds |
 
 | And can hold | |
 |---|---|
 | `at` | `[x, y, z]`, where the middle of its foot goes |
 | `turn` | `[around x, around y, around z]` in degrees, done before `at` |
 | `look` | a material of the plan, or `brick`, `slats`, `timber`, `pane`, `frame`, a colour as `#c04040`, or both, `leaves #2f3b2c`: the strokes of a material in that colour; without it, what the thing itself is made of |
-| `repeat` | `{n, step, turn, about, size}`: `n` in all, each moved by `step`, turned by `turn` degrees around `about` and `size` times as large as the one before; a list of them for a grid |
+| `repeat` | `{n, step, turn, about, size}`: `n` in all, each moved by `step`, turned by `turn` degrees around `about` and `size` times as large as the one before; a list of them for a grid. Or `{places}` alone, `[[x, y, z, turn, size], ...]` (the last two if wanted): each copy where it is told, turned and sized its own way |
 | `mirror` | `x`, `y` or `xy`: the same again on the other side |
 | `above` | `false` leaves it out of the view from above: the hood that hides the grill |
 

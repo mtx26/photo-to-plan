@@ -9,8 +9,9 @@ from pathlib import Path
 MOST = 600  # triangles of one model: a garden has dozens, on a weak tablet
 COPIES = 300  # of one shape, all its repeats together
 SHAPES = {"box": "[length, width, height]; `top` [length, width] when its top is smaller or larger", "ball": "[length, width, height]", "lathe": "[[radius, z], ...], a profile turned around: a pot, a cone, a pillar",
-          "bar": "[[x, y, z], ...], along these places, as thick as `r`, one radius or one for each", "plate": "[[x, y], ...], this form cut in a sheet as thick as `thick`"}
-KEYS = {"box": {"top"}, "ball": {"sides"}, "lathe": {"sides"}, "bar": {"r", "sides"}, "plate": {"thick"}}
+          "bar": "[[x, y, z], ...], along these places, as thick as `r`, one radius or one for each", "plate": "[[x, y], ...], this form cut in a sheet as thick as `thick`",
+          "cloth": "[[[x, y, z], ...], ...], rows of as many places each, one after the other: one skin through them all, without a line inside, seen from both sides: a tarp with its folds, a sail, a mound"}
+KEYS = {"box": {"top"}, "ball": {"sides"}, "lathe": {"sides"}, "bar": {"r", "sides"}, "plate": {"thick"}, "cloth": set()}
 COMMON = {"look", "at", "turn", "repeat", "mirror", "above"}
 
 
@@ -54,7 +55,7 @@ def errors(model, looks):
         k, v = kind[0], p[kind[0]]
         if wrong := set(p) - {k} - KEYS[k] - COMMON:
             out.append(f"{w}: a {k} does not take {', '.join(sorted(wrong))}")
-        if not (_nums(v, 3, 0) if k in ("box", "ball") else _list(v, 2, 2) and all(q[0] >= 0 for q in v) if k == "lathe" else _list(v, 2, 3) if k == "bar" else _list(v, 3, 2)):
+        if not (_nums(v, 3, 0) if k in ("box", "ball") else _list(v, 2, 2) and all(q[0] >= 0 for q in v) if k == "lathe" else _list(v, 2, 3) if k == "bar" else _list(v, 3, 2) if k == "plate" else isinstance(v, list) and 2 <= len(v) <= 64 and all(_list(q, 2, 3) for q in v) and len(set(map(len, v))) == 1):
             out.append(f"{w}: {k} is {SHAPES[k]}")
         r = p.get("r", .02)
         if not (_num(r, .001) or k == "bar" and isinstance(v, list) and _nums(r, len(v), 0)):
@@ -72,7 +73,10 @@ def errors(model, looks):
         if p.get("above") not in (None, False):
             out.append(f"{w}: above can only be false: left out of the thing seen from above, for what would hide the rest")
         R = _repeats(p)
-        if not all(isinstance(q, dict) and q.get("n") in range(1, COPIES + 1) and not set(q) - {"n", "step", "turn", "about", "size"} and _nums(q.get("step", [0, 0, 0]), 3) and _num(q.get("turn", 0), -360, 360) and _nums(q.get("about", [0, 0]), 2) and _num(q.get("size", 1), .1, 4) for q in R):
+        if any(isinstance(q, dict) and "places" in q for q in R):
+            if len(R) > 1 or set(R[0]) != {"places"} or not isinstance(R[0]["places"], list) or not 1 <= len(R[0]["places"]) <= COPIES or not all(isinstance(q, list) and 3 <= len(q) <= 5 and _nums(q[:3], 3) and _nums(q[3:4], len(q[3:4]), -360, 360) and _nums(q[4:], len(q[4:]), .1, 4) for q in R[0]["places"]):
+                out.append(f"{w}: repeat with places goes alone: a list of [x, y, z], each with its turn in degrees and its size (.1 to 4) after these if you like, {COPIES} at most")
+        elif not all(isinstance(q, dict) and q.get("n") in range(1, COPIES + 1) and not set(q) - {"n", "step", "turn", "about", "size"} and _nums(q.get("step", [0, 0, 0]), 3) and _num(q.get("turn", 0), -360, 360) and _nums(q.get("about", [0, 0]), 2) and _num(q.get("size", 1), .1, 4) for q in R):
             out.append(f"{w}: repeat is {{n, step [x, y, z], turn (degrees around about [x, y]), size}}, or a list of them")
         elif math.prod(q["n"] for q in R) > COPIES:
             out.append(f"{w}: repeated more than {COPIES} times")
@@ -93,7 +97,7 @@ def _repeats(p):
 
 
 def _count(p):
-    return sum(len(f) - 2 for f in _shape(p)[0]) * math.prod(q["n"] for q in _repeats(p)) * 2 ** len(p.get("mirror", ""))
+    return sum(len(f) - 2 for f in _shape(p)[0]) * math.prod(q["n"] if "n" in q else len(q["places"]) for q in _repeats(p)) * 2 ** len(p.get("mirror", ""))
 
 
 def count(model):
@@ -152,6 +156,11 @@ def _shape(p):
     if "bar" in p:
         n, r = p.get("sides", 4), p.get("r", .02)
         return _bar(p["bar"], r if isinstance(r, list) else [r] * len(p["bar"]), n), "wall" if n == 4 else "curve"
+    if "cloth" in p:
+        R = p["cloth"]
+        F = [f for A, B in zip(R, R[1:]) for i in range(len(A) - 1) for f in ([A[i], A[i + 1], B[i + 1]], [A[i], B[i + 1], B[i]]) if len({tuple(q) for q in f}) == 3]
+        up = sum((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]) for a, b, c in F) >= 0  # seen from above whichever way its rows go
+        return F if up else [f[::-1] for f in F], "curve"
     P = p["plate"]
     P = P if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1])) > 0 else P[::-1]
     return _joined([[[*q, z] for q in P] for z in (0, p.get("thick", .02))]), "wall"
@@ -173,6 +182,9 @@ def built(model, own="wood"):
         at = p.get("at", (0, 0, 0))
         F = [[[a + b for a, b in zip(_spun(_spun(_spun(q, x, 1, 2), y, 2, 0), z, 0, 1), at)] for q in f] for f in F]
         for r in _repeats(p):
+            if "places" in r:
+                F = [[(lambda v: [a * (q[4:] or [1])[0] + b for a, b in zip(v, q)])(_spun(v, (q[3:] or [0])[0], 0, 1)) for v in f] for q in r["places"] for f in F]
+                continue
             (cx, cy), step, s = r.get("about", (0, 0)), r.get("step", (0, 0, 0)), r.get("size", 1)
             put = lambda q, i: (lambda v: [cx + v[0] * s ** i + step[0] * i, cy + v[1] * s ** i + step[1] * i, v[2] * s ** i + step[2] * i])(_spun([q[0] - cx, q[1] - cy, q[2]], r.get("turn", 0) * i, 0, 1))
             F = [[put(q, i) for q in f] for i in range(r["n"]) for f in F]
