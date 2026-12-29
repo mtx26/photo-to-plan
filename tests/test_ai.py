@@ -1116,6 +1116,12 @@ class AiTest(unittest.TestCase):
         r = put({"name": "Ell", "does": "ground", "points": [{"plan": q} for q in ([1, 1], [1, 3], [2, 3], [2, 2], [4, 2], [4, 1])]})["things"][0]
         self.assertEqual((r["sides_m"], r["angles_deg"]), ([2, 1, 1, 2, 1, 3], [90, 90, 90, 270, 90, 90]))
         r = self.tool("status", about=["Ell"])["about"][0]
+        put({"name": "Ell", "look": "setts", "pieces": {"size_m": [.15, .14], "joint": "#222222"}}, {"name": "Ell", "pieces": {"joint_m": .01}})
+        self.assertEqual(E()["Ell"]["pieces"], {"size_m": [.15, .14], "joint": "#222222", "joint_m": .01})
+        put({"name": "Ell", "look": "grass"})  # another material has no such pieces
+        self.assertNotIn("pieces", E()["Ell"])
+        put({"name": "Shop", "does": "enclosed", "points": [{"plan": q} for q in ([15, 1], [18, 1], [18, 4], [15, 4])]})
+        self.assertIn("panes", self.tool("raise", things=[{"thing": "Shop", "height_m": 3, "bars": [[16, 4]]}])[1])  # it has no wall of glass
         self.assertEqual((r["angles_deg"], "nothing" in r["ground_there"]["from"]), ([90, 90, 90, 270, 90, 90], True))
         r = self.tool("status", about=["Nobody", "Ell"])  # one wrong name does not keep the others
         self.assertEqual(([o["name"] for o in r["about"]], [o["name"] for o in r["refused"]]), (["Ell"], ["Nobody"]))

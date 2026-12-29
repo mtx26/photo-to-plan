@@ -3,6 +3,7 @@ its roof and what it is made of; the photos tell the rest. Only what is told is 
 import math
 
 from . import things
+from .beside import _cut
 from .walk import inside, near, outline
 
 THIN = {"mesh": .3, "glass": .2, "frosted": .7}  # seen through: how much of its colour stays, in tenths
@@ -16,6 +17,7 @@ BRACE_M = .7  # how far down its post, and along the roof, a brace goes
 RAFTER_M = .8  # between two beams of an open roof, not counted either
 SEAT_M = .45  # height of any seat
 MANY = 1000  # pieces put in one thing without counting them, at most: those of a very large one lie further apart
+ON_WALL = .02  # metres: how far in front of its wall a door is drawn, before it is set back
 BAR_M = .3  # how far from a wall of glass a bar told on the plan may be, to be one of its own
 BAY_M = 1.  # between two bars of a wall of glass, at most: they are not counted in the photos
 
@@ -24,7 +26,12 @@ def dressed(S, t):
     """The faces of a thing, each with what it is and the look it is drawn with."""
     S = S.under(t["id"])
     F = _dressed(S, t)
-    F = F + [f for o in t["openings"] if F for f in _opening(S, t, o)] + (_braces(S, t) if t["braces"] else [])
+    holes = []
+    for o in sorted(t["openings"], key=lambda o: o["what"] == "window") if F else []:  # the pane of a door goes back with it
+        R = _opening(S, t, o)
+        F, R = _set_back(F, R, S.set["window_inset_m"]) if R and o["what"] != "skylight" else (F, R)
+        holes += R
+    F = F + holes + (_braces(S, t) if t["braces"] else [])
     own = {"panel": t["panels_colour"], "frame": t["frames_colour"]}
     return [(k, f, f"{look} {own[look]}") if own.get(look) else (k, f, look) for k, f, look in F]
 
@@ -354,11 +361,47 @@ def _opening(S, t, o):
         foot = lambda x, y: S.ground(*put(x, y, 0)[:2]) - put(x, y, 0)[2]
         b, d = (b + foot(a, b) / v[2], d) if v[2] > 0 else (b, d + foot(a, d) / v[2])
     leaf = {"door": "timber", "gate": "slats"}.get(o["what"], "pane")
-    off = .02 if o["what"] in ("door", "gate") else .035  # the pane of a door is in front of it
+    off = ON_WALL if o["what"] in ("door", "gate") else .035  # the pane of a door is in front of it
     rim = min(.05, (c - a) / 5, (d - b) / 5)
     R = [("wall", [put(a, b, off), put(c, b, off), put(c, d, off), put(a, d, off)], leaf)]
-    X = [(a, b, c, b), (a, d, c, d), (a, b, a, d), (c, b, c, d)] + ([((a + c) / 2, b, (a + c) / 2, d)] if leaf != "slats" and c - a > 1 else [])
+    X = [(a, b, c, b), (a, d, c, d), (a, b, a, d), (c, b, c, d)] + ([((a + c) / 2, b, (a + c) / 2, d)] if leaf != "slats" and c - a > 1 and "panes" not in o else [])
+    m, k = o.get("panes", (1, 1))
+    X += [(x, b, x, d) for i in range(1, m) for x in [a + (c - a) * i / m]] + [(a, y, c, y) for i in range(1, k) for y in [b + (d - b) * i / k]]
     return R + [("wall", f, "frame") for x, y, z, w in X for f in _bar(put(x, y, off), put(z, w, off), rim / 2)]
+
+
+def _set_back(F, R, deep):
+    """These faces with a hole for an opening, and that opening set back into it. On a wall of glass it stays where it was seen."""
+    P = R[0][1]
+    W, H = math.dist(P[0], P[1]), math.dist(P[0], P[3])
+    h, v, n = [(b - a) / W for a, b in zip(P[0], P[1])], [(b - a) / H for a, b in zip(P[0], P[3])], normal(P)
+    along = lambda p, d: sum((a - b) * c for a, b, c in zip(p, P[0], d))
+    out, wall, hole = [], None, False
+    for k, f, look in F:
+        off = along(f[0], n)
+        if deep <= 0 or k != "wall" or look.startswith(("glass", "frame", "frosted")) or abs(off) > .1 or any(abs(along(p, n) - off) > .005 for p in f):
+            out.append((k, f, look))
+            continue
+        wall = off, look
+        for left, right in ((None, 0), (0, W), (W, None)):  # across all the wall, so that its parts share whole sides: no line is drawn there
+            for low, high in ((None, 0), (0, H), (H, None)):
+                part = [tuple(p) for p in f]
+                for d, least, most in ((h, left, right), (v, low, high)):
+                    part = _cut(part, [along(p, d) for p in part], least) if least is not None else part
+                    part = _cut(part, [-along(p, d) for p in part], -most) if most is not None else part
+                if len(part) < 3 or _area([(along(p, h), along(p, v)) for p in part]) < 1e-5:
+                    continue
+                if left == low == 0:
+                    hole = True
+                else:
+                    out.append((k, part, look))
+    if not wall:
+        return F, R
+    off, look = wall
+    to = lambda p, by: [a + b * by for a, b in zip(p, n)]
+    face, back = [to(p, off) for p in P], [to(p, off + math.copysign(deep, off)) for p in P]
+    by = math.copysign(deep + ON_WALL, off)  # what was in front of another stays so
+    return out, [("wall", [face[i - 1], face[i], back[i], back[i - 1]], look) for i in range(4) if hole] + [(k, [to(p, by) for p in f], l) for k, f, l in R]
 
 
 def _tree(S, t, F, thing, look):

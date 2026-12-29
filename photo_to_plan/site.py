@@ -68,6 +68,7 @@ SETTINGS = {
     "height_sure_m": 0.2,      # the height of a thing is settled when it is good to this
     "leaves_m": 0.4,            # the top, the underside or the side of leaves is read to this at best
     "roof_thick_m": 0.1,        # a roof on posts is drawn this thick while its underside is not read
+    "window_inset_m": 0.08,     # how far a window or a door is set back into its wall; 0 puts it on its face
     "water_bed_m": 0.5,         # a pond or a stream that says nothing else is this deep, going down from its edge as much as along
     "roof_over_m": 0.6,         # a roof goes at most this far beyond its walls: a ridge clicked at its end may be that much nearer
     "camera_point_m": 0.3,      # a camera placed from its image keeps as known points the marks on the ground sure to this
@@ -88,12 +89,13 @@ EMPTY = {"version": VERSION, "extent": {"width_m": 40, "height_m": 30}, "setting
 
 ROOFS = ("flat", "lean", "gable", "hip")
 NOTES = ("supposed", "again")  # drawn without being seen well enough, or to be made again
+PIECES = {"setts": ([.24, .18], .02, .85), "paving": ([.8, .8], .024, .95)}  # what is laid piece by piece: the usual size of one, of a joint, and how dark that is
 COVERS = ("slate", "shingle", "glass", "sheet", "tarp")
 _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y"), "cameras": ("x", "y", "range_m")}
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
 _TOP = ("version", "extent", "settings", "background", "things", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour", "note"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour", "pieces", "note"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -136,6 +138,10 @@ def _element(e, own=()):
     out += _shape(e.get("shape"), e.get("does") == "line")
     if "colour" in e and not own_colour(e["colour"]):
         out.append("colour is the colour of its material, as #2f3b2c")
+    if "pieces" in e and (e.get("look") not in PIECES or not isinstance(p := e["pieces"], dict) or set(p) - {"size_m", "joint_m", "joint"}
+                          or not isinstance(size := p.get("size_m", PIECES[e["look"]][0]), list) or len(size) != 2 or not all(_num(v) and .02 <= v <= 5 for v in size)
+                          or not _num(p.get("joint_m", 0)) or not 0 <= p.get("joint_m", 0) <= min(size) / 2 or not own_colour(p.get("joint", "#000000"))):
+        out.append(f"pieces are those of {' or '.join(PIECES)}: size_m [along a row, across it], 0.02 to 5 each, joint_m half of that at most, joint a colour, as #2a2a28")
     if "home" in e and (e["home"] is not True or e.get("does") != "enclosed"):
         out.append("home can only be true, on an enclosed space")
     if "height_m" in e and not (_num(e["height_m"]) and 0 <= e["height_m"] <= 50):
