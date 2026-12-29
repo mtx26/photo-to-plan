@@ -50,8 +50,9 @@ def start(path, trials, who, files, same):
     folder = Path(photos.folder(path))
     if (folder / "plans").is_dir():
         shutil.copytree(folder / "plans", d / "site.photos" / "plans")
-    if (folder / "alike.json").exists():
-        shutil.copy2(folder / "alike.json", d / "site.photos")
+    for k in ("alike.json", "compared.json"):
+        if (folder / k).exists():
+            shutil.copy2(folder / k, d / "site.photos")
     sitefile.write(str(d / "site.photos" / "zones.json"), json.dumps({who: None}))  # alone in its copy: all of it is its zone
     trials[n] = {**_tell(d, who=who, began=time.time()), "state": state(str(d / "site.json"))}
     return n

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import beside, materials, model, photos, shapes, share, solid, things
+from . import beside, compared, materials, model, photos, shapes, share, solid, things
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, four, number, of_zone, text, texts, two, yes
 from .walk import inside, near, outline
@@ -883,6 +883,8 @@ def _beside(h, b):
         raise ValueError("seen_from goes with around: the thing to look at")
     if {"colour_of", "view"} & set(b):
         b = _swatch(h, b)
+    if "off_subject" in b and (b.get("plan") or not {"photo", "centre", "wide"} <= set(b)):
+        raise ValueError("off_subject goes with photo, centre and wide: the part of the photo it is said of")
     if b.get("outline") and not b.get("photo"):
         raise ValueError("outline goes with photo: the one in which the thing is traced, and in which its box was read")
     if plan := b.get("plan", ""):
@@ -927,6 +929,8 @@ def _beside(h, b):
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
         solid_there = {o["told"].get("id") for o in parts if o["ends"]} - left_out
+
+        looked = []  # each photo shown, and the part of it
 
         def drawn(name, uv, w, out, only=None):
             """The 3D from where a photo was taken, asked for: without the things `out`."""
@@ -973,6 +977,7 @@ def _beside(h, b):
                 if "unseen" in was.get(i, {}):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
+            looked.append((c, box))
             paler = [E[i]["name"] for i in shows if i in unsure]
             out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": L[0] if len(L := [_colours(photo, there, one, box) for one in part]) == 1 else L} if part else {}), **({"outline": gaps, "beware": "several things off by the same shift: it is the place of the photo, not theirs"} if gaps else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
@@ -1019,6 +1024,10 @@ def _beside(h, b):
                     raise ValueError(f"{e['name']}: box is [left, top, width, height], in pixels of the full photo")
                 traced.append((e, q.get("box"), drawn(*at, every - {e["id"]})[3]))
             show(*drawn(*at, left_out), part=b.get("colour_of"), traced=traced)
+            if "off_subject" in b:
+                compared.keep(h, looked[-1:], b["off_subject"])
+        if not plan:
+            compared.keep(h, looked)
     if saw:
         with h.lock:
             kept = _shown(h)
