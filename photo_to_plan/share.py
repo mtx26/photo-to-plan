@@ -7,6 +7,7 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 _pools, _lock = {}, threading.Lock()
+_plans = {}  # {a plan: which of the processes that keep what they worked out before has it}
 
 
 class Turns:
@@ -55,16 +56,19 @@ def _drop(pool):
             del _pools[k]
 
 
-def ask(workers, work, *args, here=None, apart=False):
+def ask(workers, work, *args, here=None, apart=None):
     """Gives this work to a process that is free, and returns what waits for its result. With one worker it is done by who waits, by `here`
-    when that is quicker. `apart`: always by the same process, which kept what it worked out before."""
+    when that is quicker. `apart`, the file of a plan: always by the same process, which kept what it worked out before for that one. Half of
+    the processes are for that, each with its share of the plans: the copies where AIs try something would otherwise wait for one another."""
     here = here or (lambda: work(*args))
     if workers < 2:
         return here
     with _lock:  # started afresh, not copied: a copy of a server with threads can stop for ever
-        if apart not in _pools:
-            _pools[apart] = ProcessPoolExecutor(1 if apart else workers - 1, multiprocessing.get_context("spawn"), _ready)
-        pool = _pools[apart]
+        half = workers // 2
+        which = 1 + _plans.setdefault(apart, len(_plans)) % half if apart else 0
+        if which not in _pools:
+            _pools[which] = ProcessPoolExecutor(1 if apart else workers - half, multiprocessing.get_context("spawn"), _ready)
+        pool = _pools[which]
 
     def wait():
         try:
@@ -100,7 +104,7 @@ def once(most):
     return of
 
 
-def run(workers, work, *args, apart=False):
+def run(workers, work, *args, apart=None):
     return ask(workers, work, *args, apart=apart)()
 
 

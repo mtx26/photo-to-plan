@@ -764,7 +764,7 @@ def built(h, plan=""):
     survey, key, of = Path(photos.folder(h.path_of_site), "heights.json"), _key(h.path_of_site, plan), solid.plans(h.path_of_site).get(plan)
     with h.making:
         if _made.get(key, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns, of and os.stat(of).st_mtime_ns)):
-            of_file, parts, hides = share.run(h.workers, _built, h.path_of_site, plan, apart=True)
+            of_file, parts, hides = share.run(h.workers, _built, h.path_of_site, plan, apart=h.path_of_site)
             known = {o["packed"]: o["packed"] for kept in list(_made.values()) for o in kept[2]}  # a copy of the plan is nearly the same: kept once
             for o in parts:
                 o["packed"] = known.get(o["packed"], o["packed"])

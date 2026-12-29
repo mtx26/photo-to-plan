@@ -895,9 +895,10 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(alone, several)
         self.assertEqual(alone[1], model.glb(S))
         share.stop()
-        for work, apart in ((ai.solid_ai._built, True), (ai.solid_ai._built, False)):  # the first work of a new process, which knows nothing yet
-            share.run(2, work, self.file, apart=apart)
-            self.assertIn(apart, share._pools)  # it was not done here for want of a process
+        with unittest.mock.patch.dict(share._plans, clear=True):  # the first work of a new process, which knows nothing yet
+            for apart in (self.file, None, "a trial", self.file):  # each plan in its own of the two processes for that, and always the same
+                share.run(4, ai.solid_ai._built, self.file, apart=apart)
+            self.assertEqual((set(share._pools), share._plans), ({0, 1, 2}, {self.file: 0, "a trial": 1}))  # it was not done here for want of a process
         self.assertRaises(ValueError, share.run, 2, editor._solid, self.file, "../other", None)  # what is wrong is told all the same
 
     def test_the_3d_of_who_is_followed_holds_its_zone_only(self):
