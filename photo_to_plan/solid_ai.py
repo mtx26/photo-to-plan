@@ -539,7 +539,8 @@ def _laid(h):
 def _state(h):
     """What was seen beside a photo as it is now, and what none of the photos placed shows: two sets of identifiers."""
     prints, n = _prints(h), _laid(h)
-    L = [(i, o) for i, o in _alike(h).items() if prints.get(i) == o["print"]]
+    again = {e["id"] for e in _site(h)["elements"] if e.get("note", {}).get("is") == "again"}  # to be made again: whatever was said, it is left to do
+    L = [(i, o) for i, o in _alike(h).items() if prints.get(i) == o["print"] and i not in again]
     # one more photo may show it. `no_photo` is what 0.19 wrote without having looked in every photo: such a thing is to be checked
     return {i for i, o in L if not {"unseen", "no_photo", "in"} & o.keys()}, {i for i, o in L if o.get("unseen") == n}
 
@@ -693,6 +694,8 @@ def _beside(h, b):
         e = _which(s, name)
         if not mine(e):
             raise ValueError(f"{e['name']}: {_past(h, zone, e) or 'not all in the zone of ' + h.who}; nothing was kept")
+        if e.get("note", {}).get("is") == "again":
+            raise ValueError(f"{e['name']}: its note says it is to be made again: take the note off first (draw, note none); nothing was kept")
         if e["id"] not in prints or had.get(e["id"]) != prints[e["id"]]:
             raise ValueError(f"{e['name']}: no picture has shown it to you since it was last changed: look at it with beside first; nothing was kept")
         keep[e["id"]] = {}
@@ -791,10 +794,10 @@ def _beside(h, b):
     (alike, none), L = _state(h), [e for e in s["elements"] if e["id"] in prints and mine(e)]
     names = [e["name"].strip().lower() for e in s["elements"]]
     left = [e["id"] if names.count(e["name"].strip().lower()) > 1 else e["name"] for e in L if e["id"] not in alike | none]
-    shared = {i: E[i]["name"] for i in left[:12] if i in E}
+    shared = {i: E[i]["name"] for i in left[:40] if i in E}
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
-    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
+    told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:40], **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
     return [{**told, **(out[0] if out else {})}, *out[1:]]
 
 

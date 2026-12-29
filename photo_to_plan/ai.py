@@ -129,12 +129,12 @@ TOOLS = {
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things, such as a narrow gap or overlap left between two grounds side by side. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   rename=_with(text, "Its new name, when it is drawn already and `name` is the one it has, or its identifier: all the rest is kept, its height too"),
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
-                  note={"type": "object", "required": ["is"], "properties": {"is": {"type": "string", "enum": [*sitefile.NOTES, "none"]}, "why": text}, "description": "A mark on it that the person sees, and status lists. supposed: drawn without being seen well enough; again: to be made again; with `why`, short. none: takes it off, once it is settled"},
+                  note={"type": "object", "required": ["is"], "properties": {"is": {"type": "string", "enum": [*sitefile.NOTES, "none"]}, "why": text}, "description": "A mark on it that the person sees, and status lists. supposed: drawn without being seen well enough; again: to be made again, or said alike by mistake: it counts as left to check until the note is off; with `why`, short. none: takes it off, once it is settled"},
                   middle=_with(place, "Instead of points, for a thing, a slab, a terrace, a building, or one drawn already: the middle of it. It takes the size of its model, `size_m` when given, or the size it had, turned to `front_deg`, any angle: a true rectangle"),
                   size_m={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "With middle: [its length across, seen from its front, and its depth], in metres. Without `front_deg`, the length goes along x"},
                   tall_m=_with(number, "How tall it is, from its own foot to its top: raise is not needed then. Read it (measure, raise by clicks), never guess"),
                   on=_with(text, "The name of what it stands on (a table, a low wall, a slab): its foot is put on top of that, right under its middle"),
-                  front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270. For a ground, where its paving looks, any angle: rows of setts go across that, boards along it, its outline does not move (90 when not told)"),
+                  front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270. For a ground, where its paving looks, any angle: rows of setts go across that, boards along it (90 when not told); its outline only turns when `middle` is given too"),
                   walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, colour=_with(text, "The colour its material has there, as #2f3b2c, when the usual one is too light or too dark: its texture stays. On a model whose parts have colours of their own, that of its largest part. none: the usual one"), see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
                   roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
@@ -1843,9 +1843,11 @@ def _sized(s, t, old, at):
     model, turned = things.of(s, t.get("thing") or (old or {}).get("thing")), 0
     if old and "thing" not in t:
         long = (lambda q: q[0] >= q[1])(things.usual(model)) if model else True
-        _, turned, *had = things.frame(old["shape"], outline(old["shape"]), long, old.get("front_deg"))
-    if "front_deg" in {**(old or {}), **t}:
-        turned = {**(old or {}), **t}["front_deg"] - 90
+        front = None if t["does"] == "ground" else old.get("front_deg")  # that of a ground is of its paving, not of its outline
+        _, turned, *had = things.frame(old["shape"], outline(old["shape"]), long, front)
+        turned = turned if front is None else front - 90
+    if "front_deg" in t:
+        turned = t["front_deg"] - 90
     if "size_m" in t:
         size = t["size_m"]
     elif old and "thing" not in t:
@@ -1854,7 +1856,8 @@ def _sized(s, t, old, at):
         size = things.usual(model)[:2]
     else:
         raise ValueError(f"{t['name']}: with middle, say its size too (size_m), or a thing that has a model; nothing was drawn")
-    return {"form": "rectangle", **dict(zip(("x", "y", "length_m", "width_m"), move((*at[:2], *size)))), "angle_deg": round(turned % 360, 1)}
+    round_ = old and "thing" not in t and old["shape"]["form"] == "ellipse"
+    return {"form": "ellipse" if round_ else "rectangle", **dict(zip(("x", "y", "length_m", "width_m"), move((*at[:2], *size)))), "angle_deg": round(turned % 360, 1)}
 
 
 def _corners(e):
@@ -1934,7 +1937,7 @@ def _ordered(E, new, t):
     """The things with a ground put right over, or right under, another one: the last of the list is the one seen."""
     for way in ("over", "under"):
         if way in t:
-            o = next((e for e in E if e["name"].lower() == t[way].strip().lower() or e["id"] == t[way]), None)
+            o = _drawn({"elements": E}, t[way], ("elements",))
             if not o or o is new or new["does"] != "ground" or o["does"] != "ground":
                 raise ValueError(f"{t['name']}: {way} is between two grounds that are drawn, and {t[way]} is not one, or it is not itself; nothing was drawn")
             if (E.index(new) < E.index(o)) == (way == "over"):
@@ -2044,7 +2047,7 @@ def _draw(h, b):
             tall = t.get("tall_m") or ("middle" in t and "size_m" not in t and not old and new.get("thing") and things.usual(things.of(s, new["thing"]))[2]) or None
             if tall or "on" in t:
                 foot[new["id"]] = tall, under["id"] if "on" in t else None
-            told.append({"drawn": new["name"], **({"colour_taken_off": f"{old['colour']}: it was that of its former material; give colour for the new one"} if old and "colour" in old and "colour" not in new and t.get("colour") != "none" else {}), "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_corners(new) if part == "elements" and {"points", "middle", "size_m"} & set(t) else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
+            told.append({"drawn": new["name"], **({"outline": f"now a rectangle, instead of its {len(old['shape']['points'])} points"} if part == "elements" and old and old["shape"]["form"] == "points" and shape["form"] == "rectangle" and len(old["shape"]["points"]) != 4 else {}), **({"colour_taken_off": f"{old['colour']}: it was that of its former material; give colour for the new one"} if old and "colour" in old and "colour" not in new and t.get("colour") != "none" else {}), "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_corners(new) if part == "elements" and {"points", "middle", "size_m"} & set(t) else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
         refused = _each(b["things"], lambda t: t["name"], one, "nothing was drawn")
         kept = _standing(h, s, solid_ai.solid.load(h.path_of_site), foot) if foot else None
         sitefile.save(h.path_of_site, s)
