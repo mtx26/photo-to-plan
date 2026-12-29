@@ -543,6 +543,14 @@ class ToolsTest(unittest.TestCase):
         wall = sum(shapes._area([(p[0], p[2]) for p in f]) for k, f, look in F if look == "building" and all(abs(p[1] - 11) < .01 for p in f))
         self.assertAlmostEqual(wall, 6 * 3 - 1.5 * 1.2, delta=.15)
         self.assertAlmostEqual(next(f for _, f, k in F if k == "pane")[0][1], 11 - S.set["window_inset_m"], delta=.02)
+        S.things[0]["openings"][0]["inset_m"] = .25  # its own, whatever the plan says
+        self.assertAlmostEqual(next(f for _, f, k in shapes.dressed(S, S.things[0]) if k == "pane")[0][1], 10.75, delta=.02)
+        del S.things[0]["openings"][0]["inset_m"]
+        L = [{"id": "t", "reads": [{"what": "window", "photo": "south", "image": [[1, 2], [3, 4]], "inset_m": .25}, {"what": "top", "metres": 2}], "panels_joint": "#ffffff"}, {"id": "u"}]
+        plain, later = solid.apart(L)
+        self.assertNotIn("inset", str(plain))  # an older version opens it
+        self.assertEqual((solid.errors(L), solid.whole(plain, later), solid.apart([{"id": "u"}])[1]), ([], L, []))
+        self.assertIn("inset_m", str(solid.errors([{"id": "t", "reads": [{"what": "skylight", "photo": "p", "image": [[1, 2], [3, 4]], "inset_m": .2}]}])))
         S.things[0]["openings"].append({"what": "window", "photo": "south", "image": [seen("south", 10.5, 11, .6), seen("south", 12, 11, 1.7)]})
         for a, b in model.edges([(k, f) for k, f, look in shapes.dressed(S, S.things[0]) if look == "building"]):  # none is drawn where the wall was only cut
             if abs(a[1] - 11) < .01 and abs(b[1] - 11) < .01:

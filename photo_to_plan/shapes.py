@@ -29,7 +29,7 @@ def dressed(S, t):
     holes = []
     for o in sorted(t["openings"], key=lambda o: o["what"] == "window") if F else []:  # the pane of a door goes back with it
         R = _opening(S, t, o)
-        F, R = _set_back(F, R, S.set["window_inset_m"]) if R and o["what"] != "skylight" else (F, R)
+        F, R = _set_back(F, R, o.get("inset_m", S.set["window_inset_m"])) if R and o["what"] != "skylight" else (F, R)
         holes += R
     F = F + holes + (_braces(S, t) if t["braces"] else [])
     own = {"panel": t["panels_colour"], "frame": t["frames_colour"]}

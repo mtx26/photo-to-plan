@@ -58,14 +58,14 @@ def errors(L):
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
-            if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px", "panes", "colour", "frame_colour"} or not (
+            if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px", "panes", "inset_m", "colour", "frame_colour"} or not (
                     num(r.get("metres")) and 0 <= r["metres"] <= TALLEST if "metres" in r else isinstance(r.get("photo"), str) and (point(r.get("image")) if r["what"] not in PAIRS else isinstance(r.get("image"), list) and len(r["image"]) == 2 and all(map(point, r["image"])))
-            ) or r["what"] in OPENINGS and "metres" in r or {"colour", "frame_colour"} & set(r) and not (r["what"] in OPENINGS and all(sitefile.own_colour(r[k]) for k in ("colour", "frame_colour") if k in r)) or "panes" in r and not (r["what"] in OPENINGS and isinstance(r["panes"], list) and len(r["panes"]) == 2 and all(type(v) is int and 1 <= v <= 12 for v in r["panes"])) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
-                out.append(f"{w}: a reading needs what ({', '.join(WHAT)}) and a photo with the pixel clicked, or metres above the ground (0 to {TALLEST})")
+            ) or r["what"] in OPENINGS and "metres" in r or {"colour", "frame_colour"} & set(r) and not (r["what"] in OPENINGS and all(sitefile.own_colour(r[k]) for k in ("colour", "frame_colour") if k in r)) or "panes" in r and not (r["what"] in OPENINGS and isinstance(r["panes"], list) and len(r["panes"]) == 2 and all(type(v) is int and 1 <= v <= 12 for v in r["panes"])) or "inset_m" in r and not (r["what"] in OPENINGS and r["what"] != "skylight" and num(r["inset_m"]) and 0 <= r["inset_m"] <= 1) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
+                out.append(f"{w}: a reading needs what ({', '.join(WHAT)}) and a photo with the pixel clicked, or metres above the ground (0 to {TALLEST}); inset_m, 0 to 1, is of a window, a door or a gate")
     return out
 
 
-LATER = ("panels_joint", "panels_joint_m")  # what 0.36 and before refuse: kept apart, so that they still open the plan. An option added to LOOKS goes here too
+LATER = ("panels_joint", "panels_joint_m")  # what 0.36 and before refuse: kept apart, so that they still open the plan. An option added to LOOKS goes here too; `inset_m` of a click is kept there as well
 
 
 def text(L):
@@ -77,12 +77,23 @@ _whose = lambda o: tuple(o.get(k) for k in ("id", "part", "plan"))
 
 def apart(L):
     """The heights as any version reads them, and what `whole` puts back."""
-    return [{k: v for k, v in o.items() if k not in LATER} for o in L], [{k: v for k, v in o.items() if k in ("id", "part", "plan", *LATER)} for o in L if set(LATER) & set(o)]
+    plain, later = [], []
+    for o in L:
+        deep = [r for r in o.get("reads", []) if "inset_m" in r]
+        plain.append({**{k: v for k, v in o.items() if k not in LATER}, **({"reads": [{k: v for k, v in r.items() if k != "inset_m"} for r in o["reads"]]} if deep else {})})
+        if deep or set(LATER) & set(o):
+            later.append({**{k: v for k, v in o.items() if k in ("id", "part", "plan", *LATER)}, **({"insets": [{k: r[k] for k in ("what", "photo", "image", "inset_m")} for r in deep]} if deep else {})})
+    return plain, later
 
 
 def whole(L, later):
-    more = {_whose(o): {k: o[k] for k in LATER if k in o} for o in later}
-    return [{**o, **more.get(_whose(o), {})} for o in L]
+    more = {_whose(o): o for o in later}
+
+    def one(o, had):
+        deep = {repr([r[k] for k in ("what", "photo", "image")]): r["inset_m"] for r in had.get("insets", [])}
+        reads = lambda: [{**r, "inset_m": deep[i]} if (i := repr([r.get(k) for k in ("what", "photo", "image")])) in deep else r for r in o["reads"]]
+        return {**o, **{k: had[k] for k in LATER if k in had}, **({"reads": reads()} if deep and "reads" in o else {})}
+    return [one(o, more[_whose(o)]) if _whose(o) in more else o for o in L]
 
 
 def raw(file):
