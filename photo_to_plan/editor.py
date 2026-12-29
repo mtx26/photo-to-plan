@@ -62,6 +62,8 @@ def twins(site):
             L.append((e, P, box, min(near, math.dist(box[:2], box[2:]) / 4)))  # small things stand close without being one
     for i, (a, P, p, small) in enumerate(L):
         for b, Q, q, less in L[i + 1:]:
+            if abs(p[0] - q[0]) > small:  # told at once for nearly all of them
+                continue
             off = min(small, less)
             if all(abs(u - v) <= off for u, v in zip(p, q)) and all(far(x, Q) <= off for x in P) and all(far(x, P) <= off for x in Q):
                 out.append({"id": b["id"], "en": f"{b['name']} and {a['name']} are drawn at the same place: one thing drawn twice?",
@@ -69,40 +71,56 @@ def twins(site):
     return out
 
 
+def _box(P):
+    return [f(p[k] for p in P) for f in (min, max) for k in (0, 1)]
+
+
+def _close(p, q, most):
+    """Whether two boxes are no farther than that from one another."""
+    return p[0] - most <= q[2] and q[0] - most <= p[2] and p[1] - most <= q[3] and q[1] - most <= p[3]
+
+
+@functools.lru_cache(maxsize=4096)  # a change works out again only the pairs it touches
+def _strips(P, Q, most):
+    """Where the sides of two grounds run side by side with a strip between them, by whether both cover it: (how wide, x, y, how long). Only to be read."""
+    p, q, found = _box(P), _box(Q), {True: [], False: []}
+    sides = lambda P, q: [(a, b, l, box) for a, b in zip(P, P[1:] + P[:1]) if (l := math.dist(a, b)) and _close(box := _box((a, b)), q, most)]
+    near_q = sides(Q, p)
+    for a, b, l, r in sides(P, q):
+        u = [(b[k] - a[k]) / l for k in (0, 1)]
+        for c, d, m, o in near_q:
+            v = [(d[k] - c[k]) / m for k in (0, 1)]
+            if abs(u[0] * v[1] - u[1] * v[0]) > .3 or not _close(r, o, most):  # they do not run the same way
+                continue
+            t0, t1 = sorted((z[0] - a[0]) * u[0] + (z[1] - a[1]) * u[1] for z in (c, d))
+            t0, t1 = max(0, t0), min(l, t1)
+            n = math.ceil(max(0, min(200, (t1 - t0) / most)))  # pieces as long as the widest gap, for a strip may close, or be covered, further on; longer along a side of kilometres, drawn by mistake
+            for j in range(n):
+                t = t0 + (t1 - t0) * (j + .5) / n
+                x, y = (a[k] + t * u[k] for k in (0, 1))
+                w = (c[0] - x) * v[1] - (c[1] - y) * v[0]  # from there to the other side
+                mid = x + w * v[1] / 2, y - w * v[0] / 2
+                if model.SEAM < abs(w) <= most and (both := inside(P, *mid)) == inside(Q, *mid):
+                    found[both].append((abs(w), *mid, (t1 - t0) / n))
+    return found
+
+
 def gaps(site):
     """Two grounds whose edges run side by side with a narrow strip between them, that neither covers or that both do: they were meant to touch."""
     s, out = {**sitefile.SETTINGS, **site.get("settings", {})}, []
-    most, box = s["gap_m"], lambda P: [f(p[k] for p in P) for f in (min, max) for k in (0, 1)]
-    close = lambda p, q: all(p[k] - most <= q[k + 2] and q[k] - most <= p[k + 2] for k in (0, 1))
-    A = [(e, P, box(P), e["does"] == "line") for e in site["elements"] if e.get("look") != "invisible" for P in [[tuple(p) for p in outline(e["shape"])]]]
+    most = s["gap_m"]
+    A = [(e, P, _box(P), e["does"] == "line") for e in site["elements"] if e.get("look") != "invisible" for P in [tuple(tuple(p) for p in outline(e["shape"]))]]
     G = [a for a in A if a[0]["does"] in ("ground", "go_around") and "thing" not in a[0] and "height_m" not in a[0]]
-    sides = lambda P, q: [(a, b, l) for a, b in zip(P, P[1:] + P[:1]) if (l := math.dist(a, b)) and close(box((a, b)), q)]
     for i, (e, P, p, _) in enumerate(G):
         for o, Q, q, _ in G[i + 1:]:
-            if not close(p, q):
+            if not _close(p, q, most):
                 continue
-            found, near_q = {True: [], False: []}, sides(Q, p)
-            for a, b, l in sides(P, q):
-                u = [(b[k] - a[k]) / l for k in (0, 1)]
-                for c, d, m in near_q:
-                    v = [(d[k] - c[k]) / m for k in (0, 1)]
-                    if abs(u[0] * v[1] - u[1] * v[0]) > .3 or not close(box((a, b)), box((c, d))):  # they do not run the same way
-                        continue
-                    t0, t1 = sorted((z[0] - a[0]) * u[0] + (z[1] - a[1]) * u[1] for z in (c, d))
-                    t0, t1 = max(0, t0), min(l, t1)
-                    n = math.ceil(max(0, min(200, (t1 - t0) / most)))  # pieces as long as the widest gap, for a strip may close, or be covered, further on; longer along a side of kilometres, drawn by mistake
-                    for j in range(n):
-                        t = t0 + (t1 - t0) * (j + .5) / n
-                        x, y = (a[k] + t * u[k] for k in (0, 1))
-                        w = (c[0] - x) * v[1] - (c[1] - y) * v[0]  # from there to the other side
-                        mid = x + w * v[1] / 2, y - w * v[0] / 2
-                        if model.SEAM < abs(w) <= most and (both := inside(P, *mid)) == inside(Q, *mid):
-                            found[both].append((abs(w), *mid, (t1 - t0) / n))
+            found = _strips(P, Q, most)
             for both, L in found.items():
                 if both and e.get("look") == o.get("look"):  # of one material: it does not show
                     continue
                 if not both and L:  # something else is drawn there: a border, a wall, a lawn under two paths
-                    other = [(g, R, line) for g, R, r, line in A if g is not e and g is not o and close(p, r) and close(q, r)]
+                    other = [(g, R, line) for g, R, r, line in A if g is not e and g is not o and _close(p, r, most) and _close(q, r, most)]
                     L = [z for z in L if not any(near(R, *z[1:3]) <= max(z[0], g.get("thickness_m", 0)) / 2 + model.SEAM if line else inside(R, *z[1:3]) for g, R, line in other)]
                 if (long := sum(z[3] for z in L)) < max(s["gap_long_m"], 2 * max((z[0] for z in L), default=0)):  # they meet at a corner only
                     continue

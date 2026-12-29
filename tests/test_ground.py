@@ -6,7 +6,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from photo_to_plan import editor
+from photo_to_plan import editor, ground
 from photo_to_plan import site as sitefile
 from photo_to_plan.camera import Camera
 from photo_to_plan.fit import fit
@@ -316,6 +316,24 @@ class SiteTest(unittest.TestCase):
         for change in ({"crown": 4}, {"crown": {"form": "ellipse"}}, {"crown": {"form": "points", "points": [[0, 0], [1, 1]]}}, {"look": "wood"}, {"does": "covered"}):
             with self.subTest(change):
                 self.assertTrue(any("crown" in m for m in sitefile.errors({**s, "elements": [*SITE["elements"], {**tree, **change}]})))
+
+    def test_what_is_kept_changes_nothing(self):
+        s = copy.deepcopy(SITE)
+        E = {e["id"]: e for e in s["elements"]}
+        crate = {"id": "crate", "name": "Crate", "does": "closed", "look": "wood", "shape": {"form": "rectangle", "x": 16, "y": 4, "length_m": 2, "width_m": 1, "angle_deg": 10}}
+        border = {**copy.deepcopy(E["lawn"]), "id": "border", "name": "Border", "look": "gravel"}
+        told = lambda: (editor.check(s), {k: v for k, v in vars(Ground(s)).items() if k != "site"})
+        for n, change in enumerate((lambda: None, lambda: E["shed"].update(name="Hut"), lambda: s["elements"].append(crate), lambda: crate["shape"].update(x=14.5), lambda: crate.update(height_m=.5),
+                                    lambda: s["elements"].append(border), lambda: s["elements"].append({**crate, "id": "twin", "name": "Twin"}), lambda: s["elements"].remove(crate), lambda: s["elements"].remove(E["street-fence"]),
+                                    lambda: s["openings"][0].update(width_m=.3), lambda: s["openings"].pop(), lambda: s["cameras"][0].update(yaw_deg=s["cameras"][0]["yaw_deg"] + 20),
+                                    lambda: s.update(settings={"step_m": .2, "person_radius_m": .3}), lambda: s["extent"].update(width_m=s["extent"]["width_m"] - 1))):
+            with self.subTest(n):
+                change()
+                kept = told()
+                for f in (ground._along, ground._view, editor._strips):
+                    f.cache_clear()
+                self.assertEqual(kept, told())
+                self.assertEqual(kept[0]["errors"], [])
 
     def test_the_page_knows_every_look_and_thing(self):
         page = Path("photo_to_plan/editor.html").read_text(encoding="utf-8")
