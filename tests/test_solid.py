@@ -1013,6 +1013,14 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "post", "cover_colour": "none"}])
         self.assertEqual({"cover_colour", "frames_colour"} & set(solid.load(self.file)[0]), {"frames_colour"})
 
+    def test_the_marks_that_make_the_ground_under_a_thing_are_told(self):
+        m, _ = self.plan()
+        r = self.tool("status", about=["post"])["about"][0]["ground_there"]
+        first = r["from"][0]
+        self.assertEqual((first["mark"], first["away_m"], first["counts_percent"]), (m["name"], 0, 100))
+        self.assertAlmostEqual(first["height_m"], r["height_m"], delta=.01)
+        self.assertGreater(first["margin_m"], 0)
+
     def test_a_cloudy_pane_keeps_most_of_its_colour(self):
         F = things.built({"parts": [{"box": [1, 1, 1], "look": "frosted"}, {"box": [1, 1, 1], "at": [2, 0, 0], "look": "glass"}]})
         thin = {q["look"]: q["thin"] for q in model.painting([(k, f, l) for k, l, f in F])}

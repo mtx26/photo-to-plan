@@ -958,6 +958,8 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["drawn"], r["next"]), (1, ["Near"]))
         self.tool("beside", who="chief", things=["Far"])
         photo = r["photo"]
+        self.assertNotIn("only_small_here", r)
+        self.assertEqual(self.tool("beside", who="chief", photo=photo)["only_small_here"], ["Far"])  # in the whole photo
         self.assertNotIn("Near", self.tool("beside", who="chief", photo=photo, without=["Near"])["shows"])
         self.assertIn("Near", self.tool("beside", who="chief", photo=photo, without=["Far"])["shows"])
         self.assertRegex(self.tool("beside", who="trees", alike=["Far"])[1], r"Far: outside the zone of trees: \[.*\] by [\d.]+ m.*chief can do it")
@@ -1108,7 +1110,8 @@ class AiTest(unittest.TestCase):
         self.assertIn("2 things drawn are named Twin", put({"name": "Slab", "over": "Twin"})[1])
         r = put({"name": "Ell", "does": "ground", "points": [{"plan": q} for q in ([1, 1], [1, 3], [2, 3], [2, 2], [4, 2], [4, 1])]})["things"][0]
         self.assertEqual((r["sides_m"], r["angles_deg"]), ([2, 1, 1, 2, 1, 3], [90, 90, 90, 270, 90, 90]))
-        self.assertEqual(self.tool("status", about=["Ell"])["about"][0]["angles_deg"], r["angles_deg"])
+        r = self.tool("status", about=["Ell"])["about"][0]
+        self.assertEqual((r["angles_deg"], "nothing" in r["ground_there"]["from"]), ([90, 90, 90, 270, 90, 90], True))
 
     def test_a_line_in_the_air_is_followed_in_two_photos(self):
         self.scene()
