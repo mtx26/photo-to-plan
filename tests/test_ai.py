@@ -950,6 +950,12 @@ class AiTest(unittest.TestCase):
         self.assertEqual((count("trees")["left"], count()["left"]), (0, 1))
         self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1.5}])
         self.assertEqual(count("trees")["left"], 1)
+        self.tool("beside", who="trees", things=["Near"])
+        seen = json.loads(Path(photos.folder(self.file), "shown.json").read_text(encoding="utf-8"))  # in a file: the program may start again
+        near = next(e["id"] for e in site.load(self.file)["elements"] if e["name"] == "Near")
+        self.assertNotEqual(seen["trees"][near], seen["chief"][near])
+        self.assertIn("shown it to you since", self.tool("beside", who="chief", alike=["Near"])[1])  # another AI saw it, not this one
+        self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1.4}])
         self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])
         s = site.load(self.file)
         os.makedirs(folder := os.path.join(photos.folder(self.file), "plans"))
@@ -1358,6 +1364,8 @@ class AiTest(unittest.TestCase):
         self.assertAlmostEqual(math.dist(a, z) / r["pixels_per_metre"], 1, delta=.1)  # one metre across the view
         self.assertAlmostEqual(r["shown"]["wide"] / r["pixels_per_metre"], 1.5, delta=.05)
         self.assertIn("no placed photo", self.tool("look", at={"plan": [900, 900]})[1])
+        self.tool("draw", things=[{"name": "House", "does": "enclosed", "tall_m": 5, "points": [{"plan": p} for p in ([10, 10], [14, 10], [14, 14], [10, 14])]}])
+        self.assertIn("something drawn stands before it", self.tool("look", at={"plan": [12, 12]}, wide_m=.5)[1])
         self.assertIn("0.05 to 50", self.tool("look", at={"plan": [12, 12]}, wide_m=0.001)[1])
 
     def test_an_ai_makes_a_model_of_its_own_then_draws_with_it(self):

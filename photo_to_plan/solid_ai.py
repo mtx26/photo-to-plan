@@ -526,6 +526,12 @@ def _alike(h):
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
+def _shown(h):
+    """{name of an AI: {a thing: what it was when a picture of `beside` showed it to that AI}}: kept in a file, for the program may start again meanwhile."""
+    p = Path(photos.folder(h.path_of_site), "shown.json")
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
 def _laid(h):
     return sum(photos.laid(c) for c in photos.load(h.path_of_site))
 
@@ -681,14 +687,14 @@ def _beside(h, b):
     zone = zones.get(h.who)
     if b.get("alike") and zones and h.who not in zones:
         raise ValueError("only an AI that has a zone says what looks like its photo: give `who`, or ask for a zone (zones); nothing was kept")
-    mine = lambda e: of_zone(zone, e, s)
+    mine, had, saw = lambda e: of_zone(zone, e, s), _shown(h).get(h.who or "", {}) if b.get("alike") else {}, {}
 
     def like(name):
         e = _which(s, name)
         if not mine(e):
             raise ValueError(f"{e['name']}: {_past(h, zone, e) or 'not all in the zone of ' + h.who}; nothing was kept")
-        if h.shown.get(e["id"]) != prints.get(e["id"]):
-            raise ValueError(f"{e['name']}: no picture has shown it since it was last changed: look at it with beside first; nothing was kept")
+        if e["id"] not in prints or had.get(e["id"]) != prints[e["id"]]:
+            raise ValueError(f"{e['name']}: no picture has shown it to you since it was last changed: look at it with beside first; nothing was kept")
         keep[e["id"]] = {}
     refused = _each(b.get("alike", []), str, like, "nothing was kept")
     out, bare, asked, was, P = [], [], [_which(s, n) for n in b.get("things", [])], {} if plan else _alike(h), photos.load(h.path_of_site)
@@ -728,7 +734,7 @@ def _beside(h, b):
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
-                h.shown.update({i: prints[i] for i in shows})
+                saw.update({i: prints[i] for i in shows})
             for i in shows:  # told to be in no photo, for what hides it: without that, or closer, this one shows it all the same
                 if "unseen" in was.get(i, {}):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
@@ -771,6 +777,11 @@ def _beside(h, b):
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
             show(*drawn(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]), left_out), part=b.get("colour_of"))
+    if saw:
+        with h.lock:
+            kept = _shown(h)
+            kept[h.who or ""] = {**{i: o for i, o in kept.get(h.who or "", {}).items() if prints.get(i) == o}, **saw}
+            sitefile.write(os.path.join(photos.folder(h.path_of_site), "shown.json"), json.dumps(kept))
     if keep:
         with h.lock:
             kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}
