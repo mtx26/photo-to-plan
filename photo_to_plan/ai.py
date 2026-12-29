@@ -112,7 +112,8 @@ TOOLS = {
                     tries=_list("Each is one change, all else as it is; told beside `as_is`. The better one has smaller checks_off_m and gaps. How sure the marks become is not told: only adjust itself works it out (`margins_worse`), and undo goes back", (), without=_with(texts, "Photos or marks left out"), without_known={"type": "array", "items": texts, "description": "Each: one mark, whose known place is left out; or several, and the known sizes between them are"}, clicks=_list("", ["photo", "mark"], photo=text, mark=text, at=at, **{"is": _with(text, "The mark it would be instead; without it, the click is left out")}),
                                 lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
-    "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides.", ["a"], a=airy, b=airy),
+    "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides. With `line` alone: a whole line in the air (a leaning trunk, a branch, a cable, the ridge of a tarpaulin), followed in two photos taken from different sides, five to fifteen clicks in each, not the same ones: all its points with their height, and `from_its_low_end`, ready for the `points` of a `bar` of make_model.", (), a=airy, b=airy,
+                     line=_list("The same line, in two photos", ["points"], photo=text, view={"type": "integer"}, points={"type": "array", "items": two, "minItems": 2, "description": "Pixels along it, from one end to the other"})),
     "holes": _tool("Finds the holes in the ground of your zone: places where nothing is drawn and the void is seen in 3D, from a strip of 3 cm between two grounds to a corner nobody drew, each with its middle, its size and what is beside it, numbered in red on a picture; and `slits`, where the ground itself comes apart (a fault of the program: tell the person). Also `floating`: each thing, or separate piece of a model, that rests on nothing and touches nothing, with the gap below it in centimetres and what is there (what really hangs is right so); `buried`: each thing, or separate piece, with more than half of its height, and more than 5 cm, below the ground drawn there, with how deep its foot is, how much of its height is hidden and under what (a stone may be set so on purpose); `crossing`: two things that share more than 5 cm of room, with how much (leaves, wire mesh, soil, and what is under a roof or in a building are left out). These are told, never corrected: compare with the photos, then raise or move what is wrong. The person sees the holes in red. Look at the photos for what is there, then draw it, or move the edges that should touch: do not lay a ground just to hide the void. Call it when the grounds are drawn, and before you say that the zone is done", (),
                    everywhere=_with(yes, "On the whole plan, not in your zone only")),
     "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
@@ -260,6 +261,9 @@ def _shown_on_plan(name, b, out):
     if name == "known":
         L = [{"between": o["marks"], **({"said": f"{o['metres']} m"} if o.get("metres") else {})} for o in b.get("sizes") or [] if o.get("marks")]
         return {"on": {"lines": L[:12], "marks": [o["mark"] for o in (b.get("marks") or [])][:40]}} if L or b.get("marks") else {}
+    if name == "measure" and "line" in out:
+        L = [p["at"] for p in out["line"]]
+        return {"about": [q["photo"] for q in b["line"] if "photo" in q], "on": {"lines": [{"between": [p, q]} for p, q in zip(L, L[1:])], "marks": []}}
     if name == "measure" and "b" in out and isinstance(out["a"], list):
         return {"on": {"lines": [{"between": [out["a"], out["b"]], "said": f"{out['metres']:.2f} m" + (f" +-{out['margin_m']}" if out.get("margin_m") is not None else "")}], "marks": []}}
     if name == "next":
@@ -1174,7 +1178,7 @@ def _in_photo(h, q):
         if not (0 <= p[0] <= WIDE and 0 <= p[1] <= high):
             raise ValueError(f"{who}: {p} is not in view {q['view']}, {WIDE} x {high:.0f} pixels; without `view`, pixels are those of the full photo. Nothing was kept")
         return [round(x + p[0] * w / WIDE, 2), round(y + p[1] * w / WIDE, 2)]
-    return {**{k: v for k, v in q.items() if k != "view"}, "photo": c["name"], **({"image": back(q["image"])} if "image" in q else {}), **{k: [back(p) for p in q[k]] for k in ("sides", "corners") if k in q}}
+    return {**{k: v for k, v in q.items() if k != "view"}, "photo": c["name"], **({"image": back(q["image"])} if "image" in q else {}), **{k: [back(p) for p in q[k]] for k in ("sides", "corners", "points") if k in q}}
 
 
 def _click(h, b):
@@ -1615,7 +1619,36 @@ def _aloft(h, q):
     return *at, off
 
 
+def _line(h, L):
+    """A line of the air followed in two photos: its points from its low end, and the same as a model has them."""
+    if len(L) != 2:
+        raise ValueError("a line is followed in two photos")
+    P, seen = photos.load(h.path_of_site), []
+    for q in L:
+        q = _in_photo(h, q)
+        c = _find(P, q.get("photo", ""), "photo")
+        if not photos.laid(c) or c.get("view") == "above":
+            raise ValueError(f"{c['name']} is not a placed photo taken from the ground: follow it in another")
+        seen.append((photos.eye(c), q["points"]))
+    if len(at := net.followed(*seen)) < max(2, sum(len(p) for _, p in seen) / 2):
+        raise ValueError("the line does not come together from these two photos: they see it from the same side or from opposite ones, it runs along the sights, or it is not the same line. Take a photo from another side")
+    ground = photos.relief(net.load(h.path_of_site)["marks"])
+    if at[-1][2] < at[0][2]:
+        at.reverse()
+    x, y, z, _ = at[0]
+    left = sum(len(p) for _, p in seen) - len(at)
+    return [{"line": [{"at": [round(p[0], 2), round(p[1], 2)], "above_ground_m": round(p[2] - ground(*p[:2]), 2), "margin_m": round(p[3], 2)} for p in at], "length_m": round(sum(math.dist(p[:3], q[:3]) for p, q in zip(at, at[1:])), 2),
+             "from_its_low_end": [[round(p[0] - x, 3), round(p[1] - y, 3), round(p[2] - z, 3)] for p in at], "how": "from_its_low_end: x along the plan, y down it, z up, in metres: the points of a bar, for a model drawn with front_deg 90. beside shows whether it follows the photo",
+             **({"clicks_left_out": left, "why": "past the end of the line in the other photo, or where the line runs along the sights"} if left else {}), **({"doubtful": "margins are large: the two photos look at it from nearly the same side"} if any(p[3] > .15 for p in at) else {}), **_outside(h, at)}]
+
+
 def _measure(h, b):
+    if "line" in b:
+        if "a" in b or "b" in b:
+            raise ValueError("line goes alone, without a nor b")
+        return _line(h, b["line"])
+    if "a" not in b:
+        raise ValueError("a is missing: a place, or line for a whole line in the air")
     if "clicks" in b["a"] or "clicks" in b.get("b", {}) or "b" not in b:
         ground = photos.relief(net.load(h.path_of_site)["marks"])
 
