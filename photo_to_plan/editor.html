@@ -1384,7 +1384,7 @@ $("form").onchange = () => { draft = []; draw(); panel() };
 // right above it is the plan itself that shows. What nobody read the height of stays an outline on the ground.
 const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: 0, asked: 0, kept: new Map(), turning: false, light: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
 const isTop = () => !S3.plan && !S3.thing && S3.tilt > FLAT - .001 && Math.abs(Math.sin(S3.yaw / 2)) < .001;
-const MADE = ["grass", "gravel", "gravel_dark", "wood", "bark", "leaves", "water", "earth", "crops", "paving", "setts", "stone", "concrete", "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "steps", "asphalt", "paper", "pane", "frame", "brick", "slats", "timber"]; // the shader draws each by its place here, from 1
+const MADE = ["grass", "gravel", "gravel_dark", "wood", "bark", "leaves", "water", "earth", "crops", "paving", "setts", "stone", "concrete", "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "steps", "asphalt", "paper", "pane", "frame", "brick", "slats", "timber", "frosted"]; // the shader draws each by its place here, from 1
 const file3 = () => own((() => { const q = new URLSearchParams(S3.thing ? { thing: S3.thing } : { ...(S3.plan && { plan: S3.plan }), ...(area() && { zone: around }) }).toString(); return "/api/solid.glb" + (q && "?" + q) })()); // the plan drawn here, or another one of the same place
 function readGlb(buffer) { // only what model.py writes
   const v = new DataView(buffer), n = v.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, n))), from = 28 + n;
@@ -1453,6 +1453,7 @@ else if(m==19.)c*=.985+.03*soft(g*1.3);
 else if(m==20.)c*=.96+.08*soft(g*2.2);
 else if(m==22.)c*=.97+.06*soft(at.xy*6.);
 else if(m==23.)c*=vec3(.915,.93,.915)+.03*soft(at.xy*3.);
+else if(m==29.)c*=.95+.1*soft(g*vec2(2.2,1.1));
 else if(m==24.){float w=rule(g.x+g.y*.9,1.3,.09)+rule(g.x+g.y*.9+.24,1.3,.03);c=mix(c,vec3(1),w*.35);}
 else if(m==26.&&mix4>=0){if(wall){float f=fade(.09),r=floor(g.y/.09),j=floor(g.x/.25+mod(r,2.)*.5);c=mix(c,mix(bricks[mix4+int(hash(vec2(j+5.,r))*bricks[mix4+3].w)].rgb*(.93+.14*hash(vec2(r,j))),bricks[mix4+3].rgb,max(rule(g.y,.09,.006),rule(g.x+mod(r,2.)*.125,.25,.006))),f);}}
 else if(m==26.&&wall){float r=floor(g.y/.09);c*=.93+.14*hash(vec2(r,floor(g.x/.25+mod(r,2.)*.5)));c=mix(c,c*vec3(1.16,1.2,1.22),.7*max(rule(g.y,.09,.006),rule(g.x+mod(r,2.)*.125,.25,.006)));}
@@ -1704,7 +1705,7 @@ let reading = null; // the thing whose height is being read: its picture, the pa
 const wanted3 = R => R.form === "flat" || R.form === "round" ? "top" : "low";
 function readKept(kept) { // what is known already, to be changed
   const R = reading, k = kept.find(k => k.id === R.id && (k.part || "") === R.part && (k.plan || "") === R.plan) || {}, m = w => k.reads?.find(r => "metres" in r && w.includes(r.what));
-  Object.assign(R, { kept, had: !!k.id, form: k.form || (R.part ? "round" : "flat"), ridge: k.ridge || "", look: k.look || "", cover: k.cover || "", back_deg: k.back_deg, stack: k.stack, rest: Object.fromEntries(["deep_m", "bed_m", "bars", "bricks", "joint"].filter(f => k[f] != null).map(f => [f, k[f]])), flat: !!k.flat, flags: Object.fromEntries(FLAG3.map(f => [f, !!k[f]])), clicks: (k.reads || []).filter(r => r.photo), first: null,
+  Object.assign(R, { kept, had: !!k.id, form: k.form || (R.part ? "round" : "flat"), ridge: k.ridge || "", look: k.look || "", cover: k.cover || "", back_deg: k.back_deg, stack: k.stack, rest: Object.fromEntries(["deep_m", "bed_m", "bars", "bricks", "joint", "cover_colour", "panels_colour", "frames_colour"].filter(f => k[f] != null).map(f => [f, k[f]])), flat: !!k.flat, flags: Object.fromEntries(FLAG3.map(f => [f, !!k[f]])), clicks: (k.reads || []).filter(r => r.photo), first: null,
     height_m: m(["top", "high"])?.metres ?? "", under_m: m(["under"])?.metres ?? "", sure_m: m(["top", "high", "under"])?.sure_m ?? "" }); R.what = wanted3(R);
 }
 async function readOpen(o, photo) {

@@ -24,7 +24,7 @@ OWN = (*(k for k in sitefile.LOOKS if k != "invisible"), *SEEN)  # what stands i
 OPENINGS = ("window", "door", "gate", "skylight")  # on a wall, the last one on a roof: told by two opposite corners
 WHAT = ("top", "low", "high", "under", "sides", "foot", *OPENINGS)  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
 PAIRS = ("sides", *OPENINGS)  # what takes two clicks in one photo
-LOOKS = ("look", "cover", "back_deg", "stack", "deep_m", "bed_m", "bars", "bricks", "joint")  # what it is made of, what covers its roof, which way the back of a chair is, how many are stacked, how far below the ground its water is, how deep that water is, where the bars of its walls of glass stand, the colours of its bricks and of what joins them
+LOOKS = ("look", "cover", "back_deg", "stack", "deep_m", "bed_m", "bars", "bricks", "joint", "cover_colour", "panels_colour", "frames_colour")  # what it is made of, what covers its roof, which way the back of a chair is, how many are stacked, how far below the ground its water is, how deep that water is, where the bars of its walls of glass stand, the colours of its bricks, of what joins them, of its roof, of the solar panels on it and of its frames
 SHARE = .7  # of the places where the ground is known, those that its margin must hold for
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
@@ -49,8 +49,8 @@ def errors(L):
             continue
         if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or any(o.get(k, True) is not True for k in ("flat", *FLAGS)):
             out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat, {', '.join(FLAGS)} can only be true")
-        if o.get("look", "wood") not in OWN or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not num(o.get("deep_m", 1)) or not 0 < o.get("deep_m", 1) <= TALLEST or not num(o.get("bed_m", 1)) or not 0 < o.get("bed_m", 1) <= TALLEST or not isinstance(o.get("plan", ""), str) or not isinstance(o.get("bars", []), list) or not all(map(point, o.get("bars", []))) or not isinstance(o.get("bricks", []), list) or len(o.get("bricks", [])) > 3 or not all(map(sitefile.own_colour, [*o.get("bricks", []), o.get("joint", "#000000")])):
-            out.append(f"{w}: look is {', '.join(OWN)}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; deep_m and bed_m above 0; bars places [x, y]; bricks up to 3 colours as #a0563c, joint one; plan a name")
+        if o.get("look", "wood") not in OWN or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not num(o.get("deep_m", 1)) or not 0 < o.get("deep_m", 1) <= TALLEST or not num(o.get("bed_m", 1)) or not 0 < o.get("bed_m", 1) <= TALLEST or not isinstance(o.get("plan", ""), str) or not isinstance(o.get("bars", []), list) or not all(map(point, o.get("bars", []))) or not isinstance(o.get("bricks", []), list) or len(o.get("bricks", [])) > 3 or not all(map(sitefile.own_colour, [*o.get("bricks", []), *(o.get(k, "#000000") for k in ("joint", "cover_colour", "panels_colour", "frames_colour"))])):
+            out.append(f"{w}: look is {', '.join(OWN)}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; deep_m and bed_m above 0; bars places [x, y]; bricks up to 3 colours as #a0563c, joint, cover_colour, panels_colour and frames_colour one; plan a name")
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:

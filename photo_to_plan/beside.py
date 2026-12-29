@@ -257,6 +257,8 @@ def _made(look, c, a, at, g, n, px):
         r, s, b = r * (1 + .16 * w), s * (1 + .2 * w), b * (1 + .22 * w)
     elif look == "slats" and wall:
         k = 1 - .3 * _rule(v, .14, .014, px)
+    elif look == "frosted":
+        k = .95 + .1 * _soft(u * 2.2, v * 1.1, px * 2.2)
     elif look == "timber":
         k = .93 + .14 * _soft(u * 28, v * 1.6, px * 28)
     k *= 1 - white

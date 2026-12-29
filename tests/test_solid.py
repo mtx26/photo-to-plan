@@ -990,6 +990,36 @@ class ToolsTest(unittest.TestCase):
             self.assertTrue(6.9 < x < 13.1 and 6.9 < y < 11.1 and -.1 < z < 4.2, (x, y, z))
         self.assertFalse(bars(glass=False))
 
+    def test_a_roof_its_panels_and_the_frames_have_colours_of_their_own(self):
+        clicks, roof = [("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5), ("high", "south", 10, 9, 4)], {"form": "gable", "cover": "slate", "panels": [{"form": "rectangle", "x": 10, "y": 10, "length_m": 1, "width_m": .5, "angle_deg": 0}]}
+        def made(e={}, **more):
+            S = told(clicks, "gable", thing(BOX, **{"roof": roof, "colour": "#d0c0a0", **e}), **more)
+            S.things[0]["openings"] = [{"what": "window", "photo": "south", "image": [seen("south", 9, 11, 1), seen("south", 11, 11, 1.8)]}]
+            return {(q["look"], q["fill"]) for q in model._dressed(S, S.things[0], S.site["elements"][0])}
+        usual, own = {k: model.LOOK[k][0] for k in ("gravel_dark", "panel", "frame", "pane")}, {"gravel_dark": "#5a5048", "panel": "#15181c", "frame": "#202020"}
+        told_, walls = {"cover_colour": own["gravel_dark"], "panels_colour": own["panel"], "frames_colour": own["frame"]}, {("building", "#d0c0a0")}
+        self.assertEqual(made(), walls | set(usual.items()))
+        self.assertEqual(made(**told_), walls | set({**usual, **own}.items()))
+        plain = {k: v for k, v in roof.items() if k != "cover"}
+        self.assertIn(("frame", "#5a5048"), made({"roof": plain}, look="brick", cover_colour="#5a5048"))  # a roof is not of bricks
+        self.assertIn(("glass", "#5a5048"), made({"roof": {**roof, "cover": "glass"}}, cover_colour="#5a5048"))
+
+    def test_the_colour_of_a_roof_is_told_and_taken_off(self):
+        self.plan()
+        self.tool("raise", things=[{"thing": "post", "height_m": 1.2, "cover_colour": "#5a5048"}])
+        self.tool("raise", things=[{"thing": "post", "frames_colour": "#202020"}])  # told alone: the rest stays
+        self.assertEqual([solid.load(self.file)[0][k] for k in ("cover_colour", "frames_colour")], ["#5a5048", "#202020"])
+        self.assertIn("one", self.tool("raise", things=[{"thing": "post", "cover_colour": "brown"}])[1])
+        self.tool("raise", things=[{"thing": "post", "cover_colour": "none"}])
+        self.assertEqual({"cover_colour", "frames_colour"} & set(solid.load(self.file)[0]), {"frames_colour"})
+
+    def test_a_cloudy_pane_keeps_most_of_its_colour(self):
+        F = things.built({"parts": [{"box": [1, 1, 1], "look": "frosted"}, {"box": [1, 1, 1], "at": [2, 0, 0], "look": "glass"}]})
+        thin = {q["look"]: q["thin"] for q in model.painting([(k, f, l) for k, l, f in F])}
+        self.assertLess(thin["glass"], .5)
+        self.assertLess(.5, thin["frosted"])
+        self.assertLess(thin["frosted"], 1)
+
     def test_a_bar_of_glass_crosses_no_opening_and_stands_where_it_was_told(self):
         def upright(openings=(), **more):  # along the south wall: where they stand, and from what height to what height
             S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], e=thing(BOX), glass=True, **more)
