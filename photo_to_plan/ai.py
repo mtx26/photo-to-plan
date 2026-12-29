@@ -24,7 +24,7 @@ from pathlib import Path
 from . import holes, lens, net, photos, share, things, trial
 from . import site as sitefile
 from .ground import Ground
-from .walk import inside, near, outline
+from .walk import between, inside, near, outline
 
 try:
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageStat
@@ -139,7 +139,8 @@ TOOLS = {
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
                   roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
                   roof=_with({"type": "string", "enum": list(sitefile.ROOFS)}, "With roof_to: its form (gable: two slopes)"),
-                  points={"type": "array", "items": place}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it: five for an ellipse, three for a circle; or one point, its middle, and `width_m`"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m=_with(number, "Of an opening told by its middle (0.9), or across a round thing told by its middle"))),
+                  over=_with(text, "For a ground: the name of the ground it goes over where both lie"), under=_with(text, "The same, for the ground that goes over it. Without these, what is drawn last goes over"),
+                  points={"type": "array", "items": {**place, "description": place["description"] + '. {"along": name}, between two points: from one to the other the edge is that of this thing drawn, the shorter way round, and both points are brought onto it. No gap nor overlap is left between them', "properties": {**place["properties"], "along": text}}}, round={"type": "string", "enum": ["ellipse", "circle"], "description": "The points are on the edge of a round thing, spread round it: five for an ellipse, three for a circle; or one point, its middle, and `width_m`"}, look={"type": "string", "enum": list(sitefile.LOOKS)}, width_m=_with(number, "Of an opening told by its middle (0.9), or across a round thing told by its middle"))),
     "camera": _tool("Places a fixed camera of the plan from its image, a photo clicked and adjusted. Answers with its place, how far off each figure may be (`margin`), and `left_out_px`: how far the image shows a mark from where all the rest puts it, the honest measure; good when about 1. `look_again`: clicks to check; `find`: marks to click in this image to hold it better; `bare`: parts of it nothing holds. `shown_in`: photos where the camera itself should be seen: click its lens there (`at` top) as a mark, say so with known (kind camera), adjust; `outside` then says how far apart the two are. Not kept while a click is doubtful, unless `anyway`.", ["camera"],
                     camera=_with(text, "Its name on the plan; for a new one, the name the program that reads the images gives it"), photo=_with(text, "Its image, an adjusted photo"), image={"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2, "description": "Width and height of the image people are detected in, when it is not the one clicked"},
                     part=_with(four, "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"), range_m=_with(number, "How far it sees people, in metres"), anyway=_with(yes, "Keep it even so"), undo=_with(yes, "Back where it was before")),
@@ -1878,6 +1879,43 @@ def _standing(h, s, kept, foot):
     return kept
 
 
+def _edged(h, s, name, L):
+    """The points of a thing, with the corners of the edges it follows."""
+    P = [None if "along" in p else _spot(h, p) for p in L]
+    out = []
+    for i, p in enumerate(P):
+        if p:
+            out.append(p)
+            continue
+        a, b = P[i - 1], P[(i + 1) % len(P)]
+        if not a or not b or len(P) < 3:
+            raise ValueError(f"{name}: along goes between two points, where the edge is left and where it is met again; nothing was drawn")
+        if not (o := _drawn(s, L[i]["along"], ("elements",))) or len(outline(o["shape"])) < 3 or o["does"] == "line":
+            raise ValueError(f"{name}: nothing drawn with an edge to follow is called {L[i]['along']}; nothing was drawn")
+        out.append([(x, y, None) for x, y in between(outline(o["shape"]), a[:2], b[:2])])
+    flat = []
+    for i, p in enumerate(out):  # the two points beside an edge are those brought onto it
+        if isinstance(p, list):
+            flat += p
+        elif not isinstance(out[i - 1], list) and not isinstance(out[(i + 1) % len(out)], list):
+            flat.append(p)
+    return flat
+
+
+def _ordered(E, new, t):
+    """The things with a ground put right over, or right under, another one: the last of the list is the one seen."""
+    for way in ("over", "under"):
+        if way in t:
+            o = next((e for e in E if e["name"].lower() == t[way].strip().lower() or e["id"] == t[way]), None)
+            if not o or o is new or new["does"] != "ground" or o["does"] != "ground":
+                raise ValueError(f"{t['name']}: {way} is between two grounds that are drawn, and {t[way]} is not one, or it is not itself; nothing was drawn")
+            if (E.index(new) < E.index(o)) == (way == "over"):
+                E = [e for e in E if e is not new]
+                i = E.index(o) + (way == "over")
+                E = [*E[:i], new, *E[i:]]
+    return E
+
+
 def _draw(h, b):
     told, mine, foot = [], set(), {}
     with h.lock:
@@ -1886,7 +1924,7 @@ def _draw(h, b):
         zone = _zoned(h).get(h.who)
 
         def one(t):
-            P = [_spot(h, p) for p in t.get("points", [])]
+            P = _edged(h, s, t["name"], t.get("points", []))
             if "does" not in t:
                 known = _drawn(s, t["name"], ("elements",))
                 t = {**t, "does": known["does"] if known else "closed" if "thing" in t else ""}
@@ -1971,6 +2009,8 @@ def _draw(h, b):
             now = {**s, part: [new if o is old else o for o in s[part]] if old else [*s[part], new]}
             if e := sitefile.errors(now):  # by the name it was given: its identifier says nothing yet
                 raise ValueError("; ".join([*(m.replace(f" {new['id']}: ", f" {new['name']}: ") for m in e), "nothing was drawn"]))
+            if {"over", "under"} & set(t):
+                now[part] = _ordered(now[part], new, t)
             s[part] = now[part]
             mine.add(new["id"])
             tall = t.get("tall_m") or ("middle" in t and "size_m" not in t and not old and new.get("thing") and things.usual(things.of(s, new["thing"]))[2]) or None

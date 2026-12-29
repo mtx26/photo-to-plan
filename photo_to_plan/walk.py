@@ -50,6 +50,25 @@ def near(P, x, y):
     return nearest(P, x, y)[0]
 
 
+def between(P, a, b):
+    """The edge of an outline from a place to another, the shorter way round: both are brought onto it, its corners between them are kept."""
+    ring, at = [*P, P[0]], [0]
+    for p, q in zip(ring, ring[1:]):
+        at.append(at[-1] + math.dist(p, q))
+
+    def on(p):
+        i, (_, x, y, _) = min(((i, nearest(ring[i:i + 2], *p)) for i in range(len(P))), key=lambda o: o[1][0])
+        return [x, y], at[i] + math.dist(ring[i], (x, y))
+    (a, i), (b, j), whole = on(a), on(b), at[-1]
+    there = (j - i) % whole
+    if there <= whole / 2:
+        mid = sorted(((s - i) % whole, p) for s, p in zip(at, P) if 0 < (s - i) % whole < there)
+    else:
+        mid = sorted(((i - s) % whole, p) for s, p in zip(at, P) if 0 < (i - s) % whole < whole - there)
+    L = [a, *(list(p) for _, p in mid), b]
+    return [p for k, p in enumerate(L) if not k or math.dist(p, L[k - 1]) > .005]
+
+
 def core(P, precision=.01):
     """The point of a shape farthest from its edge, and that distance: the largest circle that fits inside."""
     return _core(tuple(map(tuple, P)), precision)
