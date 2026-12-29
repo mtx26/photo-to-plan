@@ -54,8 +54,8 @@ texts, two = {"type": "array", "items": text}, {"type": "array", "items": number
 four = {**two, "minItems": 4, "maxItems": 4}
 edges = {"type": "array", "items": {"type": "array", "items": two, "minItems": 2}}
 at = {"type": "string", "enum": ["foot", "top", "side", "high"], "description": "foot: a point on the ground (default). high: a point above the ground, said once (corner of a window or of a roof, sill, step): two photos or more find its height; for a low one (sill, step) one photo will do, with its `height_m` in known. top: the top of a post whose foot is this mark. side: the foot of a trunk, a post or the corner of a box is hidden, click its middle, or that edge, at any height: only left from right is told; it replaces the foot, and the foot replaces it"}
-place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo, or {"view": number, "image": [x, y]}, in pixels of that picture of look', "type": "object",
-         "properties": {"mark": text, "plan": two, "photo": text, "image": two, "view": {"type": "integer"}}}
+place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo, or {"view": number, "image": [x, y]}, in pixels of that picture of look. A point that is not on the ground, but at a height you know (the edge of a roof, the top of a wall): give `up_m` too', "type": "object",
+         "properties": {"mark": text, "plan": two, "photo": text, "image": two, "up_m": {"type": "number", "minimum": -20, "maximum": 100, "description": "Height above the ground there, in metres; the nearer to that of the photo, the less sure"}, "view": {"type": "integer"}}}
 airy = {**place, "description": place["description"] + '; {"clicks": [{"photo": name, "image": [x, y]}, {"view": number, "image": [x, y]}, ...]}, a point in the air', "properties": {**place["properties"], "clicks": {"type": "array", "items": {"type": "object", "properties": {"photo": text, "view": {"type": "integer"}, "image": two}, "required": ["image"]}, "minItems": 2}}}
 colour_of = {**four, "description": "[left, top, width, height] of a part of the photo, in pixels of the full photo, or of the picture `view` of look: its mean colour is told, and the picture is framed on it, whatever `centre` and `wide` say"}
 of_view = {"type": "integer", "description": "With colour_of, instead of photo: the `view` number of a picture given by look"}
@@ -93,7 +93,7 @@ TOOLS = {
                   place=_with(two, "A place in the coordinates of the files: [longitude, latitude], or [east, north] in metres"), plan=_with(two, "The point [x, y] of the plan it falls on"), turn_deg=_with(number, "How much the plan is turned clockwise from north up"),
                   extent=_with(two, "Width and height of the plan, in metres"), outlines=_with(text, "Path of a GeoJSON file"), heights=_with(text, "Path of an ESRI ASCII grid (.asc), in metres"), level=_with(yes, "Without a heights file: false when the ground slopes or has steps, so that the photos find how high each mark is"),
                   aerial=_with(text, "Path of a JPEG or PNG; the world file beside it (.jgw, .pgw, .wld) says where it lies"), edges=_with(four, "[west, south, east, north] of the aerial image, without a world file"), sure_m=_with(number, "How far off the files of this call may be (0.3): one call for each when they differ")),
-    "above": _tool("Placed photos seen from right above, side by side at one scale: the same slab or post foot looks alike in all of them. To recognise a point from one photo to another, or to check that photos agree. Only the ground is true: what stands on it leans outwards.", ["at", "wide_m"],
+    "above": _tool("Placed photos seen from right above, side by side at one scale: the same slab or post foot looks alike in all of them. To recognise a point from one photo to another, or to check that photos agree. Only the ground is true: what stands on it leans outwards. With `up_m` in `at`, what lies at that height is true instead: a roof, a deck, the top of a table.", ["at", "wide_m"],
                    at=place, wide_m=_with(number, "Metres shown across: 3 to 10"), photos=_with(texts, "Without it, those that see the place best"), plan=_with(yes, "What is drawn there comes first, seen from right above in the colours of the 3D: does it lie as on the aerial image, and what is missing? What is tall hides what is under it, as on the image")),
     "known": _tool("Says what is known for certain: the place of marks, real sizes (they give the scale). Without anything, lists it. `new_marks` in the answer: names no mark had, a slip perhaps.", (),
                    marks=_list("", ["mark"], mark=text, plan=_with(two, "[x, y] in metres, y down"), sure_m=_with(number, "How far off it may be (0.1; say 0.01 for what was measured with a tape: all margins rest on it)"), outline=_with(text, "Same name for the corners of one shape"), height_m=_with(number, "Its height in metres, without `plan` if that is all you know: of the ground there, or of a point clicked `at` high"),
@@ -738,7 +738,9 @@ def _spot(h, p):
     c = _find(photos.load(h.path_of_site), p["photo"], "photo")
     if not photos.laid(c):
         raise ValueError(f"{c['name']} is not placed yet: click in it three marks or more that have a place, then adjust")
-    q = photos.spots(c, [p["image"]], kept, _site(h).get("settings"))[0]
+    q = photos.spots(c, [p["image"]], kept, _site(h).get("settings"), up := p.get("up_m", 0))[0]
+    if q is None and up:
+        raise ValueError(f"{p['image']} in {c['name']}: its sight never comes to {up:g} m above the ground. Give the height of that very point, or click it in two photos (measure, clicks)")
     if q is None:
         raise ValueError(f"{p['image']} in {c['name']} is not on the ground: it is above the horizon of this photo. If its foot does show there, this photo is placed or tilted wrong, or the ground rises: click other marks in it, then adjust")
     held = sorted(m["margin_m"] for m in kept if "margin_m" in m and m["id"] in {k["mark"] for k in c.get("marks", [])})
@@ -1058,12 +1060,14 @@ def _above(h, b):
     if not .1 <= b["wide_m"] <= 100:
         raise ValueError("wide_m is 0.1 to 100 metres")
     x, y, _ = _spot(h, b["at"])
-    wide, relief, g, size, seen = float(b["wide_m"]), photos.relief(kept), _ground(json.dumps(s), h.workers), 390, []
+    up, ground = b["at"].get("up_m", 0), photos.relief(kept)
+    relief = lambda X, Y: ground(X, Y) + up
+    wide, g, size, seen = float(b["wide_m"]), _ground(json.dumps(s), h.workers), 390, []
     if b.get("photos"):
         P = [_find(P, n, "placed photo") for n in b["photos"]]
     for c in P:
         uv, far = photos.eye(c).project(x, y, relief(x, y)), 0 if c.get("view") == "above" else math.dist((x, y), (c["x"], c["y"]))
-        if uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (b.get("photos") or not far or far < 40 and not g.hides(c, x, y, .05)):
+        if uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (b.get("photos") or not far or far < 40 and not g.hides(c, x, y, up + .05)):
             seen.append((far / c["focal_px"] * max(c["image"]) if far else 0, c["id"], c, uv))
     if not seen:
         raise ValueError(_unseen(P, "name the photos to look in"))
@@ -1094,7 +1098,7 @@ def _above(h, b):
         sheet.paste(tile, (i % cols * (size + 6), i // cols * (size + 6)))
         w = c["image"][0] / 4
         h.looked(c, "/api/photo/" + c["id"], (uv[0] - w / 2, uv[1] - w * c["image"][1] / c["image"][0] / 2, w))
-    return [{"middle": [round(x, 2), round(y, 2)], "wide_m": wide, "photos": [c["name"] for _, _, c, _ in seen]}, _picture(sheet)]
+    return [{"middle": [round(x, 2), round(y, 2)], **({"up_m": up} if up else {}), "wide_m": wide, "photos": [c["name"] for _, _, c, _ in seen]}, _picture(sheet)]
 
 
 def _look(h, b):
@@ -1707,14 +1711,14 @@ def _measure(h, b):
         return _line(h, b["line"])
     if "a" not in b:
         raise ValueError("a is missing: a place, or line for a whole line in the air")
-    if "clicks" in b["a"] or "clicks" in b.get("b", {}) or "b" not in b:
+    if "b" not in b or any({"clicks", "up_m"} & set(b[k]) for k in ("a", "b")):
         ground = photos.relief(net.load(h.path_of_site)["marks"])
 
         def at(q):
             if "clicks" in q:
                 return _aloft(h, q)
             x, y, off = _spot(h, q)
-            return x, y, ground(x, y), off
+            return x, y, ground(x, y) + q.get("up_m", 0), off
         P = [at(b[k]) for k in ("a", "b") if k in b]
         out = {k: {"at": [round(v, 2) for v in p[:2]], "above_ground_m": round(p[2] - ground(*p[:2]), 2), **({"margin_m": round(p[3], 2)} if p[3] is not None else {})} for k, p in zip("ab", P)}
         if len(P) > 1:

@@ -280,17 +280,17 @@ def relief(marks):
     return height
 
 
-def spots(c, pixels, marks=(), settings=None):
-    """Where things on the ground clicked in a laid photo are on the plan, and what a click is worth there, in metres:
-    [x, y, margin], or None above the horizon."""
-    s, e, height, out = {**sitefile.SETTINGS, **(settings or {})}, eye(c), relief(marks), []
+def spots(c, pixels, marks=(), settings=None, up=0):
+    """Where things on the ground, or `up` metres above it, clicked in a laid photo are on the plan, and what a click is worth there, in metres:
+    [x, y, margin], or None where the sight does not come to that height."""
+    s, e, height, out = {**sitefile.SETTINGS, **(settings or {})}, eye(c), (lambda x, y, ground=relief(marks): ground(x, y) + up), []
     for uv in pixels:
         z, g = height(c["x"], c["y"]), None  # not from zero: where the ground falls, the photo may be below it
         for _ in range(20):  # the height is read where the sight meets the ground, which depends on the height
             if not (g := e.ground(*uv, z)):
                 break
             z = height(*g[:2])
-        worth = 0 if c.get("view") == "above" or not g else math.dist(g[:2], (c["x"], c["y"])) ** 2 * max(c["image"]) * s["photo_click_share"] / (c["focal_px"] * max(.1, c["height_m"] - z))
+        worth = 0 if c.get("view") == "above" or not g else math.dist(g[:2], (c["x"], c["y"])) ** 2 * max(c["image"]) * s["photo_click_share"] / (c["focal_px"] * max(.1, abs(c["height_m"] - z)))
         out.append(g and [round(g[0], 2), round(g[1], 2), round(worth, 2)])
     return out
 

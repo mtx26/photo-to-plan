@@ -983,6 +983,24 @@ class AiTest(unittest.TestCase):
         self.assertIn("one side only", self.tool("measure", a={"clicks": [top[0], top[0]]})[1])
         self.assertIn("doubtful", self.tool("measure", a={"clicks": [{**top[0], "image": [top[0]["image"][0] + 150, top[0]["image"][1]]}, *top[1:]]}))
 
+    def test_one_photo_places_a_point_whose_height_is_known(self):
+        self.scene()
+        self.tool("adjust")
+        c = next(c for c in photos.load(self.file) if c["id"] == "south")
+        click = lambda x, y, z, **k: {"photo": "south", "image": photos.eye(c).project(x, y, z), **k}
+        for z in (1, 2.5):  # below the photo, then above it
+            r = self.tool("measure", a=click(10, 10, z, up_m=z))["a"]
+            self.assertLess(math.dist(r["at"], (10, 10)), .05)
+            self.assertEqual(r["above_ground_m"], z)
+        self.assertAlmostEqual(self.tool("measure", a={"plan": [10, 10]}, b=click(10, 10, 1, up_m=1))["up_m"], 1, delta=.01)
+        self.assertIn("never comes to 1 m", self.tool("measure", a=click(10, 10, 2.5, up_m=1))[1])
+        if Image:
+            r = self.tool("above", at={"plan": [10, 10], "up_m": 1}, wide_m=4)
+            self.assertEqual((r["middle"], r["up_m"]), ([10, 10], 1))
+        self.tool("draw", things=[{"name": "deck", "does": "closed", "points": [click(x, y, 1, up_m=1) for x, y in ((9, 9), (11, 9), (11, 11), (9, 11))]}])
+        P = json.loads(self.call("GET", "/api/site")[1])["site"]["elements"][-1]["shape"]["points"]
+        self.assertTrue(all(math.dist(p, q) < .1 for p, q in zip(P, ((9, 9), (11, 9), (11, 11), (9, 11)))), P)
+
     def test_a_thing_is_put_in_one_go(self):
         self.scene()
         self.tool("make_model", name="bench", parts=[{"box": [2, .5, .4]}])
