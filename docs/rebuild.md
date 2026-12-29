@@ -21,6 +21,24 @@ Measured with `bench/bench.py` on 29 December 2026, on the private copy, in a co
 
 The whole round took 40 s for one AI and 113 s for twelve at once; most memory 1,085 and 1,326 MB, over minutes only.
 
+## The first part of the new program
+
+`server/` takes in a plan of today, and serves `status`, `beside`, `draw`, `erase` and `trial`, each in any season (`plan`), with a page that shows the plan live. Measured on 29 December 2026 with the same bench, the same private copy and the same limits; the server was busier (load 11 to 13, against 8.3 to 8.7). One round each. No call was refused.
+
+| Seconds as an AI waits, median (worst) | 0.44.1, one AI | new, one AI | 0.44.1, twelve without a pause | new, twelve without a pause | new, twelve that think 5 s between two calls |
+|---|---|---|---|---|---|
+| compare | 7.84 (8.59) | 0.61 (0.73) | 9.11 (14.91) | 4.70 (7.89) | 1.26 (3.49) |
+| draw | 6.08 (9.75) | 0.10 (0.20) | 11.27 (12.42) | 0.50 (4.99) | 0.11 (0.38) |
+| update a trial | 1.90 | 0.003 | 7.37 (16.14) | 0.008 (0.011) | 0.002 (0.005) |
+| keep a trial | 1.62 | 0.003 | 12.21 (20.99) | 0.008 (0.024) | 0.002 (0.008) |
+| end a trial | 0.22 | 0.004 | 8.81 (15.79) | 0.03 (0.14) | 0.004 (0.01) |
+| most memory | 1,085 MB | 246 MB | 1,326 MB | 676 MB | 759 MB |
+
+- The new one had less to do: models, holes and adjusting are not there yet, so nothing slowed the rest. To be measured again with them.
+- Without a pause, comparing is held by the processor alone: about 0.7 s of it for a call of three photos, more than half in the colours of the materials. AIs at work asked for a call every 30 s or so each.
+- The pictures are those of 0.44.1: of 41 at 480 pixels across, 32 are the same to the pixel, and 27 pixels of 129,600 differ in the worst.
+- Not measured: hours of work, a plan three times bigger, a weak tablet, an old computer.
+
 ## Where the time goes today
 
 The problem is small: 42 photos, 804 clicks, 270 marks, 3.3 MB of plan. What is slow is around the sums, not in them.

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>photo-to-plan</title>
+<style>
+:root{color-scheme:light dark;font:15px system-ui,sans-serif}
+body{margin:0;display:grid;grid-template-columns:1fr minmax(16rem,24rem);height:100vh}
+svg{width:100%;height:100vh;background:#eef0ea}
+aside{overflow:auto;padding:0 1rem}
+img{width:100%;min-height:8rem;background:#8883}
+label{display:block;margin:.6rem 0}select{max-width:100%;font:inherit}
+ol{list-style:none;padding:0}li{padding:.3rem 0;border-top:1px solid #8884;overflow-wrap:anywhere}
+.new{stroke:#d62828;stroke-width:.25}
+@media(max-width:50rem){body{display:block;height:auto}svg{height:60vh}}
+</style>
+<svg id="plan" role="img"></svg>
+<aside><p id="state" role="status"></p>
+<label><span data-t="season"></span> <select id="season"></select></label>
+<label><span data-t="photo"></span> <select id="photo"></select></label>
+<img id="seen" alt=""><h2 data-t="live"></h2><ol id="live"></ol></aside>
+<script>
+const words = {
+  en: {season: "Plan", main: "main", photo: "3D seen from", live: "What goes on", things: "things", lost: "Connection lost, trying again…", nobody: "Someone", looks: "looks at", tries: "trial"},
+  fr: {season: "Plan", main: "principal", photo: "3D vue depuis", live: "Ce qui se passe", things: "objets", lost: "Connexion perdue, nouvel essai…", nobody: "Quelqu’un", looks: "regarde", tries: "essai"},
+}
+const lang = navigator.language.startsWith("fr") ? "fr" : "en", t = words[lang], $ = id => document.getElementById(id)
+document.documentElement.lang = lang
+document.querySelectorAll("[data-t]").forEach(e => e.textContent = t[e.dataset.t])
+const colours = {building: "#b9aca0", wood: "#a98258", mesh: "#9aa39a", leaves: "#5f8a4a", grass: "#a9c48c", gravel: "#cfc9bd", gravel_dark: "#8d8a84", paving: "#c4bcae", water: "#7fb2cf", earth: "#a58b6b", asphalt: "#7c7d80", concrete: "#bdbdb8", setts: "#a7a29a", stone: "#a8a49b", steps: "#b7b0a4", logs: "#8d6b47", crops: "#8fae5a", metal: "#8f979d", glass: "#b9d6dc", tarp: "#6f8f86", invisible: "none"}
+const NS = "http://www.w3.org/2000/svg", node = (name, o) => { const e = document.createElementNS(NS, name); for (const k in o) e.setAttribute(k, o[k]); return e }
+const season = () => encodeURIComponent($("season").value)
+function choose(id, all) {
+  const s = $(id), was = s.value
+  s.replaceChildren(...all.map(([v, n]) => new Option(n, v)))
+  if (all.some(a => a[0] === was)) s.value = was
+}
+let asked = 0
+async function show(fresh = []) {
+  const mine = ++asked, r = await fetch("plan.json?plan=" + season())
+  if (!r.ok || mine !== asked) return
+  const p = await r.json(), order = e => e.does === "ground" ? 0 : 1
+  if (mine !== asked) return
+  $("plan").setAttribute("viewBox", `0 0 ${p.size.join(" ")}`)
+  $("plan").replaceChildren(...p.things.sort((a, b) => order(a) - order(b)).map(e => {
+    const line = e.does === "line", fill = e.colour || colours[e.look] || "#ccc"
+    const o = node(line ? "polyline" : "polygon", {points: e.at.map(q => q.join()).join(" "), fill: line ? "none" : fill, stroke: line ? fill : "#0004", "stroke-width": line ? .15 : .03})
+    if (fresh.includes(e.id)) o.setAttribute("class", "new")
+    const name = node("title", {}); name.textContent = e.name; o.append(name)
+    return o
+  }), ...p.photos.map(c => { const o = node("circle", {cx: c.at[0], cy: c.at[1], r: .35, fill: "#d9632b"}), n = node("title", {}); n.textContent = c.name; o.append(n); o.onclick = () => { $("photo").value = c.id; seen() }; return o }))
+  choose("season", [["", t.main], ...p.plans.map(n => [n, n])])
+  choose("photo", p.photos.map(c => [c.id, c.name]))
+  $("state").textContent = `${p.things.length} ${t.things}`
+  seen()
+}
+function seen() {
+  const id = $("photo").value
+  if (id) { $("seen").src = `seen/${encodeURIComponent(id)}?wide=800&plan=${season()}&at=${Date.now()}`; $("seen").alt = t.photo + " " + $("photo").selectedOptions[0].text }
+}
+$("season").onchange = () => show(); $("photo").onchange = seen
+let wait
+const live = new EventSource("events")
+live.onopen = () => show()
+live.onerror = () => $("state").textContent = t.lost
+live.onmessage = m => {
+  const e = JSON.parse(m.data)
+  if ("changed" in e && !e.trial) { clearTimeout(wait); wait = setTimeout(show, 300, e.things) }
+  const what = e.what || (e.looks && e.looks.length ? `${t.looks} ${e.looks.map(l => l.photo).join(", ")}` : "")
+  if (!what) return
+  const li = document.createElement("li")
+  li.textContent = `${e.who || t.nobody}${e.trial ? ` (${t.tries})` : ""} : ${what}`
+  $("live").prepend(li); while ($("live").children.length > 30) $("live").lastChild.remove()
+}
+</script></html>

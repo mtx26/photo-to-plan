@@ -5,7 +5,7 @@
 //! is bent into the photo after that, and only then does what is left to see take its colour.
 use crate::{
     camera::{Camera, Lens, Place},
-    colour::{Paint, Turned},
+    colour::{Met, Paint, Turned},
     drawing::Part,
     materials::rgb,
     scene::State,
@@ -108,6 +108,13 @@ impl Ready {
             p
         }).collect();
         Ready { id: told.id.clone(), pieces }
+    }
+
+    /// The corners of the box around it.
+    pub fn ends(&self) -> Vec<Place> {
+        let all = self.pieces.iter().flat_map(|p| [p.box_[0], p.box_[7]]);
+        let Some((lo, hi)) = all.map(|p| (p, p)).reduce(|a, b| ([0, 1, 2].map(|k| a.0[k].min(b.0[k])), [0, 1, 2].map(|k| a.1[k].max(b.1[k])))) else { return vec![] };
+        (0..8).map(|i| std::array::from_fn(|k| if i >> k & 1 == 0 { lo[k] } else { hi[k] })).collect()
     }
 }
 
@@ -517,23 +524,23 @@ fn coloured(eye: &Camera, shown: &Shown, faces: &[Face], [plain, clear, cloudy]:
         let t = f.triangle as usize;
         let turned = Turned::new(&f.group.paint, f.group.triangles[t].map(|i| f.piece.corners[i as usize]), f.group.ways.get(t).copied(), eye.at);
         if f.group.layer == 0 && f.group.paint.even() && f.group.ways.is_empty() {
-            let c = turned.shade(eye.at, scale, [0., 0., -1.], 1.);
+            let c = turned.shade(eye.at, scale, [0., 0., -1.], 1., &mut Met::default());
             return Look::Even([0, 1, 2].map(|k| c[k] as u8));
         }
         Look::Made(turned)
     }).collect();
     let mut out = vec![0; 3 * wide * shown.high];
-    out.par_chunks_exact_mut(3 * wide).enumerate().for_each(|(y, row)| {
+    out.par_chunks_exact_mut(3 * wide).enumerate().with_min_len(16).for_each_init(Met::default, |met, (y, row)| {
         // the way of each pixel, between those of a few: a lens bends little from one to the next
         let ways: Vec<Place> = (0..=step).map(|x| eye.sight([shown.part.left + (16. * x as f64 + 0.5) / shown.k, shown.part.top + (y as f64 + 0.5) / shown.k]).map(|v| v / eye.focal)).collect();
         for (x, to) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let i = y * wide + x;
-            let shade = |l: &Layer| {
+            let mut shade = |l: &Layer| {
                 let (a, b, k) = (ways[x / 16], ways[x / 16 + 1], (x % 16) as f64 / 16.);
                 match &looks[l.whose[i] as usize - 1] {
                     Look::Hidden => unreachable!("a pixel shows it"),
                     Look::Even(c) => [f64::from(c[0]), f64::from(c[1]), f64::from(c[2]), 1.],
-                    Look::Made(t) => t.shade(eye.at, scale, [0, 1, 2].map(|n| a[n] + (b[n] - a[n]) * k), l.far[i]),
+                    Look::Made(t) => t.shade(eye.at, scale, [0, 1, 2].map(|n| a[n] + (b[n] - a[n]) * k), l.far[i], met),
                 }
             };
             let mut c = if plain.whose[i] == 0 { [f64::from(SKY[0]), f64::from(SKY[1]), f64::from(SKY[2]), 1.] } else { shade(plain) };

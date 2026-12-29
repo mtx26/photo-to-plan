@@ -154,7 +154,7 @@ impl<'a> Turned<'a> {
 
     /// The colour of the place seen from `eye` along `ray`, whose length ahead is one, `1 / z` ahead, and how much that hides. `scale`: pixels for
     /// what is as wide as it is far.
-    pub fn shade(&self, eye: Place, scale: f64, ray: Place, z: f64) -> [f64; 4] {
+    pub fn shade(&self, eye: Place, scale: f64, ray: Place, z: f64, met: &mut Met) -> [f64; 4] {
         let (t, n, along) = (self.paint, &self.n, &self.along);
         let [x, y, up] = [0, 1, 2].map(|i| eye[i] + ray[i] / z);
         // a pixel covers more of what is seen along it: between its two sides, or the ground would have no strokes but at one's feet
@@ -181,7 +181,7 @@ impl<'a> Turned<'a> {
         } else {
             (x * along[0] + y * along[1], if n[2] > 0.97 { y * along[0] - x * along[1] } else { up * along[2] })
         };
-        made(t, n, &mut c, [x, y, up], u, v, px);
+        made(t, n, &mut c, [x, y, up], u, v, px, met);
         for i in 0..3 {
             c[i] = ((c[i] + (255. - c[i]) * t.pale) * light[i]).min(255.);
         }
@@ -201,6 +201,15 @@ fn hash(i: i64, j: i64) -> f64 {
     x += d;
     y += d;
     rest((x + y) * x * y * 7.)
+}
+
+/// The first of 1, 2, 4, 8... that is not under it.
+fn doubled(v: f64) -> f64 {
+    if v <= 1. {
+        return 1.;
+    }
+    let under = f64::from_bits(v.to_bits() & 0x7ff0_0000_0000_0000);
+    if under == v { v } else { 2. * under }
 }
 
 fn step(a: f64, b: f64, x: f64) -> f64 {
@@ -252,9 +261,70 @@ fn grain(x: f64, y: f64, size: f64, px: f64) -> f64 {
     if px < 0.9 * size { (soft(x / size, y / size, 0.) - 0.5) * fade(size * 1.5, px) } else { 0. }
 }
 
+/// A shape of a layer: a petal, a pebble, a blade... The same for all the pixels it covers.
+#[derive(Clone, Copy, Default)]
+struct One {
+    at: f64,
+    up: f64,
+    a: i64,
+    b: i64,
+    turned: Option<(f64, f64)>, // worked out for the first pixel it may cover, as the next two
+    sides: [[f64; 3]; 5],
+    own: usize,
+    lit: f64,
+}
+
+/// The shapes that may cover a square of a layer, the highest first.
+#[derive(Clone, Copy, Default)]
+struct Square {
+    of: Option<(*const [f64; A_LAYER], i64, i64)>,
+    many: usize,
+    shapes: [One; 12],
+}
+
+/// The squares met last, since the next pixel is nearly always in one of them. For one picture: a layer is known by where it lies in memory.
+pub struct Met(Vec<Square>);
+const MET: usize = 64;
+impl Default for Met {
+    fn default() -> Self {
+        Met(vec![Square::default(); MET])
+    }
+}
+impl Met {
+    fn square(&mut self, l: &[f64; A_LAYER], i: i64, j: i64, seed: i64) -> &mut Square {
+        let of = Some((std::ptr::from_ref(l), i, j));
+        let s = &mut self.0[(i + 5 * j + 11 * (std::ptr::from_ref(l) as usize / size_of::<[f64; A_LAYER]>()) as i64) as usize % MET];
+        if s.of == of {
+            return s;
+        }
+        let ([_, _, _, _, ex, ey], [shift, jitter, share]) = ([l[0], l[1], l[2], l[3], l[4], l[5]], [l[10], l[11], l[12]]);
+        let (mut all, mut n) = ([(0., 0., 0., 0, 0); 12], 0);
+        for b in j - 1 + seed..=j + 1 + seed {
+            let s = rest(shift * (b - seed) as f64);
+            for a in i - 1 + seed..=i + 2 + seed {
+                if share != 1. && !(hash(a + 7, b + 15) < share) {
+                    continue;
+                }
+                let at = ((a - seed) as f64 + 0.5 + jitter * (hash(a, b) - 0.5) - s) * ex;
+                let up = ((b - seed) as f64 + 0.5 + jitter * (hash(a + 5, b + 5) - 0.5)) * ey;
+                let one = (hash(a + 3, b + 3), at, up, a, b);
+                let mut m = n;
+                while m > 0 && one > all[m - 1] {
+                    all[m] = all[m - 1];
+                    m -= 1;
+                }
+                all[m] = one;
+                n += 1;
+            }
+        }
+        *s = Square { of, many: n, shapes: all.map(|(_, at, up, a, b)| One { at, up, a, b, ..One::default() }) };
+        s
+    }
+}
+
 /// `_layer`, with `_shapes` and `_shape`: a colour under one more layer.
-fn layered(c: &mut [f64; 4], l: &[f64; A_LAYER], u: f64, v: f64, px: f64) {
-    let [what, strength, cover, fine, ex, ey, hl, hw, _, any, shift, jitter, share, vary, rim, count, ..] = *l;
+fn layered(c: &mut [f64; 4], l: &[f64; A_LAYER], u: f64, v: f64, px: f64, met: &mut Met) {
+    let [what, strength, cover, fine, ex, ey, hl, hw, _, any, _, _, share, vary, rim, count, ..] = *l;
     let (what, any) = (what as usize, any as i64);
     let seed = any / 2 * 31;
     let pick = |v: f64| 16 + 4 * f64::min(v * count, count - 1.) as i32 as usize;
@@ -265,11 +335,10 @@ fn layered(c: &mut [f64; 4], l: &[f64; A_LAYER], u: f64, v: f64, px: f64) {
         c[i] += (l[19 + 4 * i] - c[i]) * strength * cover * (1. - f);
     }
     if what < 4 && f < 1. {
-        let n = f64::max(0., (px / fine).log2().ceil());
-        let s = fine * 2f64.powi(n as i32);
+        let s = fine * doubled(px / fine);
         let one = hash(whole(u / s) + seed + 17, whole(v / s) + 9) / cover;
         let lit = 1. - rim * (1. - RIMMED[what]);
-        let k = strength * (1. - f) / (1. + (px / fine).powi(2));
+        let k = strength * (1. - f) / (1. + (px / fine) * (px / fine));
         let own = if one < 1. { pick(one) } else { 16 };
         for i in 0..3 {
             c[i] += ((if one < 1. { l[own + i] * lit - under[i] } else { 0. }) - cover * (l[19 + 4 * i] - under[i])) * k;
@@ -298,53 +367,39 @@ fn layered(c: &mut [f64; 4], l: &[f64; A_LAYER], u: f64, v: f64, px: f64) {
         let wide = 1. + edge;
         let far = (hl * hl + hw * hw) * wide * wide;
         let (i, j) = (whole(x / ex), whole(y / ey));
-        // of the shapes that may cover this place, the highest first: how high it lies, its middle, which it is
-        let (mut shapes, mut n) = ([(0., 0., 0., 0, 0); 12], 0);
-        for b in j - 1 + seed..=j + 1 + seed {
-            let s = rest(shift * (b - seed) as f64);
-            for a in i - 1 + seed..=i + 2 + seed {
-                if share != 1. && !(hash(a + 7, b + 15) < share) {
-                    continue;
-                }
-                let at = ((a - seed) as f64 + 0.5 + jitter * (hash(a, b) - 0.5) - s) * ex;
-                let up = ((b - seed) as f64 + 0.5 + jitter * (hash(a + 5, b + 5) - 0.5)) * ey;
-                let (p, q) = (x - at, y - up);
-                if p * p + q * q > far {
-                    continue;
-                }
-                let one = (hash(a + 3, b + 3), at, up, a, b);
-                let mut m = n;
-                while m > 0 && one > shapes[m - 1] {
-                    shapes[m] = shapes[m - 1];
-                    m -= 1;
-                }
-                shapes[m] = one;
-                n += 1;
-            }
-        }
+        let square = met.square(l, i, j, seed);
         let mut found = None;
-        for &(_, at, up, a, b) in &shapes[..n] {
-            let (p, q) = (x - at, y - up);
-            let t = if any % 2 != 0 { 6.2832 * hash(a + 9, b + 1) } else { 0. };
-            let (cs, sn) = (f64::cos(t), f64::sin(t));
+        for s in &mut square.shapes[..square.many] {
+            let (p, q, a, b) = (x - s.at, y - s.up, s.a, s.b);
+            if p * p + q * q > far {
+                continue;
+            }
+            let (cs, sn) = *s.turned.get_or_insert_with(|| {
+                let t = if any % 2 != 0 { 6.2832 * hash(a + 9, b + 1) } else { 0. };
+                if what == 1 {
+                    s.sides = std::array::from_fn(|z| {
+                        let w = 1.2566 * z as f64 + 1.1 * hash(a + z as i64, b + 20);
+                        [0.6 + 0.4 * hash(a + 20, b + z as i64), f64::cos(w), f64::sin(w)]
+                    });
+                }
+                s.own = pick(hash(a + 13, b + 2));
+                s.lit = 1. + vary * (2. * hash(a + 4, b + 11) - 1.);
+                (f64::cos(t), f64::sin(t))
+            });
             let (g, h) = ((p * cs + q * sn) / hl, (q * cs - p * sn) / hw);
             if g > wide || g < -wide || h > wide || h < -wide {
                 continue;
             }
             let e = match what {
                 0 => 1. - (g * g + h * h).sqrt(),
-                1 => (0..5).fold(f64::INFINITY, |e, z| {
-                    let w = 1.2566 * z as f64 + 1.1 * hash(a + z, b + 20);
-                    f64::min(e, 0.6 + 0.4 * hash(a + 20, b + z) - g * f64::cos(w) - h * f64::sin(w))
-                }),
+                1 => s.sides.iter().fold(f64::INFINITY, |e, [far, cs, sn]| f64::min(e, far - g * cs - h * sn)),
                 2 => 1. - g * g - h.abs(),
                 _ => 1. - f64::max(g.abs(), h.abs()),
             };
             if !(e > -edge) {
                 continue;
             }
-            let own = pick(hash(a + 13, b + 2));
-            let (lit, rimmed) = (1. + vary * (2. * hash(a + 4, b + 11) - 1.), 1. - rim * (1. - f64::max(0., f64::min(1., 2. * e))));
+            let (own, lit, rimmed) = (s.own, s.lit, 1. - rim * (1. - f64::max(0., f64::min(1., 2. * e))));
             found = Some((std::array::from_fn(|z| l[own + z] * lit * rimmed), step(-edge, edge, e)));
             break;
         }
@@ -358,7 +413,7 @@ fn layered(c: &mut [f64; 4], l: &[f64; A_LAYER], u: f64, v: f64, px: f64) {
 }
 
 /// `_made`: `c` comes as the colour of the thing and how much it hides, and leaves as those of the place.
-fn made(t: &Paint, n: &Place, c: &mut [f64; 4], [mut x, mut y, mut z]: [f64; 3], mut u: f64, mut v: f64, mut px: f64) {
+fn made(t: &Paint, n: &Place, c: &mut [f64; 4], [mut x, mut y, mut z]: [f64; 3], mut u: f64, mut v: f64, mut px: f64, met: &mut Met) {
     let own = &t.own;
     let (up, wall) = (n[2] > 0.97, n[2].abs() < 0.3);
     let odd = |i: i64| (i & 1) as f64;
@@ -368,7 +423,7 @@ fn made(t: &Paint, n: &Place, c: &mut [f64; 4], [mut x, mut y, mut z]: [f64; 3],
         LAYERS => {
             c[..3].copy_from_slice(own);
             for l in &t.layers {
-                layered(c, l, u, v, px);
+                layered(c, l, u, v, px, met);
             }
             return;
         }

@@ -1,0 +1,156 @@
+//! The photos, and the pictures made for who looks: a part of a photo, words on it, two side by side.
+use std::{collections::VecDeque, path::PathBuf, sync::{Arc, Mutex}};
+
+const OPENED: usize = 12; // photos kept as pixels: some 8 MB each, and 30 ms to read again
+const QUALITY: u8 = 90;
+
+#[derive(Clone)]
+pub struct Image {
+    pub wide: usize,
+    pub high: usize,
+    pub pixels: Vec<u8>, // three for each
+}
+
+impl Image {
+    pub fn new(wide: usize, high: usize) -> Self {
+        Image { wide, high, pixels: vec![0; 3 * wide * high] }
+    }
+
+    /// A part of it, [left, top, wide, high] in its pixels, as large as asked. Each pixel is read at as many places as it covers.
+    pub fn part(&self, [x, y, w, h]: [f64; 4], wide: usize, high: usize) -> Image {
+        // the places read across, or down, for one pixel after the other: which pixel, and how much of it counts
+        let reads = |from: f64, long: f64, many: usize, most: usize| -> Vec<Vec<(usize, f32)>> {
+            let each = long / many as f64;
+            let n = each.ceil().max(1.) as usize;
+            (0..many).map(|i| {
+                let mut of: Vec<(usize, f32)> = vec![];
+                for j in 0..n {
+                    let v = (from + ((i * n + j) as f64 + 0.5) * each / n as f64 - 0.5).clamp(0., most as f64 - 1.);
+                    for (at, much) in [(v as usize, 1. - v.fract()), ((v as usize + 1).min(most - 1), v.fract())] {
+                        let much = (much / n as f64) as f32;
+                        match of.iter_mut().find(|o| o.0 == at) {
+                            Some(o) => o.1 += much,
+                            None => of.push((at, much)),
+                        }
+                    }
+                }
+                of
+            }).collect()
+        };
+        let (across, down) = (reads(x, w, wide, self.wide), reads(y, h, high, self.high));
+        let (first, last) = (across[0][0].0, across.iter().flatten().map(|a| a.0).max().unwrap() + 1);
+        let mut out = Image::new(wide, high);
+        let mut sum = vec![0f32; 3 * (last - first)];
+        for (to, rows) in out.pixels.chunks_exact_mut(3 * wide).zip(&down) {
+            sum.fill(0.);
+            for &(j, much) in rows {
+                let row = &self.pixels[3 * (j * self.wide + first)..3 * (j * self.wide + last)];
+                sum.iter_mut().zip(row).for_each(|(s, p)| *s += f32::from(*p) * much);
+            }
+            for (to, of) in to.as_chunks_mut::<3>().0.iter_mut().zip(&across) {
+                let mut c = [0.5f32; 3];
+                for &(i, much) in of {
+                    (0..3).for_each(|k| c[k] += sum[3 * (i - first) + k] * much);
+                }
+                *to = c.map(|v| v as u8);
+            }
+        }
+        out
+    }
+
+    pub fn paste(&mut self, other: &Image, left: usize, top: usize) {
+        let n = 3 * other.wide.min(self.wide.saturating_sub(left));
+        for (j, row) in other.pixels.chunks_exact(3 * other.wide).enumerate().take(self.high.saturating_sub(top)) {
+            let at = 3 * ((top + j) * self.wide + left);
+            self.pixels[at..at + n].copy_from_slice(&row[..n]);
+        }
+    }
+
+    fn dot(&mut self, x: i64, y: i64, colour: [u8; 3]) {
+        if x >= 0 && y >= 0 && (x as usize) < self.wide && (y as usize) < self.high {
+            let at = 3 * (y as usize * self.wide + x as usize);
+            self.pixels[at..at + 3].copy_from_slice(&colour);
+        }
+    }
+
+    /// Words, white with a dark edge: to be read on any photo.
+    pub fn write(&mut self, said: &str, left: usize, top: usize) {
+        use font8x8::UnicodeFonts;
+        let letter = |c: char| font8x8::BASIC_FONTS.get(c).or_else(|| font8x8::LATIN_FONTS.get(c)).unwrap_or_default();
+        for (colour, edge) in [([0; 3], 1i64), ([255; 3], 0)] {
+            for (n, c) in said.chars().enumerate() {
+                for (j, bits) in letter(c).into_iter().enumerate() {
+                    for i in (0..8).filter(|i| bits >> i & 1 == 1) {
+                        let (x, y) = ((left + 2 * (8 * n + i)) as i64, (top + 2 * j) as i64);
+                        for dy in -edge..=1 + edge {
+                            for dx in -edge..=1 + edge {
+                                self.dot(x + dx, y + dy, colour);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn jpeg(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::with_capacity(self.pixels.len() / 8);
+        let (w, h) = (u16::try_from(self.wide).map_err(|e| e.to_string())?, u16::try_from(self.high).map_err(|e| e.to_string())?);
+        jpeg_encoder::Encoder::new(&mut out, QUALITY).encode(&self.pixels, w, h, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?;
+        Ok(out)
+    }
+}
+
+/// The photos of a place, in their folder, each under its identifier.
+pub struct Photos {
+    folder: PathBuf,
+    opened: Mutex<VecDeque<(String, Arc<Image>)>>,
+}
+
+impl Photos {
+    pub fn new(folder: PathBuf) -> Self {
+        Photos { folder, opened: Mutex::default() }
+    }
+
+    /// The file of a photo; an identifier is never a way to another folder.
+    pub fn path(&self, id: &str) -> Option<PathBuf> {
+        (!id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\', '\0'])).then(|| self.folder.join(id))
+    }
+
+    pub fn open(&self, id: &str) -> Result<Arc<Image>, String> {
+        if let Some((_, im)) = self.opened.lock().unwrap().iter().find(|o| o.0 == id) {
+            return Ok(im.clone());
+        }
+        let path = self.path(id).ok_or("no such photo")?;
+        let said = |e: &dyn std::fmt::Display| format!("the image of {id} cannot be read: {e}");
+        let reader = image::ImageReader::open(&path).map_err(|e| said(&e))?.with_guessed_format().map_err(|e| said(&e))?;
+        let mut decoder = reader.into_decoder().map_err(|e| said(&e))?;
+        // a file put there by other means may still say how the phone was held
+        let turned = image::ImageDecoder::orientation(&mut decoder).unwrap_or(image::metadata::Orientation::NoTransforms);
+        let mut im = image::DynamicImage::from_decoder(decoder).map_err(|e| said(&e))?;
+        im.apply_orientation(turned);
+        let im = im.into_rgb8();
+        let im = Arc::new(Image { wide: im.width() as usize, high: im.height() as usize, pixels: im.into_raw() });
+        let mut opened = self.opened.lock().unwrap();
+        opened.retain(|o| o.0 != id);
+        opened.push_front((id.into(), im.clone()));
+        opened.truncate(OPENED);
+        Ok(im)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_is_the_mean_of_what_it_covers() {
+        let mut im = Image::new(4, 2);
+        for (i, p) in im.pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            *p = [10 * i as u8, 0, 255];
+        }
+        assert_eq!(im.part([0., 0., 4., 2.], 4, 2).pixels, im.pixels);
+        assert_eq!(im.part([0., 0., 4., 2.], 2, 1).pixels, [25, 0, 255, 45, 0, 255]);
+        assert_eq!(im.part([2., 1., 2., 1.], 2, 1).pixels, [60, 0, 255, 70, 0, 255]);
+    }
+}

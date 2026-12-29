@@ -1,0 +1,164 @@
+//! A place at work: what is kept of it, its 3D, its photos, and what goes on, for who follows.
+use crate::{built::{Built, Ready3D}, images::Photos, plane::{Point, dist}, scene::Scene, site::{Element, Photo}, store::{MAIN, Refused, Store, Version}};
+use serde_json::{Value, json};
+use std::{path::Path, sync::Arc};
+use tokio::sync::broadcast;
+
+pub struct Place {
+    pub store: Arc<Store>,
+    pub ready: Ready3D,
+    pub photos: Photos,
+    pub live: broadcast::Sender<Arc<str>>, // what goes on, as JSON
+}
+
+impl Place {
+    pub fn open(folder: &Path) -> Result<Self, String> {
+        let store = Arc::new(Store::open(&folder.join("plan.db")).map_err(|e| said(&e))?);
+        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Photos::new(folder.join("photos")), live: broadcast::channel(256).0 })
+    }
+
+    /// The plan an AI works on: its trial when it has one.
+    pub fn branch(&self, who: &str) -> String {
+        if !who.is_empty() && self.store.now(who).is_some() { who.into() } else { MAIN.into() }
+    }
+
+    pub fn built(&self, who: &str, season: &str) -> Result<Arc<Built>, String> {
+        let branch = self.branch(who);
+        let v = self.store.now(&branch).ok_or("no such trial")?;
+        self.known(&v, season)?;
+        self.ready.now(&branch, season)
+    }
+
+    /// Refuses a plan of the place that is not there, with the names of those that are.
+    pub fn known(&self, v: &Version, season: &str) -> Result<(), String> {
+        if season.is_empty() || v.plans().contains(&season) {
+            return Ok(());
+        }
+        Err(format!("no other plan is called {season}: there is {}", some(v.plans())))
+    }
+
+    pub fn tell(&self, what: Value) {
+        let _ = self.live.send(what.to_string().into()); // nobody follows: nothing to do
+    }
+}
+
+/// What a change that was refused says to who asked for it.
+pub fn said(e: &Refused) -> String {
+    match e {
+        Refused::Disk(e) => format!("it could not be written ({e}): nothing was changed"),
+        Refused::Taken(keys) => format!("changed by someone else since: {}", some(keys.iter().map(|k| k.id.clone()))),
+        Refused::Unknown(what) => format!("there is no {what}"),
+    }
+}
+
+/// The first of a long list, and how many more there are.
+pub fn some<T: ToString>(all: impl IntoIterator<Item = T>) -> String {
+    let all: Vec<_> = all.into_iter().map(|v| v.to_string()).collect();
+    match all.len() {
+        0 => "none".into(),
+        n if n <= 12 => all.join(", "),
+        n => format!("{} and {} more", all[..12].join(", "), n - 12),
+    }
+}
+
+/// A name without what people write one way or the other: capitals, dashes, spaces.
+fn loose(name: &str) -> String {
+    name.to_lowercase().split(|c: char| c.is_whitespace() || ",._-".contains(c)).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// How alike two names are, from 0 to 1: the pairs of letters they share.
+fn alike(a: &str, b: &str) -> f64 {
+    let pairs = |s: &str| -> Vec<(char, char)> { let c: Vec<char> = loose(s).chars().collect(); c.windows(2).map(|w| (w[0], w[1])).collect() };
+    let (a, mut b) = (pairs(a), pairs(b));
+    let all = a.len() + b.len();
+    let both = a.iter().filter(|p| b.iter().position(|q| q == *p).map(|i| b.swap_remove(i)).is_some()).count();
+    2. * both as f64 / all.max(1) as f64
+}
+
+/// The names closest to one that nobody has.
+pub fn nearest<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -> String {
+    let mut all: Vec<_> = names.into_iter().map(|n| (alike(name, n), n)).collect();
+    all.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
+    all.dedup();
+    let near: Vec<_> = all.iter().filter(|a| a.0 > 0.4).take(5).map(|a| a.1).collect();
+    if near.is_empty() { format!("there are: {}", some(all.iter().map(|a| a.1))) } else { format!("the closest: {}", near.join(", ")) }
+}
+
+/// The one that has this identifier or this name; else the only one whose name differs by its capitals, dashes or spaces.
+pub fn find<'a, T>(all: &'a [Arc<T>], of: impl Fn(&T) -> (&str, &str), name: &str, what: &str) -> Result<&'a Arc<T>, String> {
+    let name = name.trim();
+    if let Some(o) = all.iter().find(|o| of(o).0 == name) {
+        return Ok(o);
+    }
+    let mut found: Vec<_> = all.iter().filter(|o| of(o).1.trim().to_lowercase() == name.to_lowercase()).collect();
+    if found.is_empty() {
+        found = all.iter().filter(|o| loose(of(o).1) == loose(name)).collect();
+    }
+    match found[..] {
+        [one] => Ok(one),
+        [] => Err(format!("no {what} is called {name}; {}", nearest(name, all.iter().map(|o| of(o).1)))),
+        _ => Err(format!("{} are called {name}: give the identifier of the one you mean ({})", found.len(), some(found.iter().map(|o| of(o).0)))),
+    }
+}
+pub fn element<'a>(s: &'a Scene, name: &str) -> Result<&'a Arc<Element>, String> {
+    find(&s.plan.site.elements, |e| (&e.id, &e.name), name, "thing drawn")
+}
+pub fn photo<'a>(s: &'a Scene, name: &str) -> Result<&'a Arc<Photo>, String> {
+    find(&s.plan.photos, |c| (&c.id, &c.name), name, "photo")
+}
+
+/// A place as an AI tells it: a mark, a place of the plan, or a pixel of a laid photo, on the ground or `up_m` above it.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spot {
+    pub mark: Option<String>,
+    pub plan: Option<Point>,
+    pub photo: Option<String>,
+    pub image: Option<Point>,
+    #[serde(default)]
+    pub up_m: f64,
+    pub along: Option<String>,
+}
+
+impl Spot {
+    /// Where it is, and how sure in metres when something tells it.
+    pub fn at(&self, s: &Scene) -> Result<(Point, Option<f64>), String> {
+        if let Some(p) = self.plan {
+            return Ok((p, None)); // as typed: nothing says how sure
+        }
+        let marks = &s.plan.marks.marks;
+        if let Some(name) = &self.mark {
+            let m = find(marks, |m| (&m.id, &m.name), name, "mark")?;
+            let p = m.place().ok_or_else(|| format!("{} has no place yet: click it in photos, then adjust", m.name))?;
+            return Ok((p, Some(m.margin_m.unwrap_or(0.))));
+        }
+        let (Some(name), Some(uv)) = (&self.photo, self.image) else { return Err("a place is told by mark, by plan [x, y], or by photo and image [x, y]".into()) };
+        let c = photo(s, name)?;
+        let eye = s.eye(&c.id).ok_or_else(|| format!("{} is not placed yet, or is a view from above", c.name))?;
+        // the height is read where the sight meets the ground, which depends on the height
+        let ground = |p: Point| s.ground.at(p[0], p[1]) + self.up_m;
+        let (mut z, mut at) = (ground([eye.at[0], eye.at[1]]), None);
+        for _ in 0..20 {
+            at = eye.ground(uv, z);
+            let Some(p) = at else { break };
+            z = ground(p);
+        }
+        let p = at.ok_or_else(|| format!("{uv:?} in {} is not {}: its sight never comes down to it", c.name, if self.up_m == 0. { "on the ground".into() } else { format!("{} m above the ground", self.up_m) }))?;
+        let far = dist(p, [eye.at[0], eye.at[1]]);
+        let click = far * far * eye.size[0].max(eye.size[1]) * s.plan.site.settings.photo_click_share / (eye.focal * (eye.at[2] - z).abs().max(0.1));
+        let mut held: Vec<f64> = c.marks.iter().filter_map(|k| marks.iter().find(|m| m.id == k.mark)?.margin_m).collect();
+        held.sort_by(f64::total_cmp);
+        Ok((p.map(|v| crate::plane::round(v, 2)), Some(click.hypot(held.get(held.len() / 2).copied().unwrap_or(0.))))) // the click, and what holds the photo itself
+    }
+}
+
+/// What a tool answers: words as JSON, and pictures.
+pub enum Told {
+    Json(Value),
+    Picture(Vec<u8>), // JPEG
+}
+pub type Answer = Result<Vec<Told>, String>;
+
+pub fn metres(v: f64) -> Value {
+    json!(crate::plane::round(v, 2))
+}

@@ -10,6 +10,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug, Deserialize)]
 pub struct Model {
     pub look: Option<String>,
+    pub size: Option<[f64; 3]>, // as it was made; else that of its parts
     pub parts: Vec<Part>,
 }
 

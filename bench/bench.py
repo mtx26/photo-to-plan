@@ -1,11 +1,13 @@
 """The same work asked of any version of the tool, through MCP over HTTP as an AI does, and how long each answer takes.
 
-  python bench/bench.py URL TOKEN_FILE SITE.json [--ais=1,12] [--rounds=2] [--ways=0.44] [--adjust] [--container=NAME] [--out=FILE.json]
+  python bench/bench.py URL TOKEN_FILE SITE.json [--ais=1,12] [--rounds=2] [--ways=0.44|new] [--pause=0] [--adjust] [--container=NAME] [--out=FILE.json]
 
 SITE.json is only read here, to choose what to ask about; the tool must have been started on a COPY of it, since the
-bench draws, makes models and tries things. Each AI has its own things, so that nobody waits for a refusal.
+bench draws, makes models and tries things. `--pause`: seconds an AI thinks
+between two calls; none is the worst that can be asked. Each AI has its own things, so that nobody waits for a refusal.
 """
 import json
+import random
 import statistics
 import subprocess
 import sys
@@ -15,11 +17,14 @@ import urllib.request
 
 
 class AI:
-    def __init__(self, url, token, who, times, ways):
-        self.url, self.token, self.who, self.times, self.ways = url, token, who, times, ways
+    def __init__(self, url, token, who, times, ways, pause=0):
+        self.url, self.token, self.who, self.times, self.ways, self.pause = url, token, who, times, ways, pause
 
     def do(self, action, **about):
-        """One action, as long as an AI waits for it: when the tool says that it is still working, the same is asked again."""
+        """One action, as long as an AI waits for it: when the tool says that it is still working, the same is asked again. One this version has not yet is left out."""
+        if action not in self.ways:
+            return
+        time.sleep(random.uniform(.5, 1.5) * self.pause)  # not all at the same time
         name, asked = self.ways[action](who=self.who, **about)
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {**asked, "who": self.who}}}).encode()
         began = time.perf_counter()
@@ -47,6 +52,7 @@ WAYS = {"0.44": {
     "adjust": lambda **_: ("adjust", {}),
     "share": lambda names, **_: ("zones", {"set": [{"who": w, "whole": True} for w in names]}),
 }}
+WAYS["new"] = {**{k: WAYS["0.44"][k] for k in ("compare", "draw")}, **{f"{a} a trial": lambda b=b, **_: ("trial", {"do": b}) for a, b in (("start", "start"), ("update", "update"), ("keep", "back"), ("end", "end"))}}
 
 
 def work(ai, things, models, rounds, gate):
@@ -97,7 +103,7 @@ def main(argv):
         names = [f"b{n}" for n in range(many)]
         first.do("share", names=names)
         times, gate, began = [], threading.Barrier(many + 1), None
-        crowd = [threading.Thread(target=work, args=(AI(url, token, w, times, ways), things[n::many], models[n::many], int(o.get("rounds", 1)), gate)) for n, w in enumerate(names)]
+        crowd = [threading.Thread(target=work, args=(AI(url, token, w, times, ways, float(o.get("pause", 0))), things[n::many], models[n::many], int(o.get("rounds", 1)), gate)) for n, w in enumerate(names)]
         for t in crowd:
             t.start()
         most, stop = [0], threading.Event()

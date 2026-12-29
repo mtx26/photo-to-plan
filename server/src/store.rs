@@ -302,6 +302,14 @@ impl Store {
         Ok(())
     }
 
+    /// What only a trial has, and which of these the plan changed too since they parted.
+    pub fn own(&self, name: &str) -> Done<(Vec<Key>, Vec<Key>)> {
+        let file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        let (own, both) = self.apart(&file, name)?;
+        let main = self.now(MAIN).unwrap();
+        Ok((own.into_iter().filter(|e| main.edit(&e.0) != *e).map(|e| e.0).collect(), both))
+    }
+
     pub fn trials(&self) -> Vec<String> {
         let mut all: Vec<_> = self.now.read().unwrap().keys().filter(|k| *k != MAIN).cloned().collect();
         all.sort();
