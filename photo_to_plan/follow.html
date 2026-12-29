@@ -29,7 +29,7 @@ main{flex:1;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}#sce
 const FR = (new URLSearchParams(location.search).get("lang") || navigator.language).startsWith("fr"), $ = id => document.getElementById(id);
 document.documentElement.lang = FR ? "fr" : "en";
 const say = (en, fr) => FR ? fr : en, esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const snap = v => Math.round(v * 20) / 20, pts = P => P.map(p => p.join(",")).join(" "), placed = o => o, sel = null; // what the drawing taken from the editor needs
+const snap = v => Math.round(v * 20) / 20, pts = P => P.map(p => p.join(",")).join(" "), placed = o => o, sel = null, area = () => null, had = {}; // what the drawing taken from the editor needs
 let site = null, view = null;
 /* DRAWING */
 

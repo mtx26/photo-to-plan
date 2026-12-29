@@ -123,7 +123,8 @@ TOOLS = {
                                 lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides. With `line` alone: a whole line in the air (a leaning trunk, a branch, a cable, the ridge of a tarpaulin), followed in two photos taken from different sides, five to fifteen clicks in each, not the same ones: all its points with their height, and `from_its_low_end`, ready for the `points` of a `bar` of make_model.", (), a=airy, b=airy,
-                     line=_list("The same line, in two photos", ["points"], photo=text, view={"type": "integer"}, points={"type": "array", "items": two, "minItems": 2, "description": "Pixels along it, from one end to the other"})),
+                     line=_list("The same line, in two photos", ["points"], photo=text, view={"type": "integer"}, points={"type": "array", "items": two, "minItems": 2, "description": "Pixels along it, from one end to the other"}),
+                     pairs={**_list("Several at once, each its own a and b, or a alone: `measures` answers them in the same order", ["a"], a=airy, b=airy), "maxItems": 20}),
     "holes": _tool("Finds the holes in the ground of your zone: places where nothing is drawn and the void is seen in 3D, from a strip of 3 cm between two grounds to a corner nobody drew, each with its middle, its size and what is beside it, numbered in red on a picture; and `slits`, where the ground itself comes apart (a fault of the program: tell the person). Also `floating`: each thing, or separate piece of a model, that rests on nothing and touches nothing, with the gap below it in centimetres and what is there (what really hangs is right so); `buried`: each thing, or separate piece, with more than half of its height, and more than 5 cm, below the ground drawn there, with how deep its foot is, how much of its height is hidden and under what (a stone may be set so on purpose); `crossing`: two things that share more than 5 cm of room, with how much (leaves, wire mesh, soil, and what is under a roof or in a building are left out). Of `floating` and `buried`, a thing has one line, that of its worst piece, and `pieces` tells how many are so; `not_listed` counts what is past the first 40 of each list. These are told, never corrected: compare with the photos, then raise or move what is wrong. The person sees the holes in red. Look at the photos for what is there, then draw it, or move the edges that should touch: do not lay a ground just to hide the void. Call it when the grounds are drawn, and before you say that the zone is done", (),
                    everywhere=_with(yes, "On the whole plan, not in your zone only"), about=_with({**texts, "maxItems": 12}, "Only around these things, up to half a metre from them, wherever they are: much quicker after a change to one or a few")),
     "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
@@ -311,8 +312,8 @@ def _shown_on_plan(name, b, out):
     if name == "measure" and "line" in out:
         L = [p["at"] for p in out["line"]]
         return {"about": [q["photo"] for q in b["line"] if "photo" in q], "on": {"lines": [{"between": [p, q]} for p, q in zip(L, L[1:])], "marks": []}}
-    if name == "measure" and "b" in out and isinstance(out["a"], list):
-        return {"on": {"lines": [{"between": [out["a"], out["b"]], "said": f"{out['metres']:.2f} m" + (f" +-{out['margin_m']}" if out.get("margin_m") is not None else "")}], "marks": []}}
+    if name == "measure" and (L := [o for o in out.get("measures", [out]) if "b" in o and isinstance(o["a"], list)]):
+        return {"on": {"lines": [{"between": [o["a"], o["b"]], "said": f"{o['metres']:.2f} m" + (f" +-{o['margin_m']}" if o.get("margin_m") is not None else "")} for o in L], "marks": []}}
     if name == "next":
         return {"on": {"lines": [], "marks": list(dict.fromkeys(o["mark"] for k in ("doubtful", "clicks") for o in out.get(k) or [] if isinstance(o, dict) and "mark" in o))[:40]}}
     if name == "add_photos":
@@ -322,7 +323,7 @@ def _shown_on_plan(name, b, out):
 
 def _noted(h, name, b):
     """A tool at work, told to who follows (`/api/live`): what it is about and, once done, how long it took and what came of it."""
-    about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things") for o in b.get(k) or [] if isinstance(o, dict)), *({"name": o} for k in ("things", "names") for o in b.get(k) or [] if isinstance(o, str))] for k in ("photo", "mark", "name", *(() if name == "draw" else ("thing",)), "camera") if (v := o.get(k))))
+    about = list(dict.fromkeys(str(v) for o in [b, *(o for k in ("views", "clicks", "things", "more") for o in b.get(k) or [] if isinstance(o, dict)), *({"name": o} for k in ("things", "names") for o in b.get(k) or [] if isinstance(o, str))] for k in ("photo", "mark", "name", *(() if name == "draw" else ("thing",)), "camera") if (v := o.get(k))))
     now, came = {"tool": name, "since": time.time(), **({"who": h.who} if h.who else {}), **({"about": about[:200]} if about else {}), **({"tries": len(b["tries"])} if b.get("tries") else {})}, {}
     h.doing.append(now)
     try:
@@ -2020,6 +2021,12 @@ def _line(h, L):
 
 
 def _measure(h, b):
+    if "pairs" in b:
+        if {"a", "b", "line"} & set(b):
+            raise ValueError("pairs goes alone, without a, b nor line")
+        out, numbered = [], list(enumerate(b["pairs"], 1))
+        refused = _each(numbered, lambda q: f"pair {q[0]}", lambda q: out.append({"pair": q[0], **_measure(h, q[1])[0]}), "nothing was measured")
+        return [{"measures": out, **refused}]
     if "line" in b:
         if "a" in b or "b" in b:
             raise ValueError("line goes alone, without a nor b")
