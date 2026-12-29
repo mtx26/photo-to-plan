@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import unittest
 from pathlib import Path
 
@@ -144,6 +145,43 @@ class TrialTest(unittest.TestCase):
         first = min(s["step"] for s in steps["steps"] if "make_material" in s["before"] and s.get("who") == "chief")
         self.tool("erase", who="chief", back_to=first)  # only what chief did
         self.assertEqual((sorted(now()["materials"]), [e["name"] for e in now()["elements"]]), (["pond", "sand"], ["pool"]))
+
+    def test_a_trial_begun_by_an_older_version_loses_nothing(self):
+        self.scene()
+        make = lambda who, name, colour: self.tool("make_material", who=who, name=name, near="gravel", colour=colour, layers=[{"shape": "cloud", "size_m": [1, 1], "colours": ["#d0d4d6"]}])
+        make("chief", "grit", "#444a50")
+        for name in ("rock", "shore", "post"):
+            self.tool("make_model", who="chief", name=name, parts=[{"box": [1, 1, 1], "look": "grit"}, {"box": [1, 1, 2], "look": "grit #808080"}])
+        self.box("chief", "bench", 2, material="grit")
+        self.box("chief", "table", 6, tall_m=1)
+        self.tool("trial", who="paint", start=True)
+        folder = Path(photos.folder(self.file), "trials", "1")
+        for d in (folder, folder / "base"):  # as a version before 0.40.1 wrote them: colours worked out another way, that it did not keep
+            for f, change in (("site.json", lambda s: re.sub(r"(gravel #|\"colour\": \"#)(\w\w)", lambda m: f"{m[1]}{int(m[2], 16) + 3:02x}", s)), ("site.photos/materials.json", lambda s: json.dumps({**{k: v for k, v in json.loads(s).items() if k != "left"}, "elements": [{k: v for k, v in e.items() if k != "left"} for e in json.loads(s)["elements"]]}))):
+                said = (d / f).read_text(encoding="utf-8")
+                self.assertNotEqual(change(said), said)
+                (d / f).unlink()  # the plan has the same file
+                (d / f).write_text(change(said), encoding="utf-8")
+        make("paint", "slab", "#777777")
+        self.tool("make_model", who="paint", name="rock", add=[{"box": [1, 1, 3], "look": "slab"}], change=[{"part": 1, "to": {"look": "slab"}}])
+        self.tool("make_model", who="paint", name="post", change=[{"part": 1, "to": {"look": "slab"}}])
+        self.box("paint", "bench", 2, material="slab")
+        self.box("paint", "table", 6, tall_m=2)
+        make("chief", "tile", "#aa4a50")
+        self.tool("make_model", who="chief", name="post", change=[{"part": 1, "to": {"look": "tile"}}])
+        self.box("chief", "table", 6, tall_m=3)
+        there = lambda: ai.sitefile.raw(str(folder / "site.json"))
+        r, before = self.tool("trial", who="paint", update=True), there()
+        self.assertEqual((sorted(r["plan_stands"]), r["still_changed"]), (["model post", "table"], ["bench"]))
+        self.assertEqual([[p["look"] for p in before["things"][n]["parts"]] for n in ("rock", "shore", "post")], [["slab", "grit #808080", "slab"], ["grit", "grit #808080"], ["tile", "grit #808080"]])
+        self.assertEqual((before["elements"][0]["material"], sorted(before["materials"])), ("slab", ["grit", "slab", "tile"]))
+        self.assertNotIn("plan_stands", self.tool("trial", who="paint", update=True))
+        self.assertEqual(there(), before)
+        self.tool("zones", who="chief", set=[{"who": "paint", "whole": True}])
+        self.tool("make_model", who="chief", name="rock", change=[{"part": 2, "to": {"look": "tile"}}])
+        r = self.tool("trial", who="paint", back=True)
+        self.assertNotIsInstance(r, tuple, r)
+        self.assertEqual((sorted(r["now_in_the_plan"]), r["plan_stands"]), (["bench", "material slab"], ["model rock"]))  # not told as come
 
     def test_a_photo_set_right_on_the_plan_keeps_its_clicks(self):
         self.scene()
