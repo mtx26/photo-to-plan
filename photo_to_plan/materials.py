@@ -43,7 +43,7 @@ def errors(m, looks):
 
 def token(name, m):
     """A material in full, where the name of a look goes: what draws a face then needs nothing else."""
-    return MARK + json.dumps({"name": name, **{k: m[k] for k in ("near", "colour", "layers")}}, sort_keys=True)
+    return MARK + json.dumps({"name": name, **{k: m[k] for k in ("near", "colour", "layers", "roof") if k in m}}, sort_keys=True)
 
 
 @functools.lru_cache(1 << 10)
@@ -52,20 +52,21 @@ def read(look):
     return json.loads(look[1:]) if look and look[0] == MARK else None
 
 
-def told(site, look):
-    """A look, as a face is drawn with it: a material of this plan is told in full, in the colour that follows its name."""
+def told(site, look, roof=False):
+    """A look, as a face is drawn with it: a material of this plan is told in full, in the colour that follows its name.
+    roof: it is that of a roof, which does not take what its walls are made of."""
     name, _, own = (look or "").partition(" #")
-    return look if not (m := site.get("materials", {}).get(name)) else tinted(token(name, m), own and "#" + own)
+    return look if not (m := site.get("materials", {}).get(name)) else tinted(token(name, {**m, "roof": True} if roof else m), own and "#" + own)
 
 
-def of(site, e):
-    """The materials of the plan that a thing drawn is made of: its own, and those of its model."""
-    return used(site, site.get("things", {}).get(e.get("thing")), name=e.get("material"))
+def of(site, e, heights=()):
+    """The materials of the plan that a thing drawn is made of: its own, that of its roof, told in `heights`, and those of its model."""
+    return used(site, site.get("things", {}).get(e.get("thing")), names=[e.get("material"), *(o.get("cover_material") for o in heights if o["id"] == e["id"])])
 
 
-def used(site, *models, name=None):
+def used(site, *models, names=()):
     """The materials of the plan that these models are made of."""
-    names = {name, *(str(p.get("look", "")).partition(" #")[0] for m in models if m for p in m.get("parts", []))}
+    names = {*names, *(str(p.get("look", "")).partition(" #")[0] for m in models if m for p in m.get("parts", []))}
     return {k: v for k, v in site.get("materials", {}).items() if k in names}
 
 

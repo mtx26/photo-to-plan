@@ -36,8 +36,10 @@ def dressed(S, t):
     return [(k, f, f"{look} {own[look]}" if own.get(look) else materials.told(S.site, look)) for k, f, look in F]
 
 
-def _covered(t, cover, look):
-    """What the roof is drawn with: what covers it, in a colour of its own when it was told one."""
+def _covered(S, t, cover, look):
+    """What the roof is drawn with: a material of this plan or what covers it, in a colour of its own when it was told one."""
+    if t["cover_material"] in S.site.get("materials", {}):
+        return materials.told(S.site, " ".join(filter(None, (t["cover_material"], t["cover_colour"]))), roof=True)
     made, own = COVER.get(cover, look), t["cover_colour"]
     return f"{made} {own}" if own and made != "brick" else own or made  # no roof is of bricks: it only takes the look of its walls
 
@@ -58,7 +60,7 @@ def _dressed(S, t):
         return _trunk(S, t, crowned) + (_ivy(S, t, crowned) if thing == "ivy_tree" else [])
     if t["does"] == "enclosed" and not t["part"]:
         cover = t["cover"] or roof.get("cover")
-        wall, top, patch = "glass" if t["glass"] or cover == "glass" else look, _covered(t, cover, look), "over" in roof and not S._over(t)
+        wall, top, patch = "glass" if t["glass"] or cover == "glass" else look, _covered(S, t, cover, look), "over" in roof and not S._over(t)
         G = [(k, f, wall if patch or k in ("wall", "curve") else top) for k, f in F]
         return G + (_laid(F, roof["over"], top) if patch else []) + _panels(F, roof.get("panels", [])) + (_glazing(glass, [o[0][1] for o in (_opening(S, t, o) for o in t["openings"]) if o], t["bars"] or []) if (glass := [f for _, f, look in G if look[:5] == "glass"]) else [])
     if t["glass"]:
@@ -68,7 +70,7 @@ def _dressed(S, t):
     if F and t["does"] == "covered" and t["open"] and len(t["points"]) == 4 and t["form"] == "flat":
         return _beams(S, t, F, look)
     if F and t["does"] in ("covered", "movable"):
-        return [(k, f, _grain(look) if k == "post" else _covered(t, t["cover"], look) if k == "top" else look) for k, f in F]
+        return [(k, f, _grain(look) if k == "post" else _covered(S, t, t["cover"], look) if k == "top" else look) for k, f in F]
     flat = t["form"] == "flat" and t["does"] in ("closed", "go_around") and t["under_m"] is None
     if flat and len(t["points"]) == 4 and (t["round_top"] or thing == "table" or thing == "tunnel" and t["does"] == "closed"):
         return (_arch if t["round_top"] or thing == "tunnel" else _table)(S, t, look)
