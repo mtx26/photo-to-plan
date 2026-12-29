@@ -138,7 +138,7 @@ def _element(e, own=()):
     if "colour" in e and not own_colour(e["colour"]):
         out.append("colour is the colour of its material, as #2f3b2c")
     if "pieces" in e and (e.get("look") not in PIECES or not isinstance(p := e["pieces"], dict) or set(p) - {"size_m", "joint_m", "joint"}
-                          or not isinstance(size := p.get("size_m", [1, 1]), list) or len(size) != 2 or not all(_num(v) and .02 <= v <= 5 for v in size)
+                          or not isinstance(size := p.get("size_m", PIECES[e["look"]][0]), list) or len(size) != 2 or not all(_num(v) and .02 <= v <= 5 for v in size)
                           or not _num(p.get("joint_m", 0)) or not 0 <= p.get("joint_m", 0) <= min(size) / 2 or not own_colour(p.get("joint", "#000000"))):
         out.append(f"pieces are those of {' or '.join(PIECES)}: size_m [along a row, across it], 0.02 to 5 each, joint_m half of that at most, joint a colour, as #2a2a28")
     if "home" in e and (e["home"] is not True or e.get("does") != "enclosed"):

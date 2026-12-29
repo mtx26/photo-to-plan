@@ -239,6 +239,7 @@ def _pieces(q, fill):
         return None
     size, joint_m, dark = PIECES[q["look"]]
     (l, w), j = q["pieces"].get("size_m", size), q["pieces"].get("joint_m", joint_m)
+    j = min(j, min(l, w) / 2)  # the usual joint of a very small piece
     joint, share = q["pieces"].get("joint") or _mixed([fill], (dark,) * 3), 1 - (l - j) * (w - j) / l / w
     return [l, w, j, "#" + "".join(f"{min(255, max(0, round((a - share * b) / (1 - share)))):02x}" for a, b in ((int(c[i:i + 2], 16) for c in (fill, joint)) for i in (1, 3, 5))), joint]
 

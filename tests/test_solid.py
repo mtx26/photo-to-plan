@@ -533,13 +533,14 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual((pieces[:3], pieces[4]), ([.4, .2, .04], "#202020"))
         self.assertAlmostEqual(int(pieces[3][1:3], 16) * (1 - share) + 32 * share, 128, delta=1)
         self.assertIsNone(model._pieces({"look": "setts"}, "#808080"))
+        self.assertEqual(model._pieces({"look": "setts", "pieces": {"size_m": [.02, .02]}}, "#808080")[2], .01)
         made = ("setts", *pieces[:3], (180, 180, 180), (32, 32, 32))
         red = lambda u, v, px=.001: beside._made(made, (128, 128, 128), 1, (u, v, 0), (u, v), (0, 0, 1), px)[0]
         self.assertEqual([red(u, v) < 40 for u, v in ((.2, .1), (0, .1), (.2, .2), (.2, .3), (.4, .3), (.017, .1), (.024, .1))], [False, True, True, True, False, True, False])  # every other row is half a piece further
         self.assertEqual(red(.2, .1, 1), 128)  # from afar, its own colour
         said = lambda look="setts", **p: sitefile._element({"does": "ground", "look": look, "shape": {"form": "points", "points": [[0, 0], [1, 0], [1, 1]]}, "pieces": p})
         self.assertFalse(said(size_m=[.15, .14], joint_m=.01, joint="#222222"))
-        for bad in (said("grass"), said(size_m=[.15]), said(size_m=[.15, 0]), said(size_m=[.1, .1], joint_m=.06), said(joint="black"), said(wide=1)):
+        for bad in (said("grass"), said(size_m=[.15]), said(size_m=[.15, 0]), said(size_m=[.1, .1], joint_m=.06), said(joint_m=.18), said(joint="black"), said(wide=1)):
             self.assertTrue(bad)
 
     def test_what_is_behind_a_long_board_stays_hidden_through_a_lens_that_bends(self):
