@@ -584,7 +584,7 @@ def built(h, plan=""):
 def whole(h):
     """What `model.glb` asks for, light enough to go to another process."""
     of_file, parts = built(h)
-    return of_file, [{k: v for k, v in o.items() if k not in ("packed", "ready")} for o in parts]
+    return of_file, [{k: v for k, v in o.items() if k not in ("packed", "ready", "box")} for o in parts]
 
 
 def forget(path):

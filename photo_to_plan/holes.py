@@ -1,6 +1,7 @@
 """The places of a plan where nothing is drawn, so that the bare paper is seen in 3D: a strip between two grounds, a corner nobody drew. The
 slits of the ground itself. And the things that rest on nothing, are under the ground, or go into another. It is told, never filled: only who looks at the photos knows what is there."""
 import math
+import pickle
 import re
 
 from .model import _on, _shares
@@ -131,6 +132,27 @@ def slits(site, parts):
     return sorted(out, key=lambda s: -s["high_m"])
 
 
+def near_zone(parts, zone=None):
+    """The parts that reach a zone, or nearly: the others say nothing of it."""
+    if not zone:
+        return parts
+    (x0, x1), (y0, y1) = ((min(v) - CELL, max(v) + CELL) for v in zip(*zone))
+    for o in parts:
+        if "box" not in o:  # a part does not change
+            P = [p for q in o.get("painted", [o]) for t in q["triangles"] for p in t]
+            o["box"] = _box(P)[:2] if P else None
+    return [o for o in parts if (B := o["box"]) and B[0][0] <= x1 and B[0][1] >= x0 and B[1][0] <= y1 and B[1][1] >= y0]
+
+
+def wrong(site, data, zone, places):
+    """All that is wrong but the empty places, and how high the land is at these: in a process of its own, from the bytes of the parts."""
+    parts = [pickle.loads(b) for b in data]
+    pieces, cells = pieces_of(parts, zone)
+    land = [T for o in parts if o["told"].get("does") == "land" for T in o["triangles"]]
+    return ([round(next((_on(T, *p) for T in land if min(_shares(T, *p)) >= 0), 0), 2) for p in places],
+            {"slits": [o for o in slits(site, parts) if not zone or inside(zone, *o["place"])], "floating": floats(pieces, cells, zone), "buried": buried(pieces, cells, zone), "crossing": crossing(pieces, zone)})
+
+
 def _box(t):
     return [(min(v), max(v)) for v in zip(*t)]
 
@@ -182,12 +204,22 @@ def floats(pieces, cells, zone=None):
         foot = [*foot[::max(1, len(foot) // 12)], tuple(sum(v) / len(foot) for v in zip(*foot))]
         gap = None
         for q in foot:
-            for m, t, B in cells.get((math.floor(q[0] / CELL), math.floor(q[1] / CELL)), ()):
-                if m != n and B[2][0] <= high and all(a <= v <= b for v, (a, b) in zip(q, B)) and min(_shares(t, *q)) >= -1e-9 and (z := _on(t, *q)) <= high and (gap is None or low - z < gap[0]):
+            x_, y_ = q
+            for m, t, ((x0, x1), (y0, y1), (z0, _)) in cells.get((math.floor(x_ / CELL), math.floor(y_ / CELL)), ()):
+                if x0 <= x_ <= x1 and y0 <= y_ <= y1 and z0 <= high and m != n and min(_shares(t, *q)) >= -1e-9 and (z := _on(t, *q)) <= high and (gap is None or low - z < gap[0]):
                     gap = low - z, pieces[m][0]["name"]
         if gap and gap[0] > REST:
             up[n] = {"thing": o["name"], "id": o["told"].get("id"), "place": [round(x, 2), round(y, 2)], "gap_cm": round(gap[0] * 100), "above": gap[1]}
-    touch = {n: {m for t in pieces[n][1] for B in [_box(t)] for k in _over(B) for m, _, C in cells[k] if m != n and all(a <= d + REST and c <= b + REST for (a, b), (c, d) in zip(B, C))} for n in up}
+    touch = {}
+    for n in up:
+        touch[n] = got = {n}  # itself, not to be looked at
+        for t in pieces[n][1]:
+            (x0, x1), (y0, y1), (z0, z1) = ((a - REST, b + REST) for a, b in _box(t))
+            for k in _over(_box(t)):
+                for m, _, (X, Y, Z) in cells[k]:
+                    if m not in got and X[0] <= x1 and X[1] >= x0 and Y[0] <= y1 and Y[1] >= y0 and Z[0] <= z1 and Z[1] >= z0:
+                        got.add(m)
+        got.discard(n)
     while held := [n for n in up if touch[n] - up.keys()]:  # by what stands, then by what that holds
         for n in held:
             del up[n]
@@ -223,10 +255,19 @@ def _inside(L, A, C, u):
     for t, B in L:
         if B[0][1] < x0 or B[0][0] > x1 or B[1][1] < y0 or B[1][0] > y1:
             continue
+        rows = range(max(0, math.ceil((B[1][0] - y0) / u - SHIFT)), math.floor((min(B[1][1], y1) - y0) / u - SHIFT) + 1)
+        if not rows:
+            continue
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = t  # as `_shares` and `_on`, worked out once for all the net
+        px, py, qx, qy = bx - ax, by - ay, cx - ax, cy - ay
+        d = px * qy - py * qx or 1e-12
         for i in range(max(0, math.ceil((B[0][0] - x0) / u - SHIFT)), math.floor((min(B[0][1], x1) - x0) / u - SHIFT) + 1):
-            for j in range(max(0, math.ceil((B[1][0] - y0) / u - SHIFT)), math.floor((min(B[1][1], y1) - y0) / u - SHIFT) + 1):
-                if min(_shares(t, x := x0 + (i + SHIFT) * u, y := y0 + (j + SHIFT) * u)) >= 0:
-                    hits.setdefault((i, j), []).append(_on(t, x, y))
+            x = x0 + (i + SHIFT) * u - ax
+            for j in rows:
+                y = y0 + (j + SHIFT) * u - ay
+                v, w = (x * qy - y * qx) / d, (px * y - py * x) / d
+                if v >= 0 and w >= 0 and v + w <= 1:
+                    hits.setdefault((i, j), []).append((1 - v - w) * az + v * bz + w * cz)
     return {k: list(zip(z[::2], z[1::2])) for k, z in hits.items() for z in [sorted([*z, A[2][0]] if len(z) % 2 else z)]}  # its underside is often not drawn
 
 
