@@ -331,16 +331,16 @@ def moved(now, old, new, lost, name=""):
     if now == old:
         return new
     if all(isinstance(v, dict) for v in (now, old, new)):
-        out, name = dict(now), now.get("name") or old.get("name") or name
+        out, name = dict(now), now.get("name") or old.get("name") or now.get("id") or name
         for k in [*old, *(k for k in new if k not in old)]:
-            v = moved(now.get(k, GONE), old.get(k, GONE), new.get(k, GONE), lost, name if isinstance(name, str) else k)
+            v = moved(now.get(k, GONE), old.get(k, GONE), new.get(k, GONE), lost, isinstance(name, str) and name or k)
             out.pop(k, None) if v is GONE else out.update({k: v})
         return out
     if all(isinstance(v, list) and all(isinstance(o, dict) for o in v) for v in (now, old, new)):
         by = [{_which(o): o for o in L} for L in (now, old, new)]
         if all(len(d) == len(L) for d, L in zip(by, (now, old, new))):
             return list(moved(*by, lost, name).values())
-    if (said := next((o["name"] for o in (now, old, new) if isinstance(o, dict) and "name" in o), name)) not in lost:
+    if (said := next((o[k] for k in ("name", "id") for o in (now, old, new) if isinstance(o, dict) and k in o), name)) not in lost:
         lost.append(said)
     return now
 

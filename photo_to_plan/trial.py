@@ -88,6 +88,30 @@ def put(path, now):
             sitefile.write(str(to), told.get(k, lambda v: json.dumps(v, ensure_ascii=False))(v))
 
 
+def _met(now, was, new, lost):
+    """`sitefile.moved` for whole plans, their materials in them: what a version writes in the colour of a material is worked out its own
+    way, so two files, each on its own, can differ where nobody changed anything. A model or a material both changed is named as such."""
+    kinds, L = {"things": "model", "materials": "material"}, (now, was, new)
+    out = sitefile.moved(*({k: v for k, v in s.items() if k not in kinds} for s in L), lost)
+    for p, said in kinds.items():
+        own = {n: sitefile.moved(*(s.get(p, {}).get(n, sitefile.GONE) for s in L), lost, f"{said} {n}") for n in dict.fromkeys(n for s in L for n in s.get(p, {}))}
+        if (own := {n: v for n, v in own.items() if v is not sitefile.GONE}) or p in now:
+            out[p] = own
+    return out
+
+
+def _files(site, heights, there):
+    """A plan and its heights as the files that keep them; `there`, those that exist already."""
+    (site, stuffs), (heights, later) = materials.apart(site), solid.apart(heights)
+    return {"site.json": site, "site.photos/solids.json": heights, **{k: v for k, v in (("site.photos/materials.json", stuffs), ("site.photos/later.json", later)) if v != sitefile.ASIDE[k] or k in there}}
+
+
+def _named(lost, *sites):
+    """A height is known by the thing it is of: its name."""
+    names = {o["id"]: o["name"] for s in sites for p in ("elements", "openings", "spaces", "cameras") for o in s.get(p, [])}
+    return list(dict.fromkeys(names.get(n, n) for n in lost))
+
+
 def back(t, path, plan, copy, past, apart):
     """What the trial drew put on the plan, thing by thing: things, their heights and the models. `past` tells how a thing, as it was
     and as it is, is out of the zone; `apart`, whether the zone holds only a part of the plan. Answers with what came, what stays in
@@ -127,10 +151,9 @@ def back(t, path, plan, copy, past, apart):
                 own.pop(k, None) if m is None else own.update({k: m})
         if own:
             new[part] = own
-    both = lambda s: {**s, "things": s.get("things", {}), "materials": s.get("materials", {})}  # the first of a kind on each side: both are kept
-    site, stuffs = materials.apart({k: v for k, v in sitefile.moved(both(now), both(was), both(new), lost).items() if v or k != "things" or "things" in now})
-    L, later = solid.apart(sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost))
-    out = {"site.json": site, "site.photos/solids.json": L, **{k: v for k, v in (("site.photos/materials.json", stuffs), ("site.photos/later.json", later)) if v != sitefile.ASIDE[k] or k in plan}}
+    site = _met(now, was, new, lost)
+    out = _files(site, sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost), plan)
+    lost = _named(lost, was, now, tried)
     if e := sound(path, out):
         raise ValueError(f"what this trial did does not go with the plan as it is now ({'; '.join(e[:3])}): nothing was changed. Call update first, and look at it in the trial")
     put(path, out)
@@ -157,7 +180,13 @@ def update(t, plan, copy, same):
             lost.append(here[i]["name"])
     if theirs:
         mine["site.photos/photos.json"] = [old[c["id"]] if c["id"] in theirs else c for c in mine["site.photos/photos.json"]]
-    out = {k: sitefile.moved(now[k], was[k], mine[k], lost) for k in now}
+    aside = {k for k in sitefile.ASIDE if k in now}
+    for L in (now, was, mine):  # whole, as `back` compares them
+        stuffs, later = (L.pop(k, sitefile.ASIDE[k]) for k in ("site.photos/materials.json", "site.photos/later.json"))
+        L["site.json"], L["site.photos/solids.json"] = sitefile.whole(L.get("site.json") or sitefile.EMPTY, stuffs), solid.whole(L.get("site.photos/solids.json") or [], later)
+    plans, heights = ([L.pop(k) for L in (now, was, mine)] for k in ("site.json", "site.photos/solids.json"))
+    out = {**{k: sitefile.moved(now[k], was[k], mine[k], lost) for k in now}, **_files(_met(*plans, lost), sitefile.moved(*heights, lost), aside)}
+    lost = _named(lost, *plans)
     if e := sound(path, out):
         raise ValueError(f"what this trial did no longer goes with the plan ({'; '.join(e[:3])}): nothing was changed. Undo that in the copy first, or start another trial")
     folder, kept = Path(photos.folder(path)), {c["id"] for c in out.get("site.photos/photos.json") or []}
