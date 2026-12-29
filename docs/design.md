@@ -377,6 +377,8 @@ A script can use the same requests as the page, on this machine only:
 | `POST /api/lens` | Sets a kept `photo` right, with those of its device: `straight`, `upright` (lines of two ends or more), `sure`, `wrong` (numbers of edges found), `kind`, `confirm`, `undo` |
 | `GET`, `PUT /api/photos` | The photos: `id`, `name`, `image` (size), `points`, `marks` (`mark`, `image`, `at`, `px`: how many pixels the click is good to), `unseen`, `device`, `known`, `centre`, `lens`, `was` (how it was set right), `settled` (whether its lens is known), `moments` (seconds since 1970) and `joins` of the image of a fixed camera |
 | `GET`, `PUT /api/marks` | `marks` (`id`, `name`, `ground`, `sure_m`, `outline`, `check`, `raised`, `height_m`) and `ties` (`kind`: `apart`, `tall`, `level`, `line`, `square` or `camera`; `marks`, `metres`, `sure_m`, `even`, `photo`) |
+| `GET /api/site[?has=LOT]` | The plan as it is kept, and its `models` (seen from above, size, name). `has` names the lot of models of that answer: given back, only the models changed since are sent, in `site.things` and `models`, with the `names` of all |
+| `GET /api/check` | The same as below, of the plan as it is kept |
 | `POST /api/check` | What is wrong with the site sent, and where a person can walk on it; with `photos` beside its parts, also the `step` that is missing first |
 | `POST /api/adjust` | Adjusts what is kept, or what is sent; `"control": false` skips the leaving out. Under a minute for thirty photos with two processes (`--workers`). Writes nothing: put back the `photos`, `marks` and `elements` it returns to accept them |
 | `POST /api/best` | The images proposed for a `camera`, numbered; with `choice`, takes that one as a photo, or in the place of the image of `photo` |

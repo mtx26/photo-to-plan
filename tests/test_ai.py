@@ -1440,6 +1440,9 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["parts"], len(self.pictures)), (2, 2 if Image else 0))  # its sides, and its photo
         got = lambda: json.loads(self.call("GET", "/api/site")[1])
         self.assertTrue(got()["models"]["frog"]["view"]["seen"])
+        again = json.loads(self.call("GET", f"/api/site?has={got()['has']}")[1])  # a page that has them all gets their names alone
+        self.assertEqual([again["names"], again["models"], again["site"]["things"], again["site"]["elements"]], [["frog"], {}, {}, got()["site"]["elements"]])
+        self.assertEqual(json.loads(self.call("GET", "/api/check")[1]), json.loads(self.call("POST", "/api/check", got()["site"])[1]))
         r = self.tool("make_model", name="frog", change=[{"part": 1, "to": {"look": None, "box": [.4, .4, .2]}}], add=[{"ball": [.05, .05, .05], "at": [.05, .3, .35], "mirror": "x"}], drop=[2])
         self.assertEqual(got()["site"]["things"]["frog"]["parts"], [{"box": [.4, .4, .2]}, {"ball": [.05, .05, .05], "at": [.05, .3, .35], "mirror": "x"}])
         self.assertEqual(got()["site"]["things"]["frog"]["about"], "a stone frog")
@@ -1458,8 +1461,11 @@ class AiTest(unittest.TestCase):
         self.assertEqual(self.tool("make_model", name="toad", like="frog")["parts"], 2)
         r = self.tool("make_model", name="toad", remove=True)
         self.assertEqual(list(got()["site"]["things"]), ["frog"])
+        had = got()["has"]
         self.tool("erase", back_to=int(r["undo"].split()[-1]))
         self.assertEqual(list(got()["site"]["things"]), ["frog", "toad"])
+        after = json.loads(self.call("GET", f"/api/site?has={had}")[1])
+        self.assertEqual([after["names"], list(after["models"]), list(after["site"]["things"])], [["frog", "toad"], ["toad"], ["toad"]])
 
     def test_a_new_thing_has_nothing_of_one_that_was_taken_off(self):
         self.scene()

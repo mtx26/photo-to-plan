@@ -831,7 +831,7 @@ function changed() {
 }
 function refresh() {
   fresh = false; $("undo").disabled = !past.length; $("redo").disabled = !future.length; draw(); clearTimeout(timer); status(t("computing"));
-  timer = setTimeout(async () => { const n = ++seq, r = await api("POST", "/api/check", { ...bare(), photos: site.photos }); if (n !== seq || away) return; chk = r; if ("step" in r) todo = r.step; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); grid = r.grid ? paint(r.grid) : null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
+  timer = setTimeout(async () => { const n = ++seq, r = await (dirty ? api("POST", "/api/check", { ...bare(), photos: site.photos }) : api("GET", "/api/check")); if (n !== seq || away) return; chk = r; if ("step" in r) todo = r.step; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); grid = r.grid ? paint(r.grid) : null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
 }
 function back(from, to) { if (!from.length) return; to.push(last); last = from.pop(); site = JSON.parse(last); sel = offered = marking = asking = null; draft = []; pending = null; dirty = true; refresh(); panel() }
 function paint(g) { // cells: 0 free, 1 stepped over, 2 closed; +4 seen by a camera
@@ -1095,8 +1095,9 @@ async function save(over) { // refused when someone else, another page or an AI,
 $("save").onclick = () => save();
 async function read() {
   const now = await api("GET", "/api/live?after=9000000000"); pillow = now.pillow; todo = now.step ?? null; // before reading: what is written meanwhile will show as a change
-  const [r, kept, tied] = await Promise.all(["/api/site", "/api/photos", "/api/marks"].map(p => api("GET", p))); if (!now.ok || !r.ok) throw Error((r.errors || now.errors).join("; ")); version = now.version; photosRead = kept.ok && tied.ok;
-  models = r.models || {}; for (const [k, m] of Object.entries(models)) { VIEWS[k] = m.view; THINGS[k] = m.name }
+  const before = had, [r, kept, tied] = await Promise.all([`/api/site?has=${before.has}`, "/api/photos", "/api/marks"].map(p => api("GET", p))); if (!now.ok || !r.ok) throw Error((r.errors || now.errors).join("; ")); version = now.version; photosRead = kept.ok && tied.ok;
+  if (r.names) for (const [now, old] of [[r.models, before.models], [r.site.things, before.things]]) for (const k of r.names) { const m = now[k] ?? old[k]; delete now[k]; now[k] = m } // the others are as this page has them; in their order
+  models = r.models || {}; had = { has: r.has || "", models, things: r.site.things || {} }; for (const [k, m] of Object.entries(models)) { VIEWS[k] = m.view; THINGS[k] = m.name }
   site = { ...r.site, photos: kept.photos || [], marks: tied.marks || [], ties: tied.ties || [] }; last = JSON.stringify(site); $("file").textContent = r.file;
   return [kept, tied].filter(k => !k.ok);
 }
@@ -1603,7 +1604,7 @@ const holesOver = (on, form, r) => holes.filter(({ place: [x, y] }) => (!area() 
 const noted = o => o?.note ? `${t(o.note.is)}: ${o.note.why}` : ""; // what an AI supposed, or wants to make again
 const notesOver = (on, r, high) => site.elements.filter(e => e.note && (!area() || corners(e.shape).some(p => within(area(), ...p)))).map(e => { const P = corners(e.shape), z = high?.(e); if (high && z == null) return ""; const [x, y] = on(...[0, 1].map(k => P.reduce((s, p) => s + p[k], 0) / P.length), z); return `<g class="note"><title>${esc(e.name)}. ${esc(noted(e))}</title><circle cx="${x}" cy="${y}" r="${r}" fill="${e.note.is === "again" ? "#b3261e" : "#8a5a00"}" stroke="#fff" stroke-width="${r / 6}"/><text x="${x}" y="${y + r * .38}" font-size="${r * 1.2}" font-weight="700" text-anchor="middle" style="fill:#fff;stroke:none">${e.note.is === "again" ? "!" : "?"}</text></g>` }).join("");
 const zonesOver = u => Object.entries(zones).filter(([w, P]) => P?.length && (only == null || w === only)).map(([w, P]) => `<polygon points="${pts(P)}" fill="${hueOf(w)}" fill-opacity=".07" stroke="${hueOf(w)}" stroke-width="${2.5 * u}" stroke-dasharray="${10 * u} ${6 * u}"/><text x="${P[0][0] + 6 * u}" y="${P[0][1] + 18 * u}" font-size="${14 * u}" font-weight="700" fill="${hueOf(w)}" stroke="#fff" stroke-width="${4 * u}" paint-order="stroke">${esc(w)}${left.includes(w) ? ` (${t("freeZone")})` : ""}</text>`).join("");
-let models = {}; // made for this plan, by an AI
+let models = {}, had = { has: "", models: {}, things: {} }; // made for this plan, by an AI; those this page has read, to be sent only what changed
 function alone3(name) { // one object and nothing else, or the whole plan again
   if (name) S3.last = name; if ((S3.thing || "") === name) return; S3.thing = name; S3.on = S3.data = null; S3.fresh = true; if (!name) whole(); if (mode === "solid") { load3(); panel(); livePanel(); lit() }
 }
@@ -1642,7 +1643,7 @@ function lost3() { // nothing of it on the screen, or a view that is no place: t
 }
 function whole3() { // all of it in sight, seen from where it is
   const c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, all = S3.data.things, up = all.filter(o => o.state && o.state !== "flat"), F = frames3(seen3()).filter((_, j) => !up.length || up.includes(all[j])); // what stands: the paper goes on around it
-  const [x0, x1, y0, y1] = [0, 1, 2, 3].map(k => Math[k % 2 ? "max" : "min"](...F.map(f => f[k]))); slide3(c - (x0 + x1) / 2, h - (y0 + y1) / 2); zoom3(Math.max((x1 - x0) / c, (y1 - y0) / h) / 2 * 1.06, c, h);
+  const [x0, x1, y0, y1] = [0, 1, 2, 3].map(k => Math[k % 2 ? "max" : "min"](...F.map(f => f[k]))); pan3(c - (x0 + x1) / 2, h - (y0 + y1) / 2); zoom3(Math.max((x1 - x0) / c, (y1 - y0) / h) / 2 * 1.06, c, h, pan3); // at once, not as under a finger: one picture, and a whole one
 }
 function pick3(px, py, standing, on3 = seen3(), F = frames3(on3)) { // the closest face under a place of the screen
   const T = S3.data.T; let best = null, close = -Infinity;
@@ -1661,10 +1662,11 @@ function to3(yaw, tilt) { // turns there, unless movement is not wanted
   const step = now => { if (S3.moving !== me) return; const k = Math.min(1, (now - t0) / 450), e = k * k * (3 - 2 * k); S3.yaw = y0 + (y1 - y0) * e; S3.tilt = k0 + (tilt - k0) * e; if (k < 1) requestAnimationFrame(step); else { S3.moving = null; S3.yaw = yaw } move3() }; requestAnimationFrame(step);
 }
 function spin3(dx, dy) { S3.moving = null; S3.yaw = Math.atan2(Math.sin(S3.yaw - dx), Math.cos(S3.yaw - dx)); S3.tilt = Math.max(.12, Math.min(FLAT, S3.tilt + dy)); move3() }
-function slide3(dx, dy) { const [c, s, , n] = turn3(), u = view.w / eye3.clientWidth, a = dx * u, b = dy * u / Math.max(.3, n); view.x -= a * c - b * s; view.y -= a * s + b * c; frame(); move3() } // the plan under it is drawn again when it stops
-function zoom3(k, px, py) { // what is under the fingers stays there
+function pan3(dx, dy) { const [c, s, , n] = turn3(), u = view.w / eye3.clientWidth, a = dx * u, b = dy * u / Math.max(.3, n); view.x -= a * c - b * s; view.y -= a * s + b * c; frame() }
+const slide3 = (dx, dy) => { pan3(dx, dy); move3() }; // the plan under it is drawn again when it stops
+function zoom3(k, px, py, by = slide3) { // what is under the fingers stays there
   const w = Math.max(S3.thing ? .2 : 2, Math.min(400, view.w * k)), dx = px - eye3.clientWidth / 2, dy = py - eye3.clientHeight / 2, r = plan.clientHeight / plan.clientWidth; k = w / view.w;
-  view.x += view.w * (1 - k) / 2; view.y += view.w * r * (1 - k) / 2; view.w = w; slide3(dx * (1 - 1 / k), dy * (1 - 1 / k));
+  view.x += view.w * (1 - k) / 2; view.y += view.w * r * (1 - k) / 2; view.w = w; by(dx * (1 - 1 / k), dy * (1 - 1 / k));
 }
 const held3 = new Map(); let tap3 = null;
 eye3.addEventListener("pointerdown", ev => { eye3.setPointerCapture(ev.pointerId); held3.set(ev.pointerId, [ev.offsetX, ev.offsetY]); tap3 = held3.size === 1 ? [ev.offsetX, ev.offsetY] : null; eye3.focus({ preventScroll: true }) });
@@ -1695,7 +1697,7 @@ function panel3() {
     + `<h2>${t("file3")}</h2><p class="hint">${t("file3h")}</p><p><a href="${esc(file3())}" download="${esc(S3.plan || $("file").textContent.replace(/\.json$/, ""))}.glb">${t("save3")}</a></p>`;
 }
 $("side").addEventListener("change", ev => { if (ev.target.id === "plan3") { S3.plan = ev.target.value; load3() } if (ev.target.id === "thing3" && ev.target.value) on3d(+ev.target.value); });
-$("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") isTop() ? whole() : whole3(); if (ev.target.id === "read3") return void readOpen(S3.data.things[S3.on]); if (d.solid != null) on3d(+d.solid) });
+$("side").addEventListener("click", ev => { const d = ev.target.dataset; if (ev.target.id === "top3") to3(0, FLAT); if (ev.target.id === "back3") to3(-.6, .6); if (ev.target.id === "whole3") { if (isTop()) whole(); else { whole3(); draw() } } if (ev.target.id === "read3") return void readOpen(S3.data.things[S3.on]); if (d.solid != null) on3d(+d.solid) });
 function near3() { // what the AI has just looked at, or changed, in 3D: brought close and lit
   if (hand || mode !== "solid" || !S3.look || !S3.data) return; const i = S3.data.things.findIndex(o => o.id === S3.look), b = S3.data.things[i]?.box; if (!b || !b.every(Number.isFinite)) return;
   S3.look = null; view.w = Math.max(12, 4 * Math.max(b[2] - b[0], b[3] - b[1])); on3d(i); draw3();
