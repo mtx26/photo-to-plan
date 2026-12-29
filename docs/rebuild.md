@@ -55,7 +55,9 @@ Same private copy, bench and limits as above, 29 December 2026, one round each:
 | the whole round | 113 s | 57.6 s | |
 | most memory | 1,326 MB | 875 MB | 872 MB |
 
-The load was 5, against 8.3 for 0.44.1, so part of the gain is the machine's. One AI alone, with `--workers=4`: `adjust` 4.3 to 4.8 s, `next` 2.5 to 3.0 s, `status` 0.2 to 0.6 s, but 5 to 7 s when it is the first thing asked after a start.
+The load was 5, against 8.3 for 0.44.1, so part of the gain is the machine's. One AI alone, with `--workers=4`: `adjust` 3.6 to 3.7 s (5.4 the first time), `next` 2.6 to 2.7 s, `status` 0.1 to 0.6 s, but 5 to 7 s when it is the first thing asked after a start.
+
+A plan three times as large (`bench/larger.py`: 3,141 things, 2,226 models), twelve AIs that think 5 s between two calls: compare 0.26 s (nine in ten 0.59), draw 0.35 (0.41), make a model 0.15, holes around a thing 0.33 (0.48). Beyond the goals there: holes everywhere, 1.5 s alone but 4.2 (6.9) when the twelve ask at once; `adjust` 5.1 to 5.2 s, 19 the first time; memory, 1.9 to 2.0 GB for 1.5.
 
 Known differences:
 
@@ -117,5 +119,5 @@ So the aim is not only quick answers: fewer calls for the same result, less text
 
 ## Not known yet
 
-- Hours of work, and a plan three times bigger.
+- Hours of work: being measured.
 - An old computer without WebGL 2, and a weak tablet: nothing measured on the real ones.
