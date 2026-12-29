@@ -172,6 +172,14 @@ def _known(key):
 def wrong(site, parts, zone, places):
     """All that is wrong but the empty places, and how high the land is at these: in a process of its own, from the parts as `built` gives them.
     What is said of a thing depends on it and on what is around: it is worked out again when one of these is no longer the same bytes."""
+    told = _searched(site, parts, zone, places)
+    kept = pickle.dumps(dict(itertools.islice(_kept.items(), max(0, len(_kept) - KEPT), None)))  # copied together: they lie among all that was opened for them, and would hold 60 MB of it
+    _kept.clear()
+    _kept.update(pickle.loads(kept))
+    return told
+
+
+def _searched(site, parts, zone, places):
     marks, opened = [hashlib.sha1(o["packed"]).digest() for o in parts], functools.cache(lambda i: pickle.loads(parts[i]["packed"]))
     once = lambda key, work: _kept[key] if _known(key) else _kept.setdefault(key, work())
     painted = [once(("painted", k), lambda: "painted" in opened(i)) for i, k in enumerate(marks)]
@@ -205,8 +213,6 @@ def wrong(site, parts, zone, places):
     under = [v for i in around for v in _kept[of[i]][1].values()]
     met = sorted((((x, q[j], k), (x_, q[j_], k_), *more) for q, key in pairs.items() for (x, j, k), (x_, j_, k_), *more in _kept[key]), key=lambda m: m[:2])
     slits_ = _open(site, [once(("steps", k), lambda: _steps(opened(i))) for i, k in enumerate(marks)])
-    for k in [*_kept][:-KEPT]:  # not before: each answer of this search is there until it is told
-        del _kept[k]
     land = [T for i, o in enumerate(parts) if o["told"].get("does") == "land" for T in opened(i)["triangles"]]
     return ([round(next((_on(T, *p) for T in land if min(_shares(T, *p)) >= 0), 0), 2) for p in places],
             {"slits": [o for o in slits_ if not zone or inside(zone, *o["place"])], "floating": by_thing(_in_the_air(up, zone)), "buried": by_thing(_deepest(under, zone)), "crossing": _worst(met, zone)})

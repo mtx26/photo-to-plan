@@ -1063,7 +1063,7 @@ class AiTest(unittest.TestCase):
             parts = [{"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for t in q["triangles"] for p in t]), "packed": pickle.dumps(o)} for o in L]
             opened = []
             with unittest.mock.patch.object(holes.pickle, "loads", lambda b, loads=pickle.loads: opened.append(o := loads(b)) or o):
-                return holes.wrong({"elements": []}, parts, zone, [[0, 0]]), {o["name"] for o in opened} - {"ground"}
+                return holes.wrong({"elements": []}, parts, zone, [[0, 0]]), {o.get("name") for o in opened} - {"ground", None}
         alone = lambda *asked: (holes._kept.clear(), found(*asked)[0])[1]
         first = [ground, thing("held", box(-2.21, .5)), thing("post", box(-2, 0, .9)), thing("block", box(1, 0)), thing("in it", box(1.1, .05)), thing("far", box(9, .4)), thing("sunk", box(20, -.15))]
         moved = [thing("post", box(-1.5, 0, .9)) if o["name"] == "post" else o for o in first]
