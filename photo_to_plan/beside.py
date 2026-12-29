@@ -99,10 +99,10 @@ def _ready(o):
         for n, q in enumerate(Q):
             paint = ("layers", *materials.packed(q["layers"])) if "layers" in q else ("brick", *map(rgb, q["bricks"])) if "bricks" in q else (q["look"], rgb(q["strokes"][0]), q["strokes"][1]) if "strokes" in q else (q["look"], *q["pieces"][:3], *map(rgb, q["pieces"][3:])) if "pieces" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
             edge = tuple(v * .92 for v in rgb(q.get("edge", q["fill"])))
-            for k, L in ((1, q["triangles"]), (3, q.get("lines", ()))):
-                for ps in L:
+            for k, L, N in ((1, q["triangles"], q.get("soft")), (3, q.get("lines", ()), None)):
+                for ps, soft in zip(L, N or itertools.repeat(())):
                     P, faces = pieces.setdefault(tile(ps), ({}, {}))  # each corner once, however many faces meet there
-                    faces.setdefault(n, (paint, [], edge, [], q.get("sheet")))[k].append(tuple([P.setdefault(tuple(p), len(P)) for p in ps]))
+                    faces.setdefault(n, (paint, [], edge, [], q.get("sheet")))[k].append(tuple([P.setdefault(tuple(p), len(P)) for p in ps]) + soft)  # of a smooth face, which way each corner looks too
         L = [(list(P), list(faces.values()), ends(P)) for P, faces in pieces.values()]
         o["ready"] = L, ends([p for *_, E in L for p in E])
     return o["ready"]
@@ -374,32 +374,46 @@ def _coloured(eye, box, shown, plain, veils, W):
     def turned(f, ray):
         """What is the same all over a face: made of, turned to, lit."""
         _, (look, c, thin, kind, way), corners, t, _ = shown[f]
-        a, b, c3 = (corners[i] for i in t)
+        a, b, c3 = (corners[i] for i in t[:3])
         (p, q, r), (l, m, o) = ([j - i for i, j in zip(a, e)] for e in (b, c3))
         n = q * o - r * m, r * l - p * o, p * m - q * l
         size = math.hypot(*n) or 1
         if n[0] * ray[0] + n[1] * ray[1] + n[2] * ray[2] > 0:  # a face has no back
             size = -size
+        soft = None
+        if len(t) > 3:  # which way it looks at a place: at its first corner, then how much that changes along each axis
+            q_, r_ = (l, m, o), (p, q, r)
+            pp, pq, qq = sum(v * v for v in r_), sum(v * w for v, w in zip(r_, q_)), sum(v * v for v in q_)
+            det = pp * qq - pq * pq or 1
+            U, V = [(qq * v - pq * w) / det for v, w in zip(r_, q_)], [(pp * w - pq * v) / det for v, w in zip(r_, q_)]
+            back = -1 if size < 0 else 1
+            soft = a, [(back * i, *(back * (u * (j - i) + v * (k - i)) for u, v in zip(U, V))) for i, j, k in zip(*t[3:])]
         n = n[0] / size, n[1] / size, n[2] / size
         flat = math.hypot(n[0], n[1]) or 1
-        faces[f] = got = look, c, thin, {"missing": .55, "doubtful": .22}.get(kind, 0), n, (math.cos(way), math.sin(way)) if n[2] > .97 else (-n[1] / flat, n[0] / flat, 1 / max(.2, flat)), _light(n, n, thin, kind)  # paler when its height is not known, or not sure
+        faces[f] = got = look, c, thin, {"missing": .55, "doubtful": .22}.get(kind, 0), n, (math.cos(way), math.sin(way)) if n[2] > .97 else (-n[1] / flat, n[0] / flat, 1 / max(.2, flat)), _light(n, n, thin, kind), soft  # paler when its height is not known, or not sure
         return got
 
     def shade(f, ray, z):
         got = faces.get(f) or (turned(f, ray) if shown[f][1] else None)
         if not got:
             return shown[f][2]
-        look, c, thin, pale, n, along, light = got
+        look, c, thin, pale, n, along, light, soft = got
         (p, q, r), (l, m, o) = ray, n
         x, y, up = eye.x + p / z, eye.y + q / z, eye.height + r / z
         # a pixel covers more of what is seen along it: between its two sides, or the ground would have no strokes but at one's feet
         px = 1 / (z * F * math.sqrt(max(.02, abs(p * l + q * m + r * o) / math.sqrt(p * p + q * q + r * r))))
+        turn = n
+        if soft:
+            i, j, k = x - soft[0][0], y - soft[0][1], up - soft[0][2]
+            l, m, o = turn = [v + a * i + b * j + d * k for v, a, b, d in soft[1]]
+            s = math.sqrt(l * l + m * m + o * o) or 1
+            light = _light((l / s, m / s, o / s), turn, thin, None)
         if look == "leaves" and px < .18:  # tufts, that take the light each its own way
             X, Y, Z, s = 3.2 * x, 3.2 * y, 3.2 * up, 1.1 * _fade(.3, px)
             l, m, o = l + s * (_soft(X + Z * .7, Y + Z * .7, 0) - .5), m + s * (_soft(Y + X * .7 + 9, Z + X * .7 + 9, 0) - .5), o + s * (_soft(Z + Y * .7 + 17, X + Y * .7 + 17, 0) - .5)
             s = math.sqrt(l * l + m * m + o * o) or 1
-            light = _light((l / s, m / s, o / s), n, thin, None)
-        r, s, b, a = _made(look, c, thin, (x, y, up), (x * along[0] + y * along[1], y * along[0] - x * along[1]) if n[2] > .97 else (x * along[0] + y * along[1], up * along[2]), n, px)
+            light = _light((l / s, m / s, o / s), turn, thin, None)
+        r, s, b, a = _made(look, c, thin, (x, y, up), (x, y) if soft and look == "tarp" else (x * along[0] + y * along[1], y * along[0] - x * along[1]) if n[2] > .97 else (x * along[0] + y * along[1], up * along[2]), n, px)
         if pale:
             r, s, b = r + (255 - r) * pale, s + (255 - s) * pale, b + (255 - b) * pale
         r, s, b = r * light[0], s * light[1], b * light[2]
@@ -424,7 +438,7 @@ def _coloured(eye, box, shown, plain, veils, W):
                 *G, k = shade(g_, ray, z)
                 C = [u * k + v * (1 - k) for u, v in zip(G, C)]
             C = bytes((int(C[0]), int(C[1]), int(C[2])))
-            if not g and not m and (not shown[f][1] or shown[f][1][0] == "frame"):
+            if not g and not m and (not shown[f][1] or shown[f][1][0] == "frame" and len(shown[f][3]) == 3):
                 even[f] = C
             out += C
     return (W, len(out) // 3 // W), bytes(out)
@@ -486,7 +500,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 if not whole and (a[0] is None or b[0] is None or c[0] is None or a[3] < CLOSE or b[3] < CLOSE or c[3] < CLOSE):
                     if max(a[3], b[3], c[3]) < CLOSE:
                         continue
-                    Q = cut([corners[i] for i in t], (a, b, c))
+                    Q = cut([corners[i] for i in t[:3]], (a, b, c))
                     fan = [(Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)]
                 for a, b, c in fan:
                     if a[1] > b[1]:

@@ -8,12 +8,13 @@ import math
 from pathlib import Path
 
 MOST = 600  # triangles of one model: a garden has dozens, on a weak tablet
+SOFT = " soft"  # after the kind of a face: the light passes softly from it to the next one
 COPIES = 300  # of one shape, all its repeats together
 SHAPES = {"box": "[length, width, height]; `top` [length, width] when its top is smaller or larger", "ball": "[length, width, height]", "lathe": "[[radius, z], ...], a profile turned around: a pot, a cone, a pillar",
           "bar": "[[x, y, z], ...], along these places, as thick as `r`, one radius or one for each", "plate": "[[x, y], ...], this form cut in a sheet as thick as `thick`",
           "cloth": "[[[x, y, z], ...], ...], rows of as many places each, one after the other: one skin through them all, without a line inside, seen from both sides: a tarp with its folds, a sail, a mound"}
 KEYS = {"box": {"top"}, "ball": {"sides"}, "lathe": {"sides"}, "bar": {"r", "sides"}, "plate": {"thick"}, "cloth": set()}
-COMMON = {"look", "at", "turn", "repeat", "mirror", "above"}
+COMMON = {"look", "at", "turn", "repeat", "mirror", "above", "smooth"}
 
 
 def _num(v, low=-100, high=100):
@@ -73,6 +74,8 @@ def errors(model, looks):
             out.append(f"{w}: mirror is x, y or xy: the same again on the other side")
         if p.get("above") not in (None, False):
             out.append(f"{w}: above can only be false: left out of the thing seen from above, for what would hide the rest")
+        if p.get("smooth", False) not in (True, False):
+            out.append(f"{w}: smooth is true or false: whether the light passes softly from one of its faces to the next")
         R = _repeats(p)
         if any(isinstance(q, dict) and "places" in q for q in R):
             if len(R) > 1 or set(R[0]) != {"places"} or not isinstance(R[0]["places"], list) or not 1 <= len(R[0]["places"]) <= COPIES or not all(isinstance(q, list) and 3 <= len(q) <= 5 and _nums(q[:3], 3) and _nums(q[3:4], len(q[3:4]), -360, 360) and _nums(q[4:], len(q[4:]), .1, 4) for q in R[0]["places"]):
@@ -175,7 +178,7 @@ def _spun(p, a, i, j):
 
 
 def built(model, own="wood"):
-    """The faces of a model, in its own metres: [(kind, look, ring of places)]. own: what the thing itself is made of, for the shapes that say nothing else."""
+    """The faces of a model, in its own metres: [(kind, look, ring of places)], the kind of a smooth part followed by `SOFT`. own: what the thing itself is made of, for the shapes that say nothing else."""
     out = []
     for p in model["parts"]:
         F, kind = _shape(p)
@@ -191,7 +194,7 @@ def built(model, own="wood"):
             F = [[put(q, i) for q in f] for i in range(r["n"]) for f in F]
         for k in p.get("mirror", ""):
             F = F + [[[-v if j == "xy".index(k) else v for j, v in enumerate(q)] for q in f[::-1]] for f in F]
-        out += [(kind, p.get("look", own), f) for f in F]
+        out += [(kind + SOFT * bool(p.get("smooth")), p.get("look", own), f) for f in F]
     return out
 
 
