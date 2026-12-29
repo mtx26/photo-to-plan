@@ -2,13 +2,39 @@
 
 The site as a grid. Cell values: 0 free, 1 can be stepped over, 2 blocked.
 """
+import functools
 import heapq
+import json
 from array import array
 import math
 
 from .camera import Camera
 from .site import SETTINGS, fitted
 from .walk import model, nearest, outline
+
+
+@functools.lru_cache(maxsize=4096)  # those of a plan and of what it was: a change works out again only the lines it touches
+def _along(P, m, st, w, h):
+    f, near = lambda v, n: max(0, min(n - 1, int(v / st))), {}
+    for (x1, y1), (x2, y2) in zip(P, P[1:]):  # piece by piece: the box of a long line would cover the whole grid
+        dx, dy = x2 - x1, y2 - y1
+        l = dx * dx + dy * dy or 1
+        I = range(f(min(x1, x2) - m, w), f(max(x1, x2) + m, w) + 1)
+        for j in range(f(min(y1, y2) - m, h), f(max(y1, y2) + m, h) + 1):
+            y = (j + .5) * st
+            for i in I:
+                x = (i + .5) * st
+                q = max(0, min(1, ((x - x1) * dx + (y - y1) * dy) / l))
+                d = math.hypot(x - x1 - q * dx, y - y1 - q * dy)
+                if d <= m and d < near.get(j * w + i, math.inf):
+                    near[j * w + i] = d
+    return array("L", near), array("d", near.values())  # a tenth of the memory of the pairs
+
+
+@functools.lru_cache(maxsize=32)
+def _view(camera, eye, tall, st, w, h):
+    """Where what this camera saw last is kept: [(cells its rays met, what stood on them, what it saw)]."""
+    return []
 
 
 class Ground:
@@ -39,21 +65,19 @@ class Ground:
                 if self.tall[k] < up:
                     self.tall[k] = up
             if grow:
-                for part in zip(P, P[1:] + P[:1]):
-                    for k, d in self.along(part, grow):
-                        if d < grow and self.c[k] < v:
-                            self.c[k] = v
+                for k, d in self.along(P + P[:1], grow):
+                    if d < grow and self.c[k] < v:
+                        self.c[k] = v
         solid = bytes(self.c)
         for b in m["barriers"]:
             t = b["thickness_m"] / 2
             v, grow = (1, max(t, st * .75)) if b["kind"] == "step_over" else (2, t + r)
-            for part in zip(b["points"], b["points"][1:]):
-                for k, d in self.along(part, max(grow, st)):
-                    if d < grow and self.c[k] < v:
-                        self.c[k] = v
-                    if not b["see_through"] and d < max(t, st * .75):  # a mesh hides nothing, however tall
-                        self.opaque[k] = 1
-                        self.tall[k] = max(self.tall[k], high(b))
+            for k, d in self.along(b["points"], max(grow, st)):
+                if d < grow and self.c[k] < v:
+                    self.c[k] = v
+                if not b["see_through"] and d < max(t, st * .75):  # a mesh hides nothing, however tall
+                    self.opaque[k] = 1
+                    self.tall[k] = max(self.tall[k], high(b))
         # A passage opens the barriers it crosses, never the objects.
         self.passages = m["passages"]
         self.door = {}
@@ -85,8 +109,7 @@ class Ground:
             if e["does"] == "movable":
                 P = outline(e["shape"])
                 self.parked.update({k: e["id"] for k in self.filled(P)})
-                for part in zip(P, P[1:] + P[:1]):
-                    self.parked.update({k: e["id"] for k, d in self.along(part, s["vehicle_reach_m"]) if d <= s["vehicle_reach_m"]})
+                self.parked.update({k: e["id"] for k, _ in self.along(P + P[:1], s["vehicle_reach_m"])})
         self._zones()
         if views:
             self._views()
@@ -116,16 +139,9 @@ class Ground:
             for x1, x2 in zip(X[::2], X[1::2]):
                 yield from range(j * self.w + max(0, math.ceil(x1 / st - .5)), j * self.w + min(self.w - 1, math.ceil(x2 / st - .5) - 1) + 1)
 
-    def along(self, part, m):
-        """The cells within a margin of one piece of a line, and how far each is from it.
-        Piece by piece: the box of a long line would cover the whole grid."""
-        (x1, y1), (x2, y2) = part
-        dx, dy = x2 - x1, y2 - y1
-        l = dx * dx + dy * dy or 1
-        for k in self.box(part, m):
-            x, y = self.xy(k)
-            q = max(0, min(1, ((x - x1) * dx + (y - y1) * dy) / l))
-            yield k, math.hypot(x - x1 - q * dx, y - y1 - q * dy)
+    def along(self, P, m):
+        """The cells within a margin of a line, and how far each is from it."""
+        return zip(*_along(tuple(map(tuple, P)), m, self.step, self.w, self.h))
 
     def standable(self, k):
         return 0 <= k < len(self.c) and self.c[k] < 2 and k not in self.door
@@ -169,6 +185,9 @@ class Ground:
         known = {p["id"] for p in self.problems}
         names = {p["id"]: p["name"] for p in self.places}
         side = self.set["passage_side_m"]
+        w, left = self.w, bytearray(v < 2 for v in self.c)  # where one can stand and nobody came yet
+        for k in self.door:
+            left[k] = 0
         for p in self.places:
             k = self.free(p["x"], p["y"])
             if k is None:
@@ -179,13 +198,22 @@ class Ground:
                 self.problems.append({"id": p["id"], "en": f"{p['name']} is open to {o}: a line has a gap", "fr": f"{p['name']} communique avec {o} : une ligne a un trou"})
                 continue
             todo = [k]
-            self.zone[k] = p["id"]
-            while todo:
+            while todo:  # row by row: much faster than cell by cell
                 k = todo.pop()
-                for q in (k - 1, k + 1, k - self.w, k + self.w):
-                    if abs(q % self.w - k % self.w) <= 1 and self.standable(q) and q not in self.zone:
-                        self.zone[q] = p["id"]
-                        todo.append(q)
+                if not left[k]:
+                    continue
+                row = k // w * w
+                a, b = max(row, left.rfind(0, row, k) + 1), left.find(0, k, row + w)
+                b = row + w if b < 0 else b
+                left[a:b] = bytes(b - a)
+                self.zone.update(dict.fromkeys(range(a, b), p["id"]))
+                for up in (-w, w):
+                    if 0 <= row + up < len(left):
+                        q = left.find(1, a + up, b + up)
+                        while q >= 0:  # the start of each stretch beside this one
+                            todo.append(q)
+                            q = left.find(0, q, b + up)
+                            q = q if q < 0 else left.find(1, q, b + up)
         for p in self.passages:
             a = math.radians(p["angle_deg"])
             p["joins"], p["sides"] = [], []
@@ -234,52 +262,71 @@ class Ground:
         self.seen = {}
         self.clear = set()  # the ground a camera sees otherwise than through a building (a glazed corner): there, people are not missed
         self.sees = {}
-        built = {k for e in self.site["elements"] if e["does"] == "enclosed" for k in self.filled(outline(e["shape"]))}  # walls and all
+        built = bytearray(len(self.c))  # walls and all
+        for e in self.site["elements"]:
+            if e["does"] == "enclosed":
+                for k in self.filled(outline(e["shape"])):
+                    built[k] = 1
         for c in self.site["cameras"]:
             if not fitted(c):
                 continue
-            cam = Camera(c)
-            half, tall = cam.field_deg / 2, self.set["person_height_m"]
-            # In the image: the feet or the head of a person standing there. Under a camera and beside its image, neither.
-            shown = lambda p: p is not None and 0 <= p[0] <= cam.W and 0 <= p[1] <= cam.H
-            inside = {}  # of each cell met: rays a quarter of a degree apart pass many times over the same ones
-            x, y = self._eye(c)
-            over = c["height_m"] - self.set["person_height_m"]  # how far the camera is above a head
-            P = [[round(x, 2), round(y, 2)]]
-            for d in range(int(-half * 4), int(half * 4) + 1):
-                a = math.radians(c["yaw_deg"] + d / 4)
-                s, t, q = math.sin(a), -math.cos(a), self.step * .7
-                through = False
-                edge, low = None, math.inf  # where the view first stops, for the drawing; the lowest line of sight left open
-                while q < c["range_m"]:
-                    k = self.at(x + s * q, y + t * q)
-                    if k < 0:
-                        break
-                    through = through or k in built
-                    if self.opaque[k]:
-                        edge = edge or q
-                    elif over / q <= low:
-                        if k not in inside:
-                            inside[k] = shown(cam.project(*self.xy(k))) or shown(cam.project(*self.xy(k), tall))
-                        if inside[k]:
-                            self.seen.setdefault(k, set()).add(c["id"])
-                            if not through:
-                                self.clear.add(k)
-                    if self.tall[k]:
-                        low = min(low, (c["height_m"] - self.tall[k]) / q)
-                        if low <= 0:  # as tall as the camera: nothing is seen behind
-                            break
-                    q += self.step * .7
-                if d % 2 == 0:
-                    q = edge or q
-                    P.append([round(x + s * q, 2), round(y + t * q, 2)])
-            self.sees[c["id"]] = P
-            if not any(c["id"] in v for v in self.seen.values()):
+            kept = _view(json.dumps(c), self._eye(c), self.set["person_height_m"], self.step, self.w, self.h)
+            read = lambda met: [array("f", map(g.__getitem__, met)) for g in (self.opaque, self.tall, built)]
+            met, was, out = kept[0] if kept else ((), None, None)
+            if read(met) != was:  # something changed where it looks
+                met, *out = self._seen_by(c, built)
+                kept[:] = [(met, read(met), out)]
+            seen, clear, self.sees[c["id"]] = out
+            for k in seen:
+                self.seen.setdefault(k, set()).add(c["id"])
+            self.clear.update(clear)
+            if not seen:
                 self.problems.append({"id": c["id"], "en": f"{c['name']} sees nothing: it is inside something that hides the view", "fr": f"{c['name']} ne voit rien : elle est dans quelque chose qui cache la vue"})
         for p in self.passages:
             p["seen_by"] = sorted(set().union(*(self.seen.get(self.at(*q), set()) for q in p["sides"] if q)))
             for cam in p["seen_by"]:
                 self.tells.setdefault(cam, set()).update(self.away & set(p["joins"]))
+
+    def _seen_by(self, c, built):
+        """The cells met by the rays of a camera, those where it sees a person, those it sees otherwise than through a building, and its field."""
+        cam = Camera(c)
+        half, tall = cam.field_deg / 2, self.set["person_height_m"]
+        # In the image: the feet or the head of a person standing there. Under a camera and beside its image, neither.
+        shown = lambda p: p is not None and 0 <= p[0] <= cam.W and 0 <= p[1] <= cam.H
+        inside = {}  # of each cell met: rays a quarter of a degree apart pass many times over the same ones
+        met, seen, clear = set(), set(), set()
+        x, y = self._eye(c)
+        over = c["height_m"] - tall  # how far the camera is above a head
+        P = [[round(x, 2), round(y, 2)]]
+        for d in range(int(-half * 4), int(half * 4) + 1):
+            a = math.radians(c["yaw_deg"] + d / 4)
+            s, t, q = math.sin(a), -math.cos(a), self.step * .7
+            through = False
+            edge, low = None, math.inf  # where the view first stops, for the drawing; the lowest line of sight left open
+            while q < c["range_m"]:
+                k = self.at(x + s * q, y + t * q)
+                if k < 0:
+                    break
+                met.add(k)
+                through = through or built[k]
+                if self.opaque[k]:
+                    edge = edge or q
+                elif over / q <= low:
+                    if k not in inside:
+                        inside[k] = shown(cam.project(*self.xy(k))) or shown(cam.project(*self.xy(k), tall))
+                    if inside[k]:
+                        seen.add(k)
+                        if not through:
+                            clear.add(k)
+                if self.tall[k]:
+                    low = min(low, (c["height_m"] - self.tall[k]) / q)
+                    if low <= 0:  # as tall as the camera: nothing is seen behind
+                        break
+                q += self.step * .7
+            if d % 2 == 0:
+                q = edge or q
+                P.append([round(x + s * q, 2), round(y + t * q, 2)])
+        return *(array("L", L) for L in (met, seen, clear)), P
 
     def spread(self, a, shut=(), only=None, limit=1e9, goal=None, known=(), watched=1, closed=()):
         """Distance in metres from a cell to every other one (Dijkstra), and the way back.
