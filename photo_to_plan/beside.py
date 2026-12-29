@@ -89,7 +89,7 @@ def _ready(o):
         tile = lambda ps: None if few else (ps[0][0] // TILE, ps[0][1] // TILE)
         pieces = {}
         for n, q in enumerate(Q):
-            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
+            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else (q["look"], *q["pieces"][:3], *map(rgb, q["pieces"][3:])) if "pieces" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
             edge = tuple(v * .92 for v in rgb(q.get("edge", q["fill"])))
             for k, L in ((1, q["triangles"]), (3, q.get("lines", ()))):
                 for ps in L:
@@ -167,6 +167,13 @@ def _made(look, c, a, at, g, n, px):
     """The colour of a place, and how much it hides: `g` is its place along its face, `n` the way that faces."""
     (r, s, b), (x, y, z), (u, v), k, white = c, at, g, 1, 0
     up, wall = n[2] > .97, abs(n[2]) < .3
+    if type(look) is tuple and look[0] != "brick":  # pieces of a size of their own, then the colour of one and of a joint
+        made, l, w, j, own, joint = look
+        f = _fade(min(l, w), px) if up else 0
+        i = math.floor(v / w)
+        u += i % 2 * l / 2 if made == "setts" else 0
+        k, w = .93 + .14 * _hash(i, math.floor(u / l)), max(_rule(v, w, j / 2, px), _rule(u, l, j / 2, px))
+        return *(c + (d * k + (e - d * k) * w - c) * f for c, d, e in zip((r, s, b), own, joint)), a
     if type(look) is tuple:  # bricks of several colours, then their joint
         f = _fade(.09, px) if wall else 0
         if not f:

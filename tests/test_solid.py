@@ -526,6 +526,22 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(rows(90), -rows(0), delta=.3 * abs(rows(0)))
         self.assertLess(abs(rows(45)), .3 * abs(rows(0)))
 
+    def test_the_pieces_of_a_ground_have_the_size_and_the_joints_told(self):
+        q = {"look": "setts", "pieces": {"size_m": [.4, .2], "joint_m": .04, "joint": "#202020"}}
+        pieces = model._pieces(q, "#808080")
+        share = 1 - .36 * .16 / .08  # of the joints: the whole keeps the colour of the ground
+        self.assertEqual((pieces[:3], pieces[4]), ([.4, .2, .04], "#202020"))
+        self.assertAlmostEqual(int(pieces[3][1:3], 16) * (1 - share) + 32 * share, 128, delta=1)
+        self.assertIsNone(model._pieces({"look": "setts"}, "#808080"))
+        made = ("setts", *pieces[:3], (180, 180, 180), (32, 32, 32))
+        red = lambda u, v, px=.001: beside._made(made, (128, 128, 128), 1, (u, v, 0), (u, v), (0, 0, 1), px)[0]
+        self.assertEqual([red(u, v) < 40 for u, v in ((.2, .1), (0, .1), (.2, .2), (.2, .3), (.4, .3), (.017, .1), (.024, .1))], [False, True, True, True, False, True, False])  # every other row is half a piece further
+        self.assertEqual(red(.2, .1, 1), 128)  # from afar, its own colour
+        said = lambda look="setts", **p: sitefile._element({"does": "ground", "look": look, "shape": {"form": "points", "points": [[0, 0], [1, 0], [1, 1]]}, "pieces": p})
+        self.assertFalse(said(size_m=[.15, .14], joint_m=.01, joint="#222222"))
+        for bad in (said("grass"), said(size_m=[.15]), said(size_m=[.15, 0]), said(size_m=[.1, .1], joint_m=.06), said(joint="black"), said(wide=1)):
+            self.assertTrue(bad)
+
     def test_what_is_behind_a_long_board_stays_hidden_through_a_lens_that_bends(self):
         def box(x0, x1, y0, y1, z0, z1):
             P = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
@@ -993,6 +1009,14 @@ class ToolsTest(unittest.TestCase):
         for x, y, z in (p for f in all_ for p in f):  # none goes out of the building
             self.assertTrue(6.9 < x < 13.1 and 6.9 < y < 11.1 and -.1 < z < 4.2, (x, y, z))
         self.assertFalse(bars(glass=False))
+
+    def test_a_window_has_the_panes_it_was_told(self):
+        clicks = [("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5), ("high", "south", 10, 9, 4)]
+        def bars(**more):
+            S = told(clicks, "gable", thing(BOX))
+            return sum(k == "frame" for *_, k in shapes._opening(S, S.things[0], {"what": "window", "photo": "south", "image": [seen("south", 9, 11, 1), seen("south", 11, 11, 1.8)], **more}))
+        one = bars() // 5  # four sides, and an upright bar in the middle of a wide one
+        self.assertEqual([bars(panes=p) // one for p in ([1, 1], [2, 1], [3, 2])], [4, 5, 7])
 
     def test_a_roof_its_panels_and_the_frames_have_colours_of_their_own(self):
         clicks, roof = [("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5), ("high", "south", 10, 9, 4)], {"form": "gable", "cover": "slate", "panels": [{"form": "rectangle", "x": 10, "y": 10, "length_m": 1, "width_m": .5, "angle_deg": 0}]}
