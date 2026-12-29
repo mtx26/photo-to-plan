@@ -365,18 +365,26 @@ def _over(h, s, S):
 
 
 SEEN_FROM = (("front", 0, 12), ("its right", 90, 12), ("back", 180, 12), ("above", 0, 80))  # around it, then how high
+ON_PLAN = (("from the bottom of the plan", 0, 12), ("from its right", 90, 12), ("from its top", 180, 12), ("from its left", 270, 12), ("from above", 0, 65))
+
+
+def _around(P, size, turn, tilt, away=8, fills=.86):
+    """The camera and the part of its picture that hold these places, from `turn` degrees around and `tilt` above, `away` times their size. At
+    turn 0, one looks up the plan (y down)."""
+    a, b = math.radians(turn), math.radians(tilt)
+    c = [(min(v) + max(v)) / 2 for v in zip(*P)]
+    far = away * max(max(math.dist(p, c) for p in P), .01)
+    x, y, z = (i + far * j for i, j in zip(c, (math.sin(a) * math.cos(b), math.cos(a) * math.cos(b), math.sin(b))))
+    c = {"id": "", "name": "", "image": [size, size], "x": x, "y": y, "height_m": z, "yaw_deg": -turn, "pitch_deg": tilt, "roll_deg": 0, "focal_px": away / 2 * size}
+    X, Y = zip(*(photos.eye(c).project(*p) for p in P))
+    wide = max(max(X) - min(X), max(Y) - min(Y)) / fills
+    return c, ((min(X) + max(X) - wide) / 2, (min(Y) + max(Y) - wide) / 2, wide, wide)
 
 
 def _seen(F, size, turn, tilt):
-    """Faces as the page shows them, from `turn` degrees around and `tilt` above. At turn 0, one looks up the plan (y down)."""
-    P, a, b = [p for _, f, _ in F for p in f], math.radians(turn), math.radians(tilt)
-    c = [(min(v) + max(v)) / 2 for v in zip(*P)]
-    far = 8 * max(max(math.dist(p, c) for p in P), .01)  # from there it is hardly wider in front
-    x, y, z = (i + far * j for i, j in zip(c, (math.sin(a) * math.cos(b), math.cos(a) * math.cos(b), math.sin(b))))
-    eye = photos.eye({"id": "", "name": "", "image": [size, size], "x": x, "y": y, "height_m": z, "yaw_deg": -turn, "pitch_deg": tilt, "roll_deg": 0, "focal_px": 4 * size})
-    X, Y = zip(*(eye.project(*p) for p in P))
-    wide = max(max(X) - min(X), max(Y) - min(Y)) / .86
-    made, data, _ = beside.seen([{"told": {}, "painted": model.painting(F)}], eye, ((min(X) + max(X) - wide) / 2, (min(Y) + max(Y) - wide) / 2, wide, wide), across=size // 16 * 16 + 16)
+    """Faces as the page shows them."""
+    c, box = _around([p for _, f, _ in F for p in f], size, turn, tilt)  # from there it is hardly wider in front
+    made, data, _ = beside.seen([{"told": {}, "painted": model.painting(F)}], photos.eye(c), box, across=size // 16 * 16 + 16)
     return Image.frombytes("RGB", made, data).resize((size, size), Image.LANCZOS)
 
 
@@ -606,10 +614,28 @@ def _framed(P, g, ends):
     return [out[i][2] for i in sorted(range(len(out)), key=lambda i: (out[i][0] < out[0][0] / 4, sides[:i].count(sides[i]), i))]
 
 
+def _all_sides(h, b):
+    """A thing where it stands on the plan, from all around: what a photo does not show, such as a gap under it, is seen there."""
+    e, parts = _which(_site(h), b["around"]), built(h)[1]
+    P = [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[2]]
+    if not P:
+        raise ValueError(f"{e['name']}: nothing of it is drawn in 3D")
+    draw = beside.painter(_key(h.path_of_site, ""), parts, h.workers, {_which(_site(h), n)["id"] for n in b.get("without", [])})
+    waits = [(said, draw(*_around(P, 390, *way, away=4, fills=.6))) for said, *way in ON_PLAN]
+    got = [(said, wait()) for said, wait in waits]
+    hidden = [said for said, (_, _, count) in got if count.get(e["id"], 0) < PLAIN]
+    return [{"around": e["name"], "seen_from": [said for said, _ in got], **({"hidden_from": hidden, "then": "what stands before it can be left out: `without`"} if hidden else {})},
+            _sheet([(said, Image.frombytes("RGB", size, data).resize((390, 390), Image.LANCZOS)) for said, (size, data, _) in got], 390, 3)]
+
+
 def _beside(h, b):
     from . import ai
     if Image is None:
         raise ValueError(PILLOW)
+    if b.get("around"):
+        if set(b) - {"around", "without", "who"}:
+            raise ValueError("around goes alone, or with without: it shows the 3D of the plan from all sides, beside no photo")
+        return _all_sides(h, b)
     if plan := b.get("plan", ""):
         if plan not in (others := solid.plans(h.path_of_site)):
             raise ValueError(f"no other plan is called {plan}: there is {', '.join(others) or 'none'}")
