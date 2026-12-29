@@ -3,15 +3,19 @@ use crate::{look, place::{Place, Told}, plane::Shape, tools};
 use axum::{Json, Router, body::Bytes, extract::{Path, Query, State}, http::{HeaderMap, StatusCode, header}, response::{Html, IntoResponse, Response, sse::{Event, KeepAlive, Sse}}, routing::{get, post}};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{convert::Infallible, sync::Arc};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 pub struct Served {
     pub place: Arc<Place>,
     pub token: String,
-    pub looks: Semaphore,
+    /// Pictures use all the threads: a few calls make them at a time, in the order they came, or some would wait for all those that came after.
+    pub looks: Arc<Semaphore>,
+    /// Apart from the tools, that whoever looks at the page never holds back.
+    pub page: Arc<Semaphore>,
 }
+const WAIT: Duration = Duration::from_secs(10); // for a picture of the page
 type On = State<Arc<Served>>;
 
 pub fn router(served: Served) -> Router {
@@ -63,9 +67,12 @@ async fn mcp(State(on): On, headers: HeaderMap, body: Bytes) -> Response {
             let name = q["params"]["name"].as_str().unwrap_or("").to_string();
             let asked = match q["params"]["arguments"].take() { Value::Null => json!({}), v => v };
             let place = on.place.clone();
-            // pictures use all the threads: a few calls at a time, in the order they came, or some would wait for all those that came after
-            let _turn = if name == "beside" || !asked["beside"].is_null() { on.looks.acquire().await.ok() } else { None };
-            match apart(move || tools::call(&place, &name, asked)).await {
+            let turn = if name == "beside" || !asked["beside"].is_null() { on.looks.clone().acquire_owned().await.ok() } else { None };
+            let work = move || {
+                let _turn = turn; // given back once the work is done, even if who asked has left
+                tools::call(&place, &name, asked)
+            };
+            match apart(work).await {
                 Ok(all) => json!({"content": all.into_iter().map(|t| match t {
                     Told::Json(v) => json!({"type": "text", "text": v.to_string()}),
                     Told::Picture(p) => json!({"type": "image", "mimeType": "image/jpeg", "data": base64(&p)}),
@@ -115,7 +122,14 @@ async fn plan(State(on): On, Query(q): Query<Which>) -> Response {
 
 /// The 3D as a photo sees it.
 async fn from(State(on): On, Path(photo): Path<String>, Query(q): Query<Which>) -> Response {
-    apart(move || look::from_photo(&on.place, &q.plan, &photo, q.wide.unwrap_or(960))).await.map_or_else(missing, |p| ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], p).into_response())
+    let Ok(Ok(turn)) = tokio::time::timeout(WAIT, on.page.clone().acquire_owned()).await else {
+        return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "10")], "too many pictures asked for at once").into_response();
+    };
+    let work = move || {
+        let _turn = turn;
+        look::from_photo(&on.place, &q.plan, &photo, q.wide.unwrap_or(960))
+    };
+    apart(work).await.map_or_else(missing, |p| ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], p).into_response())
 }
 
 async fn events(State(on): On) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {

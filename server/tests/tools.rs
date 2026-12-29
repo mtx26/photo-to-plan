@@ -36,6 +36,8 @@ fn drawn_changed_and_taken_back() {
     let now = &told(&p, "status", json!({"about": ["Stake"]}))[0];
     assert_eq!((now["colour"].as_str(), now["look"].as_str(), now["height"]["reads"][0]["metres"].as_f64()), (Some("#102030"), Some("wood"), Some(1.5)));
     assert_eq!(now["shape"]["length_m"], json!(0.4));
+    let steps = told(&p, "erase", json!({"who": "a", "steps": true}));
+    assert_eq!((&steps["steps"][0]["changed"], &steps["steps"][2]["changed"]), (&json!(["Stake"]), &json!(["Stake"]))); // not Bad, refused
     told(&p, "erase", json!({"who": "a", "back_to": two["step"]}));
     assert_eq!(told(&p, "status", json!({"about": ["Stake"]}))[0]["colour"], Value::Null);
     told(&p, "erase", json!({"who": "a", "back_to": one["step"]}));

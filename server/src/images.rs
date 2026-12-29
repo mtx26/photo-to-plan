@@ -144,6 +144,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_photo_is_in_its_folder() {
+        let photos = Photos::new("photos".into());
+        assert!(photos.path("a-1").is_some());
+        for id in ["", ".", "..", "../a", "/etc/a", "a/../../b", "a\\b", "a\0"] {
+            assert!(photos.path(id).is_none(), "{id}");
+        }
+    }
+
+    #[test]
     fn a_part_is_the_mean_of_what_it_covers() {
         let mut im = Image::new(4, 2);
         for (i, p) in im.pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {

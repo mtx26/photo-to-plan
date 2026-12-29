@@ -3,6 +3,7 @@ use crate::{draw::{self, LOOKS}, files::height_of, look, place::{Answer, Place, 
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
+const NAMED: usize = 12; // things told for each step
 const LONGEST: usize = 24; // letters of the name an AI gives itself
 
 /// What an AI is told once, before the tools.
@@ -37,7 +38,7 @@ pub fn list() -> Value {
         tool("status", "Where the plan is at, in a few lines. about: all that is told of these things, their place, look and height.", json!({"about": names, "plan": plan}), true, json!([])),
         tool("beside", "Photos beside the 3D seen from the same place. things: up to 4, each in the photos that show it best; or photo (centre and wide in its pixels to see closely), or views. without: things left out because they hide what is behind.", json!({"things": names, "photo": text, "centre": xy, "wide": number, "views": {"type": "array", "items": view, "maxItems": 4}, "without": names, "plan": plan}), true, json!([])),
         tool("draw", "Draws things or changes them, many at once. A thing is told by its points, or by its middle with a size or a model. beside: true answers with the best photos beside the 3D as it is now, or a view {photo, centre, wide}.", json!({"things": {"type": "array", "items": thing, "minItems": 1}, "beside": {"anyOf": [yes, view]}, "plan": plan}), false, json!(["who", "things"])),
-        tool("erase", "names: takes these things off. steps: lists the last changes. back_to: takes back all YOUR changes from this step on; those of the others stay.", json!({"names": names, "steps": yes, "back_to": {"type": "integer"}, "plan": plan}), false, json!(["who"])),
+        tool("erase", "names: takes these things off. steps: lists the last changes. back_to: takes back all YOUR changes from this step on; those of the others stay, and are told.", json!({"names": names, "steps": yes, "back_to": {"type": "integer"}, "plan": plan}), false, json!(["who"])),
         tool("trial", "A version of the plan of your own, to try something: from start on, all you do with your `who` goes there. update: takes in what the others did since. back: puts it in the plan. end: forgets it. anyway: go on although it says that something would be lost. Without anything: lists the trials.", json!({"do": {"enum": ["start", "update", "back", "end"]}, "anyway": yes}), false, json!([])),
     ])
 }
@@ -98,7 +99,22 @@ fn erase(place: &Place, q: Erase) -> Answer {
     }
     if q.steps {
         let all = place.store.changes(&branch, None, 40).map_err(|e| said(&e))?;
-        return Ok(vec![Told::Json(json!({"steps": all.iter().map(|c| json!({"step": c.n, "who": c.who, "did": c.what, "undone": c.undone})).collect::<Vec<_>>()}))]);
+        let v = place.store.now(&branch).ok_or("no such trial")?;
+        let steps = all.iter().map(|c| {
+            let (many, first) = place.store.touched(c.n, NAMED).map_err(|e| said(&e))?;
+            let mut names: Vec<_> = first.iter().map(|(k, was)| name(&v, k, was.as_ref())).collect();
+            names.dedup();
+            let more = many.saturating_sub(first.len());
+            let mut o = json!({"step": c.n, "who": c.who, "did": c.what, "changed": names});
+            if more > 0 {
+                o["and_more"] = json!(more);
+            }
+            if c.undone {
+                o["undone"] = json!(true);
+            }
+            Ok(o)
+        }).collect::<Result<Vec<_>, String>>()?;
+        return Ok(vec![Told::Json(json!({"steps": steps}))]);
     }
     let what;
     let mut told;
@@ -107,9 +123,13 @@ fn erase(place: &Place, q: Erase) -> Answer {
         if those.is_empty() {
             return Err(format!("nothing of yours to take back from step {from} on: steps lists the changes"));
         }
-        let v = place.store.undo(&branch, &q.who, &those).map_err(|e| format!("{}; nothing was taken back", said(&e)))?;
+        let (v, stays) = place.store.undo(&branch, &q.who, &those).map_err(|e| format!("{}; nothing was taken back", said(&e)))?;
         what = format!("back to {from}");
         told = json!({"taken_back": those.len()});
+        if !stays.is_empty() {
+            told["not_taken_back"] = json!(called(&v, &stays));
+            told["why"] = json!("changed by someone else since");
+        }
         v.n
     } else {
         let b = place.built(&q.who, &q.plan)?;
@@ -147,9 +167,17 @@ struct Trial {
     anyway: bool,
 }
 
-/// What rows are, for who reads: things by their name.
+/// What a row is, for who reads: a thing by its name, its height as well.
+fn name(v: &Version, k: &Key, was: Option<&Value>) -> String {
+    let own = |b: &Value| b["name"].as_str().map(String::from);
+    let of = was.or_else(|| v.get(k).map(|r| &r.body));
+    let thing = || of?["id"].as_str().and_then(|id| own(&v.get(&Key::new(&k.plan, "element", id))?.body));
+    of.and_then(own).or_else(thing).unwrap_or_else(|| if k.kind == "element" { k.id.clone() } else { format!("{} {}", k.kind, k.id) })
+}
 fn called(v: &Version, keys: &[Key]) -> String {
-    some(keys.iter().map(|k| v.get(k).and_then(|r| r.body["name"].as_str().map(String::from)).unwrap_or_else(|| format!("{} {}", k.kind, k.id))))
+    let mut all: Vec<_> = keys.iter().map(|k| name(v, k, None)).collect();
+    all.dedup();
+    some(all)
 }
 
 fn trial(place: &Place, q: Trial) -> Answer {

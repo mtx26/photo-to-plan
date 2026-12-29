@@ -2,7 +2,8 @@
 //! photo-to-plan serve FOLDER --token=FILE [--listen=127.0.0.1:8400]
 //!
 //! FOLDER holds one place: `plan.db` and `photos/`. The page is for anyone who reaches the address; the tools need the token.
-use plan::{files, place::Place, store::{MAIN, Refused, Store}, web};
+use plan::{files, images::Photos, place::Place, store::{MAIN, Refused, Store}, web};
+use tokio::sync::Semaphore;
 use std::{fs, path::Path, process::ExitCode, sync::Arc};
 
 const HOW: &str = "photo-to-plan import SITE.json FOLDER\nphoto-to-plan serve FOLDER --token=FILE [--listen=127.0.0.1:8400]";
@@ -33,13 +34,19 @@ fn import(site: &Path, folder: &Path) -> Result<(), String> {
     }
     let edits = files::read(site)?;
     let photos = folder.join("photos");
+    let (there, here) = (Photos::new(site.with_extension("photos")), Photos::new(photos.clone()));
+    // a plan comes from anywhere: none of its names may lead to another folder
+    if let Some((k, _)) = edits.iter().find(|e| e.0.kind == "photo" && here.path(&e.0.id).is_none()) {
+        return Err(format!("{:?} is not the identifier of a photo: nothing was imported", k.id));
+    }
     fs::create_dir_all(&photos).map_err(say)?;
     let mut copied = 0;
     for (k, _) in edits.iter().filter(|e| e.0.kind == "photo") {
         for end in ["", ".asis"] {
-            let from = site.with_extension("photos").join(format!("{}{end}", k.id));
+            let file = format!("{}{end}", k.id);
+            let (Some(from), Some(to)) = (there.path(&file), here.path(&file)) else { continue };
             if from.exists() {
-                fs::copy(&from, photos.join(format!("{}{end}", k.id))).map_err(say)?;
+                fs::copy(&from, to).map_err(say)?;
                 copied += 1;
             } else if end.is_empty() {
                 return Err(format!("the image of {} is not there: nothing was imported", k.id));
@@ -81,6 +88,6 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
             tokio::select! { _ = told.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
         };
         // every change is on the disk before it is answered: nothing to write here, and a page that follows would hold the end for ever
-        tokio::select! { r = axum::serve(on, web::router(web::Served { place, token, looks: tokio::sync::Semaphore::new(LOOKS) })) => r.map_err(|e| e.to_string()), () = stop => Ok(()) }
+        tokio::select! { r = axum::serve(on, web::router(web::Served { place, token, looks: Arc::new(Semaphore::new(LOOKS)), page: Arc::new(Semaphore::new(1)) })) => r.map_err(|e| e.to_string()), () = stop => Ok(()) }
     })
 }

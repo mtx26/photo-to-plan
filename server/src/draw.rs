@@ -1,5 +1,5 @@
 //! `draw`: things put on the plan, or changed there. Only what is told of a thing drawn already changes.
-use crate::{built::Built, files::height_of, look::{self, View}, models::{Model, frame}, place::{Answer, Place, Spot, Told, element, metres, nearest, said}, plane::{Point, area, dist, onto, round, sides}, scene::Scene, site::{Does, Element}, store::{Edit, Key, Refused, Version}};
+use crate::{built::Built, files::height_of, look::{self, View}, models::{Model, frame}, place::{Answer, Place, Spot, Told, element, metres, nearest, said, some}, plane::{Point, area, dist, onto, round, sides}, scene::Scene, site::{Does, Element}, store::{Edit, Key, Refused, Version}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -439,8 +439,7 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
             No::Refused(r)
         }
     }
-    let what = format!("draw {}", q.things.iter().take(3).map(|t| &*t.name).collect::<Vec<_>>().join(", "));
-    let done = place.store.change(&branch, &q.who, &what, |v| {
+    let done = place.store.change(&branch, &q.who, "draw", |v| {
         let mut ids: HashSet<String> = HashSet::new();
         for plan in v.plans().into_iter().chain([""]) {
             for kind in ["element", "opening", "space", "camera"] {
@@ -470,6 +469,7 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
         No::Refused(e) => said(&e),
         No::Said(e) => e,
     })?;
+    let what = format!("draw {}", some(told.iter().map(|o| o["drawn"].as_str().unwrap_or(""))));
     place.tell(json!({"changed": v.n, "trial": branch, "plan": q.plan, "who": q.who, "what": what, "things": ids}));
     let mut o = json!({"things": told, "step": v.n});
     if !refused.is_empty() {

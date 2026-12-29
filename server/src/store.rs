@@ -199,8 +199,17 @@ impl Store {
         Ok(all)
     }
 
-    /// Takes back these changes, whole, and nothing that others did: refused when somebody changed the same things since.
-    pub fn undo(&self, branch: &str, who: &str, those: &[i64]) -> Done<Arc<Version>> {
+    /// How many things a change touched, and the first of them, each as it was before.
+    pub fn touched(&self, n: i64, most: usize) -> Done<(usize, Vec<(Key, Option<Value>)>)> {
+        let file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        let many: i64 = file.query_row("SELECT count(*) FROM was WHERE n = ?", [n], |r| r.get(0))?;
+        let mut q = file.prepare_cached("SELECT plan, kind, id, body FROM was WHERE n = ?1 ORDER BY kind, id LIMIT ?2")?;
+        let all = q.query_map(params![n, most as i64], |r| Ok((Key { plan: r.get(0)?, kind: r.get(1)?, id: r.get(2)? }, r.get::<_, Option<String>>(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok((many as usize, all.into_iter().map(|(k, b)| (k, b.and_then(|b| serde_json::from_str(&b).ok()))).collect()))
+    }
+
+    /// Takes back these changes, and nothing that others did: what somebody else changed since stays, and is told. Refused when that is all.
+    pub fn undo(&self, branch: &str, who: &str, those: &[i64]) -> Done<(Arc<Version>, Vec<Key>)> {
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         let from = self.now(branch).ok_or_else(|| Refused::Unknown(branch.into()))?;
         let mut those = those.to_vec();
@@ -228,9 +237,9 @@ impl Store {
                 back.insert(k, body.map(|b| (place.unwrap_or(0.), b))); // the oldest comes last, and stays
             }
         }
-        if !taken.is_empty() {
-            let mut taken: Vec<_> = taken.into_iter().collect();
-            taken.sort();
+        let mut taken: Vec<_> = taken.into_iter().collect();
+        taken.sort();
+        if back.is_empty() && !taken.is_empty() {
             return Err(Refused::Taken(taken));
         }
         let edits: Vec<Edit> = back.into_iter().collect();
@@ -241,7 +250,7 @@ impl Store {
             t.execute("UPDATE change SET undone = ?1 WHERE n = ?2", params![n, m])?;
         }
         t.commit()?;
-        Ok(self.set(branch, &from, n, &edits))
+        Ok((self.set(branch, &from, n, &edits), taken))
     }
 
     /// A version of its own to try something in: nothing is copied.
@@ -385,6 +394,11 @@ mod tests {
         s.undo(MAIN, "a", &[a2, a]).unwrap();
         assert_eq!(all(&s, MAIN), told(&[("y", 1)]), "only what was asked");
         assert!(s.undo(MAIN, "a", &[a]).is_err(), "once");
+        let (p, q) = (put(&s, MAIN, "a", "y", 3), put(&s, MAIN, "a", "q", 1));
+        put(&s, MAIN, "b", "y", 1);
+        assert_eq!(s.undo(MAIN, "a", &[p, q]).unwrap().1, [Key::new("", "element", "y")], "that of b stays, the rest goes");
+        assert_eq!(all(&s, MAIN), told(&[("y", 1)]));
+        assert_eq!(s.touched(p, 9).unwrap(), (1, vec![(Key::new("", "element", "y"), Some(json!({"v": 1})))]));
 
         s.start("t").unwrap();
         put(&s, "t", "a", "y", 5);
