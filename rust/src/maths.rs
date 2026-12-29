@@ -7,17 +7,22 @@ pub fn two(n: i32) -> f64 {
 }
 
 /// `math.hypot` of Python, which is not that of the C library: the last bit differs now and then. After vector_norm in
-/// Modules/mathmodule.c of CPython (3.11 and later), for two finite numbers.
+/// Modules/mathmodule.c of CPython (3.11 and later), for finite numbers.
 pub fn hypot(x: f64, y: f64) -> f64 {
-    let (x, y) = (x.abs(), y.abs());
-    let most = if x > y { x } else { y };
+    norm([x, y])
+}
+
+/// The same for as many numbers as there are: `math.hypot` and, of differences, `math.dist`.
+pub fn norm<const N: usize>(v: [f64; N]) -> f64 {
+    let v = v.map(f64::abs);
+    let most = v.iter().fold(0., |a, &b| if b > a { b } else { a });
     if most == 0. || most.is_infinite() {
         return most;
     }
     let exponent = |v: f64| ((v.to_bits() >> 52) & 0x7ff) as i32 - 1022; // as frexp tells it
     let e = if most >= f64::MIN_POSITIVE { exponent(most) } else { exponent(most * two(54)) - 54 };
     if e < -1023 {
-        return f64::MIN_POSITIVE * hypot(x / f64::MIN_POSITIVE, y / f64::MIN_POSITIVE);
+        return f64::MIN_POSITIVE * norm(v.map(|v| v / f64::MIN_POSITIVE));
     }
     let scale = two(-e);
     let (mut sum, mut one, mut other) = (1., 0., 0.);
@@ -28,7 +33,7 @@ pub fn hypot(x: f64, y: f64) -> f64 {
         one += lo;
         sum - 1. + (one + other)
     };
-    for v in [x, y] {
+    for v in v {
         let t = v * scale;
         let hi = t * t;
         add(hi, t.mul_add(t, -hi));
@@ -57,4 +62,23 @@ pub fn least(a: f64, b: f64) -> f64 {
 }
 pub fn most(a: f64, b: f64) -> f64 {
     if b > a { b } else { a }
+}
+
+/// `sum` of Python 3.12 and later, which makes up for what each sum of two numbers loses.
+pub fn sum(v: impl IntoIterator<Item = f64>) -> f64 {
+    let (mut all, mut lost) = (0., 0.);
+    for x in v {
+        let t: f64 = all + x;
+        lost += if f64::abs(all) >= x.abs() { (all - t) + x } else { (x - t) + all };
+        all = t;
+    }
+    if lost != 0. && lost.is_finite() { all + lost } else { all }
+}
+
+/// `round(v, digits)` of Python, for 1 to 6 digits: the number written with so many that is nearest to the exact value of `v`.
+pub fn round(v: f64, digits: i32) -> f64 {
+    let ten = [1., 1e1, 1e2, 1e3, 1e4, 1e5, 1e6][digits as usize];
+    let (at, near) = (v * ten, (v * ten).round_ties_even());
+    // the product is off by less than its last bit: only right in the middle of two is the exact value to be looked at
+    if at.abs() < 1e9 && ((at - near).abs() - 0.5).abs() > 1e-6 { near / ten } else { format!("{v:.*}", digits as usize).parse().unwrap_or(v) }
 }

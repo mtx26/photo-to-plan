@@ -9,7 +9,7 @@ description = "A trial: the server of photo-to-plan in Rust"
 
 [lib]
 name = "quick"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

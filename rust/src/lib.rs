@@ -4,7 +4,8 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop, clippy::manual_range_contains, clippy::missing_safety_doc)]
 mod colour;
 mod draw;
-mod maths;
+pub mod maths;
+pub mod paint;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::slice::{from_raw_parts, from_raw_parts_mut};
