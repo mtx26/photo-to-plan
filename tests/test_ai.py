@@ -4,6 +4,7 @@ import itertools
 import json
 import math
 import os
+import pickle
 import shutil
 import socket
 import threading
@@ -990,7 +991,7 @@ class AiTest(unittest.TestCase):
         self.tool("zones", who="a", set=[{"who": "a", "zone": [[-5, -5], [9, -5], [9, 9], [-5, 9]]}])  # beyond the edge there is no plan
         self.assertIn("no hole", self.tool("holes", who="a")["then"])
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)  # those of elsewhere are still there
-        with unittest.mock.patch.object(ai.share, "run", lambda *_: ([], {"floating": [{"thing": "x"}] * 43, "buried": []})):
+        with unittest.mock.patch.object(ai.share, "run", lambda *_, **__: ([], {"floating": [{"thing": "x"}] * 43, "buried": []})):
             r = self.tool("holes", who="a")
         self.assertEqual((len(r["floating"]), r["not_listed"]), (40, {"floating": 3}))
 
@@ -1051,6 +1052,33 @@ class AiTest(unittest.TestCase):
         zone = [(1.8, -1), (2.8, -1), (2.8, 1), (1.8, 1)]
         kept = holes.pieces_of(parts, zone)
         self.assertEqual(([o["thing"] for o in holes.buried(*kept, zone)], holes.crossing(kept[0], zone)), (["gone"], []))
+
+    def test_only_what_changed_is_searched_again_for_what_is_wrong(self):
+        from photo_to_plan import beside, holes
+        box = lambda x, z, h=.2, w=.2: [f for a, b in ((z, z), (z + h, z + h)) for f in (((x, 0, a), (x + w, 0, a), (x + w, w, b)), ((x, 0, a), (x + w, w, b), (x, w, b)))] + [((x, 0, z), (x + w, 0, z), (x, 0, z + h)), ((x + w, w, z), (x, w, z), (x + w, w, z + h))]
+        thing = lambda name, *L: {"name": name, "told": {"id": name, "does": "closed"}, "painted": [{"look": "stone", "triangles": [t for b in L for t in b]}]}
+        ground = {"name": "ground", "look": "paper", "told": {"does": "land"}, "triangles": [((-90, -9, 0), (90, -9, 0), (0, 90, 0))]}
+
+        def found(L, zone=None):
+            parts = [{"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for t in q["triangles"] for p in t]), "packed": pickle.dumps(o)} for o in L]
+            opened = []
+            with unittest.mock.patch.object(holes.pickle, "loads", lambda b, loads=pickle.loads: opened.append(o := loads(b)) or o):
+                return holes.wrong({"elements": []}, parts, zone, [[0, 0]]), {o["name"] for o in opened} - {"ground"}
+        alone = lambda *asked: (holes._kept.clear(), found(*asked)[0])[1]
+        first = [ground, thing("held", box(-2.21, .5)), thing("post", box(-2, 0, .9)), thing("block", box(1, 0)), thing("in it", box(1.1, .05)), thing("far", box(9, .4)), thing("sunk", box(20, -.15))]
+        moved = [thing("post", box(-1.5, 0, .9)) if o["name"] == "post" else o for o in first]
+        zone = [[-3, -1], [2, -1], [2, 1], [-3, 1]]
+        self.assertEqual([[o["thing"] for o in alone(L)[1]["floating"]] for L in (first, moved)], [["far"], ["held", "far"]])
+        self.assertEqual([len(alone(first)[1][k]) for k in ("crossing", "buried")], [1, 1])
+        asked = [(first, None), (first, None), (moved, None), (moved[:1] + moved[:0:-1], None), (first, zone), (moved, zone), (first, None)]
+        by_itself = [alone(*q) for q in asked]
+        holes._kept.clear()
+        got = [found(*q) for q in asked]
+        self.assertEqual([r for r, _ in got], by_itself)
+        self.assertEqual([names for _, names in got[1:3]], [set(), {"held", "post"}])
+        with unittest.mock.patch.object(holes, "KEPT", 3):
+            self.assertEqual([found(*q)[0] for q in asked], by_itself)
+            self.assertEqual(len(holes._kept), 3)
 
     def test_what_is_drawn_takes_another_name_and_keeps_the_rest(self):
         self.scene()
