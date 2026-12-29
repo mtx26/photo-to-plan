@@ -1194,6 +1194,10 @@ class AiTest(unittest.TestCase):
         self.assertEqual(r["round"], {"x": 6, "y": 7, "length_m": 1.2, "width_m": 1.2, "angle_deg": 0})
         self.assertIn("three for a circle", self.tool("draw", things=[{"name": "Pond", "does": "go_around", "round": "circle", "points": [{"plan": [6, 7]}]}])[1])
 
+    def test_the_things_that_moved_are_named_the_farthest_first(self):
+        plan = lambda **at: {"elements": [{"id": n, "name": n, "shape": {"form": "points", "points": [[x, 0], [x + 1, 0], [x, 1]]}} for n, x in at.items()]}
+        self.assertEqual(ai._shifted(plan(a=1, b=1, c=1, gone=1), plan(a=1.004, b=1.2, c=4, new=1)), ["c 3.00 m", "b 0.20 m"])
+
     def test_a_rectangle_stays_one_and_a_crown_goes_with_its_trunk(self):
         site = json.loads(self.call("GET", "/api/site")[1])["site"]
         site["elements"] += [{"id": "bench", "name": "Bench", "does": "go_around", "look": "wood", "shape": {"form": "rectangle", "x": 10, "y": 10, "length_m": 2, "width_m": 1, "angle_deg": 0}},

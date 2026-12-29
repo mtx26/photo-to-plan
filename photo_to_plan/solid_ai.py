@@ -633,11 +633,17 @@ def _all_sides(h, b):
     if not P:
         raise ValueError(f"{e['name']}: nothing of it is drawn in 3D")
     draw = beside.painter(_key(h.path_of_site, ""), parts, h.workers, {_which(_site(h), n)["id"] for n in b.get("without", [])})
-    waits = [(said, draw(*_around(P, 390, *way, away=4, fills=.6))) for said, *way in ON_PLAN]
+    ways, size, fills = ON_PLAN, 390, .6
+    if q := b.get("seen_from"):
+        ways, size = ((f"{q['turn_deg']:g} deg around, {q['up_deg']:g} deg up", q["turn_deg"], q["up_deg"]),), 1000
+        if wide := q.get("wide_m"):
+            c = [(min(v) + max(v)) / 2 for v in zip(*P)]
+            P, fills = [[v + d * wide / 2 * (i == k) for k, v in enumerate(c)] for i in range(3) for d in (-1, 1)], 1
+    waits = [(said, draw(*_around(P, size, *way, away=4, fills=fills))) for said, *way in ways]
     got = [(said, wait()) for said, wait in waits]
     hidden = [said for said, (_, _, count) in got if count.get(e["id"], 0) < PLAIN]
     return [{"around": e["name"], "seen_from": [said for said, _ in got], **({"hidden_from": hidden, "then": "what stands before it can be left out: `without`"} if hidden else {})},
-            _sheet([(said, Image.frombytes("RGB", size, data).resize((390, 390), Image.LANCZOS)) for said, (size, data, _) in got], 390, 3)]
+            _sheet([(said, Image.frombytes("RGB", made, data).resize((size, size), Image.LANCZOS)) for said, (made, data, _) in got], size, 3)]
 
 
 def _colours(photo, drawn, part, box):
@@ -663,9 +669,11 @@ def _beside(h, b):
     if Image is None:
         raise ValueError(PILLOW)
     if b.get("around"):
-        if set(b) - {"around", "without", "who"}:
-            raise ValueError("around goes alone, or with without: it shows the 3D of the plan from all sides, beside no photo")
+        if set(b) - {"around", "seen_from", "without", "who"}:
+            raise ValueError("around goes alone, or with seen_from and without: it shows the 3D of the plan from all sides, beside no photo")
         return _all_sides(h, b)
+    if "seen_from" in b:
+        raise ValueError("seen_from goes with around: the thing to look at")
     if {"colour_of", "view"} & set(b):
         b = _swatch(h, b)
     if plan := b.get("plan", ""):
