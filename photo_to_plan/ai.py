@@ -23,7 +23,7 @@ import types
 import unicodedata
 from pathlib import Path
 
-from . import compared, holes, lens, materials, net, photos, share, things, trial
+from . import beside, compared, holes, lens, materials, net, photos, share, things, trial
 from . import site as sitefile
 from .ground import Ground
 from .walk import between, inside, near, outline
