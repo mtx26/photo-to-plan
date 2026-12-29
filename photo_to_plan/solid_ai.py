@@ -1147,7 +1147,7 @@ def _raise(h, b):
                 if not slab:
                     raise ValueError(f"{who}: carries is of a ground with a level; nothing was kept")
                 L = [_which(s, n) for n in q["carries"]]
-                if out := [o["name"] for o in L if o["does"] not in solid.STANDS or not model._over(solid.outline(o["shape"]), ring, o["does"] == "line")]:
+                if out := [o["name"] for o in L if o["does"] not in solid.STANDS or not model._over(*(tuple(map(tuple, P)) for P in (solid.outline(o["shape"]), ring)), o["does"] == "line")]:
                     raise ValueError(f"{who}: {', '.join(out)} does not stand over any part of it; nothing was kept")
                 if far := next((far for o in L if (far := _past(h, zone, o))), None):
                     raise ValueError(f"{who}: carries: {far}; nothing was kept")
