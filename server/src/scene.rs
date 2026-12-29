@@ -3,6 +3,7 @@
 use crate::{
     camera::Camera,
     land::{Ground, Known, Plane},
+    materials::Stuffs,
     plane::{Point, area, core, dist, inside, mean, mid, near, near_ring, onto, round, sides},
     site::{Clicked, Does, Element, Form, Photo, Plan, Read, Settings, Told, What},
 };
@@ -98,6 +99,7 @@ pub struct Scene {
     pub afloat: HashMap<String, f64>, // how far below the bank what lies whole on a water is
     pub on_water: HashMap<String, String>, // the same in words, for what also only goes over one
     pub kept: Vec<Arc<Told>>,
+    pub stuffs: Stuffs,
     eyes: HashMap<String, Camera>,
     loose: HashMap<String, f64>,
     photos: HashMap<String, usize>,
@@ -320,6 +322,7 @@ impl Scene {
             ground,
             walls,
             kept,
+            stuffs: Stuffs::new(s.materials.clone()),
             eyes,
         };
         scene.loose = plan.photos.iter().filter(|c| scene.eyes.contains_key(&c.id)).map(|c| (c.id.clone(), scene.how_loose(c))).collect();

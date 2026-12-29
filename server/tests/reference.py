@@ -4,12 +4,13 @@
 
 The photos and the heights are read beside the plan, as the program does. The plan is only read."""
 import json
+import math
 import random
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from photo_to_plan import photos, site as sitefile, solid, things, walk  # noqa: E402
+from photo_to_plan import materials, model, photos, site as sitefile, solid, things, walk  # noqa: E402
 
 
 def models(site):
@@ -52,10 +53,27 @@ def scene(path, site):
             "on": sorted([i, s] for i, (s, _) in S.on.items()), "afloat": sorted(S.afloat.items())}
 
 
+def told(painted):
+    """What one material covers, in few numbers that do not hang on the order of its triangles."""
+    size = lambda T: math.dist((0, 0, 0), [((b[i] - a[i]) * (c[j] - a[j]) - (b[j] - a[j]) * (c[i] - a[i])) / 2 for a, b, c in [T] for i, j in ((1, 2), (2, 0), (0, 1))])
+    out = []
+    for q in painted:
+        areas, longs = [(size(T), [sum(p[k] for p in T) / 3 for k in range(3)]) for T in q["triangles"]], [(math.dist(l[0][:2], l[1][:2]), [(l[0][k] + l[1][k]) / 2 for k in range(3)]) for l in q["lines"]]
+        sums = lambda L: [sum(s for s, _ in L), *(sum(s * m[k] for s, m in L) for k in range(3))]
+        out.append({"look": q["look"], "fill": q["fill"], "edge": q["edge"], "thin": q.get("thin", 1), "bricks": q.get("bricks", []), "stuff": (materials.read(q["layers"]) or {}).get("name") if "layers" in q else None, "packed": materials.packed(q["layers"])[1] if "layers" in q else [],
+                    "strokes": q.get("strokes"), "pieces": q.get("pieces"), "turn_deg": q.get("turn_deg", 0), "sheet": q.get("sheet", False), "triangles": len(q["triangles"]), "area": sums(areas), "lines": len(q["lines"]), "length": sums(longs),
+                    "soft": [sum(n[k] for N in q.get("soft", []) for n in N) for k in range(3)]})
+    return out
+
+
+def parts(path, site, zone=None):
+    return [{"name": o["name"], "painted": told(o.get("painted", [o]))} for o in model.each_part(solid.scene(path, site), zone)]
+
+
 def main(path, to):
     site = sitefile.load(path)
     outlines = [{"shape": e["shape"], "outline": walk.outline(e["shape"]), "core": walk.core(walk.outline(e["shape"]))} for e in site["elements"] if e["does"] != "line"]
-    Path(to).write_text(json.dumps({"models": models(site), "stood": stood(site), "cameras": cameras(photos.load(path)), "outlines": outlines, "scene": scene(path, site)}))
+    Path(to).write_text(json.dumps({"models": models(site), "stood": stood(site), "cameras": cameras(photos.load(path)), "outlines": outlines, "scene": scene(path, site), "parts": parts(path, site)}))
 
 
 main(*sys.argv[1:])

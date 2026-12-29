@@ -1,6 +1,6 @@
 //! The same plan in both programs. `SAME_AS`: another file made by `reference.py`, and `SAME_PLAN` the plan it is of,
 //! not in this repository.
-use plan::{camera::{Camera, Place, Pose}, faces::{Faces, Kind}, models::Model, plane::{Point, Shape, core}, scene::{Scene, State}, site::Plan};
+use plan::{camera::{Camera, Place, Pose, dot}, faces::{Faces, Kind}, models::Model, plane::{Point, Shape, core}, scene::{Scene, State}, site::Plan};
 use serde::Deserialize;
 
 type Told = Vec<(String, String, Vec<Place>)>;
@@ -12,6 +12,34 @@ struct Reference {
     cameras: Vec<Eye>,
     outlines: Vec<Outline>,
     scene: Heights,
+    parts: Vec<Drawn>,
+}
+#[derive(Deserialize)]
+struct Drawn {
+    name: String,
+    painted: Vec<Coat>,
+}
+/// What one material covers, in few numbers that do not hang on the order of its triangles: the sum of their areas, then of each area times the
+/// middle of its triangle; the same of the
+/// lines, seen from above.
+#[derive(Deserialize, Debug)]
+struct Coat {
+    look: String,
+    fill: String,
+    edge: String,
+    thin: f64,
+    bricks: Vec<String>,
+    stuff: Option<String>,
+    packed: Vec<Vec<f64>>,
+    strokes: Option<(String, f64)>,
+    pieces: Option<(f64, f64, f64, String, String)>,
+    turn_deg: f64,
+    sheet: bool,
+    triangles: usize,
+    area: [f64; 4],
+    lines: usize,
+    length: [f64; 4],
+    soft: Place,
 }
 #[derive(Deserialize)]
 struct Heights {
@@ -86,7 +114,63 @@ fn same(name: &str, got: &Faces, told: &Told) {
     }
 }
 
-fn heights(plan: &str, told: &Heights) {
+fn weighed<const N: usize>(corners: &[Place], all: &[[u32; N]]) -> [f64; 4] {
+    all.iter().fold([0.; 4], |s, t| {
+        let p = t.map(|i| corners[i as usize]);
+        let to = |i: usize| [0, 1, 2].map(|k| p[i][k] - p[0][k]);
+        let size = if N == 2 { to(1)[0].hypot(to(1)[1]) } else {
+            let (a, b) = (to(1), to(2));
+            let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            dot(n, n).sqrt() / 2.
+        };
+        std::array::from_fn(|k| s[k] + size * if k == 0 { 1. } else { p.iter().map(|p| p[k - 1]).sum::<f64>() / N as f64 })
+    })
+}
+
+fn drawn(s: &Scene, told: &[Drawn]) {
+    let at = std::time::Instant::now();
+    let parts = s.parts(None);
+    println!("the 3D in {:?}: {} parts, {} triangles", at.elapsed(), parts.len(), parts.iter().flat_map(|p| p.painted.iter()).map(|p| p.triangles.len()).sum::<usize>());
+    let mut off = 0;
+    let mut wrong = |what: String| {
+        off += 1;
+        if off < 9 {
+            println!("{what}");
+        }
+    };
+    // those of slabs and beds come in the order of the plan here, and in any order there
+    let (mut got, mut want): (Vec<_>, Vec<_>) = (parts.iter().collect(), told.iter().collect());
+    got.sort_by(|a, b| a.name.cmp(&b.name));
+    want.sort_by(|a, b| a.name.cmp(&b.name));
+    if got.len() != want.len() {
+        let names = |v: Vec<&String>| v.into_iter().cloned().collect::<std::collections::HashSet<_>>();
+        let (a, b) = (names(got.iter().map(|p| &p.name).collect()), names(want.iter().map(|p| &p.name).collect()));
+        wrong(format!("{} parts, not {}: more {:?}, less {:?}", got.len(), want.len(), a.difference(&b).take(9).collect::<Vec<_>>(), b.difference(&a).take(9).collect::<Vec<_>>()));
+    }
+    for (p, o) in got.iter().zip(&want) {
+        if p.name != o.name || p.painted.len() != o.painted.len() {
+            wrong(format!("{}: {:?}, not {}: {:?}", p.name, p.painted.iter().map(|p| (&p.look, &p.fill, p.triangles.len())).collect::<Vec<_>>(), o.name, o.painted.iter().map(|p| (&p.look, &p.fill, p.triangles)).collect::<Vec<_>>()));
+            continue;
+        }
+        for (a, b) in p.painted.iter().zip(&o.painted) {
+            let (area, length) = (weighed(&a.corners, &a.triangles), weighed(&a.corners, &a.lines));
+            let soft = if a.ways.is_empty() { [0.; 3] } else { a.triangles.iter().flatten().fold([0.; 3], |s, &i| std::array::from_fn(|k| s[k] + a.ways[i as usize][k])) };
+            let packed = a.stuff.as_ref().map_or(vec![], |s| s.packed.clone());
+            let paint = (&a.look, &a.fill, &a.edge, &a.bricks, a.stuff.as_ref().map(|s| s.name.clone()), &a.strokes, &a.pieces, a.sheet) == (&b.look, &b.fill, &b.edge, &b.bricks, b.stuff.clone(), &b.strokes, &b.pieces, b.sheet);
+            let same = paint && a.thin == b.thin && a.turn_deg == b.turn_deg && packed.len() == b.packed.len() && packed.iter().zip(&b.packed).all(|(a, b)| close(a, b, 2e-5));
+            // a line right on a wall that holds the ground may take the height of either side
+            let high = |off: f64| off.abs() < 0.02 * (1. + b.length[0]);
+            // a sliver more or less where two cuts meet changes no area
+            let shape = close(&area, &b.area, 1e-3 * (1. + b.area[0])) && a.lines.len() == b.lines && close(&length[..3], &b.length[..3], 1e-3 * (1. + b.length[0])) && high(length[3] - b.length[3]) && close(&soft, &b.soft, 0.02 * (1. + b.triangles as f64).sqrt());
+            if !(same && shape) {
+                wrong(format!("{}: {:?} {} {} thin {} bricks {:?} strokes {:?} pieces {:?} turn {} sheet {} {:?}, {} triangles {area:?}, {} lines {length:?}, {soft:?}\n   not {b:?}", p.name, a.look, a.fill, a.edge, a.thin, a.bricks, a.strokes, a.pieces, a.turn_deg, a.sheet, a.stuff.as_ref().map(|s| &s.name), a.triangles.len(), a.lines.len()));
+            }
+        }
+    }
+    assert_eq!(off, 0, "of {} parts", told.len());
+}
+
+fn heights(plan: &str, told: &Heights) -> Scene {
     let plan = std::sync::Arc::new(Plan::read(plan.as_ref()).unwrap());
     let at = std::time::Instant::now();
     let s = Scene::new(plan, "");
@@ -121,6 +205,7 @@ fn heights(plan: &str, told: &Heights) {
         }
     }
     assert_eq!(off, 0, "of {} things", s.things.len());
+    s
 }
 
 fn hold(file: &str, plan: &str) {
@@ -147,7 +232,7 @@ fn hold(file: &str, plan: &str) {
         assert!(ring.iter().zip(&o.outline).all(|(a, b)| close(a, b, 1e-9)));
         assert!((core(&ring, 0.01).1 - o.core.1).abs() <= 0.01, "{:?}: {}, not {}", o.shape, core(&ring, 0.01).1, o.core.1); // as sure as it was asked for; its middle may be any of several
     }
-    heights(plan, &r.scene);
+    drawn(&heights(plan, &r.scene), &r.parts);
     println!("{file}: {} models, {} stood, {} cameras, {} outlines", r.models.len(), r.stood.len(), r.cameras.len(), r.outlines.len());
 }
 
