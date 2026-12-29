@@ -1,5 +1,5 @@
-"""The places of a plan where nothing is drawn, so that the bare paper is seen in 3D: a strip between two grounds, a corner nobody drew. And
-the slits of the ground itself. It is told, never filled: only who looks at the photos knows what is there."""
+"""The places of a plan where nothing is drawn, so that the bare paper is seen in 3D: a strip between two grounds, a corner nobody drew. The
+slits of the ground itself. And the things that rest on nothing, are under the ground, or go into another. It is told, never filled: only who looks at the photos knows what is there."""
 import math
 import re
 
@@ -15,11 +15,19 @@ FINEST, WIDEST = .02, 1600  # metres and points of the picture the plan is paint
 LEAST_M2, LEAST_M = .02, .03  # a hole smaller, or narrower, is not seen
 REST, CELL = .02, .5  # metres: what is less high above something lies on it; the side of the squares in which triangles are looked for
 STEP = .01  # metres: a slit in the ground less high is not seen
+SHIFT = .4871  # of a point of the net: its lines go through no edge that two triangles share
+NET = 24  # lines at most along each side of what two things may share
+DEEP = .05  # metres: what is less deep in the ground, or in another thing, is only set in it
+SOFT, HOLLOW = ("leaves", "bark", "grass", "mesh", "earth", "gravel", "gravel_dark", "water"), ("enclosed", "covered", "movable")  # what other things grow in, lean on or stand in; and what is made to have things inside
 COVERS = ("ground", "go_around", "closed", "enclosed")  # a roof on posts or a car hides the ground from above only
 
 
 def _covers(site):
     return [(e, [tuple(p) for p in outline(e["shape"])]) for e in site["elements"] if e["look"] not in ("invisible", "steps") and (e["does"] in COVERS or e["does"] == "line")]
+
+
+def _wide(area, long):
+    return min(area / long * (1 if area / long < .5 * long else math.sqrt(2)), long)
 
 
 def empty(site, zone=None):
@@ -64,7 +72,7 @@ def empty(site, zone=None):
         n, tall = sum(b - a for _, a, b in R), R[-1][0] - R[0][0] + 1
         long = max(math.hypot(max(b for *_, b in R) - min(a for _, a, _ in R), tall), 1) * u
         area = n * u * u
-        wide = min(area / long * (1 if area / long < .5 * long else math.sqrt(2)), long)
+        wide = _wide(area, long)
         if area < LEAST_M2 or wide < LEAST_M:
             continue
         half = 0  # the middle of its widest line, near half of its area: always in it
@@ -123,11 +131,18 @@ def slits(site, parts):
     return sorted(out, key=lambda s: -s["high_m"])
 
 
-def floats(parts, zone=None):
-    """[{"thing", "id", "place", "gap_cm", "above"}], the widest gap first: each thing, or piece of its model, with nothing under its foot
-    from REST on, and that touches nothing that stands. Two triangles touch when their boxes do, REST apart: what hangs very near something is taken as held."""
+def _box(t):
+    return [(min(v), max(v)) for v in zip(*t)]
+
+
+def _over(B):
+    return ((i, j) for i in range(math.floor((B[0][0] - REST) / CELL), math.floor((B[0][1] + REST) / CELL) + 1) for j in range(math.floor((B[1][0] - REST) / CELL), math.floor((B[1][1] + REST) / CELL) + 1))
+
+
+def pieces_of(parts, zone=None):
+    """What `floats`, `buried` and `crossing` look at, worked out once: the pieces, (part, triangles), and the triangles over each square of the plan, with the piece they are of."""
     near_it = [(min(v) - CELL, max(v) + CELL) for v in zip(*zone)] if zone else [(-math.inf, math.inf)] * 2
-    pieces, cells = [], {}  # pieces: (part, triangles); cells: the triangles over each square of the plan, with the piece they are of
+    pieces, cells = [], {}
     for o in parts:
         stands, T = "painted" in o, [t for q in o.get("painted", [o]) for t in q["triangles"]]
         if not any(all(min(p[k] for p in t) <= b and max(p[k] for p in t) >= a for k, (a, b) in enumerate(near_it)) for t in T):
@@ -145,13 +160,17 @@ def floats(parts, zone=None):
         for t in T:
             G.setdefault(top(key(t[0])) if stands else 0, []).append(t)
         pieces += [(o, L) for L in G.values()]
-    box = lambda t: [(min(v), max(v)) for v in zip(*t)]
-    over = lambda B: ((i, j) for i in range(math.floor((B[0][0] - REST) / CELL), math.floor((B[0][1] + REST) / CELL) + 1) for j in range(math.floor((B[1][0] - REST) / CELL), math.floor((B[1][1] + REST) / CELL) + 1))
     for n, (_, L) in enumerate(pieces):
         for t in L:
-            B = box(t)
-            for k in over(B):
+            B = _box(t)
+            for k in _over(B):
                 cells.setdefault(k, []).append((n, t, B))
+    return pieces, cells
+
+
+def floats(pieces, cells, zone=None):
+    """[{"thing", "id", "place", "gap_cm", "above"}], the widest gap first: each thing, or piece of its model, with nothing under its foot
+    from REST on, and that touches nothing that stands. Two triangles touch when their boxes do, REST apart: what hangs very near something is taken as held."""
     up = {}
     for n, (o, L) in enumerate(pieces):
         P = {p for t in L for p in map(tuple, t)}
@@ -168,8 +187,75 @@ def floats(parts, zone=None):
                     gap = low - z, pieces[m][0]["name"]
         if gap and gap[0] > REST:
             up[n] = {"thing": o["name"], "id": o["told"].get("id"), "place": [round(x, 2), round(y, 2)], "gap_cm": round(gap[0] * 100), "above": gap[1]}
-    touch = {n: {m for t in pieces[n][1] for B in [box(t)] for k in over(B) for m, _, C in cells[k] if m != n and all(a <= d + REST and c <= b + REST for (a, b), (c, d) in zip(B, C))} for n in up}
+    touch = {n: {m for t in pieces[n][1] for B in [_box(t)] for k in _over(B) for m, _, C in cells[k] if m != n and all(a <= d + REST and c <= b + REST for (a, b), (c, d) in zip(B, C))} for n in up}
     while held := [n for n in up if touch[n] - up.keys()]:  # by what stands, then by what that holds
         for n in held:
             del up[n]
     return sorted(up.values(), key=lambda o: -o["gap_cm"])
+
+
+def buried(pieces, cells, zone=None):
+    """[{"thing", "id", "place", "deep_cm", "hidden_percent", "under"}], the most hidden first: each thing, or piece of its model, of which more than half
+    of the height is below the ground laid there. `deep_cm`: from that ground down to its foot. Water hides nothing: its bed is the ground."""
+    out, bare = [], lambda o: "painted" not in o and o["look"] != "water" and o["told"].get("state") != "missing"
+    grounds = {k: G for k, L in cells.items() if (G := [(t, *B, pieces[n][0]["name"]) for n, t, B in L if bare(pieces[n][0])])}
+    tallest = {k: max(z for *_, (_, z), _ in L) for k, L in grounds.items()}
+    for o, L in pieces:
+        P = sorted({tuple(p) for t in L for p in t})
+        x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
+        if "painted" not in o or zone and not inside(zone, x, y):
+            continue
+        low, high = min(p[2] for p in P), max(p[2] for p in P)
+        tops = []  # the highest ground at some places of it: on a slope, one alone would mislead
+        at = [(px, py, (math.floor(px / CELL), math.floor(py / CELL))) for px, py, _ in P[::max(1, len(P) // 12)]]
+        if max(tallest.get(k, low) for *_, k in at) <= low + DEEP:  # nearly all of them: nothing to work out
+            continue
+        for px, py, k in at:
+            tops += sorted((_on(t, px, py), name) for t, (a, b), (c, d), _, name in grounds.get(k, ()) if a <= px <= b and c <= py <= d and min(_shares(t, px, py)) >= -1e-9)[-1:]
+        if tops and (deep := sum(z for z, _ in tops) / len(tops) - low) > max(DEEP, (high - low) / 2):
+            out.append({"thing": o["name"], "id": o["told"].get("id"), "place": [round(x, 2), round(y, 2)], "deep_cm": round(deep * 100), "hidden_percent": round(100 * min(1, deep / max(high - low, 1e-9))), "under": max(tops)[1]})
+    return sorted(out, key=lambda o: (-o["hidden_percent"], -o["deep_cm"]))
+
+
+def _inside(L, A, C, u):
+    """{column: [(from, to)]}: the heights at which the upright lines of a net are inside of a piece."""
+    hits, (x0, x1), (y0, y1) = {}, *C[:2]
+    for t, B in L:
+        if B[0][1] < x0 or B[0][0] > x1 or B[1][1] < y0 or B[1][0] > y1:
+            continue
+        for i in range(max(0, math.ceil((B[0][0] - x0) / u - SHIFT)), math.floor((min(B[0][1], x1) - x0) / u - SHIFT) + 1):
+            for j in range(max(0, math.ceil((B[1][0] - y0) / u - SHIFT)), math.floor((min(B[1][1], y1) - y0) / u - SHIFT) + 1):
+                if min(_shares(t, x := x0 + (i + SHIFT) * u, y := y0 + (j + SHIFT) * u)) >= 0:
+                    hits.setdefault((i, j), []).append(_on(t, x, y))
+    return {k: list(zip(z[::2], z[1::2])) for k, z in hits.items() for z in [sorted([*z, A[2][0]] if len(z) % 2 else z)]}  # its underside is often not drawn
+
+
+def crossing(pieces, zone=None):
+    """[{"thing", "id", "into", "into_id", "place", "deep_cm"}], the deepest first: two things that share more than DEEP of room, each way. Upright lines
+    are run through both: what is inside of one and of the other is shared, and `deep_cm` is its smallest side."""
+    S, out = [], {}
+    for o, L in pieces:
+        if "painted" in o and o["told"].get("does") not in HOLLOW:
+            soft = {id(t) for q in o["painted"] if q["look"] in SOFT for t in q["triangles"]}
+            if L := [(t, _box(t)) for t in L if id(t) not in soft]:
+                S.append((_box([p for t, _ in L for p in t]), o, L))
+    S.sort(key=lambda s: s[0][0])
+    for n, (A, o, L) in enumerate(S):
+        for B, other, M in S[n + 1:]:
+            if B[0][0] > A[0][1] - DEEP:
+                break
+            C = [(max(a, c), min(b, d)) for (a, b), (c, d) in zip(A, B)]
+            if other["told"].get("id") == o["told"].get("id") or min(b - a for a, b in C) <= DEEP or zone and not inside(zone, *(sum(v) / 2 for v in C[:2])):
+                continue
+            u = max(DEEP / 3, (C[0][1] - C[0][0]) / NET, (C[1][1] - C[1][0]) / NET)
+            mine = _inside(L, A, C, u)
+            its = _inside(M, B, C, u) if mine else {}
+            both = [(h, *k) for k in mine.keys() & its.keys() for h in [sum(max(0, min(b, d) - max(a, c)) for a, b in mine[k] for c, d in its[k])] if h > DEEP]
+            if not both:
+                continue
+            long = math.hypot(*(max(v) - min(v) + 1 for v in list(zip(*both))[1:])) * u
+            deep, key = min(_wide(len(both) * u * u, long), max(both)[0]), frozenset((o["told"].get("id"), other["told"].get("id")))
+            if deep > max(DEEP, out[key][0] if key in out else 0):
+                _, i, j = max(both)
+                out[key] = deep, {"thing": o["name"], "id": o["told"].get("id"), "into": other["name"], "into_id": other["told"].get("id"), "place": [round(C[0][0] + (i + SHIFT) * u, 2), round(C[1][0] + (j + SHIFT) * u, 2)], "deep_cm": round(deep * 100)}
+    return [o for _, o in sorted(out.values(), key=lambda v: -v[0])]
