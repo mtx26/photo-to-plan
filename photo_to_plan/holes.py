@@ -45,6 +45,9 @@ def empty(site, zone=None):
             d.line(on(P), fill=0, width=max(1, round(e.get("thickness_m", 0) / u)))
         elif len(P) > 2:
             d.polygon(on(P), fill=0)
+    land, (width, height) = Image.new("L", im.size), (site["extent"][k] for k in ("width_m", "height_m"))  # a zone may go beyond the plan, where nothing is drawn
+    ImageDraw.Draw(land).polygon(on([(0, 0), (width, 0), (width, height), (0, height)]), fill=255)
+    im = Image.composite(im, Image.new("L", im.size), land)
     data, W, root, runs, before = im.tobytes(), im.width, [], [], []
 
     def top(i):
