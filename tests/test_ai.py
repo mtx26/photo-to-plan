@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from photo_to_plan import ai, editor, net, photos, site, things
+from photo_to_plan import ai, editor, net, photos, share, site, things
 from photo_to_plan.camera import Camera, bent
 from tests import test_editor, test_lens
 from tests.test_net import FROM, POSTS, TRUE, adjusted, ground
@@ -63,7 +63,7 @@ class AiTest(unittest.TestCase):
         said = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize"})[1])["result"]["instructions"]
         for name in ("status", "base", "add_photos", "look", "click", "adjust", "next", "draw", "erase"):
             self.assertIn(name, said)
-        for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
+        for name, args, told in (("adjust", {"without": ["south"]}, "no without here; there is anyway, only, tries"), ("click", {"photo": "south"}, "clicks missing"), ("click", {"photo": "south", "clicks": [{"mark": "p1", "xy": [1, 2]}]}, "clicks[0]: no xy here; there is mark, photo, image"),
                                  ("click", {"photo": "south", "clicks": [{"mark": "p1", "image": [1]}]}, "clicks[0].image: 2 expected, not 1"), ("look", {"photo": "south", "wide": "all"}, "wide: number expected"), ("known", {"sizes": [{"kind": "even", "marks": ["p1", "p2", "p3"], "remove": True}]}, "no such size is known"), ("look", {"views": [{"photo": "south"}] * 11}, "views: 10 or fewer expected, not 11"), ("draw", {"things": [{"name": "a", "does": "wall", "points": []}]}, "does: one of enclosed, line"),
                                  ("look", {"photo": "sout"}, "the closest: south"), ("measure", {"a": {"photo": "south"}, "b": {}}, "by image with its photo"), ("click", {"photo": "south", "clicks": [{"mark": "Nobody", "remove": True}]}, "status with list marks"),
                                  ("known", {"marks": 1}, "marks: array expected"), ("look", {"photo": "south", "mark": "p1"}, "compare shows a mark"), ("erase", {}, "back_to"), ("camera", {"camera": "x"}, "give photo")):
@@ -535,7 +535,7 @@ class AiTest(unittest.TestCase):
                 im.save(f"{photos.folder(self.file)}/{c['id']}", "JPEG")
         self.tool("adjust")
         self.assertIn("wide_m is", self.tool("above", at={"mark": "s1"}, wide_m=0)[1])
-        self.assertIn("is out of all", self.tool("look", at={"plan": [900, 900]})[1])
+        self.assertIn("is out of the picture in all", self.tool("look", at={"plan": [900, 900]})[1])
         r = self.tool("above", at={"mark": "s1"}, wide_m=4)
         self.assertGreater(len(r["photos"]), 1)
         for n in range(len(r["photos"])):
@@ -849,6 +849,8 @@ class AiTest(unittest.TestCase):
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)
         self.tool("zones", who="a", set=[{"who": "a", "zone": [[1, 1], [9, 1], [9, 9], [1, 9]]}])
         self.assertIn("no hole", self.tool("holes", who="a")["then"])
+        self.tool("zones", who="a", set=[{"who": "a", "zone": [[-5, -5], [9, -5], [9, 9], [-5, 9]]}])  # beyond the edge there is no plan
+        self.assertIn("no hole", self.tool("holes", who="a")["then"])
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)  # those of elsewhere are still there
 
     def test_a_photo_is_found_by_a_part_of_its_long_name(self):
@@ -1006,6 +1008,24 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[{"name": "deck", "does": "closed", "points": [click(x, y, 1, up_m=1) for x, y in ((9, 9), (11, 9), (11, 11), (9, 11))]}])
         P = json.loads(self.call("GET", "/api/site")[1])["site"]["elements"][-1]["shape"]["points"]
         self.assertTrue(all(math.dist(p, q) < .1 for p, q in zip(P, ((9, 9), (11, 9), (11, 11), (9, 11)))), P)
+
+    def test_one_photo_is_placed_and_nothing_else_moves(self):
+        self.scene()
+        self.tool("adjust")
+        P, marks = photos.load(self.file), net.load(self.file)
+        true = next(c for c in P if c["id"] == "south")
+        photos.save(self.file, [{k: v for k, v in c.items() if k not in photos.FOUND} if c is true else c for c in P])
+        r = self.tool("adjust", only=["south"])
+        self.assertEqual((r["kept"], r["placed"], r["doubtful"]), (True, ["south"], []))
+        now = photos.load(self.file)
+        south = next(c for c in now if c["id"] == "south")
+        self.assertLess(math.dist((south["x"], south["y"]), (true["x"], true["y"])), .1)
+        self.assertEqual(([c for c in now if c is not south], net.load(self.file)), ([c for c in P if c is not true], marks))
+        south["marks"][0]["image"][0] += 200
+        photos.save(self.file, now)
+        r = self.tool("adjust", only=["south"])
+        self.assertEqual((r["kept"], photos.load(self.file)), (False, now))
+        self.assertIn("no photo nowhere", self.tool("adjust", only=["nowhere"])[1])
 
     def test_a_thing_is_put_in_one_go(self):
         self.scene()
@@ -1217,6 +1237,14 @@ class AiTest(unittest.TestCase):
         r, = self.tool("draw", things=[{"name": "Well", "does": "go_around", "round": "circle", "width_m": 1.2, "points": [{"plan": [6, 7]}]}])["things"]
         self.assertEqual(r["round"], {"x": 6, "y": 7, "length_m": 1.2, "width_m": 1.2, "angle_deg": 0})
         self.assertIn("three for a circle", self.tool("draw", things=[{"name": "Pond", "does": "go_around", "round": "circle", "points": [{"plan": [6, 7]}]}])[1])
+
+    def test_a_colour_that_goes_with_its_material_is_told(self):
+        self.scene()
+        put = lambda **k: self.tool("draw", things=[{"name": "path", "does": "ground", **k}])["things"][0].get("colour_taken_off", "")
+        self.assertEqual(put(look="earth", colour="#604020", points=[{"plan": p} for p in ([1, 1], [3, 1], [3, 3])]), "")
+        self.assertNotIn("grounds_in_usual_colour", self.tool("status"))
+        self.assertIn("#604020", put(look="gravel"))
+        self.assertEqual(self.tool("status")["grounds_in_usual_colour"], ["path"])
 
     def test_the_things_that_moved_are_named_the_farthest_first(self):
         plan = lambda **at: {"elements": [{"id": n, "name": n, "shape": {"form": "points", "points": [[x, 0], [x + 1, 0], [x, 1]]}} for n, x in at.items()]}
@@ -1440,8 +1468,20 @@ class RemoteTest(unittest.TestCase):
             self.assertIn("running", self.tool("status")[1])
             net.save(self.file, {"marks": [{"id": "a", "name": "a"}], "ties": []})
             time.sleep(.6)
-            self.assertIn("out_of_date", self.tool("status")[1])
+            self.assertIn("a.", json.loads(self.tool("status")[1])["out_of_date"])
         self.assertNotIn("out_of_date", self.tool("status")[1])
+
+    def test_what_changed_far_from_a_zone_is_not_told(self):
+        self.serve()
+        h, slab = type("H", (), {"path_of_site": self.file, "who": "a"}), lambda n, x, **k: {"id": n, "name": n, "does": "ground", "look": "earth", "shape": {"form": "points", "points": [[x, 0], [x + 1, 0], [x, 1]]}, **k}
+        put = lambda *E: site.save(self.file, {**site.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [*E]})
+        put(slab("near", 1), slab("far", 15))
+        was = ai.kept_now(h)
+        put(slab("near", 1), slab("far", 15, colour="#604020"), slab("new", 2))
+        with unittest.mock.patch.object(ai, "_zoned", return_value={"a": [[0, 0], [5, 0], [5, 5], [0, 5]]}):
+            self.assertEqual(ai.changed_since(h, was), ["new"])
+        with unittest.mock.patch.object(ai, "_zoned", return_value={}):
+            self.assertEqual(ai.changed_since(h, was), ["far", "new"])
 
     def test_nothing_is_read_outside_its_folder(self):
         self.serve()
@@ -1460,6 +1500,21 @@ class RemoteTest(unittest.TestCase):
             os.symlink(os.path.join(self.files, "yard.jpg"), os.path.join(self.files, "again.jpg"))
             self.assertIn("yard.jpg", json.loads(self.tool("status")[1])["files"])
             self.assertFalse(self.tool("add_photos", files=["yard.jpg"])[0])
+
+    def test_the_places_are_shared_between_the_ais(self):
+        turns, free, order = share.Turns(4), threading.Event(), []
+        slow = lambda n: lambda: (order.append(n), free.wait(20))
+        first = [turns.submit("a", False, slow(f"a{n}")) for n in range(5)]
+        self.assertEqual(turns.submit("b", True, lambda: "told").result(5), "told")  # a place is kept for it
+        last = turns.submit("b", False, slow("b"))
+        self.assertEqual(sum(not o[2] for o in turns.at_work), 3)
+        free.set()
+        for o in [*first, last]:
+            o.result(5)
+        self.assertEqual(order[3], "b")  # who holds nothing comes before who asked first
+        with self.assertRaises(ValueError):
+            turns.submit("a", False, lambda: int("x")).result(5)
+        self.assertEqual(turns.submit("a", False, lambda: 1).result(5), 1)
 
     def test_an_answer_that_would_come_too_late_is_given_next_time(self):
         self.serve(.2)

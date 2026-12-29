@@ -45,6 +45,7 @@ GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows
 STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
 STANDS = ("line", "closed", "go_around", "covered", "movable")  # what may go a little beyond the edge of a zone
+QUICK = ("models", "status", "look", "click", "measure", "known", "erase", "zones", "trial")  # done in seconds: they do not wait behind the long ones
 READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "holes", "trial")  # these change nothing of the plan
 BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones", "trial")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
@@ -114,7 +115,7 @@ TOOLS = {
                   kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"], "description": "When it is known: it stands. cylinder: a panorama or a camera where upright things are straight and level ones bow"},
                   confirm=_with(yes, "Its straight things look straight: take the best lens found, though the lines do not settle it"), undo=_with(yes, "Back to the image as it was taken"), device=_with(text, "What took it, when the file did not say: photos of one device share one lens"), photos=_with(texts, "With device: others taken with it, at the same zoom"),
                   cropped=_with(yes, "Cut out of a larger image: adjust works out the middle of its lens, from six marks or more")),
-    "adjust": _tool("Places all photos and marks together, from the clicks and what is known; about a minute for thirty photos. `kept` false: a photo spoils the rest (`looks_like`: names it seems to mix up), or the clicks move what is known for certain (`known_moved`); set that right and adjust again. `known_contradicted`: a size or an alignment told that the photos do not follow (`found_m`): check it first. `put_aside`: photos that contradict the others, left out; correct their names. Margins (+-) are between marks of the plan; `whole_plan_may_be_off_m`: how far all of it may be shifted or turned together, which no photo tells, only a surer known place: say both. `gaps`: 1 or less is good, above 3 something is wrong. `doubtful`: clicks to look at again; with `is`, the mark it looks to be: look, and if so click both again under their right names. `things_moved`: things drawn that followed their marks, and how far. `margins_worse`: what makes marks less sure than before. `hang_on`: what many unsure marks hang on; check it first, then tie them to something else (a photo, a size). `only_lack_a_photo`: one more photo makes them sure. `photos_held_in_line`: click a mark away from that line. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway=_with(yes, "Keep the result even so"),
+    "adjust": _tool("Places all photos and marks together, from the clicks and what is known; about a minute for thirty photos. `kept` false: a photo spoils the rest (`looks_like`: names it seems to mix up), or the clicks move what is known for certain (`known_moved`); set that right and adjust again. `known_contradicted`: a size or an alignment told that the photos do not follow (`found_m`): check it first. `put_aside`: photos that contradict the others, left out; correct their names. Margins (+-) are between marks of the plan; `whole_plan_may_be_off_m`: how far all of it may be shifted or turned together, which no photo tells, only a surer known place: say both. `gaps`: 1 or less is good, above 3 something is wrong. `doubtful`: clicks to look at again; with `is`, the mark it looks to be: look, and if so click both again under their right names. `things_moved`: things drawn that followed their marks, and how far. `margins_worse`: what makes marks less sure than before. `hang_on`: what many unsure marks hang on; check it first, then tie them to something else (a photo, a size). `only_lack_a_photo`: one more photo makes them sure. `photos_held_in_line`: click a mark away from that line. With `tries`, compares what other choices would give, and keeps nothing.", (), anyway=_with(yes, "Keep the result even so"), only=_with({**texts, "minItems": 1}, "Names of photos to place on the marks as they are, in a few seconds: neither the plan, nor a mark, nor another photo moves. For photos added once all the rest is sure"),
                     tries=_list("Each is one change, all else as it is; told beside `as_is`. The better one has smaller checks_off_m and gaps. How sure the marks become is not told: only adjust itself works it out (`margins_worse`), and undo goes back", (), without=_with(texts, "Photos or marks left out"), without_known={"type": "array", "items": texts, "description": "Each: one mark, whose known place is left out; or several, and the known sizes between them are"}, clicks=_list("", ["photo", "mark"], photo=text, mark=text, at=at, **{"is": _with(text, "The mark it would be instead; without it, the click is left out")}),
                                 lens=_list("", ["photo"], photo=text, kind={"type": "string", "enum": ["ordinary", "cylinder", "fisheye"]}, alone=_with(yes, "A lens of its own, no longer that of its device")))),
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
@@ -469,6 +470,29 @@ def of_zone(zone, o, s):
     return not far or o.get("does") in STANDS and far <= {**sitefile.SETTINGS, **s.get("settings", {})}["zone_over_m"] and inside(zone, *(statistics.mean(v) for v in zip(*P)))
 
 
+def kept_now(h):
+    """All that is kept of the work, each part by its kind and its identifier, to tell later what changed."""
+    s, kept = _site(h), net.load(h.path_of_site)
+    return {**{(k, o["id"]): o for k in ("elements", "openings", "spaces", "cameras") for o in s[k]}, **{("mark", m["id"]): m for m in kept["marks"]}, **{("photo", c["id"]): c for c in photos.load(h.path_of_site)},
+            **{("height", o["id"], o.get("part"), o.get("plan")): o for o in solid_ai.solid.load(h.path_of_site)}, ("sizes", ""): kept["ties"], ("plan", ""): {k: v for k, v in s.items() if k not in ("elements", "openings", "spaces", "cameras")}}
+
+
+def changed_since(h, was):
+    """What changed since, by name, that who asks may care about: with a zone, only what touches it, or has no place of its own."""
+    now, zone, out = kept_now(h), _zoned(h).get(h.who), {}
+    for k in {**was, **now}:
+        a, b = was.get(k), now.get(k)
+        if a == b:
+            continue
+        o = b or a
+        things = [q for d in (was, now) if (q := d.get(("elements", k[1]) if k[0] == "height" else k))]
+        P = [_spots(q) for q in things if isinstance(q, dict)] if k[0] not in ("photo", "plan") else []
+        if zone and any(P) and not any(inside(zone, *p[:2]) for L in P for p in L) and not any(len(L) > 2 and any(inside(L, *q) for q in zone) for L in P):
+            continue
+        out[things[0].get("name", k[1]) if things and isinstance(things[0], dict) and k[0] != "plan" else {"plan": "the plan itself", "sizes": "known sizes"}.get(k[0], k[1])] = 1
+    return sorted(out)
+
+
 def _past(h, zone, *things):
     """Which points of these things are out of a zone, how far, and the AIs whose zone holds them all; nothing when all is in it."""
     P, ring = list(dict.fromkeys(tuple(p[:2]) for o in things if o and not of_zone(zone, o, _site(h)) for p in _spots(o))), zone and [*zone, zone[0]]
@@ -797,6 +821,7 @@ def _status(h, b):
     asked, zone = b.get("list", []), _zoned(h).get(h.who)
     notes = [{"name": e["name"], **e["note"]} for e in s["elements"] if "note" in e and not (zone and _past(h, zone, e))]
     out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
+           "grounds_in_usual_colour": _some(sorted({e["name"] for e in s["elements"] if e["does"] == "ground" and "colour" not in e and e["look"] not in ("invisible", "steps") and not (zone and _past(h, zone, e))}), 40),
            "notes": _some(notes, 40), "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
     if asked:
@@ -1059,8 +1084,14 @@ def _base(h, b):
     return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {up} m" if (up := _site(h).get("settings", {}).get("ground_level_m", sitefile.SETTINGS["ground_level_m"])) <= sitefile.SETTINGS["ground_level_m"] else f"not level, as told: the photos find how high each mark is, about {up} m more or less", **out}, *_status(h, {})[1:]]
 
 
-def _unseen(placed, do):
-    return f"no placed photo shows this place: {f'it is out of all {len(placed)} of them, too far or hidden' if placed else 'none is placed yet, adjust first'}; or {do}"
+def _unseen(h, placed, x, y, do):
+    """Why no photo shows a place: the closest that would, were nothing before it, are named."""
+    if not placed:
+        return f"no placed photo shows this place: none is placed yet, adjust first; or {do}"
+    z = photos.relief(net.load(h.path_of_site)["marks"])(x, y)
+    near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["name"]) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
+    why = f"what is drawn stands before it, or it is too far or too near, in {', '.join(f'{n} ({d:.0f} m away)' for d, n in near_by[:3])}" if near_by else f"it is out of the picture in all {len(placed)} of them"
+    return f"no placed photo shows this place: {why}; or {do}"
 
 
 def _above(h, b):
@@ -1078,7 +1109,7 @@ def _above(h, b):
         if uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (b.get("photos") or not far or far < 40 and not g.hides(c, x, y, up + .05)):
             seen.append((far / c["focal_px"] * max(c["image"]) if far else 0, c["id"], c, uv))
     if not seen:
-        raise ValueError(_unseen(P, "name the photos to look in"))
+        raise ValueError(_unseen(h, P, x, y, "name the photos to look in"))
     first = 1 if b.get("plan") else 0
     seen = sorted(seen, key=lambda q: q[:2])[:6 - first]
     n, cols = 13, min(3, len(seen) + first)
@@ -1192,7 +1223,7 @@ def _around(h, b):
         raise ValueError("wide_m is 0.05 to 50 metres")
     x, y, _ = _spot(h, b["at"])
     if not (best := _sides(h, x, y, wide / 5, wide / 2)):
-        raise ValueError(_unseen([c for c in photos.load(h.path_of_site) if photos.laid(c)], "look at the photos one by one"))
+        raise ValueError(_unseen(h, [c for c in photos.load(h.path_of_site) if photos.laid(c)], x, y, "look at the photos one by one"))
     for k, way, uv, name in best[:8]:
         said, im = _look(h, {"photo": name, "centre": [round(v, 1) for v in uv], "wide": round(max(40, wide * k)), "bare": b.get("bare")})
         out += [{**said, "seen_from_deg": round(way), "pixels_per_metre": round(k, 1)}, im]
@@ -1634,7 +1665,32 @@ def _shifted(old, new):
     return [f"{n} {d:.2f} m" for n, d in sorted(far.items(), key=lambda q: -q[1]) if d >= .01]
 
 
+def _alone_placed(h, names, anyway):
+    """These photos placed on the marks as they are: nothing else moves, neither the marks nor the other photos."""
+    P, kept = photos.load(h.path_of_site), net.load(h.path_of_site)
+    asked = {_find(P, n, "photo")["id"] for n in names}
+    marks = [{"id": m["id"], "name": m["name"], "ground": [m["x"], m["y"]], "sure_m": max(.01, m.get("margin_m", 0)), "height_m": m.get("z", 0), **({"raised": True} if m.get("raised") else {})} for m in kept["marks"] if "x" in m]
+    held = {m["id"] for m in marks}
+    took = [{**{k: v for k, v in c.items() if k not in photos.FOUND}, "marks": [p for p in c.get("marks", []) if p["mark"] in held]} for c in P if c["id"] in asked]
+    r = h.long(lambda b: net.adjust(took, marks, [], b, False, net.heights(h.path_of_site)), _site(h).get("settings", {}))
+    found = {c["id"]: {k: v for k, v in c.items() if k in (*photos.FOUND, *photos.ABOVE)} for c in r["photos"] if photos.laid(c)}
+    doubt = [{"photo": i, **g} for i, G in r["clicks"].items() for g in G if g["doubt"]]
+    out = {"doubtful": _worst(h, doubt), **_alone(h, doubt), "photos_not_placed": _left(h, [i for i in asked if i not in found])}
+    if len(found) < len(asked) or doubt and not anyway:
+        return [{"kept": False, "why": "these clicks do not agree with the marks as they are" if len(found) == len(asked) else "too few clicks on marks that have a place, or they contradict each other", **out}]
+    with h.lock:
+        now = photos.load(h.path_of_site)
+        if [c for c in now if c["id"] in asked] != [c for c in P if c["id"] in asked]:
+            raise ValueError("these photos changed during the calculation: nothing was written, ask again")
+        photos.save(h.path_of_site, [{**{k: v for k, v in c.items() if k not in photos.FOUND}, **found[c["id"]]} if c["id"] in asked else c for c in now])
+    return [{"kept": True, "placed": [c["name"] for c in P if c["id"] in asked], "nothing_else_moved": True, **out, "then": "marks without a place got none from these photos: adjust without only, once it may move the rest"}]
+
+
 def _adjust(h, b):
+    if "only" in b:
+        if b.get("tries"):
+            raise ValueError("only goes without tries")
+        return _alone_placed(h, b["only"], b.get("anyway"))
     if b.get("tries"):
         return h.long(lambda tries: _tried(h, tries), b["tries"])
     was = _site(h)
@@ -1920,7 +1976,7 @@ def _draw(h, b):
             tall = t.get("tall_m") or ("middle" in t and "size_m" not in t and not old and new.get("thing") and things.usual(things.of(s, new["thing"]))[2]) or None
             if tall or "on" in t:
                 foot[new["id"]] = tall, under["id"] if "on" in t else None
-            told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
+            told.append({"drawn": new["name"], **({"colour_taken_off": f"{old['colour']}: it was that of its former material; give colour for the new one"} if old and "colour" in old and "colour" not in new and t.get("colour") != "none" else {}), "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
         refused = _each(b["things"], lambda t: t["name"], one, "nothing was drawn")
         kept = _standing(h, s, solid_ai.solid.load(h.path_of_site), foot) if foot else None
         sitefile.save(h.path_of_site, s)
