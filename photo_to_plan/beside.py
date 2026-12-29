@@ -94,7 +94,7 @@ def _ready(o):
             for k, L in ((1, q["triangles"]), (3, q.get("lines", ()))):
                 for ps in L:
                     P, faces = pieces.setdefault(tile(ps), ({}, {}))  # each corner once, however many faces meet there
-                    faces.setdefault(n, (paint, [], edge, []))[k].append(tuple([P.setdefault(tuple(p), len(P)) for p in ps]))
+                    faces.setdefault(n, (paint, [], edge, [], q.get("sheet")))[k].append(tuple([P.setdefault(tuple(p), len(P)) for p in ps]))
         L = [(list(P), list(faces.values()), ends(P)) for P, faces in pieces.values()]
         o["ready"] = L, ends([p for *_, E in L for p in E])
     return o["ready"]
@@ -394,7 +394,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
             continue
         id, C = o["told"].get("id"), [on(p) for p in corners]
         whole = all(q[0] is not None and q[3] >= CLOSE for q in C)
-        for paint, T, edge, lines in faces:
+        for paint, T, edge, lines, sheet in faces:
             depth, whose = plain if paint[2] == 1 else cloudy if paint[2] > .5 else glass
             fine = Counter()  # the sides of faces thinner than a pixel
             for t in T:
@@ -415,7 +415,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                     (ax, ay, az, _), (bx, by, bz, _), (cx, cy, cz, _) = a, b, c
                     if cy < 0 or ay > H_:
                         continue
-                    if not only and paint[2] == 1 and paint[3] not in ("land", "flat"):  # thinner than a pixel, as a wire or a twig: it would be on the middle of a few only, and is drawn as a line, as faint as it is thin
+                    if not only and not sheet and paint[2] == 1 and paint[3] not in ("land", "flat"):  # not a strip of a wall that was cut round its openings: thinner than a pixel, as a wire or a twig: it would be on the middle of a few only, and is drawn as a line, as faint as it is thin
                         p, q = max(((a, c), (a, b), (b, c)), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
                         size, twice = math.hypot(p[0] - q[0], p[1] - q[1]), abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay))
                         if size > 2 and twice < .7 * size:

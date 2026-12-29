@@ -459,6 +459,9 @@ class ToolsTest(unittest.TestCase):
             if abs(a[1] - 11) < .01 and abs(b[1] - 11) < .01:
                 x, z = (a[0] + b[0]) / 2, (a[2] + b[2]) / 2
                 self.assertTrue(any(walk.near([(l, d), (r, d), (r, u), (l, u), (l, d)], x, z) < .05 for l, d, r, u in ((7, 0, 13, 3), (8, 1, 9.5, 2.2), (10.5, .6, 12, 1.7))), (a, b))
+        S.things[0]["openings"][1:] = [{"what": "window", "photo": "south", "image": [seen("south", 10.5, 11, 1), seen("south", 12, 11, 2.203)]}]
+        walls, _ = beside._ready({"told": {"id": "t"}, "painted": model.painting(shapes.dressed(S, S.things[0]), S.things[0])})  # a strip of 3 mm between two tops is a part of the wall, not a wire
+        self.assertEqual({paint[0]: bool(sheet) for _, faces, _ in walls for paint, *_, sheet in faces}, {"building": True, "frame": False, "pane": False})
         S.things[0]["openings"][1:] = [{"what": w, "photo": "south", "image": [seen("south", 10.5 + k, 11, k), seen("south", 11.5 - k, 11, 2 - k)]} for w, k in (("window", .2), ("door", 0))]
         F = [(f, look) for _, f, look in shapes.dressed(S, S.things[0]) if all(10.4 < p[0] < 11.6 for p in f) and all(abs(p[1] - 10.92) < .03 for p in f)]
         door, pane = (next(f[0][1] for f, look in F if look == k) for k in ("timber", "pane"))
@@ -921,7 +924,10 @@ class ToolsTest(unittest.TestCase):
                     self.assertFalse([T for T in o["triangles"] if min(model._shares(T, 6, 6)) >= 0 and shapes._area(T) > 1e-6])
                     self.assertTrue(all(abs(p[2]) < .05 for T in o["triangles"] for p in T))
                     self.assertTrue([T for T in o["triangles"] if min(model._shares(T, 12.05, 6.01)) >= 0 and shapes._area(T) > 1e-6])
-        self.assertTrue(solid.errors([{"id": "t", "flat": True, "bed_m": 0}]))
+            self.assertEqual([(o["look"], o["fill"]) for o in P if o["name"] == "thing (bed)"], [("earth", model.LOOK["earth"][0])])
+        S = solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [lawn, pond]}, [], [], [{"id": "pond", "flat": True, "deep_m": .4, "bed_look": "gravel_dark", "bed_colour": "#2f2a22"}])
+        self.assertEqual([(o["look"], o["fill"]) for o in model.parts(S) if o["name"] == "thing (bed)"], [("gravel_dark", "#2f2a22")])  # its banks are of the same piece
+        self.assertTrue(solid.errors([{"id": "t", "flat": True, "bed_m": 0}]) and solid.errors([{"id": "t", "flat": True, "bed_look": "water"}]) and solid.errors([{"id": "t", "flat": True, "bed_colour": "dark"}]))
 
     def test_no_slit_opens_in_the_ground_around_a_pond(self):
         def slits(L):  # the corners of a triangle that lie on the side of another one, above or below it
@@ -1111,6 +1117,9 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("one", self.tool("raise", things=[{"thing": "post", "cover_colour": "brown"}])[1])
         self.tool("raise", things=[{"thing": "post", "cover_colour": "none"}])
         self.assertEqual({"cover_colour", "frames_colour"} & set(solid.load(self.file)[0]), {"frames_colour"})
+        self.tool("raise", things=[{"thing": "post", "flat": True, "deep_m": .4}])
+        self.tool("raise", things=[{"thing": "post", "bed_look": "earth", "bed_colour": "#2f2a22"}])  # what lies flat still does when its look alone is told
+        self.assertEqual({k: solid.load(self.file)[0].get(k) for k in ("flat", "deep_m", "bed_colour")}, {"flat": True, "deep_m": .4, "bed_colour": "#2f2a22"})
 
     def test_the_marks_that_make_the_ground_under_a_thing_are_told(self):
         m, _ = self.plan()
