@@ -6,10 +6,10 @@ import re
 import unittest
 from pathlib import Path
 
-from photo_to_plan import model, solid, things
+from photo_to_plan import materials, model, solid, things
 from photo_to_plan import site as sitefile
 from photo_to_plan.ai import solid_ai
-from photo_to_plan.shapes import dressed
+from photo_to_plan.shapes import dressed, normal
 from photo_to_plan.walk import inside
 
 DRAWING = Path(things.__file__).with_name("drawing.js").read_text(encoding="utf-8")
@@ -116,6 +116,33 @@ class ThingsTest(unittest.TestCase):
             F = [(kind, f) for kind, _, f in things.built(m)]
             self.assertEqual((things.errors(m, sitefile.MADE), things.count(m), len(F), model.edges(F)), ([], 12, 12, []))
             self.assertEqual(sum(len(rings) for *_, rings in things.view(m)["seen"]), 12)
+
+    def test_the_light_passes_softly_over_a_smooth_part_only(self):
+        def drawn(**k):
+            part = {"lathe": [[.5, 0], [.5, 1]], "sides": 8, "look": "#808080", **k}
+            self.assertFalse(things.errors({"parts": [part]}, sitefile.MADE))
+            return model.painting([(k, f, look) for k, look, f in things.built({"parts": [part]})])
+        (plain,), (soft,) = drawn(), drawn(smooth=True)
+        self.assertEqual({k: v for k, v in soft.items() if k != "soft"}, plain)
+        self.assertEqual(drawn(smooth=False), [plain])
+        for T, N in zip(soft["triangles"], soft["soft"]):
+            for (x, y, z), n in zip(T, N):
+                side = len({q[2] for q in T}) == 2  # away from its middle all around, but its two ends stay flat
+                want = [2 * x, 2 * y, 0] if side else [0, 0, 1 if z else -1]
+                self.assertTrue(all(abs(a - b) < .01 for a, b in zip(n, want)), (n, want))
+        for turned in ({"mirror": "x", "at": [2, 0, 0]}, {"turn": [90, 0, 0]}, {"repeat": {"n": 2, "step": [3, 0, 0], "size": .5}}):
+            q, = drawn(smooth=True, **turned)
+            for T, N in zip(q["triangles"], q["soft"]):
+                self.assertTrue(all(sum(a * b for a, b in zip(normal(T), n)) > .9 for n in N))  # its outside stays outside
+        self.assertTrue(things.errors({"parts": [{"box": [1, 1, 1], "smooth": "yes"}]}, sitefile.MADE))
+
+    def test_an_older_version_reads_a_plan_with_smooth_parts(self):
+        stone = {"near": "stone", "colour": "#808080", "layers": [{"shape": "chip", "size_m": [.03, .02], "every_m": [.04, .04], "colours": ["#cccccc"]}]}
+        for more in ({}, {"materials": {"grit": stone}}):
+            s = {**sitefile.EMPTY, "things": {"pot": {"parts": [{"box": [1, 1, 1], "look": "grit" if more else "stone"}, {"ball": [1, 1, 1], "smooth": True}]}}, **more}
+            flat, kept = materials.apart(s)
+            self.assertNotIn("smooth", str(flat))
+            self.assertEqual(sitefile.whole(flat, kept), s)
 
     def test_copies_go_where_they_are_told(self):
         m = {"parts": [{"box": [1, 1, 1], "repeat": {"places": [[0, 0, 0], [5, 1, 0, 90, 2], [9, 3, 1, 45]]}}]}

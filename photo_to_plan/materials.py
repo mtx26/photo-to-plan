@@ -83,7 +83,11 @@ def _flat(e, stuffs):
 
 
 def apart(site):
-    """The plan without its materials, and what `whole` puts back."""
+    """The plan without its materials nor its smooth parts, and what `whole` puts back."""
+    if any("smooth" in p for m in site.get("things", {}).values() for p in m.get("parts", [])):
+        even = {n: {**m, "parts": [{k: v for k, v in p.items() if k != "smooth"} for p in m["parts"]]} if "parts" in m else m for n, m in site["things"].items()}
+        flat, kept = apart({**site, "things": even})
+        return flat, {**kept, "smooth": {n: L for n, m in site["things"].items() if (L := [i for i, p in enumerate(m.get("parts", [])) if p.get("smooth")])}}
     if not (stuffs := site.get("materials")):
         return {k: v for k, v in site.items() if k != "materials"}, {"materials": {}, "elements": [], "things": {}}
     own = {n: {str(i): p["look"] for i, p in enumerate(m.get("parts", [])) if p.get("look", "").partition(" #")[0] in stuffs} for n, m in site.get("things", {}).items()}
@@ -97,6 +101,9 @@ def apart(site):
 def whole(site, kept, looks):
     """The plan with its materials again. What an older version gave another look or colour meanwhile stays as it left it, and so does what
     is made of a material this version cannot read."""
+    if soft := kept.get("smooth"):
+        site = whole(site, {k: v for k, v in kept.items() if k != "smooth"}, looks)
+        return {**site, "things": {n: {**m, "parts": [{**p, "smooth": True} if i in soft[n] else p for i, p in enumerate(m["parts"])]} if n in soft and "parts" in m else m for n, m in site.get("things", {}).items()}}
     if not (stuffs := {k: m for k, m in kept.get("materials", {}).items() if not errors(m, looks)}):
         return site
     made = {o["id"]: {k: o[k] for k in ("material", "colour") if k in o} for o in kept.get("elements", []) if o.get("material") in stuffs}
