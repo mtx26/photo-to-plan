@@ -261,6 +261,7 @@ class Handler(BaseHTTPRequestHandler):
     quiet = None  # a list when the page asks for itself: its looks, not told to who follows
     given = None  # the last pictures given to an AI
     holes = ()  # those last found in the ground, shown in red
+    ended = None  # {a step kept before a change: when that change was done}
     acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
     files = None  # the only folder an AI that calls from elsewhere can read
     workers = 1  # processes that share a long calculation

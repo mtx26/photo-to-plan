@@ -409,7 +409,7 @@ def _done(h, name, b):
 
 def _kept(h, name, b):
     began = time.time()
-    steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: p.read_bytes() if n.endswith(".json") else p.stat().st_mtime_ns for n, p in _files(h).items()}
+    steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: p.read_bytes() if n.endswith(".json") else name in BRIEF and name != "erase" or p.stat().st_mtime_ns for n, p in _files(h).items()}  # each look at the disk makes a call wait for all the others at work: none for the images where the tool changes none
     with h.lock:
         old = sorted(steps.glob("[0-9]*"))
         n = int(old[-1].name) + 1 if old else 1
@@ -449,12 +449,12 @@ def _kept(h, name, b):
         full = False
         with h.lock:
             del sitefile.WATCH[threading.get_ident()]
-            if same := not mine and "back_to" not in b or stamp() == before:  # what someone else wrote meanwhile is not a change of this tool
+            if same := not mine and "back_to" not in b or (after := stamp()) == before:  # what someone else wrote meanwhile is not a change of this tool
                 shutil.rmtree(to)
             else:
                 about, files = json.loads((to / "about.json").read_text(encoding="utf-8")), _files(h)
                 try:
-                    (to / "mine.json.gz").write_bytes(gzip.compress(json.dumps(_own_steps(steps, to, began, before, stamp())).encode(), 3))
+                    (to / "mine.json.gz").write_bytes(gzip.compress(_own_steps(h, steps, to, began, before, after), 3))
                     sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
                 except OSError:  # the disk is full: what the tool did is done all the same, and must not be done twice
                     full = True
@@ -650,16 +650,25 @@ def _changes(d):
     return p and {k: L if len(L) == 2 else [was(k), *L] for k, L in json.loads(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()).items()}
 
 
-def _own_steps(steps, to, began, before, after):
-    """What this change made of each file, from and to: without what other tools finished while it was at work. When none did, where it comes from is in the step already."""
-    out, read = {}, lambda d, k: json.loads(d[k]) if k in d else sitefile.ASIDE.get(k)
+def _own_steps(h, steps, to, began, before, after):
+    """What this change made of each file, from and to, as JSON: without what other tools finished while it was at work. When none did, where it comes from is in the step already."""
+    out, others = [], []
+    for d in sorted(steps.glob("[0-9]*")):
+        if d != to and h.ended.get(d.name, math.inf) > began and (d / "about.json").exists():
+            if ended := json.loads((d / "about.json").read_text(encoding="utf-8")).get("ended", 0):
+                h.ended[d.name] = ended  # it no longer changes: hundreds of them are not opened again after each change
+            if ended > began:
+                others.append(_changes(d) or {})
+    none = {k: json.dumps(v).encode() for k, v in sitefile.ASIDE.items()}
     for k in {k for k in {**before, **after} if k.endswith(".json") and before.get(k) != after.get(k)}:
-        was, alone = read(before, k), True
-        for d in sorted(steps.glob("[0-9]*")):
-            if d != to and (d / "about.json").exists() and json.loads((d / "about.json").read_text(encoding="utf-8")).get("ended", 0) > began and (its := (_changes(d) or {}).get(k)):
-                was, alone = sitefile.moved(was, *its, []), False
-        out[k] = [read(after, k)] if alone else [was, read(after, k)]
-    return out
+        now = after.get(k, none.get(k, b"null"))  # as the file has it: to read all of a plan only to write it again takes longer than the change
+        if L := [o[k] for o in others if o.get(k)]:
+            was = json.loads(before.get(k, none.get(k, b"null")))
+            for its in L:
+                was = sitefile.moved(was, *its, [])
+            now = json.dumps(was).encode() + b", " + now
+        out.append(json.dumps(k).encode() + b": [" + now + b"]")
+    return b"{" + b", ".join(out) + b"}"
 
 
 def _state(path):
