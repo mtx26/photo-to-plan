@@ -948,6 +948,11 @@ class AiTest(unittest.TestCase):
         r = self.tool("beside", who="trees", alike=["Far", "Near"])
         self.assertEqual(([o["name"] for o in r["refused"]], r["left_to_check"]), (["Far"], 0))  # one that is wrong does not undo the others
         self.assertEqual((count("trees")["left"], count()["left"]), (0, 1))
+        self.tool("draw", who="trees", things=[{"name": "Near", "note": {"is": "again", "why": "seen from too far"}}])
+        self.assertEqual(count("trees")["left"], 1)
+        self.assertIn("take the note off", self.tool("beside", who="trees", alike=["Near"])[1])
+        self.tool("draw", who="trees", things=[{"name": "Near", "note": {"is": "none"}}])
+        self.assertEqual(count("trees")["left"], 0)
         self.tool("raise", who="trees", things=[{"thing": "Near", "height_m": 1.5}])
         self.assertEqual(count("trees")["left"], 1)
         self.tool("beside", who="trees", things=["Near"])
@@ -1072,6 +1077,17 @@ class AiTest(unittest.TestCase):
         import struct
         b = editor.model.glb(ai.solid_ai.solid.scene(self.file))
         self.assertEqual([m["extras"] for m in json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])["materials"] if "extras" in m], [{"turn_deg": 17}])
+        put({"name": "Slab", "front_deg": 40}, {"name": "Slab", "middle": {"plan": [6, 6]}, "size_m": [3, 2]})  # its paving turns, and its outline does not
+        self.assertEqual((E()["Slab"]["front_deg"], [E()["Slab"]["shape"][k] for k in ("length_m", "width_m", "angle_deg")]), (40, [3, 2, 17]))
+        put({"name": "Slab", "front_deg": 107})
+        put({"name": "Tub", "does": "closed", "round": "circle", "width_m": 2, "points": [{"plan": [16, 6]}]}, {"name": "Tub", "middle": {"plan": [16, 7]}, "size_m": [1.5, 1.5]})
+        self.assertEqual((E()["Tub"]["shape"]["form"], E()["Tub"]["shape"]["length_m"]), ("ellipse", 1.5))
+        put({"name": "Tri", "does": "ground", "points": [{"plan": q} for q in ([14, 14], [16, 14], [15, 16])]})
+        self.assertIn("instead of its 3 points", put({"name": "Tri", "middle": {"plan": [15, 15]}, "size_m": [1, 1]})["things"][0]["outline"])
+        put(*({"name": n, "does": "ground", "points": [{"plan": [x + a, 1 + b]} for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))]} for n, x in (("Twin", 12), ("Other", 14))))
+        s = site.load(self.file)
+        site.save(self.file, {**s, "elements": [{**e, "name": "Twin"} if e["name"] == "Other" else e for e in s["elements"]]})
+        self.assertIn("2 things drawn are named Twin", put({"name": "Slab", "over": "Twin"})[1])
         r = put({"name": "Ell", "does": "ground", "points": [{"plan": q} for q in ([1, 1], [1, 3], [2, 3], [2, 2], [4, 2], [4, 1])]})["things"][0]
         self.assertEqual((r["sides_m"], r["angles_deg"]), ([2, 1, 1, 2, 1, 3], [90, 90, 90, 270, 90, 90]))
         self.assertEqual(self.tool("status", about=["Ell"])["about"][0]["angles_deg"], r["angles_deg"])
