@@ -31,7 +31,7 @@ def _list(v, least, n):
 
 def _once(work):
     """Worked out once for each model, however often it is asked: a plan holds hundreds of them and is read at every call. Only to be read."""
-    kept = functools.lru_cache(maxsize=2000)(lambda data, more: work(marshal.loads(data), *more))
+    kept = functools.lru_cache(maxsize=4000)(lambda data, more: work(marshal.loads(data), *more))
     return functools.wraps(work)(lambda model, *more: kept(_data(model), more))
 
 
@@ -51,6 +51,12 @@ def shared(models):
     for k in list(_read)[:-4000]:  # as many plans as there may be, nearly the same
         _read.pop(k, None)
     return models
+
+
+@_once
+def made_of(model):
+    """The names of what its parts are made of, without their colours."""
+    return frozenset(str(p.get("look", "")).partition(" #")[0] for p in model.get("parts", []))
 
 
 @_once
