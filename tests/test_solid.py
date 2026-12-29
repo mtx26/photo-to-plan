@@ -1,4 +1,5 @@
 import json
+import marshal
 import math
 import os
 import pickle
@@ -597,7 +598,7 @@ class ToolsTest(unittest.TestCase):
                 self.assertTrue(any(walk.near([(l, d), (r, d), (r, u), (l, u), (l, d)], x, z) < .05 for l, d, r, u in ((7, 0, 13, 3), (8, 1, 9.5, 2.2), (10.5, .6, 12, 1.7))), (a, b))
         S.things[0]["openings"][1:] = [{"what": "window", "photo": "south", "image": [seen("south", 10.5, 11, 1), seen("south", 12, 11, 2.203)]}]
         walls, _ = beside._ready({"told": {"id": "t"}, "painted": model.painting(shapes.dressed(S, S.things[0]), S.things[0])})  # a strip of 3 mm between two tops is a part of the wall, not a wire
-        self.assertEqual({paint[0]: bool(sheet) for _, faces, _ in walls for paint, *_, sheet in faces}, {"building": True, "frame": False, "pane": False})
+        self.assertEqual({paint[0]: bool(sheet) for data, _ in walls for paint, *_, sheet in marshal.loads(data)[1]}, {"building": True, "frame": False, "pane": False})
         S.things[0]["openings"][1:] = [{"what": w, "photo": "south", "image": [seen("south", 10.5 + k, 11, k), seen("south", 11.5 - k, 11, 2 - k)]} for w, k in (("window", .2), ("door", 0))]
         F = [(f, look) for _, f, look in shapes.dressed(S, S.things[0]) if all(10.4 < p[0] < 11.6 for p in f) and all(abs(p[1] - 10.92) < .03 for p in f)]
         door, pane = (next(f[0][1] for f, look in F if look == k) for k in ("timber", "pane"))
@@ -823,6 +824,17 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(beside.painter(self.file, model.parts(S), 2, {"p"})(c, box)()[2].get("p"), None)
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_a_process_keeps_only_what_it_paints_and_once_for_several_plans(self):
+        parts = model.parts(told([], "flat", thing(BOX, "go_around", "wood", height_m=2)))
+        data, eye = [pickle.dumps(o) for o in parts], photos.eye({"id": "c", "name": "c", "image": SIZE, "x": 10, "y": 26, "height_m": 1.6, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
+        one = beside.unpacked(data)
+        self.assertTrue(all(a is b for a, b in zip(one, beside.unpacked(data, one), strict=True)))
+        self.assertFalse(any({"painted", "triangles", "lines"} & set(o) for o in one))
+        box = (0, 0, *SIZE)
+        shown = beside.seen(one, eye, box)
+        self.assertEqual(shown, beside.seen(parts, eye, box))
+        self.assertTrue(shown[2])
+
     def test_a_thing_is_seen_from_all_its_sides_where_it_stands(self):
         box = lambda i, x, y, l, w, **k: {**thing([[x, y], [x + l, y], [x + l, y + w], [x, y + w]], "closed", "stone", **k), "id": i, "name": i}
         sitefile.save(self.file, {**sitefile.EMPTY, "extent": {"width_m": 12, "height_m": 12}, "elements": [box("crate", 6, 6, .5, .5, height_m=.5, colour="#c02020"), box("wall", 5, 6.7, 3, .2, height_m=.7)]})
@@ -1436,6 +1448,7 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual((first["mark"], first["away_m"], first["counts_percent"]), (m["name"], 0, 100))
         self.assertAlmostEqual(first["height_m"], r["height_m"], delta=.01)
         self.assertGreater(first["margin_m"], 0)
+        self.assertTrue(all(o["counts_percent"] >= 5 for o in r["from"]))
 
     def test_a_cloudy_pane_keeps_most_of_its_colour(self):
         F = things.built({"parts": [{"box": [1, 1, 1], "look": "frosted"}, {"box": [1, 1, 1], "at": [2, 0, 0], "look": "glass"}]})

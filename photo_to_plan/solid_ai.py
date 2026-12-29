@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 from . import beside, compared, materials, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, four, number, of_zone, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _nearest, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, four, number, of_zone, text, texts, two, yes
 from .walk import inside, near, outline
 
 if Image:
@@ -338,7 +338,7 @@ def record(h, names):
         out.append({**{k: v for k, v in e.items() if k not in ("shape", "laps")}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}), **({"slab": q} if (q := _level(s, S, e["id"])) else {}), **({"on_the_slab": next(o["name"] for o in s["elements"] if o["id"] == S.on[e["id"]][0])} if e["id"] in S.on else {}),
                     **({"said_alike": {"by": a.get("who"), "largest_in": dict(zip(("photo", "centre", "wide", "points"), a["seen"]))}} if (a := alike.get(e["id"], {})).get("print") == prints.get(e["id"], 0) and "seen" in a else {}),
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads", "carries")} for o in kept if o["id"] == e["id"]], **({"openings": holes, "to_change_one": "give them all again as clicks of raise: those given replace all it had"} if (holes := [{**r, "photo": photo.get(r["photo"], r["photo"])} for o in kept if o["id"] == e["id"] for r in o.get("reads", []) if r["what"] in solid.OPENINGS]) else {}),
-                    "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
+                    "around": [f"{o['name']} ({o['id']}): {o['does']}, {o['look']}, boxes {d:g} m apart" for d, o in beside_it[:12] if d <= 1]})
     return {**_each(names, str, one, "nothing was told"), "about": out}
 
 
@@ -381,6 +381,8 @@ def _named(S):
 
 def _which(s, name):
     """The thing drawn that is told so by these tools."""
+    if e := _drawn(s, name, ("elements",)):  # its whole name first: a thing may itself be called "Oak crown"
+        return e
     name = re.sub(r" (wing \d|crown)$", "", name)
     e = next((e for e in s["elements"] if name.endswith(f"({e['id']})")), None)
     return e or _drawn(s, name, ("elements",)) or _find(s["elements"], name, "thing drawn")
@@ -556,7 +558,7 @@ def _models(h, b):
     s = _site(h)
     L = {**things.THINGS, **s.get("things", {})}
     if wrong := [n for n in b.get("names", []) if n not in L]:
-        raise ValueError(f"no model is called {', '.join(wrong)}; there is {', '.join(L)}")
+        raise ValueError(f"no model is called {'; '.join(f'{n}, {_nearest(n, L)}' for n in wrong)}. models without names lists them all")
     names = b.get("names") or list(L)
     if len(names) > 12 and b.get("names"):
         raise ValueError("twelve names at most in one call, or none for the list of the catalogue")
@@ -669,7 +671,7 @@ def _make_model(h, b):
             return [{"removed": name, "models_of_this_plan": list(own)}]
         known = {**things.THINGS, **own}
         if b.get("like") and b["like"] not in known:
-            raise ValueError(f"no model is called {b['like']}; there is {', '.join(known)}")
+            raise ValueError(f"no model is called {b['like']}; {_nearest(b['like'], known)}")
         was = known.get(b.get("like") or name) or {}
         if "parts" not in b and "parts" not in was:
             raise ValueError(f"{b.get('like') or name}: " + ("it is drawn by the program and has no parts to start from" if was else "a new model needs its parts, or `like`, a model to start from") + "; nothing was kept")
@@ -956,14 +958,19 @@ def _beside(h, b):
         raise ValueError("seen_from goes with around: the thing to look at")
     if {"colour_of", "view"} & set(b):
         b = _swatch(h, b)
+    if {"centre", "wide"} & set(b) and not b.get("photo"):
+        raise ValueError("centre and wide are of a photo: give photo too; things frames each thing by itself")
     if "off_subject" in b and (b.get("plan") or not {"photo", "centre", "wide"} <= set(b)):
         raise ValueError("off_subject goes with photo, centre and wide: the part of the photo it is said of")
+    if b.get("views") and set(b) - {"views", "without", "alike", "plan", "who"}:
+        raise ValueError("views go alone, or with without, alike and plan: each holds its photo, centre and wide")
+    shots = b.get("views") or ([b] if b.get("photo") else [])
     if b.get("outline") and not b.get("photo"):
         raise ValueError("outline goes with photo: the one in which the thing is traced, and in which its box was read")
     if plan := b.get("plan", ""):
         if plan not in (others := solid.plans(h.path_of_site)):
             raise ValueError(f"no other plan is called {plan}: there is {', '.join(others) or 'none'}")
-        if b.get("alike") or not (b.get("things") or b.get("photo")):
+        if b.get("alike") or not (b.get("things") or shots):
             raise ValueError("another plan is looked at only: give things or photo; alike is said of the plan itself")
         s = sitefile.load(others[plan])
         prints = {e["id"]: "" for e in s["elements"] if e["look"] != "invisible"}
@@ -995,9 +1002,9 @@ def _beside(h, b):
     refused = _each(b.get("alike", []), str, like, "nothing was kept")
     out, bare, asked, was, P = [], [], [_which(s, n) for n in b.get("things", [])], {} if plan else _alike(h), photos.load(h.path_of_site)
     done = {*keep}.union(*_state(h))
-    if not asked and not b.get("photo") and not keep:
+    if not asked and not shots and not keep:
         asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
-    if asked or b.get("photo"):
+    if asked or shots:
         _, parts, hides = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
@@ -1086,9 +1093,9 @@ def _beside(h, b):
                     break
             if not n and not left_out and not plan and e["id"] not in done and e["id"] not in short:  # what was found alike stays so
                 keep[e["id"]] = {"unseen": _laid(h)}
-        if b.get("photo"):
-            c = ai._find(P, b["photo"], "photo")
-            at, every, traced = (c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0])), {o["told"].get("id") for o in parts}, []
+        ats = [(c["name"], ai._middle_of(q, c["name"], *c["image"]), float(q.get("wide") or c["image"][0])) for q in shots for c in [ai._find(P, q["photo"], "photo")]]
+        for at, wait in [(at, drawn(*at, left_out)) for at in ats]:  # asked for together: all the processes there are work at them
+            every, traced = {o["told"].get("id") for o in parts}, []
             for q in b.get("outline", []):
                 e = _which(s, q["thing"])
                 if e["id"] not in solid_there:
@@ -1096,7 +1103,7 @@ def _beside(h, b):
                 if q.get("box") and min(q["box"][2:]) <= 0:
                     raise ValueError(f"{e['name']}: box is [left, top, width, height], in pixels of the full photo")
                 traced.append((e, q.get("box"), drawn(*at, every - {e["id"]})[3]))
-            show(*drawn(*at, left_out), part=b.get("colour_of"), traced=traced)
+            show(*wait, part=b.get("colour_of"), traced=traced)
             if "off_subject" in b:
                 compared.keep(h, looked[-1:], b["off_subject"])
         if not plan:
@@ -1116,7 +1123,7 @@ def _beside(h, b):
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
     now, none = to_check(h, mine), _state(h)[1]
-    coming = [] if b.get("things") or b.get("photo") else now["left_to_check"][:12]  # who asked for something else need not read it again: status has the whole list
+    coming = [] if b.get("things") or shots else now["left_to_check"][:12]  # who asked for something else need not read it again: status has the whole list
     shared = {i: E[i]["name"] for i in coming if i in E}
     told = {**refused, **({"kept_but_seen_small": small, "then": "small even in the picture made for them: a photo taken nearer would tell more"} if small else {}), **({"kept_seen_in": seen_in, "beware": "a side no photo listed here shows was not checked"} if seen_in else {}),
             "drawn": now["drawn"], "like_their_photo": now["like_their_photo"], "in_no_photo": [e["name"] for e in asked if e["id"] in none], "left_to_check": len(now["left_to_check"]), **({"next": coming} if coming else {}), **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
@@ -1191,6 +1198,8 @@ def _raise(h, b):
             kept = [o for o in kept if o is not old]
             told.append((e["id"], part))
             if q.get("remove"):
+                if part and not old:
+                    raise ValueError(f"{who}: no part {part} of it was told{f' for the plan {plan}' if plan else ''}; it has {', '.join(o['part'] for o in kept if o['id'] == e['id'] and o.get('part') and o.get('plan') == plan) or 'none'}; nothing was kept")
                 if not part and not slab and _scene(h, []).of_marks(e):  # or else what its marks tell would come back
                     kept.append({"id": e["id"], "form": "flat", "reads": []})
                 return
@@ -1244,6 +1253,9 @@ def _raise(h, b):
                     before = [*before, *_scene(h, []).of_marks(e)]  # what its marks tell counts too
                 gone = tops if new & tops and "round" in (q.get("form"), was.get("form")) else {"top"} if new & {"low", "high"} else {"low", "high"} if "top" in new else set()  # flat or sloping, not both
                 reads = [r for r in before if (not new & set(solid.OPENINGS) if hole(r) else r["what"] not in new | gone)] + reads
+            up = lambda *K: [r["metres"] for r in reads if r["what"] in K and "metres" in r]
+            if (top := up("top", "high")) and any(v > max(top) for v in up("under")):
+                raise ValueError(f"{who}: its underside, {max(up('under')):g} m, is above its top, {max(top):g} m; nothing was kept")
             had, sloping = was.get("form"), bool({"low", "high"} & {r["what"] for r in reads})
             form = q.get("form") or (had if had and (not reads or sloping == (had not in ("flat", "round"))) else "round" if part == "crown" else "flat")
             if sloping and form == "flat":

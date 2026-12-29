@@ -1170,12 +1170,28 @@ class AiTest(unittest.TestCase):
         self.tool("adjust")
         photo = next(c["name"] for c in photos.load(self.file) if photos.laid(c))
         thing = {"name": "Box", "does": "closed", "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9], [8, 9])]}
-        self.tool("draw", things=[thing], beside={"photo": photo})
+        self.assertIn("`beside`", self.tool("draw", things=[thing])["next_time"])
+        self.assertNotIn("next_time", self.tool("draw", things=[thing], beside={"photo": photo}))
         self.assertTrue(self.pictures)
         out = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "raise", "arguments": {"things": [{"thing": "Box", "height_m": 1}], "beside": {"photo": "none such"}}}})[1])["result"]
         self.assertFalse(out.get("isError"))
         self.assertIn("is kept, only this view failed", out["content"][-1]["text"])
         self.assertIn("photo missing", str(self.tool("draw", things=[thing], beside={"wide": 200})))
+
+    def test_several_photos_are_shown_beside_the_3d_in_one_call(self):
+        self.scene()
+        self.tool("adjust")
+        self.tool("draw", things=[{"name": "Box", "does": "closed", "tall_m": 1, "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9], [8, 9])]}])
+        names = [c["name"] for c in photos.load(self.file) if photos.laid(c)][:2]
+        alone = []
+        for n in names:
+            self.tool("beside", photo=n)
+            alone += [im.tobytes() for im in self.pictures]
+        r = self.tool("beside", views=[{"photo": n} for n in names])
+        self.assertEqual([im.tobytes() for im in self.pictures], alone)
+        self.assertEqual(r["photo"], names[0])
+        self.assertIn("no photo none such", self.tool("beside", views=[{"photo": names[0]}, {"photo": "none such"}])[1])
+        self.assertIn("views go alone", self.tool("beside", views=[{"photo": names[0]}], photo=names[1])[1])
 
     def test_a_thing_no_photo_shows_is_told_until_one_more_is_placed(self):
         self.scene()
@@ -1719,6 +1735,65 @@ class AiTest(unittest.TestCase):
         self.tool("known", marks=[{"mark": "hedge", "plan": [1, 1]}])
         self.assertIn("a mark", self.tool("erase", name="Hedge")["still_there"])
         self.assertEqual(self.tool("erase", name="Hedge")["from"], "all photos")
+
+    def test_a_thing_whose_name_ends_like_a_part_is_found_by_it(self):
+        self.scene()
+        self.tool("draw", things=[{"name": n, "does": "closed", "points": [{"plan": p} for p in ([x, 2], [x + 1, 2], [x + 1, 3])]} for n, x in (("Oak", 2), ("Oak crown", 5), ("Moss", 3.5))])
+        told = lambda name: self.tool("status", about=[name])["about"][0]["name"]
+        self.assertEqual((told("Oak crown"), told("Oak")), ("Oak crown", "Oak"))
+        self.assertEqual(self.tool("status", about=["Oak"])["about"][0]["around"], ["Moss (closed-3): closed, leaves, boxes 0.5 m apart"])
+        self.tool("erase", name="Oak crown")
+        self.assertEqual(told("Oak crown"), "Oak")  # as heights writes a part of it
+
+    def test_a_number_out_of_its_bounds_is_refused(self):
+        way = lambda **q: self.tool("beside", around="Oak", seen_from={"turn_deg": 0, "up_deg": 10, **q})[1]
+        self.assertIn("up_deg: 0 to 89 expected, not -45", way(up_deg=-45))
+        self.assertIn("wide_m: above 0 to 100 expected, not 0", way(wide_m=0))
+        self.assertIn("up_m: -20 to 100 expected, not 250", self.tool("measure", a={"plan": [1, 1], "up_m": 250})[1])
+        self.assertIn("part: 1 or more expected, not 0", self.tool("make_model", name="pot", drop=[], change=[{"part": 0, "to": {}}])[1])
+
+    def test_a_size_in_centimetres_and_a_thing_without_a_name_are_told(self):
+        self.scene()
+        draw = lambda **t: self.tool("draw", things=[{"does": "closed", "middle": {"plan": [5, 5]}, "size_m": [1, 1], **t}])
+        self.assertIn("in metres, above 0 and 50 at most", draw(name="Pot", tall_m=180)[1])
+        self.assertIn("needs a name", draw(name=" ")[1])
+        self.assertIn("26 x 26 m", draw(name="Table", size_m=[120, 80])["outside_the_plan"])
+        self.assertNotIn("outside_the_plan", draw(name="Table"))
+
+    def test_heights_upside_down_and_a_part_nobody_told_are_refused(self):
+        self.scene()
+        self.tool("draw", things=[{"name": "Oak", "does": "closed", "middle": {"plan": [5, 5]}, "size_m": [1, 1]}])
+        told = lambda **q: self.tool("raise", things=[{"thing": "Oak", **q}])
+        self.assertIn("is above its top, 1 m", told(height_m=1, under_m=2)[1])
+        told(height_m=1)
+        self.assertIn("is above its top, 1 m", told(under_m=2)[1])
+        told(part="crown", height_m=5, under_m=2, wide_m=3)
+        self.assertIn("no part leaves of it was told; it has crown", told(part="leaves", remove=True)[1])
+        self.assertNotIsInstance(told(part="crown", remove=True), tuple)
+
+    def test_a_name_nobody_has_is_answered_with_the_closest_each_once(self):
+        self.scene()
+        new = lambda name, x: self.tool("draw", things=[{"name": name, "does": "closed", "middle": {"plan": [x, 5]}, "size_m": [1, 1]}])
+        for n in range(3):
+            new(f"Post {n}", 2 + 2 * n)
+            self.tool("draw", things=[{"name": f"Post {n}", "rename": "Post"}])
+        new("Grey pot", 10)
+        self.assertIn("the closest: Post;", self.tool("status", about=["Poste"])[1])
+        self.assertIn("the closest: Grey pot", self.tool("draw", things=[{"name": "Gray pot", "colour": "#334455"}])[1])
+        self.assertIn("the closest: Grey pot", self.tool("draw", things=[{"name": "closed-1", "on": "Gray pot"}])[1])
+        self.assertIn("the closest: Grey pot", self.tool("erase", name="Gray pot")[1])
+        self.assertIn("the closest: Grey pot", self.tool("erase", names=["closed-1", "Gray pot"])[1])
+        r = self.tool("erase", name="grey-pot")
+        self.assertEqual((r["erased"], r["from"]), ("Grey pot", "the plan"))
+        self.assertNotIn("Grey pot", self.tool("status")["drawn"])
+        self.tool("make_model", name="stone_pot", parts=[{"box": [1, 1, 1]}])
+        self.assertIn("the closest: stone_pot", self.tool("models", names=["Stone pot"])[1])
+
+    def test_a_middle_out_of_the_photo_shows_no_black_picture(self):
+        self.scene()
+        self.assertIn("is not in south, 2000 x 1500 pixels", self.tool("look", photo="south", centre=[2400, 700], wide=300)[1])
+        self.assertIn("photo", self.tool("look", photo="south", centre=[2000, 0], wide=300))  # a corner is in it
+        self.assertIn("give photo too", self.tool("beside", centre=[5, 5], wide=100)[1])
 
     def test_nobody_s_work_is_overwritten(self):
         self.scene()
