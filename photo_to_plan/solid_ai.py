@@ -719,8 +719,9 @@ def _state(h):
 
 def checked(h, zones):
     """How much is drawn and checked, in all and in each zone. Asked every second, worked out when a file changes."""
+    from . import ai
     p = Path(photos.folder(h.path_of_site), "alike.json")
-    now = h.version(), p.stat().st_mtime_ns if p.exists() else 0, json.dumps(zones)
+    now = h.version(), p.stat().st_mtime_ns if p.exists() else 0, json.dumps([zones, ai._beside_plan(h, "lent.json")])
     if _told.get(h.path_of_site, (None,))[0] != now:
         alike, none = _state(h)
         s = _site(h)
