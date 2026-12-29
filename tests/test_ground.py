@@ -104,6 +104,53 @@ class GroundTest(unittest.TestCase):
         for k in ("height_m", "focal_px"):  # a camera on the ground or with no lens divides by zero later
             self.assertTrue(sitefile.errors({**SITE, "cameras": [{**SITE["cameras"][0], k: 0}] + SITE["cameras"][1:]}))
 
+    def test_a_camera_sees_over_what_is_low_and_under_what_hangs(self):
+        s = copy.deepcopy(SITE)
+        cam = next(c for c in s["cameras"] if c["id"] == "front")  # 2.5 m up, on the wall of the house, turned to the street
+        block = lambda id, x, y, l, w: {"id": id, "name": id.title(), "does": "closed", "look": "stone", "shape": {"form": "rectangle", "x": x, "y": y, "length_m": l, "width_m": w, "angle_deg": 0}}
+        E = len(s["elements"])
+        sees = lambda heights=None: (lambda g: (sum("front" in v for v in g.seen.values()), g))(Ground(s, heights=heights))
+        free = sees()[0]
+        with self.subTest("low, at its foot"):
+            s["elements"][E:] = [block("pebbles", 12, 7.6, 4, .8)]
+            n, g = sees()
+            self.assertEqual(n, 0)  # nobody knows how tall: as before, it hides all
+            self.assertEqual([(p["en"], p["fr"], p["with"]) for p in g.problems if p["id"] == "front"], [("Front camera sees nothing: Pebbles hides its view", "Front camera ne voit rien : Pebbles cache sa vue", "pebbles")])
+            n, g = sees({"pebbles": (0, .1)})
+            self.assertGreater(n, .95 * free)
+            self.assertEqual(g.problems, [])
+            self.assertGreater(max(math.dist(g.sees["front"][0], p) for p in g.sees["front"]), 5)  # drawn so as well
+            self.assertEqual(sees({"pebbles": (0, 3)})[0], 0)  # known, and tall
+        with self.subTest("above it"):
+            s["elements"][E:] = [block("frame", 12, 6, 6, 4)]
+            self.assertEqual(sees()[0], 0)
+            for heights in ((2.6, 2.9), (1.5, 2.9)):  # right over the camera; around it, with its braces: a frame, or no camera would be there
+                n, g = sees({"frame": heights})
+                self.assertGreater(n, .95 * free, heights)
+                self.assertFalse(g.hides(cam, 13, 4.5))
+        with self.subTest("before it"):
+            s["elements"][E:] = [block("beam", 13, 5.6, 5, .3)]
+            spot = Ground(s).at(13.6, 4.6)
+            self.assertNotIn("front", Ground(s).seen.get(spot, ()))
+            for heights, seen in (((0, 3), False), ((0, .5), True), ((2.6, 3), True), ((2.0, 2.2), True), ((.2, 3), False)):
+                self.assertEqual("front" in sees({"beam": heights})[1].seen.get(spot, ()), seen, heights)
+            for heights, hidden in (((0, .5), False), ((2.6, 3), False), ((1, 3), True), ((0, 3), True)):  # their feet
+                self.assertEqual(bool(sees({"beam": heights})[1].hides(cam, 13.6, 3.6)), hidden, heights)
+
+    def test_nobody_is_seen_in_a_low_shed_from_outside_but_a_camera_in_it_sees(self):
+        s = copy.deepcopy(SITE)
+        s["elements"].append({"id": "hut", "name": "Hut", "does": "enclosed", "look": "wood", "shape": {"form": "rectangle", "x": 14, "y": 5.4, "length_m": 3, "width_m": 2, "angle_deg": 0}})
+        inside = Ground(s).at(14, 5.4)
+        self.assertNotIn("front", Ground(s, heights={"hut": (0, 2)}).seen.get(inside, ()))
+        s["cameras"][0].update(x=13.2, y=5.4, yaw_deg=90, height_m=1.9)
+        for heights in (None, {"hut": (0, 2)}):
+            self.assertIn("front", Ground(s, heights=heights).seen.get(inside, ()), heights)
+
+    def test_a_camera_that_sees_nothing_and_that_nothing_hides(self):
+        s = copy.deepcopy(SITE)
+        s["cameras"][0]["pitch_deg"] = -80  # to the sky
+        self.assertEqual([p["en"] for p in Ground(s).problems if p["id"] == "front"], ["Front camera sees nothing of the plan: see where it is and which way it looks"])
+
     def test_feet_shown_beside_a_fence_are_not_hidden_from_a_camera_drawn_in_its_wall(self):
         s = copy.deepcopy(SITE)
         cam = next(c for c in s["cameras"] if c["id"] == "front")

@@ -2356,7 +2356,7 @@ def _draw(h, b):
 
 def _problems(h, s):
     from .editor import checked
-    return checked(s, h.workers)["problems"]
+    return checked(s, h.workers, solid_ai.heights(h))["problems"]
 
 
 def _drew(h, b, s, mine, told, refused):
