@@ -868,6 +868,9 @@ class ToolsTest(unittest.TestCase):
         part = {"box": [1, 1, 1]}
         wrong = lambda look: things.errors({"parts": [{**part, "look": look}]}, sitefile.MADE)
         self.assertEqual([bool(wrong(k)) for k in ("leaves #2f3b2c", "#2f3b2c", "leaves", "leaves#2f3b2c", "hay #2f3b2c", "leaves #2f3b")], [False] * 3 + [True] * 3)
+        self.assertEqual(set(sitefile.MADE) - set(model.LOOK), set())
+        branch = things.built({"parts": [{**part, "look": k} for k in ("bark", "bark #554433")]})
+        self.assertEqual({(q["look"], q["fill"]) for q in model.painting([(k, f, l) for k, l, f in branch])}, {("bark", model.LOOK["bark"][0]), ("bark", "#554433")})
         for does, clicks in (("closed", [("top", "south", 10, 11, 1.8)]), ("ground", [])):
             e = {**thing(BOX, does, "leaves"), "colour": "#2f3b2c"}
             self.assertEqual(sitefile.errors({**sitefile.EMPTY, "elements": [e]}), [])

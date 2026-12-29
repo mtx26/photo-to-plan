@@ -15,8 +15,8 @@ from .walk import core, crosses, inside, near, outline, touches
 
 # [fill, outline] of each look: told once, where the plan is drawn
 LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "(#\w{6})"\]', next(l for l in (Path(__file__).parent / "editor.html").read_text(encoding="utf-8").splitlines() if l.startswith("const LOOK =")))}
-# what the plan does not draw: solar panels, the panes and the frame of a window, a cloudy pane, bricks, horizontal slats, the grain of a post
-LOOK |= {"panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "frosted": ("#dde4e0", "#98a39d"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
+# what the plan does not draw: solar panels, the panes and the frame of a window, a cloudy pane, bricks, horizontal slats, the grain of a post, bark
+LOOK |= {"bark": ("#7b6a58", "#4a3f34"), "panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "frosted": ("#dde4e0", "#98a39d"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
 PAPER, CONTOUR = "#fbfcfa", "#e3e8df"
 RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line")  # what is drawn over what, as on the plan
 CLEAR = .7  # water over its bed: how much of its colour stays, in tenths, as for what is `THIN`
