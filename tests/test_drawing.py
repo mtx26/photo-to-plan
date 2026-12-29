@@ -75,3 +75,29 @@ class DrawingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node.js")
+class PageTest(unittest.TestCase):
+    def node(self, code, *how):
+        return subprocess.run(["node", *how, "-"], input=code, capture_output=True, text=True)
+
+    def test_the_script_of_the_page_can_be_read(self):
+        script = max(re.findall(r"<script[^>]*>(.*?)</script>", page(), re.S), key=len)
+        r = self.node(script, "--check")
+        self.assertEqual(r.returncode, 0, r.stderr[-600:])
+
+    def test_the_photo_and_the_3d_move_together(self):
+        both = re.search(r"^function both\(.*?^}$", page(), re.M | re.S)[0]
+        r = self.node("""let nearBoth = null; const image = { width: { baseVal: { value: 1200 } }, height: { baseVal: { value: 400 } } }, V = [];
+const S = [0, 1].map(i => ({ getBoundingClientRect: () => ({ left: i * 300, top: 0, width: 300, height: 400 }), querySelector: () => image, setAttribute: (_, v) => V[i] = v.split(" ").map(Number) })), twins = () => S;
+""" + both + """
+const out = []; for (const a of [[0, 0, 2, [75, 100]], [-30, 0, 1, [400, 100]], [9999, 9999, 1, [10, 10]], [0, 0, .01, [10, 10]]]) { both(...a); out.push([...V]) } console.log(JSON.stringify(out))""")
+        self.assertEqual(r.returncode, 0, r.stderr[-600:])
+        said = json.loads(r.stdout)
+        for left, right in said:
+            self.assertEqual([left[0] + 600, *left[1:]], right)
+        self.assertEqual(said[0][0], [187.5, 50, 150, 200])  # what was under the pointer is still there
+        self.assertEqual(said[1][0], [202.5, 50, 150, 200])  # dragged from the 3D
+        self.assertEqual(said[2][0][:2], [0, 0])  # never past the edge, where the other half begins
+        self.assertEqual(said[3][0][2:], [300, 400])  # never smaller than its half of the screen

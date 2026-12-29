@@ -336,7 +336,7 @@ flowchart LR
   | `compare` | The mark in each photo; on the plan, a line to where each was taken from |
   | `draw`, `base`, `adjust`, `erase` | The plan: what is new, the marks going to their new place with their margin that shrinks, what was taken away fading in red. The last photo stays beside when it shows that place |
   | `known`, `measure`, `next` | On the plan, the marks it is about, and lines with their metres (`on` in `acts`, `ai._shown_on_plan`) |
-  | `beside` | The photo and the 3D from the same place, side by side, on the whole screen |
+  | `beside` | The photo and the 3D from the same place, side by side, on the whole screen. Dragged, or zoomed with the wheel or two fingers, in either one, both move together, until the next picture |
   | `holes` | The picture the AI got, then the holes in red on the plan and in 3D, each gone once something is drawn there |
   | `camera` | The plan with the camera |
   | `heights`, `raise` | The picture the AI got, and the thing in 3D, lit |
