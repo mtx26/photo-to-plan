@@ -86,12 +86,13 @@ SETTINGS = {
 EMPTY = {"version": VERSION, "extent": {"width_m": 40, "height_m": 30}, "settings": {}, "elements": [], "openings": [], "spaces": [], "cameras": []}
 
 ROOFS = ("flat", "lean", "gable", "hip")
+NOTES = ("supposed", "again")  # drawn without being seen well enough, or to be made again
 COVERS = ("slate", "shingle", "glass", "sheet", "tarp")
 _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y"), "cameras": ("x", "y", "range_m")}
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
 _TOP = ("version", "extent", "settings", "background", "things", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
+_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour", "note"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -144,6 +145,8 @@ def _element(e, own=()):
         out.append(f"thing can only be one of {', '.join((*THINGS, *own))}, on an area nobody crosses or to go around")
     if not _num(e.get("front_deg", 0)):
         out.append("front_deg is the angle its front looks to, 0 along x, 90 down the plan")
+    if "note" in e and not (isinstance(n := e["note"], dict) and set(n) == {"is", "why"} and n["is"] in NOTES and isinstance(n["why"], str) and 0 < len(n["why"]) <= 200):
+        out.append(f"note says what it is ({' or '.join(NOTES)}) and why, in 200 letters at most")
     if "crown" in e:
         out += [f"crown: {m}" for m in _shape(e["crown"])]
         if e.get("look") != "leaves" or e.get("does") not in ("closed", "go_around"):
@@ -241,7 +244,7 @@ def export(site):
     thing looks here: it is then drawn by its material."""
     if e := errors(site):
         raise ValueError("; ".join(e))
-    plain = lambda e: {k: v for k, v in e.items() if k != "front_deg" and (k != "thing" or v in SHARED)}
+    plain = lambda e: {k: v for k, v in e.items() if k not in ("front_deg", "note") and (k != "thing" or v in SHARED)}
     site = {k: [plain(e) for e in v] if k == "elements" else v for k, v in site.items() if k != "things"}
     return {**site, "settings": {k: v for k, v in site.get("settings", {}).items() if k not in OWN}}
 

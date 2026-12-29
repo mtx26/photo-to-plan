@@ -262,6 +262,18 @@ def _said(S, t):
     return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"told_by": ", ".join(told_by)} if told_by else {}), **({"posts": "none drawn: say posts if one is seen at each corner"} if t["does"] == "covered" and not t["posts"] else {}), **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
 
 
+def record(h, names):
+    """All that is kept about these things, and what is around each."""
+    s, S, kept, out = _site(h), _scene(h), solid.load(h.path_of_site), []
+    for e in (_which(s, n) for n in names):
+        P = outline(e["shape"])
+        beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
+        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]],
+                    "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]],
+                    "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
+    return out
+
+
 TREE = "a tree: part crown, form round, with top, under and sides (its trunk then goes up to it); a mere post: top"
 ASK = {"enclosed": "flat roof: top. Sloping roof: its form, then low and high", "covered": "form, then top (or low and high) and under", "line": "top", "closed": "top", "go_around": "top, or flat if it lies on the ground", "movable": "top"}
 
@@ -511,7 +523,7 @@ def _prints(h):
     s, high = _site(h), {}
     for o in solid.load(h.path_of_site):
         high.setdefault(o["id"], []).append(o)
-    return {e["id"]: hashlib.sha1(json.dumps([e, high.get(e["id"]), s.get("things", {}).get(e.get("thing"))], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
+    return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k != "note"}, high.get(e["id"]), s.get("things", {}).get(e.get("thing"))], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
 
 
 def _alike(h):
