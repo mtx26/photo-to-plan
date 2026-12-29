@@ -260,6 +260,25 @@ class EditorTest(unittest.TestCase):
             b.run("given = [{ ...given[0], tool: 'look' }]; " + chip % "chief" + ".click(); $('direct')?.click()")
             until("!given.length && $('watch').hidden && only === 'chief' && led()")
 
+    @unittest.skipUnless(editor.PILLOW and any(map(shutil.which, BROWSERS)), "needs Pillow, and Chromium or Chrome")
+    def test_what_an_ai_supposed_is_marked_on_the_plan_and_in_3d(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        said = lambda r: json.loads(json.loads(r[1])["result"]["content"][0]["text"])
+        tool = lambda tool, **args: self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {"who": "chief", **args}}})
+        box = lambda x: [{"plan": p} for p in ([x, 2], [x + 1, 2], [x + 1, 3], [x, 3])]
+        tool("draw", things=[{"name": "bench", "does": "closed", "points": box(5), "tall_m": .5, "note": {"is": "supposed", "why": "hidden by <the> hedge"}}, {"name": "tree", "does": "closed", "points": box(8), "tall_m": 2, "note": {"is": "again", "why": "trunk too straight"}}])
+        self.assertEqual([(o["name"], o["is"]) for o in said(tool("status"))["notes"]], [("bench", "supposed"), ("tree", "again")])
+        self.assertIn("note says", said_ := self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "draw", "arguments": {"who": "chief", "things": [{"name": "bench", "note": {"is": "again"}}]}}})[1].decode(), said_)
+        r = said(tool("status", about=["bench"]))["about"][0]
+        self.assertEqual((r["note"]["is"], r["outline"]["form"], r["stands"][0]["above_the_ground"][:10]), ("supposed", "points", "top 0.50 m"))
+        with self.page(hand=False) as (b, until):
+            until("$('top').querySelectorAll('.note').length === 2")
+            self.assertIn("hidden by <the> hedge", b.run("$('top').querySelector('.note title').textContent"))
+            b.run("document.querySelector('[data-m=solid]').click()")
+            until("S3.data && $('solidsaid').querySelectorAll('.note').length === 2")
+            tool("draw", things=[{"name": "bench", "note": {"is": "none"}}])
+            until("$('solidsaid').querySelectorAll('.note').length === 1")
+
     @unittest.skipUnless(editor.PILLOW, "needs Pillow")
     def test_only_what_an_ai_does_from_now_on_is_followed_and_a_screen_that_was_chosen_stays(self):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)

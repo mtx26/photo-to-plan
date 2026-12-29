@@ -79,7 +79,8 @@ def _list(told, need, /, **has):
 
 TOOLS = {
     "status": _tool("The plan as a picture, and the state of the work: how many photos and marks have a place, how sure, the worst of them, what is drawn, and `first`, the step that is missing. Start here.", (),
-                    list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files", "problems"]}, "description": "Instead: all of these one by one, each mark with its place and margin, each thing drawn with its points, all that is wrong with the plan"}),
+                    list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files", "problems"]}, "description": "Instead: all of these one by one, each mark with its place and margin, each thing drawn with its points, all that is wrong with the plan"},
+                    about=_with({**texts, "maxItems": 6}, "Instead: all that is kept about these things drawn, by name (outline, heights and where they come from, material, colour, model, note), and what is within a metre of each")),
     "add_photos": _tool("Adds photos. Each is set right: upright, the bend of its lens measured on the straight things it shows and taken out. Answers with what is known of each, and all of them on one picture.", ["files"],
                         files=_with(texts, "Paths of JPEG or PNG files, or of folders"), device=_with(text, "What took them, when the file does not say it: photos of one device share one lens"), from_above=_with(yes, "An aerial view, not taken on foot")),
     "camera_image": _tool("First thing to do for each of the `linked_cameras` of status. Looks through the days recorded for the images in which most can be read: nobody on them, little in front, well lit, sharp. Shows them, the best first; up to two minutes. Image 1 may be put together from several moments (`when`). Look at them, then call again with `choice`: it becomes a photo to click in. With `photo` too, it replaces the image of that photo, whose clicks stay, once checked that the camera did not move.", ["camera"],
@@ -121,6 +122,7 @@ TOOLS = {
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things, such as a narrow gap or overlap left between two grounds side by side. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   rename=_with(text, "Its new name, when it is drawn already and `name` is the one it has, or its identifier: all the rest is kept, its height too"),
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
+                  note={"type": "object", "required": ["is"], "properties": {"is": {"type": "string", "enum": [*sitefile.NOTES, "none"]}, "why": text}, "description": "A mark on it that the person sees, and status lists. supposed: drawn without being seen well enough; again: to be made again; with `why`, short. none: takes it off, once it is settled"},
                   middle=_with(place, "Instead of points, for a thing or one drawn already: the middle of it. It takes the size of its model, `size_m` when given, or the size it had, turned to `front_deg`, any angle"),
                   size_m={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "With middle: [its length across, seen from its front, and its depth], in metres"},
                   tall_m=_with(number, "How tall it is, from its own foot to its top: raise is not needed then. Read it (measure, raise by clicks), never guess"),
@@ -747,9 +749,12 @@ def _status(h, b):
              "marks": lambda: {m["name"]: _said(m, _hangs(h, kept, m)) for m in M}, "files": lambda: files if h.files else "any file of this computer can be read, by its path",
              "drawn": lambda: [{"name": e["name"], "id": e["id"], "does": e["does"], **{k: e[k] for k in ("thing", "front_deg") if k in e}, **({"points": e["shape"]["points"]} if e["shape"]["form"] == "points" else e["shape"])} for e in s["elements"]] + [{"name": o["name"], "id": o["id"], "does": "opening", "at": [o["x"], o["y"]]} for o in s["openings"]],
              "problems": lambda: [p["en"] for p in _problems(h, s)]}
-    asked = b.get("list", [])
+    if b.get("about"):
+        return [{"about": solid_ai.record(h, b["about"])}]
+    asked, zone = b.get("list", []), _zoned(h).get(h.who)
+    notes = [{"name": e["name"], **e["note"]} for e in s["elements"] if "note" in e and not (zone and _past(h, zone, e))]
     out = {**(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
-           "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
+           "notes": _some(notes, 40), "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
     if asked:
         out = {k: whole[k]() for k in asked}
@@ -1817,6 +1822,9 @@ def _draw(h, b):
                 new.update({"colour": t["colour"]} if t.get("colour", "none") != "none" else {})
                 if t.get("colour") == "none" or "look" in t and "colour" not in t:  # another material has its own colour
                     new.pop("colour", None)
+                if note := t.get("note"):
+                    new.pop("note", None)
+                    new.update({"note": {"is": note["is"], "why": note.get("why", "").strip()}} if note["is"] != "none" else {})
                 fix = {k: v for k, v in {**new.pop("fix", {}), **{k: t[k] for k in ("walk", "see_through") if k in t}}.items() if v != "none"}
                 new.update({"fix": fix} if fix else {})
                 if (what := new.get("thing")) and what not in (known := (*sitefile.THINGS, *s.get("things", {}))):
