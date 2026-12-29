@@ -942,6 +942,13 @@ class ToolsTest(unittest.TestCase):
         sheet = {**thing(square(7, 7), "closed", "water", height_m=.02), "thing": "sheet"}  # a sheet of water on the water
         S = solid.Scene({**s, "elements": [pond, sheet], "things": {"sheet": {"parts": [{"box": [.8, .8, .02], "look": "water"}]}}}, [], [], kept)
         self.assertEqual((list(S.afloat), next(o for o in S.told() if o["id"] == "t")["ground_m"]), (["t"], -.6))
+        for does in ("go_around", "ground"):  # its water is as far below the bank whatever it is drawn as, and what lies on it with it
+            S = solid.Scene({**s, "elements": [{**pond, "does": does}, sheet], "things": {"sheet": {"parts": [{"box": [.8, .8, .02], "look": "water"}]}}}, [], [], kept)
+            top = {o["told"]["id"]: max(p[2] for q in o.get("painted", [o]) for T in q["triangles"] for p in T) for o in model.parts(S) if o["told"].get("id") and not o["name"].endswith("(bed)")}
+            self.assertAlmostEqual(top["pond"], -.6, delta=.05, msg=does)
+            self.assertAlmostEqual(top["t"], -.58, delta=.05, msg=does)
+        S = solid.Scene({**s, "elements": [{**pond, "thing": "sheet"}], "things": {"sheet": {"parts": [{"box": [.8, .8, .02], "look": "water"}]}}}, [], [], kept)
+        self.assertEqual((S.afloat, S.water), ({}, {}))  # a water is not on itself
         fence = {**thing([[1, 7], [13, 7]], "line", "wood", height_m=1)}
         S = solid.Scene({**s, "elements": [pond, fence]}, [], [], kept)
         self.assertAlmostEqual(min(p[2] for t in S.things if t["id"] == "t" for _, f in S.faces(t) for p in f), 0)

@@ -342,7 +342,7 @@ def parts(S, zone=None):
     up = {t["id"] for t in S.things if t["id"] in here and "lies" not in t and S.faces(t)}
     lies = {t["id"]: t for t in S.things if "lies" in t}
     # the water that is not held above the ground: its outline, how far below its banks its surface is, how deep it is
-    ponds = {q["id"]: ([tuple(p) for p in known[q["id"]]], t.get("deep_m") or 0, t.get("bed_m") or S.set["water_bed_m"]) for q in s["elements"] if q["look"] == "water" and q["does"] != "line" and q["id"] in here and (q["id"] in lies or q["does"] in ("ground", "go_around") and q["id"] not in up) for t in [lies.get(q["id"], {})]}
+    ponds = {q["id"]: ([tuple(p) for p in known[q["id"]]], t.get("deep_m") or 0, t.get("bed_m") or S.set["water_bed_m"]) for q in s["elements"] if q["look"] == "water" and q["does"] != "line" and q["id"] in here and (q["id"] in lies or q["does"] in ("ground", "go_around") and q["id"] not in up) for t in [S.lies.get(q["id"], {})]}  # one drawn as a ground is not among the things that stand
     cut = repr((x0, y0, W, H, zone, S.walls, ponds))
     had = next((l for l in _lands if l[0] is S.rests_on and l[1] == cut), None)
     if had:
