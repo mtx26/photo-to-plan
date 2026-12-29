@@ -15,9 +15,9 @@ from .walk import core, crosses, inside, near, outline, touches
 
 # [fill, outline] of each look: told once, where the plan is drawn
 LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "(#\w{6})"\]', next(l for l in (Path(__file__).parent / "editor.html").read_text(encoding="utf-8").splitlines() if l.startswith("const LOOK =")))}
-# what the plan does not draw: solar panels, the panes and the frame of a window, a cloudy pane, bricks, horizontal slats, the grain of a post, bark
-LOOK |= {"bark": ("#7b6a58", "#4a3f34"), "panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "frosted": ("#dde4e0", "#98a39d"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
-LYING = ("grass", "gravel", "gravel_dark", "earth", "crops", "asphalt")  # drawn from above: on an upright face their grains would be stripes from top to bottom
+# what the plan does not draw: solar panels, the panes and the frame of a window, a cloudy pane, bricks, horizontal slats, the grain of a post, bark, water without waves, leaves of their real size
+LOOK |= {"calm_water": LOOK["water"], "foliage": LOOK["leaves"], "bark": ("#7b6a58", "#4a3f34"), "panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "frosted": ("#dde4e0", "#98a39d"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
+LYING = ("grass", "gravel", "gravel_dark", "earth", "crops", "asphalt", "dead_leaves")  # drawn from above: on an upright face their grains would be stripes from top to bottom
 PAPER, CONTOUR = "#fbfcfa", "#e3e8df"
 RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line")  # what is drawn over what, as on the plan
 CLEAR = .7  # water over its bed: how much of its colour stays, in tenths, as for what is `THIN`
@@ -262,7 +262,7 @@ def painting(F, t={}):
         bricks = _bricks(t, fill) if made == "brick" else None
         if bricks:  # from afar, all of them together: a joint is a sixth of a wall
             _, fill, edge = paint(_mixed([_mixed(bricks[:-1])] * 5 + bricks[-1:]))
-        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), **({"strokes": [t.get("panels_joint") or "#bfd9f2", t.get("panels_joint_m") or .024]} if made == "panel" and (t.get("panels_joint") or t.get("panels_joint_m")) else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
     return painted
 
 
@@ -451,13 +451,13 @@ def glb(S, P=None, zone=None):
     """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan. `P`, its parts when they are known."""
     data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
 
-    def material(colour, thin, name, bricks, turn, pieces):
-        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {}), **({"extras": extras} if (extras := {k: v for k, v in (("bricks", bricks), ("turn_deg", turn), ("pieces", pieces)) if v}) else {})}
+    def material(colour, thin, name, bricks, turn, pieces, strokes):
+        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {}), **({"extras": extras} if (extras := {k: v for k, v in (("bricks", bricks), ("turn_deg", turn), ("pieces", pieces), ("strokes", strokes)) if v}) else {})}
         if m not in materials:
             materials.append(m)
         return materials.index(m)
 
-    def primitive(L, mode, colour, thin=1, look="line", bricks=None, turn=0, pieces=None):
+    def primitive(L, mode, colour, thin=1, look="line", bricks=None, turn=0, pieces=None, strokes=None):
         known, index = {}, []
         for p in (p for one in L for p in one):
             index.append(known.setdefault((round(p[0], 3), round(p[2], 3), round(p[1], 3)), len(known)))
@@ -467,9 +467,9 @@ def glb(S, P=None, zone=None):
             accessors.append({"bufferView": len(views) - 1, "componentType": 5126 if code == "f" else 5125, "count": len(known) if code == "f" else len(index), "type": kind})
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
-        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, bricks, turn, pieces)}
+        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, bricks, turn, pieces, strokes)}
     for o in P or parts(S, zone):
-        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], q.get("bricks"), q.get("turn_deg", 0), q.get("pieces")) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
+        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], q.get("bricks"), q.get("turn_deg", 0), q.get("pieces"), q.get("strokes")) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})

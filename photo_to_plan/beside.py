@@ -89,7 +89,7 @@ def _ready(o):
         tile = lambda ps: None if few else (ps[0][0] // TILE, ps[0][1] // TILE)
         pieces = {}
         for n, q in enumerate(Q):
-            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else (q["look"], *q["pieces"][:3], *map(rgb, q["pieces"][3:])) if "pieces" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
+            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else (q["look"], *q["pieces"][:3], *map(rgb, q["pieces"][3:])) if "pieces" in q else ("panel", rgb(q["strokes"][0]), q["strokes"][1]) if "strokes" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
             edge = tuple(v * .92 for v in rgb(q.get("edge", q["fill"])))
             for k, L in ((1, q["triangles"]), (3, q.get("lines", ()))):
                 for ps in L:
@@ -120,6 +120,23 @@ def _cell(i, j):
 @functools.lru_cache(1 << 12)
 def _stones(i, j):
     return [(p + .2 + .6 * _hash(p, q), q + .2 + .6 * _hash(p + 5, q + 5), _hash(p + 3, q + 3)) for p in (i - 1, i, i + 1) for q in (j - 1, j, j + 1)]
+
+
+LEAF = .065  # metres between two leaves
+
+
+@functools.lru_cache(1 << 12)
+def _twigs(i, j):
+    return sorted(((_hash(p + 3, q + 3), p + .2 + .6 * _hash(p, q), q + .2 + .6 * _hash(p + 5, q + 5), math.cos(t := 6.2832 * _hash(p + 9, q + 1)), math.sin(t)) for p in (i - 1, i, i + 1) for q in (j - 1, j, j + 1)), reverse=True)
+
+
+def _leaf(u, v):
+    """How light a place is among leaves: that of the highest that covers it, each with a point at both ends."""
+    for h, p, q, c, s in _twigs(math.floor(u), math.floor(v)):
+        a, b = ((u - p) * c + (v - q) * s) / .85, abs((v - q) * c - (u - p) * s) / .45
+        if b < 1 - a * a:
+            return .7 + .6 * h
+    return .5
 
 
 def _step(a, b, x):
@@ -167,6 +184,9 @@ def _made(look, c, a, at, g, n, px):
     """The colour of a place, and how much it hides: `g` is its place along its face, `n` the way that faces."""
     (r, s, b), (x, y, z), (u, v), k, white = c, at, g, 1, 0
     up, wall = n[2] > .97, abs(n[2]) < .3
+    if type(look) is tuple and look[0] == "panel":  # lines of a colour and a width of their own
+        w = max(_rule(u, .5, look[2] / 2, px), _rule(v, .5, look[2] / 2, px))
+        return *(c + (d - c) * w for c, d in zip((r, s, b), look[1])), a
     if type(look) is tuple and look[0] != "brick":  # pieces of a size of their own, then the colour of one and of a joint
         made, l, w, j, own, joint = look
         f = _fade(min(l, w), px) if up else 0
@@ -206,6 +226,14 @@ def _made(look, c, a, at, g, n, px):
     elif look == "leaves":
         x, y, z, px = x * 3.2, y * 3.2, z * 3.2, px * 3.2
         k = .84 + .32 * (_soft(x * 1.8 + z * 1.3, y * 1.8 + z * 1.3, px * 1.8) * .6 + _soft(y * 3.1 + x, z * 3.1 + x, px * 3.1) * .4)
+    elif look == "calm_water":
+        k = .985 + .03 * _soft(x * .8, y * .8, px * .8)
+    elif look in ("foliage", "dead_leaves"):  # leaf by leaf, some 10 cm long: those above are lighter, and it is dark between them
+        if look == "dead_leaves":
+            u, v = x, y
+        k = .9 + .2 * _soft(u * 1.6, v * 1.6, px * 1.6)
+        if px < LEAF * .6:
+            k *= 1 + _fade(LEAF, px) * (_leaf(u / LEAF, v / LEAF) - 1)
     elif look == "water":
         w = y + .12 * math.sin(x * 2.6) + .1 * _soft(x * 1.4, y * 1.4, px * 1.4)
         white = _rule(w, .55, .018, px) * _step(.5, .85, _soft(x * 1.1, y * 2.3, px * 2.3)) * .55

@@ -40,6 +40,7 @@ function dressed(elements, W, H, look, fine, views = VIEWS) {
     const blades = (n, from) => spread(n, w, h, from).map(([x, y, z]) => `M${mm(x)} ${mm(y)}l${mm(.05 + .08 * z)} -.2m.05 .2l.13 -.14`).join("");
     tile("grass", 6.1, 5.3); discs("deep", .06, 34, .1, .26, 1); discs("lit", .08, 26, .09, .22, 200); line("l-deep fine", .16, .04, blades(20, 9)); line("l-lit fine", .3, .04, blades(20, 80));
     for (const id of ["gravel", "gravel_dark"]) { tile(id, 1.3, 1.2); discs("deep", .16, 60, .02, .04, 1); discs("lit", .24, 50, .018, .036, 90); discs("deep fine", .18, 60, .01, .02, 200) }
+    tile("dead_leaves", 1.7, 1.5); discs("deep", .22, 60, .03, .06, 1); discs("lit", .26, 60, .03, .055, 90); discs("deep fine", .3, 60, .012, .025, 200);
     tile("earth", 2.7, 2.3); discs("deep", .09, 14, .08, .2, 1); discs("deep fine", .2, 40, .02, .05, 30); discs("lit fine", .2, 26, .02, .045, 90);
     tile("bed", 2.7, 2.3); discs("deep", .16, 13, .13, .27, 1, .3); discs("f-leaves", 1, 13, .13, .27, 1); discs("lit", .2, 13, .06, .13, 1, -.5); for (const [i, c] of ["f-bloom", "f-bloom2", "f-bloom3"].entries()) discs(c, .9, 6, .035, .06, 30 + 9 * i); discs("deep fine", .18, 12, .02, .045, 90);
     tile("flowers", 1.1, .9); for (const [i, c] of ["f-bloom", "f-bloom2", "f-bloom3"].entries()) discs(c, .95, 5, .04, .07, 30 + 9 * i);

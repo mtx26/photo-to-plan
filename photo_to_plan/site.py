@@ -11,11 +11,11 @@ VERSION = 1
 # What an element does to someone walking. Its look is only how it is drawn.
 DOES = ("enclosed", "line", "closed", "go_around", "covered", "ground", "movable")
 LOOKS = ("building", "wood", "mesh", "leaves", "grass", "gravel", "gravel_dark", "paving", "water", "earth",
-         "asphalt", "concrete", "setts", "stone", "steps", "logs", "crops", "metal", "glass", "tarp", "invisible")
+         "asphalt", "concrete", "setts", "stone", "steps", "logs", "crops", "metal", "glass", "tarp", "dead_leaves", "invisible")
 # What an area of its own is, when its material and its form do not tell it: a program that draws the plan can then draw that thing.
 THINGS = tuple(_MODELS)  # named in things.json; a plan can have models of its own, under `things`
-MADE = (*LOOKS[:-1], "brick", "slats", "timber", "pane", "panel", "frame", "frosted", "bark")  # what a part of a model can be made of
-NEAREST = {"bark": "wood", "brick": "building", "slats": "wood", "timber": "wood", "pane": "glass", "frosted": "glass", "panel": "metal", "frame": "metal"}  # how the plan draws a thing whose model is mostly made of what only a model can be
+MADE = (*LOOKS[:-1], "brick", "slats", "timber", "pane", "panel", "frame", "frosted", "bark", "calm_water", "foliage")  # what a part of a model can be made of
+NEAREST = {"calm_water": "water", "foliage": "leaves", "bark": "wood", "brick": "building", "slats": "wood", "timber": "wood", "pane": "glass", "frosted": "glass", "panel": "metal", "frame": "metal"}  # how the plan draws a thing whose model is mostly made of what only a model can be
 WALKS = ("closed", "step_over", "free")  # what a correction can say
 SETTINGS = {
     "step_m": 0.1,              # size of a cell of the ground grid

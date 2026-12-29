@@ -19,7 +19,7 @@ STEP = .01  # metres: a slit in the ground less high is not seen
 SHIFT = .4871  # of a point of the net: its lines go through no edge that two triangles share
 NET = 24  # lines at most along each side of what two things may share
 DEEP = .05  # metres: what is less deep in the ground, or in another thing, is only set in it
-SOFT, HOLLOW = ("leaves", "bark", "grass", "mesh", "earth", "gravel", "gravel_dark", "water"), ("enclosed", "covered", "movable")  # what other things grow in, lean on or stand in; and what is made to have things inside
+SOFT, HOLLOW = ("leaves", "foliage", "bark", "grass", "dead_leaves", "mesh", "earth", "gravel", "gravel_dark", "water", "calm_water"), ("enclosed", "covered", "movable")  # what other things grow in, lean on or stand in; and what is made to have things inside
 COVERS = ("ground", "go_around", "closed", "enclosed")  # a roof on posts or a car hides the ground from above only
 
 

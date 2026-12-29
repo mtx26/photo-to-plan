@@ -1013,6 +1013,31 @@ class ToolsTest(unittest.TestCase):
         for told_ in (holes.floats, holes.buried):
             self.assertEqual(told_(*holes.pieces_of(P)), [])
 
+    def test_a_model_laid_flat_is_shown(self):
+        flat = {"look": "water", "parts": [{"cloth": [[[-.5, -.5, .075], [.5, -.5, .078]], [[-.5, .5, .078], [.5, .5, .075]]], "look": "calm_water #37372a"}]}
+        self.assertEqual(things.usual(flat)[2], .01)
+        self.assertTrue(ai.solid_ai.catalogued({"things": {"flat": flat}}, "flat"))
+
+    def test_the_lines_of_solar_panels_have_the_colour_and_the_width_told(self):
+        F = [("top", [[0, 0, 1], [2, 0, 1], [2, 2, 1], [0, 2, 1]], "panel #101214")]
+        plain, told = (model.painting(F, t)[0] for t in ({}, {"panels_joint": "#050505", "panels_joint_m": .04}))
+        self.assertNotIn("strokes", plain)
+        self.assertEqual(told["strokes"], ["#050505", .04])
+        look = ("panel", (5, 5, 5), .04)
+        self.assertEqual([beside._made(look, (16, 18, 20), 1, (x, .25, 1), (x, .25), (0, 0, 1), .001)[0] for x in (.5, .25)], [5, 16])
+        self.assertFalse(solid.errors([{"id": "a", "panels_joint": "#050505", "panels_joint_m": .04}]))
+        for wrong in ({"panels_joint": "black"}, {"panels_joint_m": 3}, {"panels_joint_m": "1"}):
+            self.assertTrue(solid.errors([{"id": "a", **wrong}]), wrong)
+
+    def test_calm_water_has_no_white_line_and_leaves_show_one_by_one(self):
+        lights = lambda look: [beside._made(look, (100, 100, 100), 1, (x / 50, y / 50, 0), (x / 50, y / 50), (0, 0, 1), .005)[0] for x in range(40) for y in range(40)]
+        self.assertGreater(max(lights("water")), 130)
+        self.assertLess(max(lights("calm_water")), 103)
+        for look in ("foliage", "dead_leaves"):
+            L = lights(look)
+            self.assertLess(min(L), 60)
+            self.assertGreater(max(L), 115)
+
     def test_no_void_shows_under_a_slab_level_with_what_is_beside_it(self):
         _, S = self.slab([{"what": "top", "metres": z, "at": [x, y]} for x, y, z in ((3, 3, .09), (3, 8, .09), (9, 3, 0), (9, 8, 0))])
         P = {o["name"]: o for o in model.parts(S)}
