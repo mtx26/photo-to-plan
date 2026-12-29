@@ -666,6 +666,12 @@ class ToolsTest(unittest.TestCase):
             self.assertEqual({(q["look"], q["fill"]) for q in painted}, {("leaves", "#2f3b2c")}, does)
         self.assertTrue(sitefile.errors({**sitefile.EMPTY, "elements": [{**e, "colour": "green"}]}))
 
+    def test_each_ground_of_a_tall_pile_lies_above_the_one_below(self):
+        s = {**sitefile.EMPTY, "extent": {"width_m": 9, "height_m": 9}, "elements": [{**thing([[1, 1], [8 - k / 10, 1], [8 - k / 10, 8], [1, 8]], "ground", "earth"), "id": str(k), "name": str(k)} for k in range(24)]}
+        z = [max(p[2] for T in o["triangles"] for p in T) for o in model.parts(solid.Scene(s, [], [], [])) if o["name"].isdigit()]
+        self.assertEqual(len(z), 24)
+        self.assertTrue(all(b - a > 5e-4 for a, b in zip(z, z[1:])), z)
+
     def test_grounds_side_by_side_are_level_and_of_one_piece_when_of_one_material(self):
         S = told([], e=thing([[1, 1], [4, 1], [4, 4], [1, 4]], "ground", "grass"))
         lay = lambda i, look, *P: {**S.site["elements"][0], "id": i, "name": i, "look": look, "shape": {"form": "points", "points": [list(p) for p in P]}}
