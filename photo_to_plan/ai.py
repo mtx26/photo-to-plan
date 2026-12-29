@@ -58,7 +58,7 @@ airy = {**place, "description": place["description"] + '; {"clicks": [{"photo": 
 AT = {"foot": None, "high": None}  # how a click on the point itself is kept, on the ground or above it
 START = """Photos in, an exact plan out. You recognise things; the program does the geometry and says how sure each place is.
 A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
-1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models), name it with `thing`: it is then drawn as what it is, in 2D and in 3D. The models are those of this plan: when none is the very object the photos show and it matters, make_model makes it; else keep its plain shape. beside shows the photos beside the 3D: what is drawn is finished once it looks like them. To model an object, its place on the plan is enough: look with `at` shows it from every side, with the scale; measure, then make_model.
+1. status. 2. base: the size of the plan (`extent`), and official files if there are any (outlines, aerial image, heights). 3. add_photos (look with files first, to choose); lens for those it says are not known. 4. look at all the photos (views), then at each place closely (views again, `wide` 100 to 600), and click in those pictures (`view`), many at once: a click read in a whole photo is off by several pixels. The first photo needs three marks whose place is known (base, or known); without any, the corners of a flat thing of known size will do: with known, one at [0, 0], the next at [its width, 0]... 5. adjust after every four photos or so, and look again at what it doubts before clicking on: a wrong name found late has spoilt many clicks. Then next, until the marks are sure. 6. draw on marks; for an object that has a model (models), name it with `thing`, its `middle`, `front_deg` and what it stands `on`: it is then drawn as what it is, in 2D and in 3D. The models are those of this plan: when none is the very object the photos show and it matters, make_model makes it; else keep its plain shape. beside shows the photos beside the 3D: what is drawn is finished once it looks like them. To model an object, its place on the plan is enough: look with `at` shows it from every side, with the scale; measure, then make_model.
 Heights and the 3D: heights, then raise, which also tells water below the ground (`deep_m`), a bare tree (part crown, look wood), a frame alone (`open`), hoops from post to post (`part` with `points`) and another season (`plan`). Do it all with the tools, never in the files: the person sees, and can take back, only what goes through them.
 When a result is wrong: compare a mark in all its photos, adjust with tries, erase with back_to.
 Several AIs can work on one plan at the same time. Give `who` at every call, one short name for you (what you work on: "trees", "house"): the person sees who does what, and going back undoes your own changes only. Each AI has a zone (zones): it changes all it wants in there, and nothing outside, so that adjust, which moves everything, needs the whole plan. The first to come has the whole plan, or the zone it says; it gives the next ones a zone as large as its own, or smaller. To go on with the work of an AI that was stopped, give its name. To try something without touching the plan, trial.
@@ -121,6 +121,10 @@ TOOLS = {
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things, such as a narrow gap or overlap left between two grounds side by side. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   rename=_with(text, "Its new name, when it is drawn already and `name` is the one it has, or its identifier: all the rest is kept, its height too"),
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
+                  middle=_with(place, "Instead of points, for a thing or one drawn already: the middle of it. It takes the size of its model, `size_m` when given, or the size it had, turned to `front_deg`, any angle"),
+                  size_m={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "With middle: [its length across, seen from its front, and its depth], in metres"},
+                  tall_m=_with(number, "How tall it is, from its own foot to its top: raise is not needed then. Read it (measure, raise by clicks), never guess"),
+                  on=_with(text, "The name of what it stands on (a table, a low wall, a slab): its foot is put on top of that, right under its middle"),
                   front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270"),
                   walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, colour=_with(text, "The colour its material has there, as #2f3b2c, when the usual one is too light or too dark: its texture stays. none: the usual one"), see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
@@ -1690,11 +1694,73 @@ def _each(L, name, work, none):
     return {"refused": refused, "then": "the rest is done: send again only these, set right"} if refused else {}
 
 
+def _around(s, t, old, at):
+    """The outline of a thing told by its middle: of the size told, of the one it had, or of that of its model."""
+    move = lambda v: [round(k, 3) for k in v]
+    if old and not {"size_m", "front_deg", "thing"} & set(t):
+        shape, P = old["shape"], outline(old["shape"])
+        if shape["form"] != "points":
+            return {**shape, **dict(zip("xy", move(at[:2])))}
+        (x, y), _ = things.frame(shape, P, True)[:2]
+        return {**shape, "points": [move((p[0] + at[0] - x, p[1] + at[1] - y)) for p in shape["points"]]}
+    model = things.of(s, t.get("thing") or (old or {}).get("thing"))
+    if "size_m" in t:
+        size = t["size_m"]
+    elif old and "thing" not in t:
+        long = (lambda q: q[0] >= q[1])(things.usual(model)) if model else True
+        size = things.frame(old["shape"], outline(old["shape"]), long, old.get("front_deg"))[2:]
+    elif model:
+        size = things.usual(model)[:2]
+    else:
+        raise ValueError(f"{t['name']}: with middle, say its size too (size_m), or a thing that has a model; nothing was drawn")
+    return {"form": "rectangle", **dict(zip(("x", "y", "length_m", "width_m"), move((*at[:2], *size)))), "angle_deg": round((t.get("front_deg", (old or {}).get("front_deg", 90)) - 90) % 360, 1)}
+
+
+def _stretched(s, e, tall):
+    """What an outline makes of the model of a thing, told when that is not the shape it was made in."""
+    if not (model := things.of(s, e.get("thing"))):
+        return {}
+    made = things.usual(model)
+    l, w, less = things.fits(model, e["shape"], outline(e["shape"]), e.get("front_deg"))
+    by = [round(v / m, 2) for v, m in zip((l, w, *([tall] if tall else [])), made) if m]
+    return {"model_not_as_made": {"made_m": made, "stands_m": [round(v, 2) for v in (l, w, *([tall] if tall else []))], "times": by, **({"smaller_to_stay_inside": round(less, 2)} if less < .95 else {}),
+                                  "then": "right if the real one is so; else give its middle and front_deg instead of points, or its real size_m and tall_m"}} if max(by) > 1.15 * min(by) or less < .95 else {}
+
+
+def _standing(h, s, kept, foot):
+    """The heights with those told while drawing: `foot`: {thing: (how tall, what it stands on)}."""
+    plain = lambda o: not o.get("part") and not o.get("plan")
+    had = {o["id"]: o for o in kept if plain(o)}
+    name = {e["id"]: e["name"] for e in s["elements"]}
+    S = None
+    for i, (tall, on) in foot.items():
+        o, base = had.get(i, {}), 0
+        if o.get("form") in ("lean", "gable", "hip"):
+            raise ValueError(f"{name[i]}: its top slopes, tell its heights with raise; nothing was drawn")
+        if on:
+            if not S or on in foot:  # what it stands on may have just been put there
+                S = solid_ai.solid.scene(h.path_of_site, s, kept)
+            t = next(t for t in S.things if t["id"] == i)
+            if not tall:
+                low = t["under_m"] if t["under_m"] is not None else t["ground_m"]
+                tall = t["high_m"] - low if t["high_m"] is not None else (things.usual(things.of(s, e["thing"]))[2] if (e := next(e for e in s["elements"] if e["id"] == i)).get("thing") else 0)
+            if not tall:
+                raise ValueError(f"{name[i]}: how tall is it? give tall_m; nothing was drawn")
+            x, y = (statistics.mean(v) for v in zip(*t["points"]))
+            if (z := solid_ai.top_at(S, on, x, y)) is None:
+                raise ValueError(f"{name[i]}: {name[on]} has no top right under its middle, or no height yet (raise); nothing was drawn")
+            base = max(0, z - t["ground_m"])
+        reads = [r for r in o.get("reads", []) if r["what"] in solid_ai.solid.OPENINGS]
+        reads += [{"what": "top", "metres": round(base + tall, 3)}, *([{"what": "under", "metres": round(base, 3)}] if base > .001 else [])]
+        kept = [q for q in kept if q is not o] + [{**{k: v for k, v in o.items() if k != "flat"}, "id": i, "form": o.get("form", "flat"), "reads": reads}]
+    return kept
+
+
 def _draw(h, b):
-    told, mine = [], set()
+    told, mine, foot = [], set(), {}
     with h.lock:
         s = json.loads(json.dumps(_site(h)))
-        tall = {o["id"] for o in solid_ai.solid.load(h.path_of_site)}  # a thing taken off leaves its height there: a new one must not get it
+        raised = {o["id"] for o in solid_ai.solid.load(h.path_of_site)}  # a thing taken off leaves its height there: a new one must not get it
         zone = _zoned(h).get(h.who)
 
         def one(t):
@@ -1706,7 +1772,7 @@ def _draw(h, b):
                 raise ValueError(f"{t['name']} is not drawn yet: say what it does, and its points; nothing was drawn")
             part = "openings" if t["does"] == "opening" else "elements"
             old = _drawn(s, t["name"], (part,))
-            used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]} | tall
+            used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]} | raised
             new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
             if "rename" in t:
                 if not old:
@@ -1720,16 +1786,22 @@ def _draw(h, b):
                 x, y = (statistics.mean(p[k] for p in P) for k in (0, 1))
                 new.update(x=round(x, 2), y=round(y, 2), width_m=round(math.dist(P[0][:2], P[1][:2]), 2) if len(P) == 2 else t.get("width_m", .9))
             else:
-                same = old and not P  # only what is told changes
                 middle = t.get("round") and len(P) == 1 and "width_m" in t
-                if len(P) < (least := 2 if t["does"] == "line" else 3) and not t.get("round") and not same:
+                if "middle" in t:
+                    if P or t.get("round") or t["does"] in ("line", "ground"):
+                        raise ValueError(f"{t['name']}: middle goes without points nor round, for something that stands; nothing was drawn")
+                    P = [_spot(h, t["middle"])]
+                same = old and not P  # only what is told changes
+                if len(P) < (least := 2 if t["does"] == "line" else 3) and not t.get("round") and not same and "middle" not in t:
                     raise ValueError(f"{t['name']}: {least} points or more are needed for {t['does']}, not {len(P)}; nothing was drawn")
                 shape = {"form": "points", "points": [[round(v, 3) for v in p[:2]] for p in P]}
                 if same:
                     shape = old["shape"]
                 elif old and old["shape"]["form"] == "rectangle" and (kept := net.squared([p[:2] for p in P])):
                     shape = kept
-                if middle:
+                if "middle" in t:
+                    shape = _around(s, t, old, P[0])
+                elif middle:
                     shape = {"form": "ellipse", "x": round(P[0][0], 3), "y": round(P[0][1], 3), "length_m": t["width_m"], "width_m": t["width_m"], "angle_deg": 0}
                 elif t.get("round") and not same:
                     shape = {"form": "ellipse", **dict(zip(("x", "y", "length_m", "width_m", "angle_deg"), (round(v, 3) for v in net.rounded([p[:2] for p in P], t["round"] == "circle"))))}
@@ -1763,14 +1835,28 @@ def _draw(h, b):
                         new["roof"]["over"] = over
             if far := _past(h, zone, old, new):
                 raise ValueError(f"{new['name']}: {far}; nothing was drawn")
+            if {"tall_m", "on"} & set(t):
+                if t["does"] not in ("enclosed", "closed", "go_around", "movable"):
+                    raise ValueError(f"{t['name']}: tall_m and on are of something that stands alone; raise tells the others; nothing was drawn")
+                if t.get("tall_m", 1) <= 0:
+                    raise ValueError(f"{t['name']}: tall_m is above 0; nothing was drawn")
+                under = _drawn(s, t["on"], ("elements",)) if "on" in t else None
+                if "on" in t and (not under or under["id"] == new["id"]):
+                    raise ValueError(f"{t['name']}: nothing drawn is called {t['on']}, for it to stand on; nothing was drawn")
             now = {**s, part: [new if o is old else o for o in s[part]] if old else [*s[part], new]}
             if e := sitefile.errors(now):  # by the name it was given: its identifier says nothing yet
                 raise ValueError("; ".join([*(m.replace(f" {new['id']}: ", f" {new['name']}: ") for m in e), "nothing was drawn"]))
             s[part] = now[part]
             mine.add(new["id"])
-            told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {})})
+            tall = t.get("tall_m") or ("middle" in t and "size_m" not in t and not old and new.get("thing") and things.usual(things.of(s, new["thing"]))[2]) or None
+            if tall or "on" in t:
+                foot[new["id"]] = tall, under["id"] if "on" in t else None
+            told.append({"drawn": new["name"], "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
         refused = _each(b["things"], lambda t: t["name"], one, "nothing was drawn")
+        kept = _standing(h, s, solid_ai.solid.load(h.path_of_site), foot) if foot else None
         sitefile.save(h.path_of_site, s)
+        if foot:
+            solid_ai.solid.save(h.path_of_site, kept)
     return lambda: _drew(h, b, s, mine, told, refused)
 
 
@@ -1783,7 +1869,7 @@ def _drew(h, b, s, mine, told, refused):
     """What `draw` answers, once the plan is written and given back to the others."""
     L = _problems(h, s)
     here = [p["en"] for p in L if {p["id"], p.get("with")} & mine]
-    stood, pictures = solid_ai.placed(h, [i for i in mine if any(e["id"] == i and "thing" in e for e in s["elements"])]) if any("thing" in t or "front_deg" in t for t in b["things"]) else ({}, [])
+    stood, pictures = solid_ai.placed(h, [i for i in mine if any(e["id"] == i and "thing" in e for e in s["elements"])]) if any({"thing", "front_deg", "middle", "tall_m", "on"} & set(t) for t in b["things"]) else ({}, [])
     return [{**refused, "things": told, "problems": _some(here), **_outside(h, [p["plan"] for t in told for p in t["points"]]), **({"problems_elsewhere": len(L) - len(here)} if len(L) > len(here) else {}), **stood}, *pictures]
 
 

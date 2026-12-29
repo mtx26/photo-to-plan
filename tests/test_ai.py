@@ -963,6 +963,38 @@ class AiTest(unittest.TestCase):
         self.assertIn("one side only", self.tool("measure", a={"clicks": [top[0], top[0]]})[1])
         self.assertIn("doubtful", self.tool("measure", a={"clicks": [{**top[0], "image": [top[0]["image"][0] + 150, top[0]["image"][1]]}, *top[1:]]}))
 
+    def test_a_thing_is_put_in_one_go(self):
+        self.scene()
+        self.tool("make_model", name="bench", parts=[{"box": [2, .5, .4]}])
+        self.tool("make_model", name="frog", parts=[{"box": [.3, .2, .2], "look": "stone"}])
+        put = lambda *L: self.tool("draw", things=[*L])
+        r = put({"name": "Bench", "thing": "bench", "middle": {"plan": [10, 10]}, "front_deg": 120}, {"name": "Frog", "thing": "frog", "middle": {"plan": [10.52, 10.3]}, "on": "Bench"})
+        self.assertNotIn("refused", r)
+        self.assertNotIsInstance(r, tuple, r)
+        self.assertNotIn("no_height_yet", r)
+        self.assertFalse([t for t in r["things"] if "model_not_as_made" in t])
+        E = lambda: {e["name"]: e for e in site.load(self.file)["elements"]}
+        S = lambda: {t["name"]: t for t in ai.solid_ai.solid.scene(self.file).things}
+        self.assertEqual({k: E()["Bench"]["shape"][k] for k in ("x", "y", "length_m", "width_m", "angle_deg")}, {"x": 10, "y": 10, "length_m": 2, "width_m": .5, "angle_deg": 30})
+        T = S()
+        self.assertAlmostEqual(T["Bench"]["high_m"] - T["Bench"]["ground_m"], .4, delta=.01)
+        self.assertAlmostEqual(T["Frog"]["under_m"], T["Bench"]["ground_m"] + .4, delta=.02)
+        self.assertAlmostEqual(T["Frog"]["high_m"] - T["Frog"]["under_m"], .2, delta=.01)
+        put({"name": "Bench", "tall_m": .6}, {"name": "Frog", "on": "Bench"})  # it follows, and stays as tall
+        T = S()
+        self.assertAlmostEqual(T["Frog"]["under_m"], T["Bench"]["ground_m"] + .6, delta=.02)
+        self.assertAlmostEqual(T["Frog"]["high_m"] - T["Frog"]["under_m"], .2, delta=.01)
+        self.assertNotIsInstance(r := put({"name": "Bench", "middle": {"plan": [9, 10]}}), tuple, r)  # moved, and nothing else
+        self.assertEqual([E()["Bench"]["shape"][k] for k in ("x", "y", "length_m", "width_m", "angle_deg")], [9, 10, 2, .5, 30])
+        self.assertAlmostEqual(S()["Bench"]["high_m"] - S()["Bench"]["ground_m"], .6, delta=.01)
+        r = put({"name": "Short", "thing": "bench", "front_deg": 90, "points": [{"plan": q} for q in ([4, 4], [5, 4], [5, 4.5], [4, 4.5])]})
+        self.assertEqual(r["things"][0]["model_not_as_made"]["times"], [.5, 1])
+        was = Path(self.file).read_bytes()
+        for t, said in (({"name": "A", "does": "closed", "middle": {"plan": [3, 3]}}, "size_m"), ({"name": "A", "thing": "frog", "middle": {"plan": [3, 3]}, "on": "Bench"}, "no top right under"),
+                        ({"name": "A", "thing": "frog", "middle": {"plan": [3, 3]}, "on": "Nothing"}, "nothing drawn is called"), ({"name": "A", "does": "ground", "middle": {"plan": [3, 3]}}, "middle goes")):
+            self.assertIn(said, put(t)[1])
+        self.assertEqual(Path(self.file).read_bytes(), was)
+
     def test_a_line_in_the_air_is_followed_in_two_photos(self):
         self.scene()
         self.tool("adjust")
