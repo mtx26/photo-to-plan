@@ -126,7 +126,8 @@ def back(t, path, plan, copy, past, apart):
                 own.pop(k, None) if m is None else own.update({k: m})
         if own:
             new[part] = own
-    site, stuffs = materials.apart(sitefile.moved(now, was, new, lost))
+    both = lambda s: {**s, "things": s.get("things", {}), "materials": s.get("materials", {})}  # the first of a kind on each side: both are kept
+    site, stuffs = materials.apart({k: v for k, v in sitefile.moved(both(now), both(was), both(new), lost).items() if v or k != "things" or "things" in now})
     L, later = solid.apart(sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost))
     out = {"site.json": site, "site.photos/solids.json": L, **{k: v for k, v in (("site.photos/materials.json", stuffs), ("site.photos/later.json", later)) if v != sitefile.ASIDE[k] or k in plan}}
     if e := sound(path, out):

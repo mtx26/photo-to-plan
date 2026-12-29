@@ -2234,14 +2234,14 @@ def _trial(h, b):
         return [{"trial_of": h.who, "then": "all you do with this `who` now goes into your copy. When done: trial with report"}]
     if b.get("update"):
         t = h.trials[n]
-        if t["state"]["doing"]:
+        if any(a["tool"] not in READS for a in t["state"]["doing"]):  # a picture being made goes on with what it has read
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
         with h.lock, t["state"]["lock"]:
             lost = trial.update(t, _files(h), _files(_copy(t)), _same)
         return [{"up_to_date": h.who, "still_changed": _some(_changed_there(t), 40), **({"plan_stands": lost} if lost else {})}]
     if b.get("back"):
         t, zone = h.trials[n], _zoned(h).get(h.who)
-        if t["state"]["doing"]:
+        if any(a["tool"] not in READS for a in t["state"]["doing"]):  # a picture being made goes on with what it has read
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
         with t["state"]["lock"]:
             came, stays, lost = trial.back(t, h.path_of_site, _files(h), _files(_copy(t)), lambda *L: _past(h, zone, *L), bool(zone))

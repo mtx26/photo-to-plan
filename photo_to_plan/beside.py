@@ -15,7 +15,7 @@ CLOSE = .1  # metres before the lens, where faces are cut
 ROUGH = 2  # pixels for each place tested, only to know what a picture would show
 
 
-PLANS = 2  # that each process keeps ready: the plan, and a copy where something is tried
+PLANS = 16  # that each process keeps ready: the plan, and the copies where something is tried. What is the same in several is kept once
 _packed, _held, _lock, _marks = {}, {}, threading.Lock(), itertools.count()
 
 
@@ -34,10 +34,13 @@ def unpacked(data, old=()):
 
 
 def _seen(path, mark, data, without, c, box, only=None):
-    """`seen`, in a process of its own, which keeps the parts it was given as long as the plan does not change."""
+    """`seen`, in a process of its own, which keeps the parts it was given as long as the plan does not change. Without `data`, nothing
+    when it has them not."""
     with _lock:
         kept = _held.get(path, (None,))
         if kept[0] != mark:
+            if data is None:
+                return None
             parts = unpacked(data, [o for _, L in _held.values() for o in L])
             for o in parts:  # only what is painted is kept, not what it was made of: each process has its own
                 _ready(o)
@@ -54,7 +57,12 @@ def painter(path, parts, workers=1, without=()):
         if _packed.get(path, (None,))[0] is not parts:
             _keep(_packed, path, (parts, next(_marks), [o.get("packed") or pickle.dumps(o) for o in parts]))
         kept = _packed[path]
-    return lambda c, box, only=None: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, only)
+    _, mark, data = kept
+
+    def draw(c, box, only=None):  # tens of MB on a large plan: sent only to a process that asks for them
+        first = share.ask(workers, _seen, path, mark, None, set(without), c, box, only)
+        return lambda: first() or share.ask(workers, _seen, path, mark, data, set(without), c, box, only)()
+    return draw
 
 
 def _cut(P, far, least=0):
@@ -75,7 +83,7 @@ FEW = 60  # faces: what has fewer stays whole
 
 def ends(P):
     """The corners of the box around these points, the lowest of all three first and the highest last."""
-    return [(x, y, z) for L in [[(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)]] for x in L[0] for y in L[1] for z in L[2]] if P else []
+    return [(x, y, z) for L in [[(min(v), max(v)) for v in zip(*P)]] for x in L[0] for y in L[1] for z in L[2]] if P else []
 
 
 def _ready(o):
