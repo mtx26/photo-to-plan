@@ -2089,13 +2089,10 @@ def _holes(h, b):
     if Image is None:
         raise ValueError(PILLOW)
     s, zone = _site(h), None if b.get("everywhere") else _zoned(h).get(h.who) or None
-    L, parts = holes.empty(s, zone), solid_ai.built(h)[1]
-    slits = [o for o in holes.slits(s, parts) if not zone or inside(zone, *o["place"])]
-    pieces, cells = holes.pieces_of(parts, zone)
-    wrong = {"slits": slits, "floating": holes.floats(pieces, cells, zone), "buried": holes.buried(pieces, cells, zone), "crossing": holes.crossing(pieces, zone)}
-    land = parts[0]["triangles"]
-    for o in L[:HOLES]:
-        o["z"] = round(next((solid_ai.model._on(T, *o["place"]) for T in land if min(solid_ai.model._shares(T, *o["place"])) >= 0), 0), 2)
+    L, parts = holes.empty(s, zone), holes.near_zone(solid_ai.built(h)[1], zone)
+    high, wrong = share.run(h.workers, holes.wrong, s, [o["packed"] for o in parts], zone, [o["place"] for o in L[:HOLES]])  # not here: every other call would go slower meanwhile
+    for o, z in zip(L, high):
+        o["z"] = z
     with h.lock:
         h.holes[:] = [{"who": h.who, **{k: o[k] for k in ("place", "z", "d")}} for o in L[:HOLES]] + [o for o in h.holes if zone and not inside(zone, *o["place"])]
     (x0, x1), (y0, y1) = ((min(v), max(v)) for v in zip(*(zone or [(0, 0), (s["extent"]["width_m"], s["extent"]["height_m"])])))
