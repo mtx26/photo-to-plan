@@ -13,7 +13,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, beside, editor, model, net, photos, shapes, share, solid, things
+from photo_to_plan import ai, beside, editor, holes, model, net, photos, shapes, share, solid, things
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -729,7 +729,14 @@ class ToolsTest(unittest.TestCase):
             shore = [[4 + 1.5 * math.cos(2 * math.pi * k / n), 4 + 1.2 * math.sin(2 * math.pi * k / n)] for k in range(n)]
             pond = {**thing(shore, "go_around", "water"), "id": "pond"}
             earth = {**thing([[1.3, 1.4], [6.7, 1.4], [6.7, 4.3], [1.3, 4.3]], "ground", "earth"), "id": "earth", "name": "earth"}
-            P = model.parts(solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 8, "height_m": 8}, "elements": [earth, pond]}, [], known, [{"id": "pond", "flat": True, "deep_m": .3}]))
+            site = {**sitefile.EMPTY, "extent": {"width_m": 8, "height_m": 8}, "elements": [earth, pond]}
+            P = model.parts(solid.Scene(site, [], known, [{"id": "pond", "flat": True, "deep_m": .3}]))
+            self.assertEqual(holes.slits(site, P), [])  # its upright banks are none
+            at = lambda name: {tuple(round(v, 6) for v in p[:2]): p[2] for p in sorted((p for o in P if o["name"] == name for T in o["triangles"] for p in T), key=lambda p: p[2])}
+            bank, soil = at("thing (bed)"), at("earth")
+            shared = [abs(bank[k] - z) for k, z in soil.items() if k in bank and k[1] < 4.29]  # not at the end of the earth
+            self.assertGreater(len(shared), 3)
+            self.assertLess(max(shared), 1e-6)  # the bank goes up to the earth: no bare ground between
             for name in ("ground", "earth"):
                 with self.subTest(sides=n, on=name):
                     self.assertEqual(slits(next(o for o in P if o["name"] == name)["triangles"]), 0)

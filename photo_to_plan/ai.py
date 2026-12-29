@@ -587,7 +587,7 @@ def _same_name(L, name):
 
 def _find(L, name, what):
     name, found = str(name).strip(), _same_name(L, name)
-    if not found and what == "photo" and len(name) > 5 and len(part := [o for o in L if name.lower() in o["name"].lower()]) == 1:
+    if not found and what in ("photo", "placed photo") and len(name) > 5 and len(part := [o for o in L if name.lower() in o["name"].lower()]) == 1:
         found = part[0]  # the names of photos are those of long files
     if not found:
         raise ValueError(f"no {what} {name}; " + (f"the closest: {', '.join(near)}" if (near := difflib.get_close_matches(name, [o["name"] for o in L], 5, .5)) else f"there are: {', '.join(_some([o['name'] for o in L], 20)) or 'none'}"))
