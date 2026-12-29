@@ -149,7 +149,16 @@ def wrong(site, data, zone, places):
     pieces, cells = pieces_of(parts, zone)
     land = [T for o in parts if o["told"].get("does") == "land" for T in o["triangles"]]
     return ([round(next((_on(T, *p) for T in land if min(_shares(T, *p)) >= 0), 0), 2) for p in places],
-            {"slits": [o for o in slits(site, parts) if not zone or inside(zone, *o["place"])], "floating": floats(pieces, cells, zone), "buried": buried(pieces, cells, zone), "crossing": crossing(pieces, zone)})
+            {"slits": [o for o in slits(site, parts) if not zone or inside(zone, *o["place"])], "floating": by_thing(floats(pieces, cells, zone)), "buried": by_thing(buried(pieces, cells, zone)), "crossing": crossing(pieces, zone)})
+
+
+def by_thing(L):
+    """One line for each thing: its worst piece, which comes first, and how many of its pieces are so."""
+    out = {}
+    for o in L:
+        one = out.setdefault(o["id"], {**o, "pieces": 0})
+        one["pieces"] += 1
+    return [{k: v for k, v in o.items() if k != "pieces" or v > 1} for o in out.values()]
 
 
 def _box(t):
