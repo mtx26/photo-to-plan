@@ -3,6 +3,7 @@ thing it is of, so that what an AI says it has checked is what it had before its
 import functools
 import hashlib
 import itertools
+import marshal
 import math
 import pickle
 import threading
@@ -29,9 +30,15 @@ def _keep(kept, path, what):
 
 def unpacked(data, old=()):
     """The parts of a plan, each from its bytes. Those that are as they were in `old` are the very same, with what was worked out on them: a
-    large plan weighs 100 MB, a copy where something is tried is nearly the same, and calls that began before a change still hold the one they were given."""
+    large plan weighs 100 MB, a copy where something is tried is nearly the same, and calls that began before a change still hold the one they were given.
+    Only what is painted is kept, not what it was made of, one thing after the other: a process hardly ever gives back the most it held."""
     known = {o["packed"]: o for o in old}
-    return [known.get(k) or {**pickle.loads(b), "packed": k} for b in data for k in [hashlib.sha1(b).digest()]]  # the bytes themselves are not needed any more
+    return [known.get(k) or _lighter({**pickle.loads(b), "packed": k}) for b in data for k in [hashlib.sha1(b).digest()]]  # the bytes themselves are not needed any more
+
+
+def _lighter(o):
+    _ready(o)
+    return {k: v for k, v in o.items() if k not in ("painted", "triangles", "lines")}
 
 
 def _seen(path, mark, data, without, c, box, only=None):
@@ -42,12 +49,7 @@ def _seen(path, mark, data, without, c, box, only=None):
         if kept[0] != mark:
             if data is None:
                 return None
-            parts = unpacked(data, [o for _, L in _held.values() for o in L])
-            for o in parts:  # only what is painted is kept, not what it was made of: each process has its own
-                _ready(o)
-                for k in ("painted", "triangles", "lines"):
-                    o.pop(k, None)
-            _keep(_held, path, kept := (mark, parts))
+            _keep(_held, path, kept := (mark, unpacked(data, [o for _, L in _held.values() for o in L])))
     return seen([o for o in kept[1] if o["told"].get("id") not in without], photos.eye(c), box, only)
 
 
@@ -89,7 +91,8 @@ def ends(P):
 
 def _ready(o):
     """A thing piece by piece (its corners, its faces and its lines by what they are made of, and the corners of the box that holds
-    them), and the corners of the box around it all: worked out once, it does not change."""
+    them), and the corners of the box around it all: worked out once, it does not change. A piece is kept as bytes, four times lighter than
+    its corners and its faces: a picture shows few of them, and each process keeps those of the whole plan."""
     if "ready" not in o:
         rgb, told = lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)), o["told"]
         kind = "land" if told.get("does") == "land" else told.get("state")
@@ -104,8 +107,8 @@ def _ready(o):
                 for ps, soft in zip(L, N or itertools.repeat(())):
                     P, faces = pieces.setdefault(tile(ps), ({}, {}))  # each corner once, however many faces meet there
                     faces.setdefault(n, (paint, [], edge, [], q.get("sheet")))[k].append(tuple([P.setdefault(tuple(p), len(P)) for p in ps]) + soft)  # of a smooth face, which way each corner looks too
-        L = [(list(P), list(faces.values()), ends(P)) for P, faces in pieces.values()]
-        o["ready"] = L, ends([p for *_, E in L for p in E])
+        L = [(marshal.dumps((list(P), list(faces.values()))), ends(P)) for P, faces in pieces.values()]
+        o["ready"] = L, ends([p for _, E in L for p in E])
     return o["ready"]
 
 
@@ -483,13 +486,14 @@ def seen(parts, eye, box, only=None, across=WIDE):
         uv = bent(q[0] / k_ + left_, q[1] / k_ + top_, eye.bend, eye.W, eye.tube)
         return uv and ((uv[0] + eye.cu - left) * k, (uv[1] + eye.cv - top) * k, q[2])
     limit = max((on(p)[3] for o in parts if o["told"].get("id") == only for p in _ready(o)[1]), default=0) if only else math.inf  # what is farther does not hide it
-    for o, (corners, faces, ends) in ((o, piece) for o in parts for piece in _ready(o)[0]):
+    for o, (data, ends) in ((o, piece) for o in parts for piece in _ready(o)[0]):
         B = [on(p) for p in ends]
         if all(p[3] < CLOSE for p in B) or min(p[3] for p in B) > limit:
             continue
         # out of this part of the photo, as most things are
         if all(p[0] is not None for p in B) and (max(p[0] for p in B) < 0 or min(p[0] for p in B) > W_ or max(p[1] for p in B) < 0 or min(p[1] for p in B) > H_):
             continue
+        corners, faces = marshal.loads(data)
         id, C = o["told"].get("id"), [on(p) for p in corners]
         whole = all(q[0] is not None and q[3] >= CLOSE for q in C)
         for paint, T, edge, lines, sheet in faces:
