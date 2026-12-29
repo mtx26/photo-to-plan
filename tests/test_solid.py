@@ -318,6 +318,11 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("no material is called sand", str(self.tool("draw", things=[{"name": "yard", "does": "ground", "material": "sand"}])))
         self.tool("draw", things=[{"name": "yard", "does": "ground", "material": "grit"}])
         self.tool("make_model", name="heap", parts=[{"ball": [1, 1, .5], "look": "grit #707880"}])
+        bare = self.tool("make_model", name="stone", parts=[{"ball": [1, 1, .5], "look": "grit"}])
+        self.assertEqual(bare["model"], "stone", bare)  # its picture is made elsewhere, from what it is told alone
+        self.assertTrue(any("layers" in q for q in (materials.read(f[2]) or {} for f in solid_ai.catalogued(json.loads(solid_ai.in_full(sitefile.load(self.file), "stone")), "stone"))))
+        self.tool("make_model", name="stone", remove=True)
+        self.assertIn("wall: under_m is counted from the ground", str(self.tool("raise", things=[{"thing": "wall", "under_m": -.1}])))
         s = sitefile.load(self.file)
         drawn = {o["name"]: o for o in model.parts(solid.Scene(s, [], [], solid.load(self.file)))}["yard"]
         self.assertEqual((drawn["look"], drawn["fill"], "layers" in drawn), ("gravel", r["colour_from_afar"], True))
