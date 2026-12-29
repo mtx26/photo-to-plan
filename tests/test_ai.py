@@ -226,9 +226,10 @@ class AiTest(unittest.TestCase):
             self.assertEqual(files(), before, tool)
 
     def test_an_address_that_a_proxy_would_read_otherwise_is_refused(self):
-        with socket.create_connection(("127.0.0.1", self.srv.server_port)) as s:
-            s.sendall(b"GET ?trial=5&/api/live HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
-            self.assertIn(b" 400 ", s.recv(100).split(b"\r\n")[0])
+        for asked, code in ((b"?trial=5&/api/site", b" 400 "), (b"/api/site&trial=5", b" 404 "), (b"/api/site%26trial=5", b" 404 "), (b"/api/site", b" 200 ")):
+            with socket.create_connection(("127.0.0.1", self.srv.server_port)) as s:
+                s.sendall(b"GET " + asked + b" HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+                self.assertIn(code, s.recv(100).split(b"\r\n")[0], asked)
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_stored_photo_that_says_how_it_was_held_is_seen_upright(self):

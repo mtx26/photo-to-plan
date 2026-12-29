@@ -764,15 +764,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
-        if not self.path.startswith("/"):  # without its `trial`, it would be another address than the one a proxy let through
+        if not self.path.startswith("/"):
             return self.reply(400, {"errors": ["an address starts with /"]})
-        if m := re.search(r"[?&]trial=(\d{1,9})(?=&|$)", self.path):  # after the path: a proxy that closes one closes it for the copies too
+        path, _, query = self.path.partition("?")
+        if m := re.search(r"(?:^|&)trial=(\d{1,9})(?=&|$)", query):  # after the path, which stays as it is: a proxy that closes one closes it for the copies too
             if self.path.startswith("/api/") and m[1] not in self.trials:
                 return self.reply(404, {"errors": ["this trial is over"], "gone": True})
             if m[1] in self.trials:
                 self.enter(m[1])
-            rest = (self.path[:m.start()] + "&" + self.path[m.end() + 1:]).strip("&")
-            self.path = rest if "?" in rest else rest.replace("&", "?", 1)
+            rest = (query[:m.start()] + query[m.end():]).strip("&")
+            self.path = path + ("?" + rest if rest else "")
         if urllib.parse.urlsplit(self.path).path == "/":
             self.reply(200, page().encode(), "text/html")
         elif self.path.startswith("/api/live"):  # what the page asks every second: did the files change, what is looked at
