@@ -1062,6 +1062,10 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["sides_m"], r["angles_deg"]), ([3, 2, 3, 2], [90] * 4))
         put({"name": "Slab", "colour": "#aabbcc"}, {"name": "Slab", "middle": {"plan": [6, 6]}, "size_m": [4, 2]})  # its turn stays
         self.assertEqual([E()["Slab"]["shape"][k] for k in ("length_m", "width_m", "angle_deg")], [4, 2, 17])
+        self.assertEqual(E()["Slab"]["front_deg"], 107)  # that of its paving, whatever else is changed
+        import struct
+        b = editor.model.glb(ai.solid_ai.solid.scene(self.file))
+        self.assertEqual([m["extras"] for m in json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])["materials"] if "extras" in m], [{"turn_deg": 17}])
         r = put({"name": "Ell", "does": "ground", "points": [{"plan": q} for q in ([1, 1], [1, 3], [2, 3], [2, 2], [4, 2], [4, 1])]})["things"][0]
         self.assertEqual((r["sides_m"], r["angles_deg"]), ([2, 1, 1, 2, 1, 3], [90, 90, 90, 270, 90, 90]))
         self.assertEqual(self.tool("status", about=["Ell"])["about"][0]["angles_deg"], r["angles_deg"])

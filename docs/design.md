@@ -263,7 +263,7 @@ A model is written in metres, at the usual size of the thing: `x` to its right, 
 
 `things.errors` says what is wrong with a model in words that tell how to right it. A model has 600 triangles at most, about 300 for a common thing, for a garden holds dozens and a weak tablet shows them.
 
-`front_deg` of an element says where its front looks: 0 along `x`, 90 down the plan; the closest side is taken. Without it, the longer side of the model goes along the longer one of the outline; in 3D, `back_deg` of `raise` does as well. `site.export`, for programs that read the plan, leaves out the models, `front_deg` and the names of things they may not know.
+`front_deg` of an element says where its front looks: 0 along `x`, 90 down the plan; the closest side is taken. For a ground it turns the strokes of its material (rows of setts across it, boards along it), in 3D and in `beside`, not in the flat plan. Without it, the longer side of the model goes along the longer one of the outline; in 3D, `back_deg` of `raise` does as well. `site.export`, for programs that read the plan, leaves out the models, `front_deg` and the names of things they may not know.
 
 ### The plan in 3D
 

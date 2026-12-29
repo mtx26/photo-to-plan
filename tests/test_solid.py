@@ -515,6 +515,17 @@ class ToolsTest(unittest.TestCase):
         drawn = [any(data[3 * (y * W + x)] < beside.SKY[0] - 40 for y in range(H)) for x in range(W)]
         self.assertTrue(all(drawn[drawn.index(True):W - drawn[::-1].index(True)]))
 
+    def test_the_rows_of_a_paved_ground_are_turned(self):
+        eye = photos.eye({"id": "c", "name": "c", "image": [1600, 1600], "x": 0, "y": 0, "height_m": 3, "yaw_deg": 0, "pitch_deg": 89.9, "roll_deg": 0, "focal_px": 1600})
+        P = [(-3, -3, 0), (3, -3, 0), (3, 3, 0), (-3, 3, 0)]
+        def rows(turn):  # how much more it changes down the picture than across: rows go across when above 0
+            (W, H), d, _ = beside.seen([{"told": {"id": "g"}, "look": "wood", "fill": "#909090", "turn_deg": turn, "triangles": [P[:3], [P[0], P[2], P[3]]]}], eye, (0, 0, 1600, 1600))
+            at = lambda x, y: d[3 * (y * W + x)]
+            return sum(abs(at(x, y) - at(x, y + 3)) - abs(at(x, y) - at(x + 3, y)) for x in range(0, W - 3, 5) for y in range(0, H - 3, 5))
+        self.assertLess(rows(0), 0)
+        self.assertAlmostEqual(rows(90), -rows(0), delta=.3 * abs(rows(0)))
+        self.assertLess(abs(rows(45)), .3 * abs(rows(0)))
+
     def test_a_wire_far_away_is_as_faint_as_it_is_thin(self):
         eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
         def dark(far, w=.004):  # a square bar of 8 mm, and its edges
