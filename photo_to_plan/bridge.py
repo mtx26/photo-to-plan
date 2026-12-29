@@ -28,6 +28,11 @@ PAIRS = {"site.json": "site.photos/materials.json", "site.photos/solids.json": "
 PAIRS |= {b: a for a, b in PAIRS.items()}
 
 
+def _named(name, b):
+    """A change, as the list of steps tells it."""
+    return " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera") if b.get(k)), *map(str, b.get("names", [])[:3])])[:200]
+
+
 def _alone(h, name, b):
     """A tool that changes something, for `ai._done`: a step of the server instead of one in the files. Those done at once hold the lock."""
     brief = name in ai.BRIEF
@@ -44,11 +49,17 @@ def _alone(h, name, b):
     if far:
         h.put_back()
         raise ValueError(f"outside the zone of {h.who}: {'; '.join(far[:8])}. Nothing was changed; ask an AI whose zone holds it, or whose thing it is")
-    h.take(h.who, name)
+    h.take(h.who, _named(name, b))
     return out
 
 
 ai._kept = _alone
+
+
+def _holds(path, v):
+    with contextlib.suppress(OSError, ValueError):
+        return json.loads(path.read_text(encoding="utf-8")) == v
+    return False
 
 
 def _link(a, b):
@@ -76,7 +87,7 @@ class Bridge(Handler):
 
     def do_PUT(self):
         if self.known():
-            with self.working("", "the page"):
+            with self.working("the page", "on the page"):
                 super().do_PUT()
 
     def do_POST(self):
@@ -85,10 +96,10 @@ class Bridge(Handler):
         if self.path == "/mcp":
             return self.reply(404, {"errors": ["not here"]})
         if not self.path.startswith("/bridge/"):
-            with self.working("", "the page"):
+            with self.working("the page", "on the page"):
                 return super().do_POST()
         b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        work = {"put": self.put, "call": self.call, "did": self.did, "trials": self.are, "took": self.took, "place": self.place, "remarks": self.remarks, "tools": self.tools}[self.path[8:]]
+        work = {"put": self.put, "call": self.call, "did": self.did, "saw": self.saw, "trials": self.are, "took": self.took, "place": self.place, "remarks": self.remarks, "tools": self.tools}[self.path[8:]]
         try:
             self.reply(200, work(b))
         except WRONG as e:
@@ -219,12 +230,21 @@ class Bridge(Handler):
                     os.replace(to.with_name(to.name + ".new"), to)
                 else:
                     to.unlink(missing_ok=True)
-            trial.put(self.path_of_site, files)
+            # what was written here comes back as it is: not written again, or the page would take it for the work of someone else
+            held = {k for k, v in files.items() if v is not None and _holds(here / k, v)}
+            trial.put(self.path_of_site, {k: v for k, v in files.items() if k not in held or files.get(PAIRS.get(k)) is not None and PAIRS[k] not in held})
             now, had = self.stamps(self.path_of_site), self.seen.get(self.trial or "", {})
             self.see(self.trial, now, {k for k in {*had, *now} if had.get(k) != now.get(k)})
         return {}
 
-    def took(self, _b):
+    def by_hand(self, n):
+        """What nobody at work here wrote."""
+        if not self.at_work and (not n or n in self.trials):
+            self.take("by hand", "files", n)
+
+    def took(self, b):
+        if "of" in b:
+            self.by_hand(b["of"])
         with self.lock_of_takes:
             out = self.takes[:]
             self.takes.clear()
@@ -237,7 +257,7 @@ class Bridge(Handler):
         self.who = b["who"]
         asked = ai._asked(b["name"], b["args"])
         asked.pop("who", None)
-        with self.working(self.who, b["name"]):
+        with self.working(self.who, _named(b["name"], asked)):
             out = ai._noted(self, b["name"], asked)
             if out[0].get("type") != "image" and (said := ai._remarks_for(self)):
                 out = [{**out[0], **said}, *out[1:]]
@@ -257,6 +277,14 @@ class Bridge(Handler):
 
     def tools(self, _b):
         return {"first": ai.START, "tools": ai.answer(self, {"id": 1, "method": "tools/list"})["result"]["tools"], "reads": ai.READS, "quick": ai.QUICK}
+
+    def saw(self, b):
+        """Pictures of `beside` that the server made: what they showed, to whom."""
+        self.of(b)
+        self.who = b["who"]
+        with self.working(self.who, "beside"):
+            ai.solid_ai.saw(self, b["shots"], b["nowhere"])
+        return {}
 
     def did(self, b):
         """What the server did by itself, for who follows: a tool, the parts of photos looked at, the pictures given."""

@@ -18,6 +18,7 @@ pub mod paint;
 pub mod picture;
 pub mod place;
 pub mod plane;
+pub mod problems;
 pub mod scene;
 pub mod shapes;
 pub mod site;

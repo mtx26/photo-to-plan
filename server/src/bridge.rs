@@ -2,11 +2,13 @@
 //!
 //! The store alone holds the plan. Before a request the files whose lines changed are written (`sync`); what the other program then writes is put
 //! aside by it, as it was and as it is, and becomes a change of the store (`collect`), made on the plan as it is by then.
-use crate::{files::{self, COMMON}, images::Photos, place::said, store::{MAIN, QUIET, Refused, Store, Version}};
+use crate::{files::{self, COMMON}, images::Photos, place::said, store::{Key, MAIN, PAGE, QUIET, Refused, Store, Version}};
+use axum::body::Bytes;
 use serde_json::{Map, Value, json};
 use std::{collections::{BTreeMap, HashMap}, fs, io::{BufRead, BufReader, Read, Write}, net::TcpStream, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
 
 const LONGEST: Duration = Duration::from_secs(3600); // for a tool to answer
+const COUNTS: [&str; 4] = ["beside", "status", "next", "trial"]; // tools that ask what was compared
 const KEPT: usize = 1000; // changes told to nobody yet
 
 pub struct Started {
@@ -43,12 +45,22 @@ pub struct Bridge {
     store: Arc<Store>,
     photos: Arc<Photos>,
     at: Mutex<At>,
+    seen: Mutex<Vec<Seen>>, // told before the next tool that asks what was compared, and nobody waits for it meanwhile
+}
+
+/// Pictures of `beside` made here: what they showed of the plan as it was then.
+pub struct Seen {
+    pub branch: String,
+    pub who: String,
+    pub version: Arc<Version>,
+    pub shots: Vec<Value>, // {photo: its identifier, box: [left, top, width, height], count: {a thing: its pixels}, of: the thing it was made for, without: what was left out}
+    pub nowhere: Vec<String>, // looked for in all photos, and seen in none
 }
 
 pub struct Page {
     pub code: u16,
     pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
+    pub body: Bytes, // shared by those it is sent to
 }
 
 fn key() -> Result<String, String> {
@@ -60,7 +72,7 @@ fn key() -> Result<String, String> {
 impl Bridge {
     /// `work` is a folder of its own, on the disk of the images: it is made anew.
     pub fn new(work: PathBuf, how: Started, store: Arc<Store>, photos: Arc<Photos>) -> Result<Self, String> {
-        let b = Bridge { work, key: key()?, how, store, photos, at: Mutex::default() };
+        let b = Bridge { work, key: key()?, how, store, photos, at: Mutex::default(), seen: Mutex::default() };
         b.sync("")?;
         Ok(b)
     }
@@ -123,7 +135,7 @@ impl Bridge {
         let code = lines.next().and_then(|l| l.split(' ').nth(1)?.parse().ok()).ok_or("not an answer")?;
         let headers = lines.filter_map(|l| l.split_once(": ")).map(|(k, v)| (k.to_string(), v.to_string())).collect();
         all.drain(..end + 4);
-        Ok(Page { code, headers, body: all })
+        Ok(Page { code, headers, body: all.into() })
     }
 
     fn told(&self, port: u16, what: &str, b: &Value) -> Result<Value, String> {
@@ -154,7 +166,7 @@ impl Bridge {
 
     fn put(&self, at: &mut At, port: u16, branch: &str) -> Result<(), String> {
         loop {
-            self.collect(at, port)?;
+            self.collect(at, port, Some(branch))?;
             let v = self.store.now(branch).ok_or("no such trial")?;
             let had = at.had.get(branch);
             let all = files::names(&v);
@@ -191,9 +203,10 @@ impl Bridge {
         }
     }
 
-    /// What the other program wrote, made changes of the plan, in the order it was written.
-    fn collect(&self, at: &mut At, port: u16) -> Result<(), String> {
-        let r = self.told(port, "took", &json!({}))?;
+    /// What the other program wrote, made changes of the plan, in the order it was written. `of`: with what somebody wrote by hand in the files of
+    /// this branch.
+    fn collect(&self, at: &mut At, port: u16, of: Option<&str>) -> Result<(), String> {
+        let r = self.told(port, "took", &of.map_or(Ok(json!({})), |b| Ok::<_, String>(json!({"of": self.number(b)?})))?)?;
         for t in r["takes"].as_array().into_iter().flatten() {
             let n = t["n"].as_i64().unwrap_or(0);
             let trial = t["trial"].as_str().unwrap_or("");
@@ -239,7 +252,7 @@ impl Bridge {
     /// The steps that these changes of the other program became, the last one told.
     fn steps(&self, port: u16, takes: &Value) -> Result<Option<i64>, String> {
         let mut at = self.at();
-        self.collect(&mut at, port)?;
+        self.collect(&mut at, port, None)?;
         let mut last = None;
         for n in takes.as_array().into_iter().flatten().filter_map(Value::as_i64) {
             last = at.done.remove(&n).transpose()?.flatten().or(last);
@@ -247,8 +260,45 @@ impl Bridge {
         Ok(last)
     }
 
+    pub fn saw(&self, seen: Seen) {
+        self.seen.lock().unwrap_or_else(|e| e.into_inner()).push(seen);
+    }
+
+    /// Tells what was compared here. A thing changed since is left out: that picture says nothing of it as it is.
+    pub fn tell_seen(&self) -> Result<(), String> {
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner()); // held: who asks next finds it told
+        for s in std::mem::take(&mut *seen) {
+            let Some(now) = self.store.now(&s.branch) else { continue };
+            let of = |v: &Version, kind: &str, id: &str| v.get(&Key::new("", kind, id)).map(|r| r.body.clone());
+            let heights = |v: &Version, id: &str| v.all("", "height").iter().filter(|r| r.id.split('/').next() == Some(id)).map(|r| r.body.clone()).collect::<Vec<_>>();
+            let stuff = now.same(&s.version, "", "material");
+            let as_was = |id: &str| {
+                let e = of(&now, "element", id);
+                let model = e.as_ref().and_then(|e| e["thing"].as_str()).unwrap_or("").to_string();
+                stuff && e.is_some() && e == of(&s.version, "element", id) && heights(&now, id) == heights(&s.version, id) && of(&now, "model", &model) == of(&s.version, "model", &model)
+            };
+            let mut shots = s.shots;
+            for shot in &mut shots {
+                if let Some(count) = shot["count"].as_object_mut() {
+                    count.retain(|id, _| as_was(id));
+                }
+            }
+            let nowhere: Vec<_> = s.nowhere.into_iter().filter(|id| as_was(id)).collect();
+            let port = self.sync(&s.branch)?;
+            let r = self.told(port, "saw", &json!({"trial": self.number(&s.branch)?, "who": s.who, "shots": shots, "nowhere": nowhere}))?;
+            self.steps(port, &json!([]))?;
+            if let Some(e) = r["error"].as_str() {
+                return Err(e.into());
+            }
+        }
+        Ok(())
+    }
+
     /// One tool of the other program: what it answers, and the step it made.
     pub fn call(&self, branch: &str, who: &str, name: &str, args: &Value) -> Result<(Vec<Value>, Option<i64>), String> {
+        if COUNTS.contains(&name) {
+            self.tell_seen()?;
+        }
         let port = self.sync(branch)?;
         let mut r = self.told(port, "call", &json!({"trial": self.number(branch)?, "who": who, "name": name, "args": args}))?;
         let step = self.steps(port, &r["takes"])?;
@@ -292,7 +342,8 @@ impl Bridge {
             self.sync(branch)?;
             what["trial"] = json!(self.number(branch)?);
         }
-        self.told(port, "did", &what).map(|_| ())
+        self.told(port, "did", &what)?;
+        self.tell_seen()
     }
 
     /// A request of the page, and the step it made. `trial`: its number, as the page tells it.
@@ -307,7 +358,7 @@ impl Bridge {
             return Ok((p, None));
         }
         self.steps(port, &json!([]))?;
-        let mine = self.store.changes(&branch, Some(""), 1).map_err(|e| said(&e))?.first().map(|c| c.n).filter(|n| *n > before);
+        let mine = self.store.changes(&branch, Some(PAGE), 1).map_err(|e| said(&e))?.first().map(|c| c.n).filter(|n| *n > before);
         Ok((p, mine))
     }
 }

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -32,19 +33,78 @@ except ImportError:
 SITE = sitefile.load("examples/site.json")
 
 
+class Beside:
+    """The server that holds the plan, started on an empty one. Its files are those it keeps for the Python code: what is written there is taken in."""
+    TOKEN = "a-token-of-the-tests"
+
+    def __init__(self, program, folder, *more):
+        with open(os.path.join(folder, "token"), "w", encoding="utf-8") as f:
+            f.write(self.TOKEN)
+        with contextlib.ExitStack() as held:  # two free ports
+            self.tools, self.server_port = [held.enter_context(socket.create_server(("127.0.0.1", 0))).getsockname()[1] for _ in range(2)]
+        self.path = os.path.join(folder, "plan/work/main/site.json")
+        self.run = subprocess.Popen([program, "serve", os.path.join(folder, "plan"), f"--token={folder}/token", f"--listen=127.0.0.1:{self.tools}", f"--edit=127.0.0.1:{self.server_port}", f"--files={folder}", "--workers=1", f"--python={sys.executable}", *more], stdout=subprocess.PIPE)
+        assert b"ready" in self.run.stdout.readline(), "it did not start"
+
+    @property
+    def RequestHandlerClass(self):
+        raise unittest.SkipTest("this test looks inside the other server")
+
+    @property
+    def file(self):
+        """Where the plan is, once it is written there as it is now."""
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.server_port}/api/live") as f:
+            f.read()
+        return self.path
+
+    def stop(self):
+        self.run.terminate()
+        self.run.wait(10)
+        self.run.stdout.close()
+
+
+def anew(folder, name):
+    """Where to write an image by hand. The same file may have another name: it is replaced, never written over."""
+    path = Path(folder, name)
+    path.unlink(missing_ok=True)
+    return path
+
+
+def copy_of(test, n):
+    """The file of a trial, by its number, where the server of the test keeps it, once it is written there."""
+    if not os.environ.get("PLAN_SERVER"):
+        return Path(photos.folder(test.file), "trials", str(n), "site.json")
+    test.call("GET", f"/api/live?trial={n}")
+    return Path(test.file).parents[1] / str(n) / "site.json"
+
+
 class EditorTest(unittest.TestCase):
+    srv = None
+
+    @property
+    def file(self):
+        return self.srv.file if isinstance(self.srv, Beside) else os.path.join(self.dir.name, "site.json")
+
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.file = os.path.join(self.dir.name, "site.json")
+        self.addCleanup(self.dir.cleanup)
+        if program := os.environ.get("PLAN_SERVER"):  # the same tests, of the server that holds the plan (`server/`)
+            self.srv = Beside(program, self.dir.name)
+            inside = unittest.mock.patch.object(unittest.mock.patch, "object", side_effect=unittest.SkipTest("the rest of this test changes the program from inside"))
+            inside.start()
+            self.addCleanup(inside.stop)
+            return self.addCleanup(self.srv.stop)
         self.srv = server(self.file, 0)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.addCleanup(self.dir.cleanup)
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
 
     def call(self, method, path, body=None, headers=None):
         h = {"Content-Type": "application/json"} if body is not None else {}
-        r = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_port}{path}", json.dumps(body).encode() if body is not None else None, {**h, **(headers or {})}, method=method)
+        port = self.srv.server_port
+        if path == "/mcp" and isinstance(self.srv, Beside):
+            port, h["Authorization"] = self.srv.tools, "Bearer " + self.srv.TOKEN
+        r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body is not None else None, {**h, **(headers or {})}, method=method)
         try:
             with urllib.request.urlopen(r) as f:
                 return f.status, f.read()
@@ -77,7 +137,7 @@ class EditorTest(unittest.TestCase):
         code, body = self.call("PUT", "/api/site", {**SITE, "elements": [{"id": "x", "name": "X"}]})
         self.assertEqual(code, 400)
         self.assertTrue(json.loads(body)["errors"])
-        self.assertFalse(os.path.exists(self.file))
+        self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"], sitefile.EMPTY)
 
     def test_check_gives_ground_views_and_problems(self):
         r = json.loads(self.call("POST", "/api/check", SITE)[1])
@@ -519,6 +579,7 @@ class EditorTest(unittest.TestCase):
             self.assertAlmostEqual(b.run("zoom[2]"), 400, delta=8)
             self.assertEqual(b.run("$('shot').getAttribute('viewBox')"), b.run("zoom.join(' ')"))
 
+    @unittest.skipIf(os.environ.get("PLAN_SERVER"), "it looks inside the program")
     def test_a_plan_that_did_not_change_is_not_checked_again(self):
         editor._checked.cache_clear()
         one, two = (self.call("POST", "/api/check", SITE)[1] for _ in range(2))
@@ -531,7 +592,7 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(editor._checked.cache_info().misses, 2)
 
     def test_an_image_is_replaced_and_never_written_over(self):
-        os.makedirs(photos.folder(self.file))
+        os.makedirs(photos.folder(self.file), exist_ok=True)
         path = os.path.join(photos.folder(self.file), "p1")
         with open(path, "wb") as f:
             f.write(b"before")
@@ -547,12 +608,12 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(old.read(), b"before")
 
     def test_a_photo_is_sent_again_only_when_it_changed(self):
-        os.makedirs(photos.folder(self.file))
+        os.makedirs(photos.folder(self.file), exist_ok=True)
         path = os.path.join(photos.folder(self.file), "p1")
         url = f"http://127.0.0.1:{self.srv.server_port}/api/photo/p1"
 
         def keep(data):
-            with open(path, "wb") as f:
+            with open(anew(photos.folder(self.file), "p1"), "wb") as f:
                 f.write(data)
         keep(b"\xff\xd8one")
         with urllib.request.urlopen(url) as r:
@@ -707,10 +768,10 @@ class EditorTest(unittest.TestCase):
         grid = f"ncols {n}\nnrows {n}\nxllcorner 995\nyllcorner {1005 - n}\ncellsize 1\n" + "\n".join(" ".join(str(50 + i / 10) for i in range(n)) for _ in range(n))
         code, r = self.call("POST", "/api/heights", {"grid": grid, "origin": {"place": [1000, 1000], "plan": [0, 0]}})
         self.assertEqual((code, json.loads(r)["heights"]["zero"]), (200, 50.45))
-        self.assertEqual(os.listdir(os.path.join(self.dir.name, "site.photos")), ["heights.json"])
+        self.assertIn("heights.json", os.listdir(photos.folder(self.file)))
         self.assertEqual(self.call("POST", "/api/heights", {"grid": "ncols 3", "origin": {"place": [0, 0], "plan": [0, 0]}})[0], 400)
         self.assertEqual(json.loads(self.call("POST", "/api/heights", {})[1])["heights"], None)
-        self.assertEqual(os.listdir(os.path.join(self.dir.name, "site.photos")), [])
+        self.assertNotIn("heights.json", os.listdir(photos.folder(self.file)))
 
     def test_photos_are_kept_beside_the_site_file_which_stays_as_it_is(self):
         self.call("PUT", "/api/site", SITE)

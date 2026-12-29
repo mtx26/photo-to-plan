@@ -1,5 +1,5 @@
 //! `draw`: things put on the plan, or changed there. Only what is told of a thing drawn already changes.
-use crate::{built::Built, files::height_of, look::{self, View}, models::{Model, frame}, place::{Answer, Place, Spot, Told, back, element, metres, nearest, said, some}, plane::{Point, area, dist, onto, round, sides}, scene::Scene, site::{Does, Element}, store::{Edit, Key, MAIN, Refused, Version}};
+use crate::{problems, built::Built, files::height_of, look::{self, View}, models::{Model, Seat, frame}, place::{Answer, Place, Spot, Told, back, element, metres, nearest, said, some}, plane::{Point, area, dist, onto, round, sides}, scene::Scene, site::{Does, Element}, store::{Edit, Key, MAIN, Refused, Version}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 pub const LOOKS: [&str; 21] = ["building", "wood", "mesh", "leaves", "grass", "gravel", "gravel_dark", "paving", "water", "earth", "asphalt", "concrete", "setts", "stone", "steps", "logs", "crops", "metal", "glass", "tarp", "invisible"];
 const TALLEST: f64 = 50.; // metres
 const SQUARE: f64 = 0.05; // metres: four corners this close to a rectangle are one
+
+const PROBLEMS: usize = 12; // told of one call
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +90,13 @@ fn between(ring: &[Point], a: Point, b: Point) -> Vec<Point> {
         }
     }
     out
+}
+
+/// The angle at each corner of an outline, inside it: read as it is, nothing is set right.
+fn angles(ring: &[Point]) -> Vec<f64> {
+    let way = |a: Point, b: Point| (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
+    let (turn, n) = (area(ring).signum(), ring.len());
+    (0..n).map(|i| { let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]); ((way(b, a) - way(b, c)) * turn).rem_euclid(360.) }).collect()
 }
 
 /// The length, the width and the height a model was made in.
@@ -291,15 +300,23 @@ impl Work<'_> {
         if let Some(n) = &t.note {
             match &*n.is {
                 "none" => { body.remove("note"); }
+                "supposed" | "again" if !(1..=200).contains(&n.why.as_deref().unwrap_or("").trim().chars().count()) => return Err(format!("note says what it is ({}) and why, in 200 letters at most", n.is)),
                 "supposed" | "again" => { body.insert("note".into(), json!({"is": n.is, "why": n.why.as_deref().unwrap_or("").trim()})); }
                 _ => return Err("note is supposed, again or none".into()),
+            }
+        }
+        // what only goes with what it was
+        let look = body["look"].as_str().unwrap_or("");
+        for (k, fits, on) in [("crown", look == "leaves" && matches!(does, Does::Closed | Does::GoAround), "leaves nobody crosses or to go around"), ("roof", does == Does::Enclosed, "an enclosed space"), ("home", does == Does::Enclosed, "an enclosed space"), ("pieces", matches!(look, "setts" | "paving"), "setts or paving")] {
+            if !fits && body.contains_key(k) {
+                return Err(format!("{k} goes on {on}"));
             }
         }
         let body = Value::Object(body);
         let now: Element = serde_json::from_value(body.clone()).map_err(|e| e.to_string())?;
         let mut edits = vec![(Key::new(self.season, "element", &id), Some((place, body.clone())))];
         let model = now.thing.as_ref().and_then(|n| self.s.plan.site.things.get(n));
-        let tall = t.tall_m.or_else(|| model.filter(|_| old.is_none() && t.size_m.is_none()).map(|m| usual(m)[2]));
+        let tall = t.tall_m.or_else(|| model.filter(|_| old.is_none() && t.size_m.is_none() && t.middle.is_some()).map(|m| usual(m)[2]));
         if let Some(tall) = tall {
             edits.push(self.stands(&id, does, tall)?);
         }
@@ -309,19 +326,46 @@ impl Work<'_> {
         }
         let name = now.name.clone();
         self.bodies.insert(id, (place, body));
-        let mut told = json!({"drawn": name});
-        if !points.is_empty() {
-            told["points"] = points.iter().map(|(p, m)| json!({"plan": [metres(p[0]), metres(p[1])], "margin_m": m.map(metres)})).collect();
+        let mut told = json!({"drawn": name, "points": points.iter().map(|(p, m)| json!({"plan": [metres(p[0]), metres(p[1])], "margin_m": m.map(metres)})).collect::<Vec<_>>()});
+        if let Some(m) = &t.middle {
+            let (p, sure) = m.at(self.s)?;
+            told["points"] = json!([{"plan": [metres(p[0]), metres(p[1])], "margin_m": sure.map(metres)}]);
         }
-        if t.middle.is_some() || t.size_m.is_some() || !points.is_empty() {
-            let ring = now.shape.outline();
-            if (4..=8).contains(&ring.len()) && does != Does::Line {
-                told["sides_m"] = sides(&ring).map(|(a, b)| metres(dist(a, b))).collect();
+        if let Some(o) = &old {
+            if let (crate::plane::Shape::Points { points }, crate::plane::Shape::Rectangle(_)) = (&o.shape, &now.shape) && points.len() != 4 {
+                told["outline"] = json!(format!("now a rectangle, instead of its {} points", points.len()));
             }
-            let e = &self.s.plan.site.extent;
-            let out = ring.iter().filter(|p| !(-0.01..=e.width_m + 0.01).contains(&p[0]) || !(-0.01..=e.height_m + 0.01).contains(&p[1])).count();
-            if out > 0 {
-                told["outside_the_plan"] = json!(format!("{out} of its points: the plan is {} x {} m. A point clicked close to the horizon is read far too far", e.width_m, e.height_m));
+            if let (Some(c), None) = (&o.colour, &now.colour) && t.colour.as_deref() != Some("none") {
+                told["colour_taken_off"] = json!(format!("{c}: it was that of its former material; give colour for the new one"));
+            }
+        }
+        if let Some(n) = &now.thing {
+            told["thing"] = json!(n);
+        }
+        if let (Some(m), Some(_)) = (model, &now.colour) && let Some(o) = crate::drawing::given(&self.s.stuffs, &m.built(&now.look), &now.look) {
+            told["colour"] = o;
+        }
+        let ring = now.shape.outline();
+        let placed = t.middle.is_some() || t.size_m.is_some() || !points.is_empty();
+        if placed && (4..=8).contains(&ring.len()) && does != Does::Line && !matches!(now.shape, crate::plane::Shape::Ellipse(_)) {
+            told["sides_m"] = sides(&ring).map(|(a, b)| metres(dist(a, b))).collect();
+            told["angles_deg"] = angles(&ring).into_iter().map(|a| round(a, 1)).collect();
+        }
+        if (placed || t.thing.is_some() || t.tall_m.is_some()) && let Some(m) = model {
+            let made = usual(m);
+            let faces = m.built("wood");
+            if let Some(seat) = Seat::of(&faces.corners, &now.shape, &ring, now.front_deg) {
+                let stands: Vec<f64> = [seat.length, seat.width].into_iter().chain(tall).collect();
+                let by: Vec<f64> = stands.iter().zip(made).map(|(v, m)| round(v / m, 2)).collect();
+                let (least, most) = by.iter().fold((f64::INFINITY, 0f64), |(a, b), v| (a.min(*v), b.max(*v)));
+                if most > 1.15 * least || seat.smaller < 0.95 {
+                    let mut o = json!({"made_m": made, "stands_m": stands.into_iter().map(metres).collect::<Vec<_>>(), "times": by});
+                    if seat.smaller < 0.95 {
+                        o["smaller_to_stay_inside"] = metres(seat.smaller);
+                    }
+                    o["then"] = json!("right if the real one is so; else give its middle and front_deg instead of points, or its real size_m and tall_m");
+                    told["model_not_as_made"] = o;
+                }
             }
         }
         Ok((told, edits))
@@ -384,7 +428,7 @@ impl Work<'_> {
             None => {}
         }
         body.entry("look").or_insert_with(|| {
-            let own = told(&t.thing).and_then(|n| site.things.get(&n)).and_then(|m| m.look.clone()).filter(|l| LOOKS.contains(&&**l));
+            let own = told(&t.thing).and_then(|n| site.things.get(&n)).and_then(|m| m.look.clone()).map(|l| crate::drawing::nearest(&l).to_string()).filter(|l| LOOKS.contains(&&**l));
             json!(own.unwrap_or_else(|| match does {
                 Does::Enclosed => "building",
                 Does::Line | Does::Covered => "wood",
@@ -475,13 +519,45 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
     })?;
     let what = format!("draw {}", some(told.iter().map(|o| o["drawn"].as_str().unwrap_or(""))));
     place.tell(json!({"changed": v.n, "trial": branch, "plan": q.plan, "who": q.who, "what": what, "things": ids}));
-    let mut o = json!({"things": told, "undo": back(v.n)});
+    let things: Result<Vec<std::sync::Arc<Element>>, String> = v.all(&q.plan, "element").iter().map(|r| r.read()).collect();
+    let wrong = problems::of(&things.unwrap_or_default(), &b.scene.plan.site.settings, &ids.iter().cloned().collect());
+    let mut o = json!({"things": told, "problems": wrong.iter().take(PROBLEMS).collect::<Vec<_>>(), "undo": back(v.n)});
+    if !wrong.is_empty() {
+        if wrong.len() > PROBLEMS {
+            o["and_more"] = json!(wrong.len() - PROBLEMS);
+        }
+    }
+    let e = &b.scene.plan.site.extent;
+    let drawn: Vec<(&String, &Value)> = ids.iter().filter_map(|i| Some((i, &v.get(&Key::new(&q.plan, "element", i))?.body))).collect();
+    let clicked: HashSet<&str> = told.iter().filter(|t| t["points"].as_array().is_some_and(|p| !p.is_empty())).filter_map(|t| t["drawn"].as_str()).collect();
+    let shapes: Vec<Vec<Point>> = drawn.iter().filter(|d| d.1["name"].as_str().is_some_and(|n| clicked.contains(n))).filter_map(|d| Some(crate::plane::Shape::deserialize(&d.1["shape"]).ok()?.outline())).collect();
+    let out = shapes.iter().flatten().filter(|p| !(-0.01..=e.width_m + 0.01).contains(&p[0]) || !(-0.01..=e.height_m + 0.01).contains(&p[1])).count();
+    if out > 0 {
+        o["outside_the_plan"] = json!(format!("{out} of these points: the plan is {} x {} m. A point clicked close to the horizon is read far too far; if it is right, base with extent makes the plan larger", e.width_m, e.height_m));
+    }
+    let low: Vec<&str> = drawn.iter().filter(|d| d.1["thing"].is_string() && [&*q.plan, ""].iter().all(|p| v.get(&Key::new(p, "height", &height_of(d.0, ""))).is_none())).filter_map(|d| d.1["name"].as_str()).collect();
+    if !low.is_empty() {
+        (o["no_height_yet"], o["then"]) = (json!(low), json!("raise tells how tall they are: they stand in 3D from then on"));
+    }
+    // an object is seen at once: a front turned the wrong way shows only there
+    let objects: Vec<String> = drawn.iter().filter(|d| d.1["thing"].is_string()).map(|d| d.0.clone()).collect();
+    let turned = q.things.iter().any(|t| t.thing.is_some() || t.front_deg.is_some() || t.middle.is_some() || t.tall_m.is_some());
+    let laid = b.scene.plan.photos.iter().any(|c| b.scene.eye(&c.id).is_some());
+    let shown = if q.beside.is_none() && turned && laid && low.is_empty() { objects } else { vec![] };
+    if q.beside.is_none() && shown.is_empty() && b.scene.plan.photos.iter().any(|c| b.scene.eye(&c.id).is_some()) {
+        o["next_time"] = json!("`beside`: true in this same call shows the change beside its photo at once");
+    }
     if !refused.is_empty() {
         o["refused"] = json!(refused);
         o["then"] = json!("the rest is done: send again only these, set right");
     }
     let mut out = vec![Told::Json(o)];
     let view = match q.beside {
+        None if !shown.is_empty() => {
+            // one photo of each: `beside` gives the others
+            out.extend(look::look(place, look::Asked { who: q.who, plan: q.plan, things: shown.into_iter().take(4).collect(), most: Some(1), ..look::Asked::default() }).unwrap_or_default());
+            return Ok(out);
+        }
         None | Some(After::Best(false)) => return Ok(out),
         Some(After::Best(true)) => None,
         Some(After::View(v)) => Some(v),

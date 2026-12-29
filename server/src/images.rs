@@ -122,7 +122,13 @@ impl Photos {
         let to = self.folder.join(&name);
         if !to.exists() {
             let new = self.folder.join(format!("{name}.{:?}.new", std::thread::current().id()));
-            std::fs::write(&new, &data).and_then(|()| std::fs::File::open(&new)?.sync_all()).and_then(|()| std::fs::rename(&new, &to)).map_err(said)?;
+            std::fs::write(&new, &data).and_then(|()| std::fs::File::open(&new)?.sync_all()).and_then(|()| {
+                // the other program has the same file under another name: replaced there, never written over
+                let mut may = std::fs::metadata(&new)?.permissions();
+                may.set_readonly(true);
+                std::fs::set_permissions(&new, may)?;
+                std::fs::rename(&new, &to)
+            }).map_err(said)?;
         }
         Ok(name)
     }

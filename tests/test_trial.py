@@ -8,12 +8,13 @@ from pathlib import Path
 
 from photo_to_plan import ai, editor, photos, trial
 from tests import test_ai
+from tests.test_editor import copy_of
 
 
 @unittest.skipUnless(ai.Image, "Pillow")
 class TrialTest(unittest.TestCase):
     """An AI tries something in a copy of the plan: the plan does not move."""
-    setUp, call, tool, scene = test_ai.AiTest.setUp, test_ai.AiTest.call, test_ai.AiTest.tool, test_ai.AiTest.scene
+    srv, file, setUp, call, tool, scene = None, test_ai.AiTest.file, test_ai.AiTest.setUp, test_ai.AiTest.call, test_ai.AiTest.tool, test_ai.AiTest.scene
 
     def get(self, path):
         return json.loads(self.call("GET", path)[1])
@@ -30,7 +31,7 @@ class TrialTest(unittest.TestCase):
         self.box("chief", "bench", 2)
         self.tool("trial", who="paint", start=True)
         self.box("paint", "red bench", 5)
-        one, two = (next(e for e in ai._site(types.SimpleNamespace(path_of_site=str(p)))["elements"] if e["name"] == "bench") for p in (self.file, Path(photos.folder(self.file), "trials", "1", "site.json")))
+        one, two = (next(e for e in ai._site(types.SimpleNamespace(path_of_site=str(p)))["elements"] if e["name"] == "bench") for p in (copy_of(self, 1), self.file)[::-1])
         self.assertIs(one, two)  # what is the same in both is kept once in memory
         self.tool("trial", who="wood", start=True)  # another one: they do not mix
         self.box("wood", "wood bench", 8)
@@ -41,7 +42,7 @@ class TrialTest(unittest.TestCase):
         self.assertEqual([(o["who"], o["trial"]) for o in self.get("/api/live")["elsewhere"]], [("paint", "1"), ("wood", "2")])
         photo = photos.load(self.file)[0]["id"]
         self.assertEqual(self.call("GET", f"/api/photo/{photo}?trial=1")[0], 200)
-        self.assertTrue(Path(photos.folder(self.file), photo).samefile(Path(photos.folder(self.file), "trials", "1", "site.photos", photo)))  # no room taken
+        self.assertTrue(Path(photos.folder(self.file), photo).samefile(copy_of(self, 1).with_name("site.photos") / photo))  # no room taken
         self.tool("erase", who="paint", back_to=1)
         self.assertEqual((self.names(), self.names("?trial=1")), (["bench"], ["bench"]))
 
@@ -80,7 +81,7 @@ class TrialTest(unittest.TestCase):
         r = self.tool("trial", who="paint", update=True)
         self.assertEqual((r["plan_stands"], r["still_changed"]), (["table"], ["red bench"]))
         self.assertEqual(self.names("?trial=1"), ["red bench", "table", "tree"])
-        copy = Path(photos.folder(self.file), "trials", "1", "site.json")
+        copy = copy_of(self, 1)
         self.assertEqual((len(photos.load(copy)), len(photos.load(copy)[0]["marks"])), (len(P) - 1, clicks))
         self.assertFalse(Path(photos.folder(copy), gone["id"]).exists())
         self.assertEqual(self.tool("trial", who="paint", update=True)["still_changed"], ["red bench"])  # nothing new: nothing moves
@@ -144,12 +145,14 @@ class TrialTest(unittest.TestCase):
         self.assertEqual(self.tool("trial", who="chief")["trials"][0].get("changed"), None)  # that of another: its name, its report
         self.assertEqual(self.tool("trial", who="paint")["trials"][0]["changed"], ["bench", "tree", "model seat"])
         self.assertIn("model seat", self.tool("trial", who="paint", end="paint")[1])  # told also when back was never asked
-        alike = Path(photos.folder(self.file), "trials", "1", "site.photos", "alike.json")
+        alike = copy_of(self, 1).with_name("site.photos") / "alike.json"
         ids = {e["name"]: e["id"] for e in self.get("/api/site?trial=1")["site"]["elements"]}
         there = types.SimpleNamespace(path_of_site=str(alike.parents[1] / "site.json"))
         alike.write_text(json.dumps({ids[n]: {"print": ai.solid_ai._prints(there)[ids[n]], "who": "paint"} for n in ("bench", "tree")}), encoding="utf-8")
+        copy_of(self, 1)
         r = self.tool("trial", who="paint", back=True)
         self.assertEqual((sorted(r["now_in_the_plan"]), list(r["stays_in_the_trial"]), r["yours_only_in_your_copy"]), (["bench", "model seat"], ["tree"], ["tree"]))
+        copy_of(self, 1)
         self.assertEqual(list(ai.solid_ai._alike(types.SimpleNamespace(path_of_site=self.file))), [ids["bench"]])  # it looks the same there
         at = lambda q="": next(e for e in self.get("/api/site" + q)["site"]["elements"] if e["name"] == "tree")["shape"]["points"][0][0]
         self.assertEqual((at(), at("?trial=1")), (13, 14))
@@ -204,6 +207,7 @@ class TrialTest(unittest.TestCase):
         self.tool("erase", who="chief", back_to=first)  # only what chief did
         self.assertEqual((sorted(now()["materials"]), [e["name"] for e in now()["elements"]]), (["pond", "sand"], ["pool"]))
 
+    @unittest.skipIf(os.environ.get("PLAN_SERVER"), "it keeps no files of a trial: what a version before left is taken in once, by import")
     def test_a_trial_begun_by_an_older_version_loses_nothing(self):
         self.scene()
         make = lambda who, name, colour: self.tool("make_material", who=who, name=name, near="gravel", colour=colour, layers=[{"shape": "cloud", "size_m": [1, 1], "colours": ["#d0d4d6"]}])
@@ -248,7 +252,7 @@ class TrialTest(unittest.TestCase):
     def test_a_photo_set_right_on_the_plan_keeps_its_clicks(self):
         self.scene()
         self.tool("trial", who="paint", start=True)
-        copy = Path(photos.folder(self.file), "trials", "1", "site.json")
+        copy = copy_of(self, 1)
         P, Q = photos.load(self.file), photos.load(copy)
         for c in (P[0], P[1]):  # clicked again on both sides
             c["marks"] = c["marks"][1:]
@@ -257,7 +261,9 @@ class TrialTest(unittest.TestCase):
         photos.save(copy, Q)
         Path(photos.folder(self.file), P[0]["id"]).unlink()
         Path(photos.folder(self.file), P[0]["id"]).write_bytes(b"\xff\xd8 another image")  # the first one, in another image: its pixels are no longer those the trial clicked
+        copy_of(self, 1)
         self.assertEqual(self.tool("trial", who="paint", update=True)["plan_stands"], [P[0]["name"]])
+        copy_of(self, 1)
         now = photos.load(copy)
         self.assertEqual((now[0]["marks"], now[1]["marks"]), (P[0]["marks"], P[1]["marks"][:-1]))
         self.assertTrue(Path(photos.folder(self.file), P[0]["id"]).samefile(Path(photos.folder(copy), P[0]["id"])))
@@ -281,8 +287,9 @@ class TrialTest(unittest.TestCase):
         self.tool("trial", who="paint", report="red reads better")
         told = self.tool("trial", who="chief")["trials"]
         self.assertEqual([(o["who"], o["report"]) for o in told], [("paint", "red reads better")])
-        again = trial.found(self.file)  # the program started again
-        self.assertEqual((list(again), again["1"]["report"]), (["1"], "red reads better"))
+        if not os.environ.get("PLAN_SERVER"):
+            again = trial.found(self.file)  # the program started again
+            self.assertEqual((list(again), again["1"]["report"]), (["1"], "red reads better"))
         self.assertIn("not yours", self.tool("trial", who="trees", end="paint")[1])
         self.assertIn("not in the plan: red bench", self.tool("trial", who="chief", end="paint")[1])  # told also after the program started again
         self.tool("trial", who="chief", end="paint")

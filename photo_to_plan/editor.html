@@ -267,10 +267,12 @@ function detailed(fine, live) {
   const m = drawn.made[fine] ||= (({ svg, box }) => ({ box, url: URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })) }))(dressed(drawn.of.map(dyed), site.extent.width_m, site.extent.height_m, LOOK, fine)), [x, y, w, h] = m.box;
   return [`<image class="detailed" href="${m.url}" x="${x}" y="${y}" width="${w}" height="${h}" style="pointer-events:none"/>`, said.map((v, i) => v !== drawn.said[i])];
 }
+let blunt = false;
 // The plan as it is drawn. u: metres per pixel on screen. live: selectable. plain: only its outlines and colours, to see what is under it.
 let STUFF = {}; const dyed = e => e.material && !e.colour ? { ...e, colour: STUFF[e.material] } : e; // the materials made for this plan, each by its colour from afar
 function planSvg(u, live, plain) {
-  let [h, moved] = plain ? ["", []] : detailed(u < .075, live);
+  if (!plain && !drawn.key && !kept4.size && !blunt) { blunt = true; setTimeout(() => { blunt = false; draw(!hand) }, 30) } // the first time its outlines come at once, and the detail right after
+  plain ||= blunt; let [h, moved] = plain ? ["", []] : detailed(u < .075, live);
   const Z = live && area(); site.elements.map((e, i) => [e, i]).filter(([e]) => !Z || touches(corners(e.shape), Z, e.does === "line")).sort((a, b) => RANK[a[0].does] - RANK[b[0].does]).forEach(([e, i]) => {
     e = dyed(e); const s = e.shape, [fill, edge] = e.colour ? [e.colour, e.colour] : LOOK[e.look], hid = e.look === "invisible", isLine = e.does === "line", on = sel?.part === "elements" && sel.i === i && live, seen = plain || moved[i] || hid;
     if (!live && (hid || !seen)) return;
@@ -1102,7 +1104,7 @@ async function save(over) { // refused when someone else, another page or an AI,
 $("save").onclick = () => save();
 async function read() {
   const now = await api("GET", "/api/live?after=9000000000"); pillow = now.pillow; todo = now.step ?? null; // before reading: what is written meanwhile will show as a change
-  const before = had, [r, kept, tied] = await Promise.all([`/api/site?has=${before.has}`, "/api/photos", "/api/marks"].map(p => api("GET", p))); if (!now.ok || !r.ok) throw Error((r.errors || now.errors).join("; ")); version = now.version; photosRead = kept.ok && tied.ok;
+  const before = had, [r, kept, tied] = await Promise.all([`/api/site?has=${before.has}`, "/api/photos", "/api/marks"].map(p => api("GET", p))); if (!now.ok || !r.ok) throw Error((r.errors || now.errors).join("; ")); version = r.version || now.version; photosRead = kept.ok && tied.ok;
   if (r.names) for (const [now, old] of [[r.models, before.models], [r.site.things, before.things]]) for (const k of r.names) { const m = now[k] ?? old[k]; delete now[k]; now[k] = m } // the others are as this page has them; in their order
   STUFF = r.stuff || {}; models = r.models || {}; had = { has: r.has || "", models, things: r.site.things || {} }; for (const [k, m] of Object.entries(models)) { VIEWS[k] = m.view; THINGS[k] = m.name }
   site = { ...r.site, photos: kept.photos || [], marks: tied.marks || [], ties: tied.ties || [] }; last = JSON.stringify(site); $("file").textContent = r.file;

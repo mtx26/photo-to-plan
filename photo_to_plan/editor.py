@@ -897,10 +897,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 self.reply(404, {"errors": [str(e)]})
         elif url.path == "/api/site":  # ?has= which models the page has already: the others alone are sent
-            p = self.path_of_site
+            p, version = self.path_of_site, self.version()  # before reading: what is written meanwhile will show as a change
             try:
                 s = sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY
-                self.reply(200, {"file": os.path.basename(p), **_apart(s, dict(urllib.parse.parse_qsl(url.query)).get("has"), self.workers)})
+                self.reply(200, {"version": version, "file": os.path.basename(p), **_apart(s, dict(urllib.parse.parse_qsl(url.query)).get("has"), self.workers)})
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         elif self.path == "/api/check":  # of the plan as it is kept: a page that changes nothing does not send it back

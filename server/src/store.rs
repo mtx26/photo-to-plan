@@ -9,9 +9,10 @@ use std::{any::Any, collections::{BTreeMap, HashMap, HashSet}, path::Path, sync:
 
 /// The plan itself, not a trial.
 pub const MAIN: &str = "";
+pub const PAGE: &str = "the page"; // who the person is, among those who change the plan
 
 const TABLES: &str = "
-CREATE TABLE IF NOT EXISTS row (branch TEXT, plan TEXT, kind TEXT, id TEXT, place REAL NOT NULL, body TEXT, taken INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (branch, plan, kind, id)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS row (branch TEXT, plan TEXT, kind TEXT, id TEXT, place REAL NOT NULL, body TEXT, base TEXT, PRIMARY KEY (branch, plan, kind, id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS change (n INTEGER PRIMARY KEY AUTOINCREMENT, branch TEXT NOT NULL, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, undone INTEGER);
 CREATE TABLE IF NOT EXISTS undoing (n INTEGER, m INTEGER, PRIMARY KEY (n, m)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS was (n INTEGER, plan TEXT, kind TEXT, id TEXT, place REAL, body TEXT, PRIMARY KEY (n, plan, kind, id)) WITHOUT ROWID;
@@ -137,7 +138,81 @@ pub struct Brought {
     pub version: Arc<Version>,
     pub came: Vec<Key>,
     pub stays: Vec<(Key, String)>,
-    pub both: Vec<Key>, // changed in the plan too: they stay as well
+    pub stands: Vec<Key>, // both changed the same of them: the plan keeps its own
+    pub kept: Vec<Key>,   // the trial keeps its own of these
+}
+
+/// One thing of a trial that is not as the plan has it: how the plan and the trial have it, and how it was before either changed it.
+struct Apart {
+    key: Key,
+    here: Option<(f64, Value)>,
+    was: Option<Value>,
+    there: Option<(f64, Value)>,
+}
+impl Apart {
+    /// What both did, together; and where they did not do the same, the version of `stands`.
+    fn met(&self, stands: Stands) -> (Edit, bool) {
+        let mut lost = false;
+        let of = |v: &'_ Option<(f64, Value)>| v.as_ref().map(|v| v.1.clone());
+        let body = merged(of(&self.here).as_ref(), self.was.as_ref(), of(&self.there).as_ref(), stands, &mut lost);
+        let place = self.here.as_ref().or(self.there.as_ref()).map_or(0., |v| v.0);
+        ((self.key.clone(), body.map(|b| (place, b))), lost)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stands {
+    Plan,
+    Before,
+    Trial,
+}
+
+/// `now` with what changed from `old` to `new` changed in it too, thing by thing and field by field. `lost`: both changed the same.
+fn merged(now: Option<&Value>, old: Option<&Value>, new: Option<&Value>, stands: Stands, lost: &mut bool) -> Option<Value> {
+    if old == new || now == new {
+        return now.cloned();
+    }
+    if now == old {
+        return if stands == Stands::Before { old } else { new }.cloned();
+    }
+    if let (Some(Value::Object(a)), Some(Value::Object(b)), Some(Value::Object(c))) = (now, old, new) {
+        let mut out = a.clone();
+        for k in b.keys().chain(c.keys().filter(|k| !b.contains_key(*k))) {
+            match merged(a.get(k), b.get(k), c.get(k), stands, lost) {
+                Some(v) => out.insert(k.clone(), v),
+                None => out.remove(k),
+            };
+        }
+        return Some(Value::Object(out));
+    }
+    if let (Some(Value::Array(a)), Some(Value::Array(b)), Some(Value::Array(c))) = (now, old, new) && let (Some(a), Some(b), Some(c)) = (by(a), by(b), by(c)) {
+        let mut out: Vec<(String, Value)> = a.iter().map(|(k, v)| (k.clone(), (*v).clone())).collect();
+        let of = |l: &[(String, &'_ Value)], k: &str| l.iter().find(|o| o.0 == k).map(|o| o.1.clone());
+        for k in b.iter().chain(c.iter().filter(|o| of(&b, &o.0).is_none())).map(|o| &o.0) {
+            let v = merged(of(&a, k).as_ref(), of(&b, k).as_ref(), of(&c, k).as_ref(), stands, lost);
+            let at = out.iter().position(|o| o.0 == *k);
+            match (at, v) {
+                (Some(i), Some(v)) => out[i].1 = v,
+                (Some(i), None) => drop(out.remove(i)),
+                (None, Some(v)) => out.push((k.clone(), v)),
+                (None, None) => {}
+            }
+        }
+        return Some(out.into_iter().map(|o| o.1).collect());
+    }
+    *lost = true;
+    match stands { Stands::Plan => now, Stands::Before => old, Stands::Trial => new }.cloned()
+}
+
+/// The things of a list, each by what tells it from the others; None when nothing does.
+fn by(list: &[Value]) -> Option<Vec<(String, &Value)>> {
+    let of = |o: &Value, keys: &[&str]| keys.iter().map(|k| o[*k].to_string()).collect::<Vec<_>>().join(" ");
+    let mut seen = HashSet::new();
+    list.iter().map(|o| {
+        let o1 = o.as_object()?;
+        let k = of(o, if o1.contains_key("id") { &["id", "part", "plan"] } else if o1.contains_key("mark") { &["mark", "at"] } else { &["kind", "marks", "photo"] });
+        seen.insert(k.clone()).then_some((k, o))
+    }).collect()
 }
 
 /// What goes together: a thing and all its heights, a photo and its images.
@@ -321,49 +396,86 @@ impl Store {
         self.file.into_inner().unwrap_or_else(|e| e.into_inner()).close().map_err(|e| e.1.into())
     }
 
-    /// Takes in what the others did in the plan since. What both changed is told, and stays as the trial has it.
-    pub fn update(&self, name: &str) -> Done<(Arc<Version>, Vec<Key>)> {
-        let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
-        let (own, both) = self.apart(&file, name)?;
-        let main = self.now(MAIN).unwrap();
-        let t = file.transaction()?;
-        t.execute("UPDATE trial SET began = ?1 WHERE name = ?2", params![main.n, name])?;
-        t.execute("UPDATE row SET taken = 0 WHERE branch = ?", [name])?; // told now
-        t.commit()?;
-        Ok((self.set(name, &main, main.n, &own), both))
+    /// The rows of a trial, written again: what it has that the plan has not, and of what both changed how it was before.
+    fn left(t: &Transaction, name: &str, began: i64, main: &Version, own: &[(Edit, Option<Option<Value>>)]) -> Done<Vec<Edit>> {
+        t.execute("DELETE FROM row WHERE branch = ?", [name])?;
+        let mut out = vec![];
+        for ((k, to), base) in own.iter().filter(|o| main.edit(&o.0.0).1.map(|v| v.1) != o.0.1.as_ref().map(|v| v.1.clone())) {
+            let base = base.as_ref().map(|b| b.as_ref().map_or("null".to_string(), Value::to_string));
+            t.execute("INSERT INTO row VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![name, k.plan, k.kind, k.id, to.as_ref().map_or(0., |v| v.0), to.as_ref().map(|v| v.1.to_string()), base])?;
+            out.push((k.clone(), to.clone()));
+        }
+        t.execute("UPDATE trial SET began = ?1 WHERE name = ?2", params![began, name])?;
+        Ok(out)
     }
 
-    /// What the trial changed becomes a change of the plan, thing by thing: all that is told of one comes, or none of it. What somebody changed in
-    /// the plan too stays in the trial, unless it was seen (`anyway`), and so does what `held` gives a reason for.
-    pub fn bring(&self, name: &str, who: &str, what: &str, anyway: bool, held: impl Fn(&Version, &Edit) -> Option<String>) -> Done<Brought> {
+    /// Takes in what the others did in the plan since, field by field. Of what both changed the same, the plan stands, and it is told.
+    pub fn update(&self, name: &str) -> Done<(Arc<Version>, Vec<Key>)> {
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
-        let (own, both) = self.apart(&file, name)?;
+        let main = self.now(MAIN).unwrap();
+        let (mut own, mut lost) = (vec![], vec![]);
+        for a in self.apart(&file, name)? {
+            let (e, both) = a.met(Stands::Plan);
+            if both {
+                lost.push(a.key);
+            }
+            own.push((e, None));
+        }
+        let t = file.transaction()?;
+        let left = Self::left(&t, name, main.n, &main, &own)?;
+        t.commit()?;
+        Ok((self.set(name, &main, main.n, &left), lost))
+    }
+
+    /// What the trial changed becomes a change of the plan, thing by thing: all that is told of one comes, or none of it. `held` gives a reason for
+    /// what does not come. Of what both changed the same, the plan keeps its own and the trial its own.
+    pub fn bring(&self, name: &str, who: &str, what: &str, held: impl Fn(&Version, &Edit) -> Option<String>) -> Done<Brought> {
+        let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         let from = self.now(MAIN).unwrap();
-        let (mut out, mut stay) = (Brought { version: from.clone(), came: vec![], stays: vec![], both: vec![] }, HashSet::new());
-        for e in own.iter().filter(|e| from.edit(&e.0) != **e) {
-            if !anyway && both.contains(&e.0) {
-                out.both.push(e.0.clone());
-                stay.insert(whose(&e.0));
-            } else if let Some(why) = held(&from, e) {
-                out.stays.push((e.0.clone(), why));
-                stay.insert(whose(&e.0));
+        let mut out = Brought { version: from.clone(), came: vec![], stays: vec![], stands: vec![], kept: vec![] };
+        let all = self.apart(&file, name)?;
+        let quiet = |a: &Apart| QUIET.contains(&&*a.key.kind);
+        let mut stay = HashSet::new();
+        for a in all.iter().filter(|a| !quiet(a)) {
+            if let Some(why) = held(&from, &(a.key.clone(), a.there.clone())) {
+                out.stays.push((a.key.clone(), why));
+                stay.insert(whose(&a.key));
             }
         }
-        let (left, edits): (Vec<Edit>, Vec<Edit>) = own.into_iter().filter(|e| from.edit(&e.0) != *e).partition(|e| stay.contains(&whose(&e.0)));
+        let (mut edits, mut own) = (vec![], vec![]);
+        for a in all.iter().filter(|a| !quiet(a)) {
+            let ((e, both), stays) = (a.met(Stands::Plan), stay.contains(&whose(&a.key)));
+            if both {
+                out.kept.push(a.key.clone());
+                own.push((a.met(Stands::Trial).0, Some(a.met(Stands::Before).0.1.map(|v| v.1))));
+            } else if stays {
+                own.push((e.clone(), None));
+            }
+            if !stays {
+                if both { out.stands.push(a.key.clone()) } else { out.came.push(a.key.clone()) }
+                edits.push(e);
+            }
+        }
+        // found alike in the trial: so it is in the plan, when it is the same there
+        for a in all.iter().filter(|a| quiet(a)) {
+            let thing = Key::new(&a.key.plan, "element", &a.key.id);
+            let same = !stay.contains(&whose(&thing)) && !out.kept.iter().any(|k| whose(k) == whose(&thing)) && held(&from, &self.now(name).unwrap().edit(&thing)).is_none();
+            if a.key.kind == "alike" && same && a.there.as_ref().is_some_and(|v| v.1.get("unseen").is_none()) {
+                edits.push((a.key.clone(), a.there.clone()));
+            } else {
+                own.push(((a.key.clone(), a.there.clone()), None));
+            }
+        }
+        edits.retain(|e| from.edit(&e.0) != *e);
         let t = file.transaction()?;
         let n = if edits.is_empty() { from.n } else { write(&t, MAIN, &from, who, what, &edits)? };
-        t.execute("DELETE FROM row WHERE branch = ?", [name])?; // it is now as the plan is, but for what stays
-        for (k, to) in &left {
-            let taken = both.contains(k);
-            t.execute("INSERT INTO row VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![name, k.plan, k.kind, k.id, to.as_ref().map_or(0., |v| v.0), to.as_ref().map(|v| v.1.to_string()), taken])?;
-        }
-        t.execute("UPDATE trial SET began = ?1 WHERE name = ?2", params![n, name])?;
+        let main = from.with(n, &edits);
+        let left = Self::left(&t, name, n, &main, &own)?;
         t.commit()?;
         if !edits.is_empty() {
             out.version = self.set(MAIN, &from, n, &edits);
         }
         self.set(name, &out.version, n, &left);
-        out.came = edits.into_iter().map(|e| e.0).collect();
         Ok(out)
     }
 
@@ -384,12 +496,10 @@ impl Store {
         Ok(())
     }
 
-    /// What only a trial has, and which of these the plan changed too since they parted.
-    pub fn own(&self, name: &str) -> Done<(Vec<Key>, Vec<Key>)> {
+    /// What only a trial has: all that `back` or `end` is about.
+    pub fn own(&self, name: &str) -> Done<Vec<Key>> {
         let file = self.file.lock().unwrap_or_else(|e| e.into_inner());
-        let (own, both) = self.apart(&file, name)?;
-        let main = self.now(MAIN).unwrap();
-        Ok((own.into_iter().filter(|e| main.edit(&e.0) != *e).map(|e| e.0).collect(), both))
+        Ok(self.apart(&file, name)?.into_iter().map(|a| a.key).filter(|k| !QUIET.contains(&&*k.kind)).collect())
     }
 
     /// The number of a trial, for the identifiers of what is first drawn there: the plan goes on giving its own.
@@ -414,20 +524,49 @@ impl Store {
         all
     }
 
-    /// What a trial has that is its own, and which of these the plan changed too since they parted.
-    fn apart(&self, file: &Connection, name: &str) -> Done<(Vec<Edit>, Vec<Key>)> {
+    /// What a trial has that is not as in the plan.
+    fn apart(&self, file: &Connection, name: &str) -> Done<Vec<Apart>> {
         let there = self.now(name).filter(|_| name != MAIN).ok_or_else(|| Refused::Unknown(name.into()))?;
         let began: i64 = file.query_row("SELECT began FROM trial WHERE name = ?", [name], |r| r.get(0))?;
-        let keys = file.prepare_cached("SELECT plan, kind, id, taken FROM row WHERE branch = ? ORDER BY plan, kind, id")?.query_map([name], |r| Ok((Key { plan: r.get(0)?, kind: r.get(1)?, id: r.get(2)? }, r.get::<_, bool>(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+        let rows = file.prepare_cached("SELECT plan, kind, id, base FROM row WHERE branch = ?")?.query_map([name], |r| Ok((Key { plan: r.get(0)?, kind: r.get(1)?, id: r.get(2)? }, r.get::<_, Option<String>>(3)?)))?.collect::<Result<Vec<_>, _>>()?;
         let main = self.now(MAIN).unwrap();
-        let mut since = file.prepare_cached("SELECT 1 FROM was w JOIN change c ON c.n = w.n WHERE w.plan = ?1 AND w.kind = ?2 AND w.id = ?3 AND w.n > ?4 AND c.branch = '' LIMIT 1")?;
-        let mut both = vec![];
-        for (k, taken) in &keys {
-            if !QUIET.contains(&&*k.kind) && main.edit(k) != there.edit(k) && (*taken || since.exists(params![k.plan, k.kind, k.id, began])?) {
-                both.push(k.clone());
+        // the first change of the plan since they parted tells how it was
+        let mut since = file.prepare_cached("SELECT w.body FROM was w JOIN change c ON c.n = w.n WHERE w.plan = ?1 AND w.kind = ?2 AND w.id = ?3 AND w.n > ?4 AND c.branch = '' ORDER BY w.n LIMIT 1")?;
+        let read = |b: Option<String>| b.map(|b| serde_json::from_str(&b).map_err(|e| Refused::Disk(e.to_string()))).transpose();
+        let mut out = vec![];
+        for (key, base) in rows {
+            let (here, there) = (main.edit(&key).1, there.edit(&key).1);
+            if here.as_ref().map(|v| &v.1) == there.as_ref().map(|v| &v.1) {
+                continue;
+            }
+            let was = match base {
+                Some(b) => read(Some(b))?.filter(|v: &Value| !v.is_null()),
+                None => match since.query_row(params![key.plan, key.kind, key.id, began], |r| r.get::<_, Option<String>>(0)).optional()? {
+                    Some(body) => read(body)?,
+                    None => here.as_ref().map(|v| v.1.clone()),
+                },
+            };
+            if !QUIET.contains(&&*key.kind) && there.as_ref().map(|v| &v.1) == was.as_ref() {
+                continue; // changed in the plan alone
+            }
+            out.push(Apart { key, here, was, there });
+        }
+        // the clicks of a photo are told in its pixels: with another image, one of the two versions stands whole
+        let images: HashSet<_> = out.iter().filter(|a| a.key.kind == "image").map(|a| whose(&a.key)).collect();
+        let changed = |k: &Key| [String::new(), ".asis".into()].iter().any(|end| since.query_row(params!["", "image", format!("{}{end}", k.id), began], |_| Ok(())).optional().is_ok_and(|v| v.is_some()));
+        let turned: HashSet<_> = out.iter().filter(|a| a.key.kind == "photo" && a.here.as_ref().map(|v| &v.1) != a.was.as_ref()).map(|a| a.key.clone()).collect();
+        let mut changed = changed;
+        for a in out.iter_mut().filter(|a| turned.contains(&a.key)) {
+            if images.contains(&whose(&a.key)) || changed(&a.key) {
+                a.was = Some(Value::Null); // nothing of the two can be put together
             }
         }
-        Ok((keys.iter().map(|k| there.edit(&k.0)).collect(), both))
+        let rank = |k: &Key| ["element", "opening", "space", "camera", "photo", "image", "mark", "tie", "height", "model", "material"].iter().position(|n| *n == k.kind).unwrap_or(99);
+        out.sort_by(|a, b| {
+            let at = |a: &Apart| a.there.as_ref().or(a.here.as_ref()).map_or(0., |v| v.0);
+            (rank(&a.key), &a.key.plan).cmp(&(rank(&b.key), &b.key.plan)).then(at(a).total_cmp(&at(b))).then(a.key.cmp(&b.key))
+        });
+        Ok(out)
     }
 }
 
@@ -472,6 +611,18 @@ mod tests {
     }
 
     #[test]
+    fn what_two_did_to_one_thing_goes_together() {
+        let (old, now, new) = (json!({"a": 1, "b": 1, "marks": [{"mark": "p", "at": 1}, {"mark": "q", "at": 1}]}), json!({"a": 2, "b": 1, "marks": [{"mark": "q", "at": 1}]}), json!({"a": 1, "b": 3, "marks": [{"mark": "p", "at": 1}, {"mark": "q", "at": 1}, {"mark": "r", "at": 1}]}));
+        let mut lost = false;
+        let met = |new: &Value, stands, lost: &mut bool| merged(Some(&now), Some(&old), Some(new), stands, lost).unwrap();
+        assert_eq!(met(&new, Stands::Plan, &mut lost), json!({"a": 2, "b": 3, "marks": [{"mark": "q", "at": 1}, {"mark": "r", "at": 1}]}));
+        assert!(!lost);
+        let other = json!({"a": 5, "b": 3, "marks": old["marks"]});
+        assert_eq!([Stands::Plan, Stands::Before, Stands::Trial].map(|s| met(&other, s, &mut lost)["a"].as_i64().unwrap()), [2, 1, 5]);
+        assert!(lost);
+    }
+
+    #[test]
     fn what_is_done_can_be_undone_and_tried_apart() {
         let folder = std::env::temp_dir().join(format!("store-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -505,8 +656,8 @@ mod tests {
         assert!(s.update("t").unwrap().1.is_empty());
         assert_eq!(all(&s, "t"), told(&[("w", 7), ("y", 5), ("z", 5)]));
         put(&s, MAIN, "b", "y", 9);
-        let got = s.bring("t", "a", "keep", false, |_, _| None).unwrap();
-        assert_eq!((got.both, got.came), (vec![Key::new("", "element", "y")], vec![Key::new("", "element", "z")]));
+        let got = s.bring("t", "a", "keep", |_, _| None).unwrap();
+        assert_eq!((got.stands, got.came), (vec![Key::new("", "element", "y")], vec![Key::new("", "element", "z")]));
         assert_eq!((all(&s, MAIN), all(&s, "t")), (told(&[("w", 7), ("y", 9), ("z", 5)]), told(&[("w", 7), ("y", 5), ("z", 5)])), "what both changed stays in the trial");
 
         let again = Store::open(&path).unwrap();
@@ -514,11 +665,11 @@ mod tests {
             assert_eq!(all(&again, branch), all(&s, branch), "read again from the disk");
         }
         drop(again);
-        assert_eq!(s.bring("t", "a", "keep", false, |_, _| None).unwrap().both.len(), 1, "until it is seen");
-        s.bring("t", "a", "keep", true, |_, _| None).unwrap();
-        assert_eq!(all(&s, MAIN), told(&[("w", 7), ("y", 5), ("z", 5)]));
+        let more = s.bring("t", "a", "keep", |_, _| None).unwrap();
+        assert_eq!((more.stands.len(), more.came.len(), all(&s, "t")), (1, 0, told(&[("w", 7), ("y", 5), ("z", 5)])), "told again, and changed nowhere");
+        assert_eq!((s.update("t").unwrap().1.len(), all(&s, "t")), (1, told(&[("w", 7), ("y", 9), ("z", 5)])), "the plan stands once it is asked for");
         put(&s, "t", "a", "z", -1);
-        assert_eq!(all(&Store::open(&path).unwrap(), "t"), told(&[("w", 7), ("y", 5)]), "taken off in a trial");
+        assert_eq!(all(&Store::open(&path).unwrap(), "t"), told(&[("w", 7), ("y", 9)]), "taken off in a trial");
         s.end("t").unwrap();
         assert_eq!((all(&s, MAIN).len(), s.trials().len(), s.changes(MAIN, Some("b"), 9).unwrap().iter().any(|c| c.n == b)), (3, 0, true));
         std::fs::remove_dir_all(&folder).unwrap();

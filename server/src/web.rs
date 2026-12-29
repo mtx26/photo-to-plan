@@ -1,10 +1,10 @@
 //! What is served: the tools for the AIs, behind a token, and the page. Where everyone looks it changes nothing; the person sets the plan right on an
 //! address of its own, for this machine only.
-use crate::{glb, look, place::{Place, Told}, plane::Shape, tools, zones::{Held, Zone}};
+use crate::{bridge, glb, look, place::{Place, Told}, plane::Shape, store::PAGE, tools, zones::{Held, Zone}};
 use axum::{Json, Router, body::{Body, Bytes}, extract::{DefaultBodyLimit, Path, Query, State}, http::{HeaderMap, Method, StatusCode, Uri, header}, response::{Html, IntoResponse, Response, sse::{Event, KeepAlive, Sse}}, routing::{any, get, post}};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashMap, convert::Infallible, io::Write, sync::{Arc, Mutex}, time::Duration};
+use std::{collections::HashMap, convert::Infallible, io::Write, sync::{Arc, Mutex, PoisonError}, time::{Duration, Instant}};
 use tokio::sync::{Semaphore, watch};
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
@@ -22,9 +22,17 @@ pub struct Served {
     pub jobs: Mutex<HashMap<String, watch::Receiver<Option<Reply>>>>,
     /// Apart from the tools, that whoever looks at the page never holds back.
     pub page: Arc<Semaphore>,
+    /// The last 3D files made: who looks at the same plan shares them.
+    pub solids: Mutex<Vec<(Solid, Bytes)>>,
+    /// The plan as it was last given whole, by trial and whether it is made smaller, with its step: a page that opens has it at once.
+    pub wholes: Mutex<HashMap<(String, bool), (i64, Duration, Arc<bridge::Page>)>>,
+    pub making: Mutex<()>, // held by who makes one: those who come meanwhile take it once made
 }
+type Solid = (String, i64, String, String, bool); // the trial, its step, the plan, the zone, and whether it is made smaller
 const WAIT: Duration = Duration::from_secs(10); // for a picture of the page
 const QUICK: [&str; 11] = ["beside", "click", "draw", "erase", "known", "look", "measure", "models", "status", "trial", "zones"]; // the others may take minutes
+const SOON: Duration = Duration::from_millis(400); // a plan that is given whole in less is never given as it was
+const SOLIDS: usize = 4; // 3D files kept: 5 to 15 MB each for a large plan
 const PHOTO: usize = 50 << 20; // bytes of a photo sent by the page
 const WAITING: usize = 64; // long calls, at work or done, whose answer nobody took yet
 type On = State<Arc<Served>>;
@@ -68,21 +76,107 @@ async fn edit(state: On, method: Method, uri: Uri, headers: HeaderMap, body: Byt
         Method::PUT => kind == "application/json" || ["image/jpeg", "image/png"].contains(&kind) && uri.path().starts_with("/api/photo/"),
         _ => false,
     };
-    if !known || !own && method != Method::GET {
+    if !known && own {
+        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, Json(json!({"errors": ["not a kind of data that the page sends"]}))).into_response();
+    }
+    if !own && method != Method::GET {
         return (StatusCode::FORBIDDEN, Json(json!({"errors": ["this is not asked by the page"]}))).into_response();
     }
     page(state, method, uri, headers, body, true).await
 }
 
-/// A large answer, smaller on the way when who asks can read it so.
-fn sent_small(headers: &HeaderMap, kind: &str, data: Vec<u8>) -> Result<Response, String> {
-    let r = Response::builder().header(header::CONTENT_TYPE, kind).header(header::CACHE_CONTROL, "no-store").header(header::VARY, "Accept-Encoding");
-    if !headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("gzip")) {
-        return r.body(Body::from(data)).map_err(|e| e.to_string());
+/// The plan, or the trial that is asked for; nothing when it is over.
+fn branch_of(place: &Place, asked: &HashMap<String, String>) -> Option<String> {
+    asked.get("trial").filter(|n| !n.is_empty()).map_or(Some(String::new()), |n| place.numbered(n))
+}
+
+/// The plan in 3D, for the page. Made once for all who look at it, one at a time.
+async fn solid(on: Arc<Served>, asked: HashMap<String, String>, small: bool) -> Response {
+    let Ok(Ok(turn)) = tokio::time::timeout(WAIT, on.page.clone().acquire_owned()).await else { return busy() };
+    let made = apart(move || {
+        let _turn = turn;
+        let of = |k: &str| asked.get(k).cloned().unwrap_or_default();
+        let (plan, who) = (of("plan"), of("zone"));
+        let branch = branch_of(&on.place, &asked).ok_or("this trial is over")?;
+        let b = on.place.built(&branch, &plan)?;
+        let held = on.place.store.now("").and_then(|v| Held::of(&*v, &who));
+        let zone = held.as_ref().and_then(|h| if let Zone::Within(z) = &h.zone { Some(&**z) } else { None });
+        let key: Solid = (branch, b.version.n, plan, zone.map(|z| format!("{z:?}")).unwrap_or_default(), small);
+        if let Some((_, had)) = on.solids.lock().unwrap().iter().find(|s| s.0 == key) {
+            return Ok(had.clone());
+        }
+        let mut data = glb::of(&b, zone);
+        if small {
+            let mut to = flate2::write::GzEncoder::new(Vec::with_capacity(data.len() / 3), flate2::Compression::fast());
+            data = to.write_all(&data).and_then(|()| to.finish()).map_err(|e| e.to_string())?;
+        }
+        let made = Bytes::from(data);
+        let mut kept = on.solids.lock().unwrap();
+        kept.push((key, made.clone()));
+        let over = kept.len().saturating_sub(SOLIDS);
+        kept.drain(..over);
+        Ok(made)
+    }).await;
+    match made {
+        Ok(data) => {
+            let mut r = ([(header::CONTENT_TYPE, "model/gltf-binary"), (header::CACHE_CONTROL, "no-store"), (header::VARY, "Accept-Encoding")], data).into_response();
+            if small {
+                r.headers_mut().insert(header::CONTENT_ENCODING, header::HeaderValue::from_static("gzip"));
+            }
+            r
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"errors": [e]}))).into_response(),
     }
-    let mut to = flate2::write::GzEncoder::new(Vec::with_capacity(data.len() / 3), flate2::Compression::fast());
-    let small = to.write_all(&data).and_then(|()| to.finish()).map_err(|e| e.to_string())?;
-    r.header(header::CONTENT_ENCODING, "gzip").body(Body::from(small)).map_err(|e| e.to_string())
+}
+
+/// The plan and all its models, made: a second or more.
+pub fn made_whole(on: &Served, branch: &str, small: bool) -> Result<Arc<bridge::Page>, String> {
+    let _making = on.making.lock().unwrap_or_else(PoisonError::into_inner);
+    let bridge = on.place.bridge().ok_or("this server was started without the whole page")?;
+    let n = on.place.store.now(branch).ok_or("this trial is over")?.n;
+    if let Some((_, _, made)) = on.wholes.lock().unwrap().get(&(branch.to_string(), small)).filter(|h| h.0 == n) {
+        return Ok(made.clone());
+    }
+    let trial = if branch.is_empty() { None } else { Some(on.place.store.number(branch).map_err(|e| crate::place::said(&e))?.to_string()) };
+    let path = trial.as_ref().map_or("/api/site".to_string(), |t| format!("/api/site?trial={t}"));
+    let began = Instant::now();
+    let made = Arc::new(bridge.page(false, "GET", &path, trial.as_deref(), if small { &[("Accept-Encoding", "gzip")] } else { &[] }, &[])?.0);
+    if made.code == 200 {
+        let mut all = on.wholes.lock().unwrap();
+        all.retain(|k, _| on.place.store.now(&k.0).is_some()); // not those of the trials that are over
+        all.insert((branch.into(), small), (n, began.elapsed(), made.clone()));
+    }
+    Ok(made)
+}
+
+/// The same for a page that opens: the last one made is given at once, even when the plan changed since. It tells its version, by which the page sees
+/// that, and asks for what changed alone.
+fn whole(on: &Arc<Served>, branch: &str, small: bool) -> Result<Arc<bridge::Page>, String> {
+    let had = on.wholes.lock().unwrap().get(&(branch.to_string(), small)).cloned();
+    let Some((n, took, made)) = had else { return made_whole(on, branch, small) };
+    let same = on.place.store.now(branch).ok_or("this trial is over")?.n == n;
+    if !same && took < SOON {
+        return made_whole(on, branch, small);
+    }
+    if !same && on.making.try_lock().is_ok() {
+        let (on, branch) = (on.clone(), branch.to_string());
+        std::thread::spawn(move || if let Err(e) = made_whole(&on, &branch, small) {
+            eprintln!("the plan was not made anew for the page: {e}");
+        });
+    }
+    Ok(made)
+}
+
+fn busy() -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "10")], Json(json!({"errors": ["too much is asked for at once: again in a moment"]}))).into_response()
+}
+
+fn answered(p: &bridge::Page) -> Result<Response, String> {
+    let mut r = Response::builder().status(p.code);
+    for (k, v) in p.headers.iter().filter(|h| !["content-length", "connection", "server", "date"].contains(&&*h.0.to_lowercase())) {
+        r = r.header(k, v);
+    }
+    r.body(Body::from(p.body.clone())).map_err(|e| e.to_string())
 }
 
 /// The whole page, and all it asks for: made by the other program, but for the steps, that are kept here.
@@ -90,6 +184,10 @@ async fn page(State(on): On, method: Method, uri: Uri, headers: HeaderMap, body:
     let Some(bridge) = on.place.bridge().cloned() else { return missing("this server was started without the whole page: see /light".into()) };
     let path = uri.path_and_query().map_or("/", |p| p.as_str()).to_string();
     let asked: HashMap<String, String> = Query::try_from_uri(&uri).map(|q: Query<HashMap<_, _>>| q.0).unwrap_or_default();
+    let small = headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("gzip"));
+    if uri.path() == "/api/solid.glb" && !asked.contains_key("thing") && branch_of(&on.place, &asked).is_some() {
+        return solid(on, asked, small).await;
+    }
     let place = on.place.clone();
     let done = apart(move || {
         let told = |v: Result<Value, String>| match v {
@@ -97,34 +195,26 @@ async fn page(State(on): On, method: Method, uri: Uri, headers: HeaderMap, body:
             Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"errors": [e]}))).into_response(),
         };
         let trial = asked.get("trial").and_then(|n| n.parse::<u32>().ok()).map(|n| n.to_string());
-        if uri.path() == "/api/see" && asked.get("tool").is_some_and(|t| t == "erase") {
+        if uri.path() == "/api/see" && asked.get("tool").is_some_and(|t| t == "erase") && asked.get("with").and_then(|w| serde_json::from_str::<Value>(w).ok()).is_some_and(|w| w["steps"] == true) {
             return Ok(told(tools::steps(&place, "").map(|s| json!({"steps": s}))));
         }
-        if uri.path() == "/api/solid.glb" && !asked.contains_key("thing") {
-            let branch = trial.as_deref().and_then(|n| place.numbered(n)).unwrap_or_default();
-            let b = place.built(&branch, asked.get("plan").map_or("", |p| p))?;
-            let held = asked.get("zone").and_then(|w| Held::of(&*place.store.now("")?, w));
-            let zone = held.as_ref().and_then(|h| if let Zone::Within(z) = &h.zone { Some(&**z) } else { None });
-            return sent_small(&headers, "model/gltf-binary", glb::of(&b, zone));
+        if uri.path() == "/api/site" && method == Method::GET && asked.get("has").is_some_and(String::is_empty) && let Some(branch) = branch_of(&place, &asked) {
+            return answered(&*whole(&on, &branch, small)?);
         }
         let does = if method == Method::POST && uri.path() == "/api/do" { serde_json::from_slice::<Value>(&body).ok() } else { None };
         if let Some(from) = does.as_ref().filter(|b| b["tool"] == "erase").and_then(|b| b["with"]["back_to"].as_i64()) {
-            return Ok(told(tools::take_back(&place, "", from, does.is_some_and(|b| b["with"]["everyone"] == true))));
+            return Ok(told(tools::take_back(&place, PAGE, from, does.is_some_and(|b| b["with"]["everyone"] == true))));
         }
         let sent: Vec<(&str, &str)> = ["Content-Type", "If-Match", "If-None-Match", "Accept-Encoding", "X-From"].into_iter().filter(|k| does.is_none() || *k != "Accept-Encoding").filter_map(|k| Some((k, headers.get(k)?.to_str().ok()?))).collect();
         let (mut p, step) = bridge.page(edits, method.as_str(), &path, trial.as_deref(), &sent, &body)?;
         if let Some(n) = step {
-            place.tell(json!({"changed": n, "trial": "", "who": "", "what": "the page"}));
+            place.tell(json!({"changed": n, "trial": "", "who": PAGE, "what": "the page"}));
             if does.is_some() && let Ok(mut v) = serde_json::from_slice::<Value>(&p.body) && v["told"][0].is_object() {
                 v["told"][0]["undo"] = json!(crate::place::back(n));
-                p.body = v.to_string().into_bytes();
+                p.body = v.to_string().into();
             }
         }
-        let mut r = Response::builder().status(p.code);
-        for (k, v) in p.headers.iter().filter(|h| !["content-length", "connection", "server", "date"].contains(&&*h.0.to_lowercase())) {
-            r = r.header(k, v);
-        }
-        r.body(Body::from(p.body)).map_err(|e| e.to_string())
+        answered(&p)
     }).await;
     done.unwrap_or_else(|e| (StatusCode::BAD_GATEWAY, Json(json!({"errors": [e]}))).into_response())
 }
@@ -191,7 +281,7 @@ async fn mcp(State(on): On, headers: HeaderMap, body: Bytes) -> Response {
         return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer")]).into_response();
     }
     let wrong = |id: Value, code: i64, why: String| Json(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": why}})).into_response();
-    let Ok(mut q) = serde_json::from_slice::<Value>(&body) else { return wrong(Value::Null, -32700, "not JSON".into()) };
+    let Ok(mut q) = serde_json::from_slice::<Value>(&body) else { return (StatusCode::BAD_REQUEST, wrong(Value::Null, -32700, "not JSON".into())).into_response() };
     if !q.is_object() {
         return wrong(Value::Null, -32600, "one request at a time".into());
     }
@@ -209,6 +299,9 @@ async fn mcp(State(on): On, headers: HeaderMap, body: Bytes) -> Response {
         "tools/list" => json!({"tools": on.tools}),
         "tools/call" => {
             let name = q["params"]["name"].as_str().unwrap_or("").to_string();
+            if !on.tools.as_array().is_some_and(|t| t.iter().any(|t| t["name"] == *name)) {
+                return wrong(id, -32602, format!("no tool {name}"));
+            }
             let asked = match q["params"]["arguments"].take() { Value::Null => json!({}), v => v };
             match answer(&on, name, asked).await.as_ref() {
                 Ok(all) => json!({"content": all}),
@@ -258,7 +351,7 @@ async fn plan(State(on): On, Query(q): Query<Which>) -> Response {
 /// The 3D as a photo sees it.
 async fn from(State(on): On, Path(photo): Path<String>, Query(q): Query<Which>) -> Response {
     let Ok(Ok(turn)) = tokio::time::timeout(WAIT, on.page.clone().acquire_owned()).await else {
-        return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "10")], "too many pictures asked for at once").into_response();
+        return busy();
     };
     let work = move || {
         let _turn = turn;

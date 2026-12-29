@@ -44,6 +44,7 @@ struct Piece {
 #[derive(Debug)]
 pub struct Ready {
     pub id: Option<String>,
+    pub unsure: bool, // its height is not known, or not sure
     pieces: Vec<Piece>,
 }
 
@@ -107,7 +108,7 @@ impl Ready {
             p.corners.shrink_to_fit();
             p
         }).collect();
-        Ready { id: told.id.clone(), pieces }
+        Ready { id: told.id.clone(), unsure: matches!(told.state, Some(State::Doubtful | State::Missing)), pieces }
     }
 
     /// The corners of the box around it.

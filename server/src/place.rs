@@ -1,7 +1,7 @@
 //! A place at work: what is kept of it, its 3D, its photos, and what goes on, for who follows.
 use crate::{bridge::Bridge, built::{Built, Ready3D}, images::{Image, Photos}, plane::{Point, dist}, scene::Scene, site::{Element, Photo}, store::{Key, MAIN, Refused, Store, Version}, zones::Held};
 use serde_json::{Value, json};
-use std::{path::Path, sync::{Arc, OnceLock, mpsc::{SyncSender, sync_channel}}};
+use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, OnceLock, mpsc::{SyncSender, sync_channel}}};
 use tokio::sync::broadcast;
 
 pub struct Place {
@@ -9,6 +9,7 @@ pub struct Place {
     pub ready: Ready3D,
     pub photos: Arc<Photos>,
     pub live: broadcast::Sender<Arc<str>>, // what goes on, as JSON
+    warned: Mutex<HashMap<String, Vec<String>>>, // what an AI was told it would lose with a trial
     beside: OnceLock<(Arc<Bridge>, SyncSender<(String, Value)>)>, // the tools seldom called, and what is told to who follows there
 }
 
@@ -17,7 +18,7 @@ const TOLD: usize = 64; // things done that wait to be told: more are not
 impl Place {
     pub fn open(folder: &Path) -> Result<Self, String> {
         let store = Arc::new(Store::open(&folder.join("plan.db")).map_err(|e| said(&e))?);
-        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Arc::new(Photos::new(folder.join("photos"))), live: broadcast::channel(256).0, beside: OnceLock::new() })
+        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Arc::new(Photos::new(folder.join("photos"))), live: broadcast::channel(256).0, warned: Mutex::default(), beside: OnceLock::new() })
     }
 
     /// The other program goes with this place from now on.
@@ -48,19 +49,21 @@ impl Place {
         self.photos.open(row.body["file"].as_str().unwrap_or(""))
     }
 
+    /// An AI that changes the plan for the first time is given its zone, or told why it has none.
+    pub fn begins(&self, who: &str, name: &str) -> Result<(), String> {
+        match self.bridge() {
+            Some(b) if self.branch(who) == MAIN && self.store.now(MAIN).is_none_or(|v| Held::of(&v, who).is_none()) => b.place(who, name),
+            _ => Ok(()),
+        }
+    }
+
     /// What an AI may change with this tool: nothing told, all of it. One that begins is given its zone.
     pub fn zone(&self, who: &str, name: &str) -> Result<Option<Held>, String> {
         if self.branch(who) != MAIN {
             return Ok(None); // alone in its trial
         }
-        let of = || Held::of(&*self.store.now(MAIN)?, who);
-        let held = match (of(), self.bridge()) {
-            (None, Some(b)) => {
-                b.place(who, name)?;
-                of()
-            }
-            (held, _) => held,
-        };
+        self.begins(who, name)?;
+        let held = self.store.now(MAIN).and_then(|v| Held::of(&v, who));
         if held.as_ref().is_some_and(|h| !h.draws()) {
             return Err(format!("{who} makes objects and draws nothing ({name}): ask the AI whose zone holds the place; nothing was changed"));
         }
@@ -90,6 +93,11 @@ impl Place {
             return Ok(());
         }
         Err(format!("no other plan is called {season}: there is {}", some(v.plans())))
+    }
+
+    /// Whether this was told already of a trial about to end; from now on it was.
+    pub fn warned(&self, trial: &str, of: &[String]) -> bool {
+        self.warned.lock().unwrap().insert(trial.into(), of.to_vec()).is_some_and(|had| had == of)
     }
 
     pub fn tell(&self, what: Value) {
@@ -156,7 +164,7 @@ pub fn find<'a, T>(all: &'a [Arc<T>], of: impl Fn(&T) -> (&str, &str), name: &st
     }
     match found[..] {
         [one] => Ok(one),
-        [] => Err(format!("no {what} is called {name}; {}", nearest(name, all.iter().map(|o| of(o).1)))),
+        [] => Err(format!("no {what} {name}; {}", nearest(name, all.iter().map(|o| of(o).1)))),
         _ => Err(format!("{} are called {name}: give the identifier of the one you mean ({})", found.len(), some(found.iter().map(|o| of(o).0)))),
     }
 }
@@ -165,6 +173,20 @@ pub fn element<'a>(s: &'a Scene, name: &str) -> Result<&'a Arc<Element>, String>
 }
 pub fn photo<'a>(s: &'a Scene, name: &str) -> Result<&'a Arc<Photo>, String> {
     find(&s.plan.photos, |c| (&c.id, &c.name), name, "photo")
+}
+
+/// The height of the ground as the photos were laid on it: from the marks that stand on it alone, every two metres and in a straight line between.
+fn relief(marks: &[Arc<crate::site::Mark>], [x, y]: Point) -> f64 {
+    let node = |i: f64, j: f64| {
+        let (all, z) = marks.iter().filter(|m| !m.raised).filter_map(|m| Some((m.place()?, m.z?))).fold((0., 0.), |(w, s), (p, z)| {
+            let k = 1. / ((2. * i - p[0]).powi(2) + (2. * j - p[1]).powi(2) + 0.25);
+            (w + k, s + k * z)
+        });
+        if all > 0. { z / all } else { 0. }
+    };
+    let (i, j) = ((x / 2.).floor(), (y / 2.).floor());
+    let (a, b) = (x / 2. - i, y / 2. - j);
+    (node(i, j) * (1. - a) + node(i + 1., j) * a) * (1. - b) + (node(i, j + 1.) * (1. - a) + node(i + 1., j + 1.) * a) * b
 }
 
 /// A place as an AI tells it: a mark, a place of the plan, or a pixel of a laid photo, on the ground or `up_m` above it.
@@ -196,7 +218,7 @@ impl Spot {
         let c = photo(s, name)?;
         let eye = s.eye(&c.id).ok_or_else(|| format!("{} is not placed yet, or is a view from above", c.name))?;
         // the height is read where the sight meets the ground, which depends on the height
-        let ground = |p: Point| s.ground.at(p[0], p[1]) + self.up_m;
+        let ground = |p: Point| relief(marks, p) + self.up_m;
         let (mut z, mut at) = (ground([eye.at[0], eye.at[1]]), None);
         for _ in 0..20 {
             at = eye.ground(uv, z);
@@ -206,7 +228,7 @@ impl Spot {
         let p = at.ok_or_else(|| format!("{uv:?} in {} is not {}: its sight never comes down to it", c.name, if self.up_m == 0. { "on the ground".into() } else { format!("{} m above the ground", self.up_m) }))?;
         let far = dist(p, [eye.at[0], eye.at[1]]);
         let click = far * far * eye.size[0].max(eye.size[1]) * s.plan.site.settings.photo_click_share / (eye.focal * (eye.at[2] - z).abs().max(0.1));
-        let mut held: Vec<f64> = c.marks.iter().filter_map(|k| marks.iter().find(|m| m.id == k.mark)?.margin_m).collect();
+        let mut held: Vec<f64> = marks.iter().filter(|m| c.marks.iter().any(|k| k.mark == m.id)).filter_map(|m| m.margin_m).collect();
         held.sort_by(f64::total_cmp);
         Ok((p.map(|v| crate::plane::round(v, 2)), Some(click.hypot(held.get(held.len() / 2).copied().unwrap_or(0.))))) // the click, and what holds the photo itself
     }

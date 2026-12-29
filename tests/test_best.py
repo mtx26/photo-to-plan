@@ -1,6 +1,7 @@
 import io
 import json
 import math
+import os
 import random
 import threading
 import unittest
@@ -168,7 +169,7 @@ class BestTest(unittest.TestCase):
 
 @unittest.skipUnless(Image, "Pillow is not installed")
 class LinkedTest(unittest.TestCase):
-    call, tool = test_editor.EditorTest.call, test_ai.AiTest.tool
+    srv, file, call, tool = None, test_editor.EditorTest.file, test_editor.EditorTest.call, test_ai.AiTest.tool
 
     def setUp(self):
         test_editor.EditorTest.setUp(self)
@@ -191,8 +192,14 @@ class LinkedTest(unittest.TestCase):
                 self.wfile.write(body or b"")
 
         fr = ThreadingHTTPServer(("127.0.0.1", 0), Frigate)
-        self.srv = server(self.file, 0, f"http://127.0.0.1:{fr.server_port}")
-        for s in (fr, self.srv):
+        linked = f"http://127.0.0.1:{fr.server_port}"
+        if program := os.environ.get("PLAN_SERVER"):
+            os.mkdir(folder := os.path.join(self.dir.name, "linked"))
+            self.srv = test_editor.Beside(program, folder, f"--frigate={linked}", "--cameras")
+            self.addCleanup(self.srv.stop)
+        else:
+            self.srv = server(self.file, 0, linked)
+        for s in (fr, *([] if program else [self.srv])):
             threading.Thread(target=s.serve_forever, daemon=True).start()
             self.addCleanup(s.server_close)
             self.addCleanup(s.shutdown)

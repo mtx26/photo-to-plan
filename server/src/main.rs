@@ -86,7 +86,7 @@ fn import(site: &Path, folder: &Path) -> Result<(), String> {
         let _ = fs::remove_file(folder.join(f));
     }
     let store = Store::open(&new).map_err(|e| said(&e))?;
-    store.change(MAIN, "", "import", |_| Ok::<_, Refused>((edits, ()))).map_err(|e| said(&e))?;
+    store.change(MAIN, "", "", |_| Ok::<_, Refused>((edits, ()))).map_err(|e| said(&e))?;
     for (n, told, was, own) in &tries {
         let who = told["who"].as_str().ok_or_else(|| format!("trial {n}: whose is it?"))?;
         store.take_trial(who, *n, told["began"].as_f64().unwrap_or(0.) as i64, told["report"].as_str()).map_err(|e| said(&e))?;
@@ -149,17 +149,28 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     if tokens.is_empty() {
         return Err(HOW.into());
     }
-    if !folder.join("plan.db").exists() {
-        return Err(format!("no plan in {}: import one first", folder.display()));
-    }
+    let new = !folder.join("plan.db").exists();
+    fs::create_dir_all(folder.join("photos")).map_err(|e| format!("{}: {e}", folder.display()))?;
     let place = Arc::new(Place::open(folder)?);
+    if new {
+        let head = json!({"version": 1, "extent": {"width_m": 40, "height_m": 30}, "settings": {}}); // as the Python code begins one
+        place.store.change(MAIN, "", "", |_| Ok::<_, Refused>((vec![(Key::new("", "head", ""), Some((1., head)))], ()))).map_err(|e| said(&e))?;
+    }
     if python != "none" {
         how.python = python.into();
         place.with(Bridge::new(folder.join("work"), how, place.store.clone(), place.photos.clone())?);
     }
     place.built("", "")?; // the first call does not wait for it
     let (first, tools) = tools::all(&place)?;
-    let served = Arc::new(web::Served { place, tokens, first, tools, looks: Arc::new(Semaphore::new(LOOKS)), long: Arc::new(Semaphore::new(LONG)), within: Duration::from_secs_f64(within), jobs: Default::default(), page: Arc::new(Semaphore::new(1)) });
+    let served = Arc::new(web::Served { place, tokens, first, tools, looks: Arc::new(Semaphore::new(LOOKS)), long: Arc::new(Semaphore::new(LONG)), within: Duration::from_secs_f64(within), jobs: Default::default(), page: Arc::new(Semaphore::new(1)), solids: Default::default(), wholes: Default::default(), making: Default::default() });
+    if let Some(bridge) = served.place.bridge().cloned() {
+        let on = served.clone(); // nor the first page
+        std::thread::spawn(move || {
+            let mut told = vec![web::made_whole(&on, "", true).map(|_| ())];
+            told.extend(["/api/live", "/api/check"].map(|path| bridge.page(false, "GET", path, None, &[], &[]).map(|_| ())));
+            told.into_iter().filter_map(Result::err).for_each(|e| eprintln!("the page is not ready: {e}"));
+        });
+    }
     let run = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
     let done = run.block_on(async {
         let bind = async |at: &str| tokio::net::TcpListener::bind(at).await.map_err(|e| format!("{at}: {e}"));

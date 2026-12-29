@@ -31,6 +31,8 @@ pub struct Element {
     #[serde(default)]
     pub roof: Roof,
     pub pieces: Option<Pieces>,
+    #[serde(default)]
+    pub laps: Vec<String>, // grounds it overlaps on purpose
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -71,10 +73,13 @@ pub struct Settings {
     pub line_thickness_m: f64,
     pub window_inset_m: f64,
     pub water_bed_m: f64,
+    pub gap_m: f64,
+    pub gap_long_m: f64,
+    pub twin_m: f64,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { plan_error_m: 0.1, mark_height_margin_m: 0.05, tie_error_m: 0.05, photo_click_share: 0.001, leaves_m: 0.4, height_sure_m: 0.2, roof_over_m: 0.6, roof_thick_m: 0.1, post_width_m: 0.12, line_thickness_m: 0.1, window_inset_m: 0.08, water_bed_m: 0.5 }
+        Settings { plan_error_m: 0.1, mark_height_margin_m: 0.05, tie_error_m: 0.05, photo_click_share: 0.001, leaves_m: 0.4, height_sure_m: 0.2, roof_over_m: 0.6, roof_thick_m: 0.1, post_width_m: 0.12, line_thickness_m: 0.1, window_inset_m: 0.08, water_bed_m: 0.5, gap_m: 0.15, gap_long_m: 0.5, twin_m: 0.3 }
     }
 }
 

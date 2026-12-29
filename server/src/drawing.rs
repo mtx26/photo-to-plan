@@ -13,6 +13,7 @@ use crate::{
     terrain::{Line, Terrain, Triangle, dry},
 };
 use rayon::prelude::*;
+use serde_json::{Value, json};
 use std::{collections::{BTreeSet, HashMap, HashSet}, sync::Arc};
 
 const RANK: [Does; 7] = [Does::Ground, Does::Movable, Does::GoAround, Does::Covered, Does::Closed, Does::Enclosed, Does::Line]; // what is drawn over what, as on the plan
@@ -56,7 +57,7 @@ fn colours(look: &str) -> [&'static str; 2] {
 }
 
 /// How the plan draws a thing whose model is mostly made of what only a model can be.
-fn nearest(look: &str) -> &str {
+pub fn nearest(look: &str) -> &str {
     match look {
         "bark" | "slats" | "timber" => "wood",
         "brick" => "building",
@@ -204,6 +205,14 @@ fn main_looks(stuffs: &Stuffs, faces: &Faces, look: &str) -> HashSet<Arc<str>> {
         return main;
     }
     size.into_iter().reduce(|a, b| if b.1 > a.1 { b } else { a }).map(|s| s.0).into_iter().collect()
+}
+
+/// Which materials of a model take the colour of the thing, and which stay as they are; nothing to say when it is of one material.
+pub fn given(stuffs: &Stuffs, faces: &Faces, look: &str) -> Option<Value> {
+    let main = main_looks(stuffs, faces, look);
+    let all: HashSet<Arc<str>> = faces.iter().map(|f| f.0.look.clone()).collect();
+    let called = |l: Vec<&Arc<str>>| { let mut l: Vec<String> = l.into_iter().map(|l| stuffs.read(l).map_or_else(|| l.to_string(), |s| s.name.clone())).collect(); l.sort_unstable(); l };
+    (all.len() > 1).then(|| json!({"given_to": called(main.iter().collect()), "as_in_the_model": called(all.difference(&main).collect())}))
 }
 
 /// The faces of a thing by what they are drawn with, each with its triangles and its edges.

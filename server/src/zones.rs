@@ -18,9 +18,9 @@ pub enum Zone {
 impl Zone {
     fn read(v: &Value) -> Zone {
         match Vec::<Point>::deserialize(v) {
+            _ if v.is_null() => Zone::Whole,
             Ok(p) if !p.is_empty() => Zone::Within(p),
-            Ok(_) => Zone::Nowhere,
-            Err(_) => Zone::Whole,
+            _ => Zone::Nowhere, // what cannot be read gives nothing
         }
     }
 }
@@ -33,7 +33,7 @@ pub struct Held {
     over: f64,
 }
 
-fn spots(o: &Value) -> Vec<Point> {
+fn spots_of(o: &Value) -> Vec<Point> {
     let ring = |v: &Value| Shape::deserialize(v).map(|s| s.outline()).unwrap_or_default();
     if o["shape"].is_object() {
         return [ring(&o["shape"]), if o["crown"].is_object() { ring(&o["crown"]) } else { vec![] }].concat();
@@ -65,7 +65,7 @@ impl Held {
             Zone::Nowhere => return false,
             Zone::Within(ring) => ring,
         };
-        let at = spots(o);
+        let at = spots_of(o);
         let out: Vec<Point> = at.iter().filter(|p| !inside(ring, **p)).copied().collect();
         if out.is_empty() {
             return true;
@@ -89,6 +89,43 @@ impl Held {
             }
         }
         self.within(&self.zone, o)
+    }
+
+    /// Which points of these versions of a thing are out of this zone, how far, and the AIs whose zone holds them all; nothing when it is all in it.
+    pub fn far(&self, main: &Version, all: &[Value]) -> Option<String> {
+        let out: Vec<&Value> = all.iter().filter(|o| !self.has(o)).collect();
+        let first = out.first()?;
+        if let Some((to, _)) = first["id"].as_str().and_then(|i| self.given.get(i)).filter(|g| g.0 != self.who) {
+            return Some(format!("{} is the thing of {to}, whatever zone it is in: tell that AI with a note (wrong)", first["name"].as_str().unwrap_or("this")));
+        }
+        let mut spots: Vec<Point> = vec![];
+        for p in out.iter().flat_map(|o| spots_of(o)) {
+            if !spots.contains(&p) {
+                spots.push(p);
+            }
+        }
+        let off = |ring: &[Point], p: Point| if inside(ring, p) { 0. } else { near_ring(ring, p) };
+        let far: Vec<String> = spots.iter().filter_map(|p| {
+            let d = if let Zone::Within(ring) = &self.zone { off(ring, *p) } else { 0. };
+            (d >= EDGE || matches!(self.zone, Zone::Nowhere)).then(|| format!("[{:.2}, {:.2}] by {d:.2} m", p[0], p[1]))
+        }).collect();
+        let can: Vec<&str> = main.all("", "zones").iter().filter(|r| r.id != self.who && match Zone::read(&r.body) {
+            Zone::Whole => true,
+            Zone::Nowhere => false,
+            Zone::Within(ring) => spots.iter().all(|p| off(&ring, *p) < EDGE),
+        }).map(|r| &*r.id).take(3).collect();
+        Some(format!("outside the zone of {}: {}{}{}", self.who, far[..far.len().min(6)].join(", "), if far.len() > 6 { format!(" and {} more", far.len() - 6) } else { String::new() }, if can.is_empty() { String::new() } else { format!(". {} can do it", can.join(", ")) }))
+    }
+
+    /// Whether things that are not this AI's are drawn with a model or a material.
+    pub fn uses(&self, main: &Version, k: &Key) -> bool {
+        let looks = |v: &Value| v.as_str().is_some_and(|l| l.split(' ').next() == Some(&k.id));
+        let made = |m: &str| main.get(&Key::new(&k.plan, "model", m)).is_some_and(|r| r.body["parts"].as_array().into_iter().flatten().any(|p| looks(&p["look"])));
+        let with = |e: &Value| if k.kind == "model" { e["thing"] == *k.id } else {
+            looks(&e["material"]) || e["thing"].as_str().is_some_and(made)
+                || main.all(&k.plan, "height").iter().any(|r| r.id.split('/').next() == e["id"].as_str() && looks(&r.body["cover_material"]))
+        };
+        main.all(&k.plan, "element").iter().any(|r| with(&r.body) && !self.has(&r.body))
     }
 
     /// What these edits change that is not this AI's, by name: things as they were and as they are, their heights, and those drawn with a model.

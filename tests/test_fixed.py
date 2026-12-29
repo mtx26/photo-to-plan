@@ -198,7 +198,7 @@ class HeldTest(unittest.TestCase):
 
 
 class ToolTest(unittest.TestCase):
-    setUp, call, tool = test_editor.EditorTest.setUp, test_editor.EditorTest.call, test_ai.AiTest.tool
+    srv, file, setUp, call, tool = None, test_editor.EditorTest.file, test_editor.EditorTest.setUp, test_editor.EditorTest.call, test_ai.AiTest.tool
 
     def scene(self):
         P, kept = watched()

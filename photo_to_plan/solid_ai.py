@@ -1004,6 +1004,46 @@ def _gaps(there, read, box, size, m_px):
                 ("top", {"top"}, said(top - t, "too low", "too high")), ("bottom", {"bottom"}, said(low - t - high, "too low", "too high")))}, "told_to_px": math.ceil(2 * k)}
 
 
+def _seen_now(h, prints, saw, keep):
+    """Keeps what pictures of `beside` showed an AI (`saw`), and what is known of things beside their photos (`keep`)."""
+    if saw:
+        with h.lock:
+            kept = _shown(h)
+            known = {i: o for i, o in kept.get(h.who or "", {}).items() if prints.get(i) == _seen_as(o)}
+            kept[h.who or ""] = {**known, **{i: _more(known[i], o) if isinstance(known.get(i), dict) else o for i, o in saw.items()}}
+            sitefile.write(os.path.join(photos.folder(h.path_of_site), "shown.json"), json.dumps(kept))
+    if keep:
+        with h.lock:
+            kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}
+            path = os.path.join(photos.folder(h.path_of_site), "alike.json")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            sitefile.write(path, json.dumps(kept))
+
+
+def _shot(photo, box, n, print_, close):
+    return {"print": print_, "seen": [photo, [round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)], round(box[2]), n], **({"close": True} if close else {})}
+
+
+def saw(h, shots, nowhere):
+    """The same, of pictures made elsewhere: each its photo and its part, how many pixels of each thing, and the one it was made for."""
+    prints, was, P, new, keep, looked = _prints(h), _alike(h), {c["id"]: c for c in photos.load(h.path_of_site)}, {}, {}, []
+    for q in shots:
+        if not (c := P.get(q["photo"])):
+            continue
+        box = q["box"]
+        looked.append((c, box))
+        for i, n in q["count"].items():
+            if i in prints:
+                o = _shot(c["name"], box, n, prints[i], i == q["of"])
+                new[i] = _more(new.get(i, o), o)
+                if "unseen" in was.get(i, {}):
+                    keep.setdefault(i, {"in": [c["name"], [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(q["without"])]})
+    done = set().union(*_state(h))
+    keep.update({i: {"unseen": _laid(h)} for i in nowhere if i not in done})
+    compared.keep(h, looked)
+    _seen_now(h, prints, new, keep)
+
+
 def _beside(h, b):
     from . import ai
     if Image is None:
@@ -1109,7 +1149,7 @@ def _beside(h, b):
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D" + _less([E[i]["name"] for i in sorted(without) if i in E]), (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
                 for i in shows:
-                    o = {"print": prints[i], "seen": [name, [round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)], round(box[2]), count[i]], **({"close": True} if i == of else {})}
+                    o = _shot(name, box, count[i], prints[i], i == of)
                     saw[i] = _more(saw.get(i, o), o)
             for i in shows:  # told to be in no photo, for what hides it: without that, or closer, this one shows it all the same
                 if "unseen" in was.get(i, {}):
@@ -1166,18 +1206,7 @@ def _beside(h, b):
                 compared.keep(h, looked[-1:], b["off_subject"])
         if not plan:
             compared.keep(h, looked)
-    if saw:
-        with h.lock:
-            kept = _shown(h)
-            known = {i: o for i, o in kept.get(h.who or "", {}).items() if prints.get(i) == _seen_as(o)}
-            kept[h.who or ""] = {**known, **{i: _more(known[i], o) if isinstance(known.get(i), dict) else o for i, o in saw.items()}}
-            sitefile.write(os.path.join(photos.folder(h.path_of_site), "shown.json"), json.dumps(kept))
-    if keep:
-        with h.lock:
-            kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}
-            path = os.path.join(photos.folder(h.path_of_site), "alike.json")
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            sitefile.write(path, json.dumps(kept))
+    _seen_now(h, prints, saw, keep)
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
     now, none = to_check(h, mine), _state(h)[1]

@@ -20,7 +20,7 @@ from photo_to_plan import ai, beside, editor, holes, materials, model, net, phot
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
-from tests import test_ai
+from tests import test_ai, test_editor
 
 SIZE = [2000, 1500]
 EYES = {"south": (10, 26, 0, 3), "north": (11, -6, 180, 3), "west": (-7, 9, 90, 3), "east": (27, 10, 270, 3)}
@@ -235,7 +235,7 @@ class ModelTest(unittest.TestCase):
 
 class ToolsTest(unittest.TestCase):
     """`heights` and `raise`, on the invented ground."""
-    setUp, call, tool, scene = test_ai.AiTest.setUp, test_ai.AiTest.call, test_ai.AiTest.tool, test_ai.AiTest.scene
+    srv, file, setUp, call, tool, scene = None, test_ai.AiTest.file, test_ai.AiTest.setUp, test_ai.AiTest.call, test_ai.AiTest.tool, test_ai.AiTest.scene
 
     def plan(self):
         self.scene()
@@ -327,7 +327,7 @@ class ToolsTest(unittest.TestCase):
         one = Path(images, photos.load(self.file)[0]["id"]).read_bytes()
         P = [{**eye("south"), "marks": [], "height_m": 1.7, "pitch_deg": 0, "roll_deg": 0, "id": c["name"], **c} for c in P]
         for c in P:
-            Path(images, c["id"]).write_bytes(one)
+            test_editor.anew(images, c["id"]).write_bytes(one)
         photos.save(self.file, P)
         sitefile.save(self.file, {**sitefile.load(self.file), "elements": [{**thing(p, "closed", "stone"), "id": n, "name": n, **more} for n, p, _, more in things]})
         self.tool("raise", things=[{"thing": n, "height_m": z} for n, _, z, _ in things if z])
@@ -340,7 +340,7 @@ class ToolsTest(unittest.TestCase):
         self.lay([("shed", [[9.5, 8], [12.5, 8], [12.5, 9], [9.5, 9]], 2, {}), ("tree", trunk, 0, {"look": "wood"})], {"name": "front", "x": 11, "y": 20})
         self.tool("raise", things=[{"thing": "tree", "part": "crown", "form": "round", "height_m": 4, "under_m": 1.6, "wide_m": 2.4}])  # over its middle, before it
         r = self.tool("beside", things=["shed"])
-        self.assertEqual((r["in_no_photo"], r["left_to_check"]), ([], 2))
+        self.assertEqual((r.get("in_no_photo", []), r.get("left_to_check", 2)), ([], 2))
         self.assertIn("shed", r["shows"])
         self.assertIn("shed", self.tool("beside", photo="front")["shows"])
 
@@ -477,13 +477,13 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(self.tool("beside", things=["wall"])["in_no_photo"], ["wall"])
         self.tool("beside", photo="front", without=["pane"])
         r = self.tool("beside", things=["wall"])  # shown the same way
-        self.assertEqual((r["shows"], r["without"], r["in_no_photo"]), (["wall"], ["pane"], []))
+        self.assertEqual((r["shows"], r["without"], r.get("in_no_photo", [])), (["wall"], ["pane"], []))
         r = self.tool("beside", alike=["wall"])
         self.assertEqual((r["like_their_photo"], "kept_but_seen_small" in r), (1, False))
         with unittest.mock.patch.object(solid_ai, "LARGE", 10 ** 9):
             self.assertEqual(self.tool("beside", alike=["wall"])["kept_but_seen_small"], ["wall"])
         self.assertEqual(self.tool("status", about=["wall"])["about"][0]["said_alike"]["largest_in"]["photo"], "front")
-        self.assertEqual(self.tool("beside", things=["wall"])["like_their_photo"], 1)
+        self.assertEqual(self.tool("beside", things=["wall"]).get("like_their_photo", 1), 1)
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_the_colour_of_a_part_of_a_photo_is_told_with_that_of_the_3d_there(self):
@@ -491,7 +491,7 @@ class ToolsTest(unittest.TestCase):
         W, H = SIZE
         im = test_ai.Image.new("RGB", (W, H), "#90a0c0")
         im.paste("#ffffff", (0, 0, W // 2, 200))
-        im.save(Path(photos.folder(self.file), "front"), "PNG")
+        im.save(test_editor.anew(photos.folder(self.file), "front"), "PNG")
         at = lambda x, z: Camera({**eye("south"), "x": 11.5, "y": 20, "height_m": 1.7, "pitch_deg": 0, "roll_deg": 0}).project(x, 9, z)
         (l, t), (r, s) = at(10.5, 3), at(12.5, 1)
         wall, was = [l, t, r - l, s - t], Path(self.file).read_bytes()

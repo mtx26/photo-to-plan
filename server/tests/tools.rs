@@ -63,11 +63,10 @@ fn a_trial_stays_apart_until_it_is_brought_back() {
     told(&p, "draw", json!({"who": "b", "things": [{"name": "Shared", "colour": "#222222"}]}));
     assert!(refused(&p, "trial", json!({"who": "a", "end": "a"})).contains("Mine"));
     let got = told(&p, "trial", json!({"who": "a", "back": true}));
-    assert_eq!((&got["now_in_the_plan"], &got["yours_only_in_your_copy"]), (&json!("Mine"), &json!("Shared")));
+    assert_eq!((&got["now_in_the_plan"], &got["plan_stands"], &got["yours_only_in_your_copy"]), (&json!(["Mine"]), &json!(["Shared"]), &json!(["Shared"])));
+    assert_eq!(told(&p, "trial", json!({"who": "a"}))["trials"][0]["changed"], json!(["Shared"]));
     assert!(refused(&p, "trial", json!({"who": "a", "end": "a"})).contains("Shared"));
-    assert_eq!(told(&p, "trial", json!({"who": "a"}))["trials"][0]["back_would_leave"]["Shared"], "changed in the plan too");
-    assert_eq!(told(&p, "trial", json!({"who": "a", "update": true}))["changed_in_the_plan_too"], "Shared");
-    told(&p, "trial", json!({"who": "a", "back": true, "anyway": true}));
+    assert_eq!(told(&p, "trial", json!({"who": "a", "update": true}))["plan_stands"], json!(["Shared"]));
     told(&p, "trial", json!({"who": "a", "end": "a"}));
-    assert_eq!((many("b"), told(&p, "status", json!({"about": ["Shared"]}))[0]["colour"].as_str()), (2, Some("#111111")));
+    assert_eq!((many("b"), told(&p, "status", json!({"about": ["Shared"]}))[0]["colour"].as_str()), (2, Some("#222222")));
 }
