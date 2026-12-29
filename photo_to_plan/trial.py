@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import net, photos, solid
+from . import materials, net, photos, solid
 from . import site as sitefile
 
 
@@ -115,16 +115,17 @@ def back(t, path, plan, copy, past, apart):
             o = (z if not changed or i in took else a).get(i)
             out += [o] if o else []
         new[p] = out
-    models = {**was.get("things", {})}
-    for k in {**models, **tried.get("things", {})}:
-        if (m := tried.get("things", {}).get(k)) != was.get("things", {}).get(k):
-            if apart and any(o.get("thing") == k and past(o) for o in now["elements"]) and k in now.get("things", {}):
-                stays[f"model {k}"] = "things out of your zone are drawn with it"
-                continue
-            came.append(f"model {k}")
-            models.pop(k, None) if m is None else models.update({k: m})
-    if models:
-        new["things"] = models
+    for part, said in (("things", "model"), ("materials", "material")):
+        own = {**was.get(part, {})}
+        for k in {**own, **tried.get(part, {})}:
+            if (m := tried.get(part, {}).get(k)) != was.get(part, {}).get(k):
+                if apart and k in now.get(part, {}) and any((o.get("thing") == k if said == "model" else k in materials.of(now, o)) and past(o) for o in now["elements"]):
+                    stays[f"{said} {k}"] = "things out of your zone are drawn with it"
+                    continue
+                came.append(f"{said} {k}")
+                own.pop(k, None) if m is None else own.update({k: m})
+        if own:
+            new[part] = own
     out = {"site.json": sitefile.moved(now, was, new, lost), "site.photos/solids.json": sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost)}
     if e := sound(path, out):
         raise ValueError(f"what this trial did does not go with the plan as it is now ({'; '.join(e[:3])}): nothing was changed. Call update first, and look at it in the trial")

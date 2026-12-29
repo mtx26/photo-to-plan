@@ -24,7 +24,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import ai, best, fixed, lens, model, net, photos, share, solid, things, trial
+from . import ai, best, fixed, lens, materials, model, net, photos, share, solid, things, trial
 from . import site as sitefile
 from .camera import bent, curve, unbent
 from .fit import fit
@@ -168,7 +168,7 @@ SENT = {}  # which models a page has, by the name given to the lot
 def _apart(site, has):
     """The plan and its models for the page. They weigh far more than the plan and few change at a time: a page that says which it has gets the others, and the names of all."""
     T = site.get("things", {})
-    seen = {k: _above(k, json.dumps(m)) for k, m in T.items()}
+    seen = {k: _above(k, json.dumps(materials.plain(site, m))) for k, m in T.items()}
     now = {k: tag for k, (tag, _) in seen.items()}
     lot = hashlib.sha1(json.dumps(now).encode()).hexdigest()[:12]
     old = SENT.get(has)
@@ -176,7 +176,7 @@ def _apart(site, has):
     for k in list(SENT)[:-40]:
         SENT.pop(k, None)
     new = [k for k in T if old is None or old.get(k) != now[k]]
-    return {"site": site if old is None or not T else {**site, "things": {k: T[k] for k in new}}, "models": {k: seen[k][1] for k in new}, "has": lot, **({} if old is None else {"names": list(T)})}
+    return {"site": site if old is None or not T else {**site, "things": {k: T[k] for k in new}}, "models": {k: seen[k][1] for k in new}, "has": lot, "stuff": {k: materials.afar(materials.token(k, m)) for k, m in site.get("materials", {}).items()}, **({} if old is None else {"names": list(T)})}
 
 
 @functools.lru_cache(maxsize=2)
@@ -812,7 +812,8 @@ class Handler(BaseHTTPRequestHandler):
         elif (url := urllib.parse.urlsplit(self.path)).path == "/api/solid.png" and PILLOW:  # one object, as the list of objects shows it
             try:
                 name = dict(urllib.parse.parse_qsl(url.query)).get("thing", "")
-                text = json.dumps(m) if (m := ai._site(self).get("things", {}).get(name)) else ""
+                s = ai._site(self)
+                text = json.dumps({"things": {name: m}, "materials": materials.used(s, m)}) if (m := s.get("things", {}).get(name)) else ""
                 tag = f'"{hashlib.sha256((name + text).encode()).hexdigest()[:16]}"'
                 self.reply(304, b"", tag=tag) if self.headers.get("If-None-Match") == tag else self.reply(200, _pictured(self.workers, text, name), "image/png", tag)
             except (ArithmeticError, LookupError, OSError, ValueError) as e:

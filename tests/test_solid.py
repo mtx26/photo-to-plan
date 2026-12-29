@@ -13,7 +13,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, beside, editor, holes, model, net, photos, shapes, share, solid, solid_ai, things, walk
+from photo_to_plan import ai, beside, editor, holes, materials, model, net, photos, shapes, share, solid, solid_ai, things, walk
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -304,6 +304,57 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual((r["in_no_photo"], r["left_to_check"]), ([], 2))
         self.assertIn("shed", r["shows"])
         self.assertIn("shed", self.tool("beside", photo="front")["shows"])
+
+    def test_a_material_made_for_the_plan(self):
+        self.lay([("yard", [[2, 8], [20, 8], [20, 14], [2, 14]], 0, {"does": "ground", "look": "gravel"}), ("wall", [[2, 4], [8, 4], [8, 5], [2, 5]], 2, {})])
+        chips = {"shape": "chip", "size_m": [.03, .02], "every_m": [.02, .02], "colours": ["#8a9096", "#d0d4d6"], "any_way": True, "jitter": 1, "vary": .2, "rim": .3}
+        make = lambda **b: self.tool("make_material", name="grit", **b)
+        for wrong, said in (({"near": "gravel", "colour": "#444a50"}, "layers"), ({"near": "sand", "colour": "#444a50", "layers": [chips]}, "near"), ({"near": "gravel", "colour": "grey", "layers": [chips]}, "colour"),
+                            ({"near": "gravel", "colour": "#444a50", "layers": [{**chips, "size_m": [.1, .02]}]}, "too large"), ({"near": "gravel", "colour": "#444a50", "layers": [{**chips, "gloss": 1}]}, "no gloss"), ({"like": "sand"}, "no material called sand")):
+            self.assertIn(said, str(make(**wrong)), wrong)
+        self.assertIn("not one of the tool", str(self.tool("make_material", name="grass", near="grass", colour="#444a50", layers=[chips])))
+        r = make(near="gravel", colour="#444a50", layers=[chips])
+        self.assertRegex(r["colour_from_afar"], "^#")
+        self.assertIn("no material is called sand", str(self.tool("draw", things=[{"name": "yard", "does": "ground", "material": "sand"}])))
+        self.tool("draw", things=[{"name": "yard", "does": "ground", "material": "grit"}])
+        self.tool("make_model", name="heap", parts=[{"ball": [1, 1, .5], "look": "grit #707880"}])
+        s = sitefile.load(self.file)
+        drawn = {o["name"]: o for o in model.parts(solid.Scene(s, [], [], solid.load(self.file)))}["yard"]
+        self.assertEqual((drawn["look"], drawn["fill"], "layers" in drawn), ("gravel", r["colour_from_afar"], True))
+        self.assertEqual(sitefile.export(s)["elements"][0].get("colour"), r["colour_from_afar"])
+        self.assertNotIn("materials", sitefile.export(s))
+        self.assertIn("gravel #", things.views(s)["heap"]["seen"][0][0])
+        self.assertEqual(self.tool("make_material", name="grit", colour="#202020")["made_of_it"], ["yard", "model heap"])
+        self.assertIn("yard, model heap: made of it", str(make(remove=True)))
+        self.tool("draw", things=[{"name": "yard", "does": "ground", "look": "gravel"}])
+        self.tool("make_model", name="heap", remove=True)
+        self.assertEqual(make(remove=True)["materials_of_this_plan"], [])
+        self.assertNotIn("materials", sitefile.load(self.file))
+
+    def test_a_material_has_one_colour_from_close_and_from_afar(self):
+        for n, shape in enumerate(materials.SHAPES):
+            m = {"near": "stone", "colour": "#303030", "layers": [{"shape": shape, "size_m": [.1, .06], **({} if shape == "cloud" else {"every_m": [.12, .1]}), "colours": ["#c0a080"], "jitter": .5, "vary": .2, "rim": .4}]}
+            self.assertEqual(materials.errors(m, sitefile.LOOKS), [])
+            look = materials.token("m", m)
+            close = [beside._made(("layers", *materials.packed(look)), (0, 0, 0), 1, (x * .037, y * .041, 0), (x * .037, y * .041), (0, 0, 1), .001)[:3] for x in range(50) for y in range(50)]
+            for v, w in zip(zip(*close), materials._rgb(materials.afar(look))):
+                self.assertAlmostEqual(sum(v) / len(v), w, delta=9, msg=shape)
+            for a, b in zip(materials._rgb(materials.afar(materials.tinted(look, "#806040"))), (128, 96, 64)):
+                self.assertAlmostEqual(a, b, delta=2)
+
+    def test_the_lines_of_solar_panels_have_the_colour_and_the_width_told(self):
+        F = [("top", [[0, 0, 1], [2, 0, 1], [2, 2, 1], [0, 2, 1]], "panel #101214")]
+        plain, told = (model.painting(F, t)[0] for t in ({}, {"panels_joint": "#050505", "panels_joint_m": .04}))
+        self.assertNotIn("strokes", plain)
+        self.assertEqual(told["strokes"], ["#050505", .04])
+        self.assertEqual([beside._made(("panel", (5, 5, 5), .04), (16, 18, 20), 1, (x, .25, 1), (x, .25), (0, 0, 1), .001)[0] for x in (.5, .25)], [5, 16])
+        for wrong in ({"panels_joint": "black"}, {"panels_joint_m": 3}):
+            self.assertTrue(solid.errors([{"id": "a", **wrong}]), wrong)
+
+    def test_a_model_laid_flat_is_shown(self):
+        flat = {"parts": [{"cloth": [[[-.5, -.5, .075], [.5, -.5, .078]], [[-.5, .5, .078], [.5, .5, .075]]], "look": "water"}]}
+        self.assertEqual(things.usual(flat)[2], .01)
+        self.assertTrue(ai.solid_ai.catalogued({"things": {"flat": flat}}, "flat"))
 
     def test_one_height_given_alone_leaves_the_others(self):
         self.lay([("carport", BOX, 0, {"does": "covered"}), ("shelter", [[v + 6, w] for v, w in BOX], 0, {"does": "covered", "height_m": 2.5})])

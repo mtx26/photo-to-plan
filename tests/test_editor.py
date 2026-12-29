@@ -254,8 +254,10 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(b.run(chip % "paint" + ".getAttribute('aria-pressed')"), "true")  # told at once
             until(f"TRIAL && {bench} && only === 'paint' && S3.data && S3.file.includes('trial=1')")
             self.assertEqual(b.run("[button0 === " + chip % "chief" + ", location.search.includes('trial=1'), lookOnly].join()"), "true,true,true")  # neither the page nor its buttons were made again
-            b.run("$('toplan').click()")
-            until(f"!TRIAL && !{bench} && only == null && !!$('allplan')")
+            b.run("$('allplan').click()")  # all of the copy: still in the trial
+            until("TRIAL && only == null && mode === 'plan' && !$('toplan').hidden")
+            b.run(chip % "paint" + ".click(); document.querySelector('[data-m=solid]').click(); $('toplan').click()")
+            until(f"!TRIAL && !{bench} && only == null && !!$('allplan') && $('toplan').hidden && mode === 'plan' && view.w > site.extent.width_m")  # all of the plan itself
             self.assertEqual(b.run("[button0 === " + chip % "chief" + ", location.search, lookOnly].join()"), "true,,false")
             until("given.length")
             self.srv.RequestHandlerClass.given.clear()  # as when the program starts again

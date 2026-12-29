@@ -2,7 +2,7 @@
 its roof and what it is made of; the photos tell the rest. Only what is told is drawn: a chair whose back may be on any side stays a box."""
 import math
 
-from . import things
+from . import materials, things
 from .beside import _cut
 from .walk import inside, near, outline
 
@@ -33,7 +33,7 @@ def dressed(S, t):
         holes += R
     F = F + holes + (_braces(S, t) if t["braces"] else [])
     own = {"panel": t["panels_colour"], "frame": t["frames_colour"]}
-    return [(k, f, f"{look} {own[look]}") if own.get(look) else (k, f, look) for k, f, look in F]
+    return [(k, f, f"{look} {own[look]}" if own.get(look) else materials.told(S.site, look)) for k, f, look in F]
 
 
 def _covered(t, cover, look):

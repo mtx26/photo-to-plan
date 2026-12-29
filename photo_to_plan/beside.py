@@ -7,7 +7,7 @@ import pickle
 import threading
 from collections import Counter
 
-from . import photos, share
+from . import materials, photos, share
 from .camera import bent, unbent
 
 SKY, WIDE = (214, 228, 238), 480  # the colour of what has none, and pixels across
@@ -89,7 +89,7 @@ def _ready(o):
         tile = lambda ps: None if few else (ps[0][0] // TILE, ps[0][1] // TILE)
         pieces = {}
         for n, q in enumerate(Q):
-            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else (q["look"], *q["pieces"][:3], *map(rgb, q["pieces"][3:])) if "pieces" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
+            paint = ("layers", *materials.packed(q["layers"])) if "layers" in q else ("brick", *map(rgb, q["bricks"])) if "bricks" in q else (q["look"], rgb(q["strokes"][0]), q["strokes"][1]) if "strokes" in q else (q["look"], *q["pieces"][:3], *map(rgb, q["pieces"][3:])) if "pieces" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
             edge = tuple(v * .92 for v in rgb(q.get("edge", q["fill"])))
             for k, L in ((1, q["triangles"]), (3, q.get("lines", ()))):
                 for ps in L:
@@ -163,10 +163,76 @@ def _grain(x, y, size, px):
     return (_soft(x / size, y / size, 0) - .5) * _fade(size * 1.5, px) if px < .9 * size else 0
 
 
+@functools.lru_cache(1 << 14)
+def _shapes(l, i, j):
+    """The shapes of a layer that may cover this part of it, one step wide, the highest first: their middle, and which they are."""
+    _, _, _, _, ex, ey, _, _, _, any_, shift, jitter, share = l[:13]
+    seed, out = any_ // 2 * 31, []
+    for b in (j - 1 + seed, j + seed, j + 1 + seed):
+        s = shift * (b - seed) % 1
+        for a in (i - 1 + seed, i + seed, i + 1 + seed, i + 2 + seed):
+            if share == 1 or _hash(a + 7, b + 15) < share:
+                out.append((_hash(a + 3, b + 3), (a - seed + .5 + jitter * (_hash(a, b) - .5) - s) * ex, (b - seed + .5 + jitter * (_hash(a + 5, b + 5) - .5)) * ey, a, b))
+    return sorted(out, reverse=True)
+
+
+@functools.lru_cache(1 << 15)
+def _shape(l, a, b):
+    """One of them: its way, its colour, and the sides of a chip."""
+    t, k, lit = 6.2832 * _hash(a + 9, b + 1) if l[9] % 2 else 0, 16 + 4 * int(_hash(a + 13, b + 2) * l[15]), 1 + l[13] * (2 * _hash(a + 4, b + 11) - 1)
+    return math.cos(t), math.sin(t), [v * lit for v in l[k:k + 3]], [(math.cos(w := 1.2566 * n + 1.1 * _hash(a + n, b + 20)), math.sin(w), .6 + .4 * _hash(a + 20, b + n)) for n in range(5)] if l[0] == 1 else ()
+
+
+def _layer(c, l, u, v, px):
+    """A colour under one more layer of a material made for the plan (`materials.packed`)."""
+    shape, strength, cover, fine, ex, ey, hl, hw, turn, any_, _, _, share, vary, bend, count = l[:16]
+    f, x, y = _fade(fine, px), u * math.cos(turn) + v * math.sin(turn), v * math.cos(turn) - u * math.sin(turn)
+    c = [a + (b - a) * strength * cover * (1 - f) for a, b in zip(c, (l[19], l[23], l[27]))]
+    if not f:
+        return c
+    if shape == 5:
+        d, k = l[16:19], _step(.3, .7, _soft(x / hl / 2, y / hw / 2, 0))
+    elif shape == 4:
+        y += bend * math.sin(6.2832 * x / ex)
+        i = math.floor(y / ey + .5) + any_ // 2 * 31
+        if _hash(i + 7, 15) >= share:
+            return c
+        n, lit = 16 + 4 * int(_hash(i + 13, 2) * count), 1 + vary * (2 * _hash(i + 4, 11) - 1)
+        d, k, f = [q * lit for q in l[n:n + 3]], _rule(y, ey, hw, px), 1
+    else:
+        near = px / min(hl, hw)
+        far = hl * hl + hw * hw
+        for _, p, q, a, b in _shapes(l, math.floor(x / ex), math.floor(y / ey)):
+            p, q = x - p, y - q
+            if p * p + q * q > far:
+                continue
+            cos, sin, d, sides = _shape(l, a, b)
+            a, b = (p * cos + q * sin) / hl, (q * cos - p * sin) / hw
+            if a > 1 or a < -1 or b > 1 or b < -1:
+                continue
+            e = 1 - math.sqrt(a * a + b * b) if shape == 0 else min(r - a * m - b * n for m, n, r in sides) if shape == 1 else 1 - a * a - abs(b) if shape == 2 else 1 - max(abs(a), abs(b))
+            if e > 0:
+                k, lit = _step(0, near, e), 1 - bend * (1 - min(1, 2 * e))
+                d = [q * lit for q in d]
+                break
+        else:
+            return c
+    k *= strength * f
+    return [a + (b - a) * k for a, b in zip(c, d)]
+
+
 def _made(look, c, a, at, g, n, px):
     """The colour of a place, and how much it hides: `g` is its place along its face, `n` the way that faces."""
     (r, s, b), (x, y, z), (u, v), k, white = c, at, g, 1, 0
     up, wall = n[2] > .97, abs(n[2]) < .3
+    if type(look) is tuple and look[0] == "layers":  # made for this plan
+        c = look[1]
+        for l in look[2]:
+            c = _layer(c, l, u, v, px)
+        return *c, a
+    if type(look) is tuple and look[0] == "panel":  # lines of a colour and a width of their own
+        w = max(_rule(u, .5, look[2] / 2, px), _rule(v, .5, look[2] / 2, px))
+        return *(c + (d - c) * w for c, d in zip((r, s, b), look[1])), a
     if type(look) is tuple and look[0] != "brick":  # pieces of a size of their own, then the colour of one and of a joint
         made, l, w, j, own, joint = look
         f = _fade(min(l, w), px) if up else 0

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import beside, model, photos, shapes, share, solid, things
+from . import beside, materials, model, photos, shapes, share, solid, things
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, number, of_zone, text, texts, two, yes
 from .walk import inside, near, outline
@@ -34,9 +34,22 @@ TOOLS = {
     "make_model": _tool("Makes a 3D model of one precise object, as the photos show it, or changes one: it joins the catalogue of this plan, for draw to use as `thing`, and what is already drawn with it changes too. Answers with the object from four sides, beside its photo when you say where it is seen: compare, and call again with `change`, `add` or `drop` until it looks like it. A few well placed shapes are enough. In metres: x to its right, y to its front, z up, the foot at 0. Parts are numbered from 1. It is stretched to the outline and the height the plan tells: only its proportions count.", ["name"],
                         name=_with(text, "One word, letters, digits and _: stone_frog. A name the catalogue has changes it, for this plan only"), like=_with(text, "Starts from a copy of this model"), about=_with(text, "What it is and what is its front, for who chooses in the catalogue"), en=_with(text, "Its name in English"), fr=_with(text, "Its name in French"),
                         look=_with(text, f"What it is mostly made of: {', '.join(sitefile.MADE)}"),
-                        parts=_with({"type": "array", "items": {"type": "object"}, "maxItems": 64}, "All its parts, in place of those it had. Each holds one of: " + "; ".join(f"{k}: {v}" for k, v in things.SHAPES.items()) + ". And can hold: at [x, y, z], the middle of its foot; turn [around x, around y, around z] in degrees; look, a material, a colour as #c04040, or both, leaves #2f3b2c: its texture in that colour; sides, of what is round; repeat {n, step [x, y, z], turn, about [x, y], size}, or {places: [[x, y, z, turn, size], ...]}, each copy where you say, turned and sized its own way (stones along a curve); mirror x, y or xy, the same on the other side; above false, left out of the plan seen from above"),
+                        parts=_with({"type": "array", "items": {"type": "object"}, "maxItems": 64}, "All its parts, in place of those it had. Each holds one of: " + "; ".join(f"{k}: {v}" for k, v in things.SHAPES.items()) + ". And can hold: at [x, y, z], the middle of its foot; turn [around x, around y, around z] in degrees; look, a material (those of make_material too), a colour as #c04040, or both, leaves #2f3b2c: its texture in that colour; sides, of what is round; repeat {n, step [x, y, z], turn, about [x, y], size}, or {places: [[x, y, z, turn, size], ...]}, each copy where you say, turned and sized its own way (stones along a curve); mirror x, y or xy, the same on the other side; above false, left out of the plan seen from above"),
                         change=_list("Some of its parts only: what is given replaces what the part held, null takes it off", ["part", "to"], part={"type": "integer", "minimum": 1}, to={"type": "object"}), add={"type": "array", "items": {"type": "object"}, "description": "Parts to add at the end"}, drop={"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the parts to take off, as they were before this call"},
                         photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it out of the catalogue of this plan")),
+    "make_material": _tool("Makes a material for this plan, as a photo shows it, when none the tool has looks like it: a gravel, dead leaves, a hedge, calm water, stones, tiles. You choose everything: a colour, then up to four layers of plain shapes laid over it, their size, how close they are, their colours, how much at random. Then draw takes its name as `material`, and make_model as the `look` of a part; what is already drawn with it changes too. Answers with the material seen from close and from farther, beside its photo when you say where it is seen: compare, and call again until it looks like it. Look closely first: measure one stone or one leaf in the photo, and read its colours with colour_of.", ["name"],
+                           name=_with(text, "One word, letters, digits and _: white_gravel. One this plan has is changed: only what is given again replaces what it had"), like=_with(text, "Starts from a copy of this material of the plan"), about=_with(text, "What it is and where it is seen, for the other AIs"),
+                           near=_with({"type": "string", "enum": list(sitefile.LOOKS[:-1])}, "What it is most like: how the flat plan draws it, in its colour from afar, and what a thing drawn with it is taken for (one near water is seen through, one near leaves makes a tree or a hedge)"),
+                           colour=_with(text, "What is under all its layers, seen between the shapes, as #4a4238: often darker than the whole"),
+                           layers=_with({"type": "array", "minItems": 1, "maxItems": materials.LAYERS, "items": {"type": "object", "required": ["shape", "size_m", "colours"], "properties": {
+                               "shape": {"type": "string", "enum": list(materials.SHAPES), "description": "; ".join(f"{k}: {v}" for k, v in materials.SHAPES.items())}, "size_m": _with(two, "[length, width] of one, in metres"),
+                               "every_m": _with(two, "How far apart, from the middle of one to the next: [along a row, from one row to the next]. Closer than their size, they cover one another"),
+                               "colours": _with({**texts, "minItems": 1, "maxItems": 3}, "One to three, mixed at random; the same one twice makes it more frequent"),
+                               "turn_deg": _with(number, "Which way the rows go: 0 along x, or along the wall; on a ground, its front_deg turns them too"), "any_way": _with(yes, "Each one turned its own way (leaves, stones); without it, all along the rows"),
+                               "shift": _with(number, "How far each row starts after the one before, in steps: 0.5 as bricks"), "jitter": _with(number, "0 in even rows, 1 anywhere at random"), "share": _with(number, "Which part of the places hold one, 1 for all"),
+                               "strength": _with(number, "How much it hides what is under it: 1 all of it, 0.1 just a hint"), "vary": _with(number, "How much lighter or darker one may be than another, 0 to 1; 0.2 is natural"),
+                               "rim": _with(number, "How much darker each is towards its edge, 0 to 1: it looks round"), "bend_m": _with(number, "Of a line: how far it waves to each side")}}}, "All its layers, the lowest first, in place of those it had"),
+                           across_m=_with(number, "How much of it the first picture shows; without it, some ten shapes"), photo=_with(text, "The photo that shows it, to have it beside"), centre=_with(two, "The middle of the place there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it off this plan")),
     "heights": _tool("For the plan in 3D, once it is drawn: which things have a height, which are doubtful and why, which have none, and pictures of the most useful ones to do now: each thing in the two placed photos that tell its height best, already framed, in one picture with a `view` number. Orange: its outline on the ground, and a gauge in metres. Then click with raise in these pictures. With `things`, shows those, with the 3D found drawn over the photos (pink).", (),
                      things=_with(texts, "Names of things drawn; without it, the most useful to do"), photos=_with(texts, "With things: the photos to look in, instead of the best two")),
     "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. A ground (terrace, slab, path) higher than what is beside it takes a level of its own the same way, by `height_m`, `heights_at` or clicks on its top (what top): its top is then even, its edge upright (`look`: what the edge is made of), and what is drawn whole on it goes up with it; the ground beside it does not move. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give replaces what was told of the same: `under_m` alone leaves its top as it is). Never guess: a height that cannot be seen stays unknown.", ["things"],
@@ -51,7 +64,7 @@ TOOLS = {
                                 edge_colour=_with(text, "Of a ground with a level: the colour of its upright edge alone, as #4a4a48, as seen in a photo; `look` tells its material. none: that of its material, or of the ground"),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), bars=_with({"type": "array", "items": two, "maxItems": 60}, "Of a building with walls of glass only (for a window, `panes` of its clicks): where the upright bars of its walls stand, [x, y] on the plan. A wall that is told none has them spread, a metre apart; [] spreads them all again. None crosses an opening"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, bricks=_with({**texts, "maxItems": 3}, "Of a wall of bricks: the two or three colours they have, as #a0563c, seen in the photos where the light is even. They are mixed along the wall, in the page and in beside"), joint=_with(text, "The colour of what joins its bricks, as #cbbfae"), cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, cover_colour=_with(text, "Of a building or something covered: the colour of its roof alone, as #5a5048; `colour` of draw is that of its walls. none: that of what covers it"), panels_colour=_with(text, "The same for the solar panels on its roof; most are nearly black"), frames_colour=_with(text, "The same for the frames of its windows, doors and roof windows, and the bars of its walls of glass"), back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), bed_look={"type": "string", "enum": list(solid.BEDS), "description": "With flat, of a stream or a pond: what its banks and its bed are made of (earth, when not told)"}, bed_colour=_with(text, "The same: their colour, as #2f2a22; look at the bank in a photo"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path); a slab lies as the ground does again"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), bars=_with({"type": "array", "items": two, "maxItems": 60}, "Of a building with walls of glass only (for a window, `panes` of its clicks): where the upright bars of its walls stand, [x, y] on the plan. A wall that is told none has them spread, a metre apart; [] spreads them all again. None crosses an opening"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, bricks=_with({**texts, "maxItems": 3}, "Of a wall of bricks: the two or three colours they have, as #a0563c, seen in the photos where the light is even. They are mixed along the wall, in the page and in beside"), joint=_with(text, "The colour of what joins its bricks, as #cbbfae"), cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, cover_colour=_with(text, "Of a building or something covered: the colour of its roof alone, as #5a5048; `colour` of draw is that of its walls. none: that of what covers it"), panels_colour=_with(text, "The same for the solar panels on its roof; most are nearly black"), panels_joint=_with(text, "The colour of the lines of those panels (light)"), panels_joint_m=_with(number, "How wide these lines are, in metres (0.024)"), frames_colour=_with(text, "The same for the frames of its windows, doors and roof windows, and the bars of its walls of glass"), back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), bed_look={"type": "string", "enum": list(solid.BEDS), "description": "With flat, of a stream or a pond: what its banks and its bed are made of (earth, when not told)"}, bed_colour=_with(text, "The same: their colour, as #2f2a22; look at the bank in a photo"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path); a slab lies as the ground does again"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
 }
 
 
@@ -468,7 +481,7 @@ def alone(site, name):
     crown = [{"id": "t", "part": "crown", "form": "round", "shape": e["shape"], "reads": [{"what": "top", "metres": high}, {"what": "under", "metres": high / 3}]}] if name in ("fruit_tree", "ivy_tree") else []
     if crown:  # its outline is that of its trunk
         e.update(height_m=high / 3, crown=e["shape"], shape={**e["shape"], "length_m": .15, "width_m": .15})
-    return solid.Scene({**sitefile.EMPTY, "extent": {"width_m": across, "height_m": across}, "elements": [e], "things": site.get("things", {})}, [], [], crown)
+    return solid.Scene({**sitefile.EMPTY, "extent": {"width_m": across, "height_m": across}, "elements": [e], "things": site.get("things", {}), "materials": site.get("materials", {})}, [], [], crown)
 
 
 def catalogued(site, name):
@@ -494,6 +507,8 @@ def _models(h, b):
     users = _users(h, s)
     told = [{"name": n, "is": short(L[n].get("about") or L[n].get("en", n)), "usual_size_m": things.usual(L[n]), **({"of_this_plan": True, "used_by": some([who for thing, who in users if thing == n])} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
     out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around: its `middle` (it takes the size of the model, height included, unless `size_m` and `tall_m` tell others), or its outline, as large as the object, and `tall_m`: without a height it shows on the plan, not in 3D"}
+    if (own := s.get("materials")) and not b.get("names"):
+        out["materials_of_this_plan"] = {k: {"about": m.get("about", ""), "colour_from_afar": materials.afar(materials.token(k, m))} for k, m in own.items()}
     if not b.get("names"):  # hundreds of pictures would be long to make and to look at
         return [{**out, "to_see_them": "models with names, twelve at most"}]
     if Image is None:
@@ -502,9 +517,9 @@ def _models(h, b):
 
 
 def pictured(text, name):
-    """An object as the list of the page shows it, a PNG file. text: its model, as JSON, for one of this plan."""
+    """An object as the list of the page shows it, a PNG file. text: its model with the materials it is made of, as the plan holds them, for one of this plan."""
     f = io.BytesIO()
-    _seen(catalogued({"things": {name: json.loads(text)}} if text else {}, name), 240, 30, 25).save(f, "PNG")
+    _seen(catalogued(json.loads(text) if text else {}, name), 240, 30, 25).save(f, "PNG")
     return f.getvalue()
 
 
@@ -520,6 +535,57 @@ def _four(workers, text, name):  # not here: seconds for a large model, during w
 def _sheet_of(text, n):
     F = catalogued({"things": {n: json.loads(text)}} if text else {}, n)
     return _sheet([(f"{n}: {said}", _seen(F, 300, *way)) for said, *way in SEEN_FROM], 300, 4)
+
+
+def _swatch_of(look, w, up):
+    """A square of a material, `w` metres wide, lying or upright, in PNG."""
+    f = io.BytesIO()
+    _seen([("top", [[x * w, 0, y * w] if up else [x * w, y * w, 0] for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))], look)], 400, 0, 0 if up else 89.9).save(f, "PNG")
+    return f.getvalue()
+
+
+def _swatches(h, name, m, across):
+    """A flat piece of a material seen from right above: from close, then four times as much of it, then upright from the side."""
+    L = [(said, share.ask(h.workers, _swatch_of, materials.token(name, m), w, up)) for said, w, up in ((f"{across:g} m of it", across, False), (f"{4 * across:g} m of it", 4 * across, False), (f"a wall of it, {across:g} m", across, True))]
+    return _sheet([(said, Image.open(io.BytesIO(wait()))) for said, wait in L], 400, 3)
+
+
+def _make_material(h, b):
+    from . import ai
+    name = b["name"].strip()
+    with h.lock:
+        s = json.loads(json.dumps(_site(h)))
+        own = s.setdefault("materials", {})
+        plans = [("", s), *((f" (plan {k})", sitefile.load(f)) for k, f in solid.plans(h.path_of_site).items())]
+        users = [e["name"] + said for said, p in plans for e in p["elements"] if name in (e.get("material"), *materials.used(s, p.get("things", {}).get(e.get("thing"))))]
+        made = [k for k, m in s.get("things", {}).items() if name in materials.used(s, m)]
+        if b.get("remove"):
+            if name not in own:
+                raise ValueError(f"{name} is not a material of this plan; it has {', '.join(own) or 'none of its own'}")
+            if users or made:
+                raise ValueError(f"{', '.join([*users, *(f'model {k}' for k in made)])}: made of it. Give them another material first; nothing was removed")
+            del own[name]
+        else:
+            if b.get("like", name) not in own and "like" in b:
+                raise ValueError(f"this plan has no material called {b['like']}; it has {', '.join(own) or 'none of its own'}; nothing was kept")
+            m = {**own.get(b.get("like") or name, {}), **{k: b[k] for k in ("about", "near", "colour", "layers") if k in b}}
+            if e := materials.errors(m, sitefile.LOOKS[:-1]):
+                raise ValueError("; ".join([*e[:8], "nothing was kept"]))
+            own[name] = m
+        if e := sitefile.errors(s):
+            raise ValueError("; ".join([*e[:5], "nothing was kept"]))
+        sitefile.save(h.path_of_site, s if own else {k: v for k, v in s.items() if k != "materials"})
+    if b.get("remove"):
+        return [{"removed": name, "materials_of_this_plan": list(own)}]
+    out = {"material": name, "colour_from_afar": materials.afar(materials.token(name, m)), "layers": m["layers"], **({"made_of_it": _some([*users, *(f"model {k}" for k in made)])} if users or made else {}),
+           "then": f"compare with the photo, then make_material again; once it looks like it, draw with material {name}, or make_model with look {name}; then beside"}
+    if Image is None:
+        return [{**out, "pictures": PILLOW}]
+    across = b.get("across_m") or min(4, max(.1, 10 * max(max(l.get("every_m", l["size_m"])) for l in m["layers"])))
+    if not .02 <= across <= 50:
+        raise ValueError(f"across_m is 0.02 to 50; {name} was kept")
+    photo = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") else []
+    return [out, _swatches(h, name, m, across), *photo]
 
 
 def _make_model(h, b):
@@ -552,7 +618,7 @@ def _make_model(h, b):
             parts[c["part"] - 1] = {k: v for k, v in {**old, **c["to"]}.items() if v is not None}
         parts = [p for i, p in enumerate(parts, 1) if i not in b.get("drop", [])] + b.get("add", [])
         m = {"en": name.replace("_", " ").capitalize(), "fr": name.replace("_", " ").capitalize(), **{k: v for k, v in was.items() if k != "size" and (not b.get("like") or k == "look")}, **{k: b[k] for k in ("en", "fr", "about", "look") if k in b}, "parts": parts}
-        if e := things.errors(m, sitefile.MADE):
+        if e := things.errors(m, (*sitefile.MADE, *s.get("materials", {}))):
             raise ValueError("; ".join([*e[:8], "nothing was kept"]))
         if name not in own and len(own) >= (most := {**sitefile.SETTINGS, **s.get("settings", {})}["models_most"]):
             raise ValueError(f"this plan has {len(own)} models of its own already, and its setting models_most is {most}: remove one first, of those that models says are `used_by` nothing")
@@ -584,7 +650,7 @@ def _printed(path, *was):
     s, high = _site(SimpleNamespace(path_of_site=path)), {}
     for o in solid.load(path):
         high.setdefault(o["id"], []).append(o)
-    return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"]), s.get("things", {}).get(e.get("thing"))], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
+    return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"]), s.get("things", {}).get(e.get("thing")), *filter(None, [materials.of(s, e)])], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
 
 
 def _alike(h):
@@ -898,12 +964,13 @@ def placed(h, ids):
         F = [f for t in same for f in shapes.dressed(S, t)]
         e = next(e for e in s["elements"] if e["id"] == i)
         if F and "colour" in e and len(all_ := {look for *_, look in F}) > 1:
+            said = lambda l: m["name"] if (m := materials.read(l)) else l
             main = model.main_looks(F, same[0]["own_look"] or e["look"])
-            coloured[e["name"]] = {"given_to": sorted(main), "as_in_the_model": sorted(all_ - main)}
+            coloured[e["name"]] = {"given_to": sorted(map(said, main)), "as_in_the_model": sorted(map(said, all_ - main))}
         if not F:
             low.append(next(e["name"] for e in s["elements"] if e["id"] == i))
             continue
-        seen.append((same[0]["name"], _seen(F, 300, 30, 25)))
+        seen.append((same[0]["name"], _seen(model._coloured(F, same[0]["own_look"] or e["look"], e.get("colour"), materials.told(s, e.get("material"))), 300, 30, 25)))
         pictures += drawn(same) if drawn and len(pictures) < SHOWN else []
     return {**({"no_height_yet": low, "then": "raise tells how tall they are: they stand in 3D from then on"} if low else {}), **({"water": water} if (water := {t["name"]: S.water[t["id"]] for t in S.things if t["id"] in ids and t["id"] in S.water}) else {}), **({"colour": coloured} if coloured else {})}, ([_sheet(seen[:12], 300, 4)] if seen else []) + pictures
 

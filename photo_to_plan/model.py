@@ -7,7 +7,7 @@ import struct
 from functools import lru_cache
 from pathlib import Path
 
-from . import things
+from . import materials, things
 from .site import NEAREST, PIECES
 from .solid import _high
 from .shapes import THIN, _area, dressed, hooped, normal, stones, within
@@ -212,19 +212,26 @@ LANDS = 4  # the plan, and the zones that are looked at
 def _dressed(S, t, e):
     """What a thing is drawn with."""
     alone = not t["braces"]  # those go to the posts around
-    made = repr((e, [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t))) if alone else None
+    made = repr((e, S.site.get("materials"), [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t))) if alone else None
     had = _painted.get((t["id"], t["part"]))
     if had and alone and had[0] is S.rests_on and had[1] == made:
         return had[2]
-    out = painting(_coloured(dressed(S, t), t.get("own_look") or e["look"], e.get("colour")), t)
+    out = painting(_coloured(dressed(S, t), t.get("own_look") or e["look"], e.get("colour"), materials.told(S.site, e.get("material"))), t)
     _painted[t["id"], t["part"]] = S.rests_on, made, out
     return out
 
 
 def paint(look):
     """A material, or one in a colour of its own ("leaves #2f3b2c"), or a coat of paint ("#c04040"): what it is made of, its colour, and that of its edges."""
+    if m := materials.read(look):
+        return m["near"], (fill := materials.afar(look)), _mixed([fill], (.6,) * 3)
     made, _, own = look.rpartition("#")
     return (made.strip() or "frame", "#" + own, "#" + "".join(f"{int(own[k:k + 2], 16) * 6 // 10:02x}" for k in (0, 2, 4))) if own != look else (look, *LOOK[look])
+
+
+def _ground(S, q):
+    """What a ground is drawn with: its look, or its material of this plan, in its own colour if it has one."""
+    return materials.told(S.site, " ".join([q.get("material") or q["look"], *([q["colour"]] if "colour" in q else [])]))
 
 
 def _bricks(t, fill):
@@ -262,22 +269,23 @@ def painting(F, t={}):
         bricks = _bricks(t, fill) if made == "brick" else None
         if bricks:  # from afar, all of them together: a joint is a sixth of a wall
             _, fill, edge = paint(_mixed([_mixed(bricks[:-1])] * 5 + bricks[-1:]))
-        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), **({"layers": look} if materials.read(look) else {}), **({"strokes": [t.get("panels_joint") or "#bfd9f2", t.get("panels_joint_m") or .024]} if made == "panel" and (t.get("panels_joint") or t.get("panels_joint_m")) else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
     return painted
 
 
-def _coloured(F, look, colour):
+def _coloured(F, look, colour, stuff=None):
     """The faces of a thing that are of its main material, in the colour it was given; when none is, as in a model whose parts have
-    colours of their own, those that cover most of it."""
-    if not colour:
+    colours of their own, those that cover most of it. stuff: a material of this plan, in place of that one."""
+    if not colour and not stuff:
         return F
     main = main_looks(F, look)
-    return [(k, f, f"{l.rpartition('#')[0].strip() if '#' in l else l} {colour}".strip() if l in main else l) for k, f, l in F]
+    put = lambda l: materials.tinted(l, colour) if materials.read(l) else f"{l.rpartition('#')[0].strip() if '#' in l else l} {colour}".strip()
+    return [(k, f, put(stuff or l) if l in main else l) for k, f, l in F]
 
 
 def main_looks(F, look):
     """What the faces that take the colour of a thing are drawn with."""
-    main = {l for *_, l in F if NEAREST.get(l, l) == look}
+    main = {l for *_, l in F if NEAREST.get(l, m["near"] if (m := materials.read(l)) else l) == look}
     if not main:
         size = {}
         for _, f, l in F:
@@ -395,18 +403,18 @@ def parts(S, zone=None):
         (x, y, X, Y) = boxes[q["id"]]
         near_it = x - SEAM, y - SEAM, X + SEAM, Y + SEAM
         steps = q["look"] == "steps" and len(P) == 4 and not line  # each stone is of one piece
-        same = [[*Q, Q[0]] for o, Q, other, there, _ in laid if o is not q and q["id"] not in slabs and lying and there and not line and not other and not steps and (o["look"], o.get("colour")) == (q["look"], q.get("colour")) and not apart(near_it, boxes[o["id"]]) and _gap(P, Q) < SEAM]
+        same = [[*Q, Q[0]] for o, Q, other, there, _ in laid if o is not q and q["id"] not in slabs and lying and there and not line and not other and not steps and all(o.get(k) == q.get(k) for k in ("look", "material", "colour")) and not apart(near_it, boxes[o["id"]]) and _gap(P, Q) < SEAM]
         over = [Q for o, Q, *_ in laid[i + 1:] if (o["id"] in ponds or o["id"] in slabs) and _gap(P, Q) < 0]  # its part under water is not seen, as on the plan: the bed is
-        made = repr((q, line, lying, n, same, over))
+        made = repr((q, stuff := _ground(S, q), line, lying, n, same, over))
         if made not in sheets:
-            (_, fill, edge), lift = paint(" ".join([q["look"], *([q["colour"]] if "colour" in q else [])])), _lift(n)
+            (_, fill, edge), lift = paint(stuff), _lift(n)
             same = same if q["id"] in slabs else [*same, *([*Q, Q[0]] for Q, *_ in slabs.values() if _gap(P, Q) < SEAM)]  # nor along a slab, which draws its own
             bare = lambda L: [l for l in L if not any(inside(Q[:-1], x, y) or near(Q, x, y) < SEAM for x, y in [[(l[0][k] + l[1][k]) / 2 for k in (0, 1)]] for Q in same)]  # no edge between two grounds of one material
             rings = stones(P) if steps else [P]
             under = S.on.get(q["id"]) if q["id"] not in slabs and q["id"] not in ponds else None
             hung = (lambda f: tuple(p if inside(ring_ := slabs[under[0]][0], *p[:2]) and near([*ring_, ring_[0]], *p[:2]) > 1e-6 else (*p[:2], _high(slabs[under[0]][1], *p[:2]) + lift) for p in f)) if under and under[0] in slabs else lambda f: f  # what goes a hair beyond the slab it lies on does not fall over its edge
             edges = [tuple((*p[:2], p[2] + lift + .004) for p in l) for l in rims[q["id"]]] if q["id"] in rims else [b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lying)]
-            sheets[made] = {"name": q["name"], "look": "concrete" if steps else q["look"], "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), **({"turn_deg": turn} if q["does"] == "ground" and (turn := round(q.get("front_deg", 90) - 90) % 180) else {}), **({"pieces": pieces} if (pieces := _pieces(q, fill)) else {}), "triangles": [] if line else _dry([hung(f) for R in rings for f in land.laid(R, lift)], over),
+            sheets[made] = {"name": q["name"], "look": "concrete" if steps else q["look"], "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), **({"turn_deg": turn} if q["does"] == "ground" and (turn := round(q.get("front_deg", 90) - 90) % 180) else {}), **({"layers": stuff} if materials.read(stuff) else {"pieces": pieces} if (pieces := _pieces(q, fill)) else {}), "triangles": [] if line else _dry([hung(f) for R in rings for f in land.laid(R, lift)], over),
                             "lines": _dry(bare(seen(edges)), over), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lying else "missing"}}
         out.append({**sheets[made]})
         used.add(made)
@@ -415,13 +423,14 @@ def parts(S, zone=None):
     for i, L in sides.items():  # the upright edges of a slab, from its top down to the ground beside it, or up to it
         (said, q), F, over = (S.kept_of(i), E[i]), [], next(_lift(n) for o, *_, n in laid if o["id"] == i)
         own = said.get("look")
-        look, fill, edge = paint(" ".join([own or q["look"], *([c] if (c := said.get("edge_colour") or not own and q.get("colour")) else [])]))
+        stuff = " ".join([own or q["look"], *([c] if (c := said.get("edge_colour") or not own and q.get("colour")) else [])]) if own or said.get("edge_colour") else _ground(S, q)
+        look, fill, edge = paint(stuff)
         look = "concrete" if look in LYING else look
         for u, v, b, a, past_it in L:
             a, b = beside_it(i, a, b, past_it)
             u, v = ((*c[:2], c[2] + over) for c in (u, v))
             F += [(u, v, b), (u, b, a)]
-        out.append({"name": q["name"] + " (edge)", "look": look, "fill": fill, "edge": edge, "triangles": F, "lines": [], "told": {"id": i, "does": q["does"], "state": "flat", "bed": True}})
+        out.append({"name": q["name"] + " (edge)", "look": look, "fill": fill, "edge": edge, "triangles": F, "lines": [], **({"layers": stuff} if materials.read(stuff) else {}), "told": {"id": i, "does": q["does"], "state": "flat", "bed": True}})
     for i, L in lips.items():  # level with what is beside it, a slab is drawn as many layers above as it covers: closed in its own colour, or the void shows there
         q, F, over = E[i], [], next(_lift(n) for o, *_, n in laid if o["id"] == i)
         for u, v, b, a, past_it in L:
@@ -430,7 +439,7 @@ def parts(S, zone=None):
             if u[2] > a[2] + 1e-6 or v[2] > b[2] + 1e-6:
                 F += [(u, v, b), (u, b, a)]
         if F:
-            _, fill, edge = paint(" ".join([q["look"], *([q["colour"]] if "colour" in q else [])]))
+            _, fill, edge = paint(_ground(S, q))
             out.append({"name": q["name"] + " (lip)", "look": "concrete", "fill": fill, "edge": edge, "triangles": F, "lines": [], "told": {"id": i, "does": q["does"], "state": "flat", "bed": True}})
     for i, F in beds.items():
         look, fill, edge = paint(f"{(said := S.lies.get(i, {})).get('bed_look', 'earth')} {said.get('bed_colour', '')}".strip())
@@ -449,15 +458,15 @@ def _linear(colour, thin=1):
 
 def glb(S, P=None, zone=None):
     """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan. `P`, its parts when they are known."""
-    data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
+    data, views, accessors, meshes, nodes, inks = bytearray(), [], [], [], [], []
 
-    def material(colour, thin, name, bricks, turn, pieces):
-        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {}), **({"extras": extras} if (extras := {k: v for k, v in (("bricks", bricks), ("turn_deg", turn), ("pieces", pieces)) if v}) else {})}
-        if m not in materials:
-            materials.append(m)
-        return materials.index(m)
+    def material(colour, thin, name, extras):
+        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {}), **({"extras": extras} if extras else {})}
+        if m not in inks:
+            inks.append(m)
+        return inks.index(m)
 
-    def primitive(L, mode, colour, thin=1, look="line", bricks=None, turn=0, pieces=None):
+    def primitive(L, mode, colour, thin=1, look="line", extras=None):
         known, index = {}, []
         for p in (p for one in L for p in one):
             index.append(known.setdefault((round(p[0], 3), round(p[2], 3), round(p[1], 3)), len(known)))
@@ -467,12 +476,12 @@ def glb(S, P=None, zone=None):
             accessors.append({"bufferView": len(views) - 1, "componentType": 5126 if code == "f" else 5125, "count": len(known) if code == "f" else len(index), "type": kind})
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
-        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, bricks, turn, pieces)}
+        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, extras)}
     for o in P or parts(S, zone):
-        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], q.get("bricks"), q.get("turn_deg", 0), q.get("pieces")) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
+        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], {**{k: q[k] for k in ("bricks", "turn_deg", "pieces", "strokes") if q.get(k)}, **({"material": materials.read(q["layers"]), "packed": materials.packed(q["layers"])} if "layers" in q else {})}) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})
-    head = json.dumps({"asset": {"version": "2.0", "generator": "photo-to-plan"}, "scene": 0, "scenes": [{"name": S.site.get("name") or "plan", "nodes": list(range(len(nodes))), "extras": {"plans": getattr(S, "plans", [])}}], "nodes": nodes, "meshes": meshes, "materials": materials, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data)}]}, ensure_ascii=False, separators=(",", ":")).encode()
+    head = json.dumps({"asset": {"version": "2.0", "generator": "photo-to-plan"}, "scene": 0, "scenes": [{"name": S.site.get("name") or "plan", "nodes": list(range(len(nodes))), "extras": {"plans": getattr(S, "plans", [])}}], "nodes": nodes, "meshes": meshes, "materials": inks, "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data)}]}, ensure_ascii=False, separators=(",", ":")).encode()
     head += b" " * (-len(head) % 4)
     return struct.pack("<4sII", b"glTF", 2, 28 + len(head) + len(data)) + struct.pack("<I4s", len(head), b"JSON") + head + struct.pack("<I4s", len(data), b"BIN\0") + bytes(data)
