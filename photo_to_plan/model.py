@@ -1,7 +1,9 @@
 """The plan in 3D as one glTF file (GLB): what the 3D screen of the editor shows, and what another program opens. Plain shapes in the
 colours of the plan, never an image. A thing whose height nobody read lies on the ground as its outline, and says so."""
 import json
+import marshal
 import math
+import operator
 import re
 import struct
 from functools import lru_cache
@@ -23,6 +25,7 @@ RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line
 CLEAR = .7  # water over its bed: how much of its colour stays, in tenths, as for what is `THIN`
 CELL = 1  # metres between two heights of the ground, which is cut besides along walls and deep water
 LEVEL = .005  # metres: a slab less high above what is beside it has no edge there
+SHARP = math.cos(math.radians(75))  # between two smooth faces, a wider angle stays an edge: the lip of a pot does, the six sides of a post do not
 SEAM = .02  # metres: two grounds closer than this touch
 MOST = 40000  # cells: a larger site has larger ones
 
@@ -212,7 +215,7 @@ LANDS = 4  # the plan, and the zones that are looked at
 def _dressed(S, t, e):
     """What a thing is drawn with."""
     alone = not t["braces"]  # those go to the posts around
-    made = repr((e, materials.of(S.site, e), [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t))) if alone else None
+    made = marshal.dumps((e, materials.of(S.site, e), [o for o in S.things if o["id"] == t["id"]], things.of(S.site, e.get("thing")), S.set, S.afloat.get(t["id"]), S.on.get(t["id"]), t["does"] == "closed" and t["low_m"] is not None and S.under(t["id"])._carried(t)), 2) if alone else None  # ten times quicker than `repr`: a model holds thousands of figures
     had = _painted.get((t["id"], t["part"]))
     if had and alone and had[0] is S.rests_on and had[1] == made:
         return had[2]
@@ -258,18 +261,37 @@ def _mixed(L, lift=(1, 1, 1)):
     return "#" + "".join(f"{min(255, round(k * sum(int(c[i:i + 2], 16) for c in L) / len(L))):02x}" for i, k in zip((1, 3, 5), lift))
 
 
+def _softened(F):
+    """Which way each corner of these faces looks, for the light alone: as all that meet there and are less than `SHARP` from each other,
+    the wider their corner there the more."""
+    at, met, N = lambda p: tuple(round(v, 4) for v in p), {}, [normal(f) for f in F]
+    for f, n in zip(F, N):
+        for a, p, b in zip(f[-1:] + f[:-1], f, f[1:] + f[:1]):
+            u, v = ([i - j for i, j in zip(q, p)] for q in (a, b))
+            wide = math.acos(max(-1, min(1, sum(map(operator.mul, u, v)) / (math.hypot(*u) * math.hypot(*v) or 1))))
+            met.setdefault(at(p), []).append((n, wide))
+    out = []
+    for f, n in zip(F, N):
+        L = [[sum(m[k] * wide for m, wide in met[at(p)] if sum(map(operator.mul, m, n)) > SHARP) for k in range(3)] for p in f]
+        out.append([tuple(round(v / l, 3) for v in q) if (l := math.hypot(*q)) else tuple(n) for q in L])
+    return out
+
+
 def painting(F, t={}):
     """The faces of a thing by what they are drawn with, each with its triangles and its edges."""
+    soft, F = [k.endswith(things.SOFT) for k, *_ in F], [(k.removesuffix(things.SOFT), f, l) for k, f, l in F]
+    looks = iter(_softened([f for (_, f, _), s in zip(F, soft) if s]))
+    soft = [next(looks) if s else None for s in soft]  # of all the soft parts together: those that meet pass the light on too
     painted = []
     rock = any(k == "curve" and l[:5] == "stone" and .1 < abs(normal(f)[2]) < .95 for k, f, l in F)  # a boulder is of one piece: joints are for what was built, upright even when round
     cut = lambda k, l: k == "curve" and ("bark" if l[:4] == "wood" else "concrete" if rock and l[:5] == "stone" else "")
-    for look, raw in dict.fromkeys((l, cut(k, l)) for k, _, l in F):
-        L = [(k, f) for k, f, l in F if (l, cut(k, l)) == (look, raw)]
+    for look, raw, even in dict.fromkeys((l, cut(k, l), not s) for (k, _, l), s in zip(F, soft)):
+        L, S = zip(*[(("curve" if s else k, f), s) for (k, f, l), s in zip(F, soft) if (l, cut(k, l), not s) == (look, raw, even)])
         made, fill, edge = paint(look)
         bricks = _bricks(t, fill) if made == "brick" else None
         if bricks:  # from afar, all of them together: a joint is a sixth of a wall
             _, fill, edge = paint(_mixed([_mixed(bricks[:-1])] * 5 + bricks[-1:]))
-        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), **({"layers": look} if materials.read(look) else {}), **({"strokes": [t.get("panels_joint") or "#bfd9f2", t.get("panels_joint_m") or .024]} if made == "panel" and (t.get("panels_joint") or t.get("panels_joint_m")) else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], "lines": edges(L)})
+        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), **({"layers": look} if materials.read(look) else {}), **({"strokes": [t.get("panels_joint") or "#bfd9f2", t.get("panels_joint_m") or .024]} if made == "panel" and (t.get("panels_joint") or t.get("panels_joint_m")) else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], **({} if even else {"soft": [tuple(s[k] for k in tri) for (_, f), s in zip(L, S) for tri in triangles(f)]}), "lines": edges(L)})
     return painted
 
 
@@ -304,6 +326,7 @@ def _gap(P, Q):
     return max(min(p[k] for p in A) - max(q[k] for q in B) for A, B in ((P, Q), (Q, P)) for k in (0, 1))
 
 
+@lru_cache(maxsize=8192)  # most outlines are where they were at the last change
 def _over(P, Q, line):
     """Whether an outline, or a line, covers a part of another one: sharing a side is not covering."""
     if (gap := _gap(P, Q)) > 0 or gap > -SEAM and not line:  # a straight line has no width
@@ -387,13 +410,13 @@ def parts(S, zone=None):
     box = lambda P: (*(min(p[k] for p in P) for k in (0, 1)), *(max(p[k] for p in P) for k in (0, 1)))
     laid, boxes, apart = [], {}, lambda A, B: A[0] > B[2] or B[0] > A[2] or A[1] > B[3] or B[1] > A[3]  # told at once for nearly all of them
     for q in flat:
-        P, line = [tuple(p) for p in outline(q["shape"])], q["does"] == "line"
+        P, line = tuple(tuple(p) for p in outline(q["shape"])), q["does"] == "line"
         boxes[q["id"]] = B = box(P)
         # one level above what it covers, and no higher: the grounds side by side are level, and nothing shows between them
         laid.append((q, P, line, q["does"] == "ground" or q["id"] in lies, 1 + max((n for o, Q, other, _, n in laid if not other and not apart(B, boxes[o["id"]]) and _over(P, Q, line)), default=-1)))
     def beside_it(i, p, q, past_it):  # up to what is laid on the ground there: the bare ground would show below its edge
         B = box([p, q, past_it])
-        up_to = max((_lift(n) for o, Q, line, _, n in laid if o["id"] != i and not line and not apart(B, boxes[o["id"]]) and _gap(Q, [p, q]) < SEAM and inside(Q, *past_it)), default=0)
+        up_to = max((_lift(n) for o, Q, line, _, n in laid if o["id"] != i and not line and not apart(B, boxes[o["id"]]) and inside(Q, *past_it) and _gap(Q, [p, q]) < SEAM), default=0)
         return ((*a[:2], a[2] + up_to) for a in (p, q))
     for i, u, v, q, p, past_it in banks:
         p, q = beside_it(i, p, q, past_it)
@@ -466,19 +489,26 @@ def glb(S, P=None, zone=None):
             inks.append(m)
         return inks.index(m)
 
-    def primitive(L, mode, colour, thin=1, look="line", extras=None):
+    def primitive(L, mode, colour, thin=1, look="line", extras=None, soft=None):
         known, index = {}, []
-        for p in (p for one in L for p in one):
-            index.append(known.setdefault((round(p[0], 3), round(p[2], 3), round(p[1], 3)), len(known)))
+        for p in (p for one in L for p in one) if not soft else (p + n for one, N in zip(L, soft) for p, n in zip(map(tuple, one), N)):
+            index.append(known.setdefault(tuple(round(p[k], 3) for k in ((0, 2, 1) if not soft else (0, 2, 1, 3, 5, 4))), len(known)))
+        N, known = [p[3:] for p in known], [p[:3] for p in known]
         for values, code, kind, target in (([v for p in known for v in p], "f", "VEC3", 34962), (index, "I", "SCALAR", 34963)):
             views.append({"buffer": 0, "byteOffset": len(data), "byteLength": 4 * len(values), "target": target})
             data.extend(struct.pack(f"<{len(values)}{code}", *values))
             accessors.append({"bufferView": len(views) - 1, "componentType": 5126 if code == "f" else 5125, "count": len(known) if code == "f" else len(index), "type": kind})
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
-        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, extras)}
+        at = {"POSITION": len(accessors) - 2}
+        if soft:
+            views.append({"buffer": 0, "byteOffset": len(data), "byteLength": 12 * len(N), "target": 34962})
+            data.extend(struct.pack(f"<{3 * len(N)}f", *(v / math.hypot(*n) for n in N for v in n)))
+            accessors.append({"bufferView": len(views) - 1, "componentType": 5126, "count": len(N), "type": "VEC3"})
+            at["NORMAL"] = len(accessors) - 1
+        return {"attributes": at, "indices": at["POSITION"] + 1, "mode": mode, "material": material(colour, thin, look, extras)}
     for o in P or parts(S, zone):
-        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], {**{k: q[k] for k in ("bricks", "turn_deg", "pieces", "strokes") if q.get(k)}, **({"material": materials.read(q["layers"]), "packed": materials.packed(q["layers"])} if "layers" in q else {})}) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
+        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], {**{k: q[k] for k in ("bricks", "turn_deg", "pieces", "strokes") if q.get(k)}, **({"material": materials.read(q["layers"]), "packed": materials.packed(q["layers"])} if "layers" in q else {})}, q.get("soft")) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})

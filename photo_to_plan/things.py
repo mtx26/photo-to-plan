@@ -3,16 +3,18 @@ its site file, under `things`. `things.json` names what the program draws by its
 model is then stretched to the outline and the height the plan tells, so that it never goes past them. See docs/design.md, "Models"."""
 import functools
 import json
+import marshal
 import math
 from pathlib import Path
 
 MOST = 600  # triangles of one model: a garden has dozens, on a weak tablet
+SOFT = " soft"  # after the kind of a face: the light passes softly from it to the next one
 COPIES = 300  # of one shape, all its repeats together
 SHAPES = {"box": "[length, width, height]; `top` [length, width] when its top is smaller or larger", "ball": "[length, width, height]", "lathe": "[[radius, z], ...], a profile turned around: a pot, a cone, a pillar",
           "bar": "[[x, y, z], ...], along these places, as thick as `r`, one radius or one for each", "plate": "[[x, y], ...], this form cut in a sheet as thick as `thick`",
           "cloth": "[[[x, y, z], ...], ...], rows of as many places each, one after the other: one skin through them all, without a line inside, seen from both sides: a tarp with its folds, a sail, a mound"}
 KEYS = {"box": {"top"}, "ball": {"sides"}, "lathe": {"sides"}, "bar": {"r", "sides"}, "plate": {"thick"}, "cloth": set()}
-COMMON = {"look", "at", "turn", "repeat", "mirror", "above"}
+COMMON = {"look", "at", "turn", "repeat", "mirror", "above", "smooth"}
 
 
 def _num(v, low=-100, high=100):
@@ -29,8 +31,14 @@ def _list(v, least, n):
 
 def _once(work):
     """Worked out once for each model, however often it is asked: a plan holds hundreds of them and is read at every call. Only to be read."""
-    kept = functools.lru_cache(maxsize=2000)(lambda text, more: work(json.loads(text), *more))
-    return functools.wraps(work)(lambda model, *more: kept(json.dumps(model), more))
+    kept = functools.lru_cache(maxsize=2000)(lambda data, more: work(marshal.loads(data), *more))
+    return functools.wraps(work)(lambda model, *more: kept(marshal.dumps(model, 2), more))  # ten times quicker than as JSON; the 2nd form is the same bytes for the same model, and 1, 1.0 and true stay three
+
+
+@_once
+def told(model):
+    """A model as text, always the same for the same one."""
+    return json.dumps(model, sort_keys=True)
 
 
 def own_colour(v):
@@ -72,6 +80,8 @@ def errors(model, looks):
             out.append(f"{w}: mirror is x, y or xy: the same again on the other side")
         if p.get("above") not in (None, False):
             out.append(f"{w}: above can only be false: left out of the thing seen from above, for what would hide the rest")
+        if p.get("smooth", False) not in (True, False):
+            out.append(f"{w}: smooth is true or false: whether the light passes softly from one of its faces to the next")
         R = _repeats(p)
         if any(isinstance(q, dict) and "places" in q for q in R):
             if len(R) > 1 or set(R[0]) != {"places"} or not isinstance(R[0]["places"], list) or not 1 <= len(R[0]["places"]) <= COPIES or not all(isinstance(q, list) and 3 <= len(q) <= 5 and _nums(q[:3], 3) and _nums(q[3:4], len(q[3:4]), -360, 360) and _nums(q[4:], len(q[4:]), .1, 4) for q in R[0]["places"]):
@@ -83,7 +93,7 @@ def errors(model, looks):
     if not out:
         N = [_count(p) for p in model["parts"]]  # before anything is repeated
         if sum(N) > MOST:
-            out.append(f"{sum(N)} triangles, {MOST} at most: fewer sides, places or repeats. Its heaviest part is the {N.index(max(N)) + 1}, with {max(N)}")
+            out.append(f"{sum(N)} triangles, {MOST} at most: {sum(N) - MOST} to take off, by fewer sides, places or repeats. Its heaviest parts: {', '.join(f'the {i + 1} with {N[i]}' for i in sorted(range(len(N)), key=lambda i: -N[i])[:3])}")
         elif min(size(built(model))) < .001:
             out.append("it has no length, no width or no height")
         elif all("above" in p for p in model["parts"]):
@@ -174,7 +184,7 @@ def _spun(p, a, i, j):
 
 
 def built(model, own="wood"):
-    """The faces of a model, in its own metres: [(kind, look, ring of places)]. own: what the thing itself is made of, for the shapes that say nothing else."""
+    """The faces of a model, in its own metres: [(kind, look, ring of places)], the kind of a smooth part followed by `SOFT`. own: what the thing itself is made of, for the shapes that say nothing else."""
     out = []
     for p in model["parts"]:
         F, kind = _shape(p)
@@ -190,7 +200,7 @@ def built(model, own="wood"):
             F = [[put(q, i) for q in f] for i in range(r["n"]) for f in F]
         for k in p.get("mirror", ""):
             F = F + [[[-v if j == "xy".index(k) else v for j, v in enumerate(q)] for q in f[::-1]] for f in F]
-        out += [(kind, p.get("look", own), f) for f in F]
+        out += [(kind + SOFT * bool(p.get("smooth")), p.get("look", own), f) for f in F]
     return out
 
 

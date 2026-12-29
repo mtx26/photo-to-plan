@@ -34,7 +34,7 @@ TOOLS = {
     "make_model": _tool("Makes a 3D model of one precise object, as the photos show it, or changes one: it joins the catalogue of this plan, for draw to use as `thing`, and what is already drawn with it changes too. Answers with the object from four sides, beside its photo when you say where it is seen: compare, and call again with `change`, `add` or `drop` until it looks like it. A few well placed shapes are enough. In metres: x to its right, y to its front, z up, the foot at 0. Parts are numbered from 1. It is stretched to the outline and the height the plan tells: only its proportions count.", ["name"],
                         name=_with(text, "One word, letters, digits and _: stone_frog. A name the catalogue has changes it, for this plan only"), like=_with(text, "Starts from a copy of this model"), about=_with(text, "What it is and what is its front, for who chooses in the catalogue"), en=_with(text, "Its name in English"), fr=_with(text, "Its name in French"),
                         look=_with(text, f"What it is mostly made of: {', '.join(sitefile.MADE)}"),
-                        parts=_with({"type": "array", "items": {"type": "object"}, "maxItems": 64}, "All its parts, in place of those it had. Each holds one of: " + "; ".join(f"{k}: {v}" for k, v in things.SHAPES.items()) + ". And can hold: at [x, y, z], the middle of its foot; turn [around x, around y, around z] in degrees; look, a material (those of make_material too), a colour as #c04040, or both, leaves #2f3b2c: its texture in that colour; sides, of what is round; repeat {n, step [x, y, z], turn, about [x, y], size}, or {places: [[x, y, z, turn, size], ...]}, each copy where you say, turned and sized its own way (stones along a curve); mirror x, y or xy, the same on the other side; above false, left out of the plan seen from above"),
+                        parts=_with({"type": "array", "items": {"type": "object"}, "maxItems": 64}, "All its parts, in place of those it had. Each holds one of: " + "; ".join(f"{k}: {v}" for k, v in things.SHAPES.items()) + ". And can hold: at [x, y, z], the middle of its foot; turn [around x, around y, around z] in degrees; look, a material (those of make_material too), a colour as #c04040, or both, leaves #2f3b2c: its texture in that colour; sides, of what is round; repeat {n, step [x, y, z], turn, about [x, y], size}, or {places: [[x, y, z, turn, size], ...]}, each copy where you say, turned and sized its own way (stones along a curve); mirror x, y or xy, the same on the other side; above false, left out of the plan seen from above; smooth true, for what is worn or supple (a pot, a boulder, a tarp, ivy): the light passes softly from a face to the next and no line is drawn between them, except at an edge as sharp as that of a box"),
                         change=_list("Some of its parts only: what is given replaces what the part held, null takes it off", ["part", "to"], part={"type": "integer", "minimum": 1}, to={"type": "object"}), add={"type": "array", "items": {"type": "object"}, "description": "Parts to add at the end"}, drop={"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the parts to take off, as they were before this call"},
                         photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it out of the catalogue of this plan")),
     "make_material": _tool("Makes a material for this plan, as a photo shows it, when none the tool has looks like it: a gravel, dead leaves, a hedge, calm water, stones, tiles. You choose everything: a colour, then up to four layers of plain shapes laid over it, their size, how close they are, their colours, how much at random. Then draw takes its name as `material`, and make_model as the `look` of a part; what is already drawn with it changes too. Answers with the material seen from close and from farther, beside its photo when you say where it is seen: compare, and call again until it looks like it. Look closely first: measure one stone or one leaf in the photo, and read its colours with colour_of.", ["name"],
@@ -667,12 +667,13 @@ def _prints(h):
     return _printed(h.path_of_site, _version(h.path_of_site), _version(solid.path(h.path_of_site)))
 
 
-@functools.lru_cache(maxsize=3)
+@share.once(beside.PLANS)
 def _printed(path, *was):
     s, high = _site(SimpleNamespace(path_of_site=path)), {}
     for o in solid.load(path):
         high.setdefault(o["id"], []).append(o)
-    return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"]), s.get("things", {}).get(e.get("thing")), *filter(None, [materials.of(s, e)])], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
+    said = lambda e: [json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"])], sort_keys=True)[1:-1], things.told(m) if (m := s.get("things", {}).get(e.get("thing"))) else "null", *(json.dumps(v, sort_keys=True) for v in [materials.of(s, e)] if v)]
+    return {e["id"]: hashlib.sha1(f"[{', '.join(said(e))}]".encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
 
 
 def _alike(h):
@@ -734,10 +735,23 @@ def checked(h, zones):
     return _told[h.path_of_site][1]
 
 
+_sent = {}  # {(thing, part): (what it is drawn with, what is told of it, what `_built` gave of it)}: after a change nearly all are as they were
+
+
+def _packed(o):
+    key = o["told"].get("id"), o["name"]
+    had = _sent.get(key) if "painted" in o else None
+    if had and had[0] is o["painted"] and had[1] == o["told"]:
+        return {**had[2]}
+    out = {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)}
+    if "painted" in o:
+        _sent[key] = o["painted"], o["told"], out
+    return out
+
+
 def _built(path, plan=""):
     S = solid.scene(path, plan=plan)
-    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [  # what `model.glb` asks of a scene, which does not go from one process to another
-        {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)} for o in model.parts(S)], _hides(S.site, S)
+    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [_packed(o) for o in model.parts(S)], _hides(S.site, S)  # the first: what `model.glb` asks of a scene, which does not go from one process to another
 
 
 def _key(path, plan):
@@ -750,7 +764,7 @@ def built(h, plan=""):
     survey, key, of = Path(photos.folder(h.path_of_site), "heights.json"), _key(h.path_of_site, plan), solid.plans(h.path_of_site).get(plan)
     with h.making:
         if _made.get(key, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns, of and os.stat(of).st_mtime_ns)):
-            of_file, parts, hides = share.run(h.workers, _built, h.path_of_site, plan, apart=True)
+            of_file, parts, hides = share.run(h.workers, _built, h.path_of_site, plan, apart=h.path_of_site)
             known = {o["packed"]: o["packed"] for kept in list(_made.values()) for o in kept[2]}  # a copy of the plan is nearly the same: kept once
             for o in parts:
                 o["packed"] = known.get(o["packed"], o["packed"])
@@ -1133,7 +1147,7 @@ def _raise(h, b):
                 if not slab:
                     raise ValueError(f"{who}: carries is of a ground with a level; nothing was kept")
                 L = [_which(s, n) for n in q["carries"]]
-                if out := [o["name"] for o in L if o["does"] not in solid.STANDS or not model._over(solid.outline(o["shape"]), ring, o["does"] == "line")]:
+                if out := [o["name"] for o in L if o["does"] not in solid.STANDS or not model._over(*(tuple(map(tuple, P)) for P in (solid.outline(o["shape"]), ring)), o["does"] == "line")]:
                     raise ValueError(f"{who}: {', '.join(out)} does not stand over any part of it; nothing was kept")
                 if far := next((far for o in L if (far := _past(h, zone, o))), None):
                     raise ValueError(f"{who}: carries: {far}; nothing was kept")

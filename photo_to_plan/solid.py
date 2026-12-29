@@ -295,6 +295,7 @@ def _on_one(slabs, P):
     return next((e["id"] for e, Q in reversed(slabs) if all(inside(Q, *p) or near([*Q, Q[0]], *p) < EDGE for p in P)), None)
 
 
+@lru_cache(maxsize=20000)  # each corner is asked for by its height, its margin and its faces, and again after a change elsewhere
 def _high(plane, x, y):
     """How high the top of a slab is at a place. plane: (a, b, c), a x + b y + c; or (a, b, c, R), R the places in turn, (x, y, how far off that plane it is
     there, whether it is level with the ground): it then goes through each, even along the line from one to the next (mean value coordinates)."""
@@ -395,12 +396,13 @@ class Scene:
                 self.water[e["id"]] = f"on the water of {on_it['name']}, {d:g} m below the bank"
             elif any(on) and e["id"] not in self.afloat and "thing" in e:
                 self.water[e["id"]] = f"goes beyond the water of {on_it['name']} ({on.count(False)} of its {len(on)} points): it stands on the bank, not {d:g} m lower on the water"
-        work = lambda: [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]
-        self.things = work()
+        made = [(e, self._thing(e)) for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible"]
+        self.things = [t for _, L in made for t in L]
         k, least = self._agreement(), self.set["plan_error_m"]
         if k < 1 and any(v > least for v in self.loose.values()):
             self.loose = {i: min(v, max(least, k * v)) for i, v in self.loose.items()}
-            self.things = work()
+            again = {o["id"] for o in kept if any("photo" in r for r in o.get("reads", []))} | {t["id"] for t in self.things if any("photo" in r for r in t["reads"])}  # what no photo tells is not changed by how sure they are
+            self.things = [t for e, L in made for t in (self._thing(e) if e["id"] in again else L)]
 
     def kept_of(self, id):
         """What was told of the whole of a thing."""
@@ -749,8 +751,9 @@ class Scene:
         read, off = max(M.values(), default=0), 0
         if any(r.get("z") is not None for r in t["reads"]):  # above a ground which is not better known; what was measured on site is as told
             P = t["points"]  # nobody sees the ground under it: its middle is told by its corners, the less the more they differ
-            slope = statistics.stdev(self.ground(*p) for p in P) / math.sqrt(len(P)) if len(P) > 1 and not t.get("follows") else 0
-            off = math.hypot(statistics.mean(self.ground_m(*p) for p in P), slope)
+            Z = [] if t.get("follows") else [self.ground(*p) for p in P]  # by hand: `statistics` is exact, and takes a hundred times longer
+            slope = math.sqrt(sum((z - sum(Z) / len(Z)) ** 2 for z in Z) / (len(Z) - 1) / len(Z)) if len(Z) > 1 else 0
+            off = math.hypot(sum(self.ground_m(*p) for p in P) / len(P), slope)
             M = t["margins_m"] = {k: math.hypot(v, off) for k, v in M.items()}
         need = [k for k in ("low", "high") if t.get(k + "_m") is None] + (["under"] if t["does"] == "covered" and t["under_m"] is None or t["form"] == "round" and t["under_m"] is None else [])
         seen = {}
@@ -807,12 +810,16 @@ class Scene:
         foot = lambda p: g(*p) if under is None else z(p) - max(.02, low - under)  # what is carried is as thick everywhere
         return out + [(side, [[*p, foot(p)], [*q, foot(q)], [*q, z(q)], *([ends[i]] if i in ends else []), [*p, z(p)]]) for i, (p, q) in enumerate(zip(P, P[1:] + P[:1]))]
 
+    @cached_property
+    def _roofs(self):
+        return [r for r in self.things if r["does"] == "covered" and r["under_m"] is not None and r["form"] in ("flat", "lean") and r["low_m"] is not None and r["high_m"] is not None]
+
     def _carried(self, t):
         """The top of a post that stands under a roof whose underside is known is that underside, for both are the same place."""
         P, low = t["points"], t["low_m"]
         x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
-        for r in self.things if t["does"] == "closed" and slender(t) else ():
-            if r["id"] != t["id"] and r["does"] == "covered" and r["under_m"] is not None and r["form"] in ("flat", "lean") and r["low_m"] is not None and r["high_m"] is not None:
+        for r in self._roofs if t["does"] == "closed" and slender(t) else ():
+            if r["id"] != t["id"]:
                 near = 0 if inside(r["points"], x, y) else min(math.dist((x, y), _mid(a, b, max(0, min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (math.dist(a, b) ** 2 or 1))))) for a, b in zip(r["points"], r["points"][1:] + r["points"][:1]))
                 z = self.beneath(r, x, y)
                 if near < .3 and abs(z - low) < .6:
@@ -830,9 +837,9 @@ class Scene:
     def _over(self, t):
         """All that the roof of a building covers, once it is said to go beyond its walls. Smaller than them, it is a cover laid on a
         part of the roof, which `shapes` draws."""
-        e = next(e for e in self.site["elements"] if e["id"] == t["id"])
-        alone = not t["part"] and t["form"] != "round" and len(t["points"]) == 4 and sum(o["id"] == t["id"] for o in self.things) == 1
-        O = [list(p) for p in outline(e["roof"]["over"])] if alone and "over" in e.get("roof", {}) else None
+        over = next(e for e in self.site["elements"] if e["id"] == t["id"]).get("roof", {}).get("over")
+        alone = over and not t["part"] and t["form"] != "round" and len(t["points"]) == 4 and sum(o["id"] == t["id"] for o in self.things) == 1
+        O = [list(p) for p in outline(over)] if alone else None
         return O if O and abs(_area(O)) >= abs(_area(t["points"])) else None
 
     def _roofed(self, t, O, z):

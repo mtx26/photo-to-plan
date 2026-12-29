@@ -10,6 +10,7 @@ import filecmp
 import functools
 import gzip
 import hashlib
+import html
 import io
 import json
 import math
@@ -23,7 +24,7 @@ import types
 import unicodedata
 from pathlib import Path
 
-from . import compared, holes, lens, materials, net, photos, share, things, trial
+from . import beside, compared, holes, lens, materials, net, photos, share, things, trial
 from . import site as sitefile
 from .ground import Ground
 from .walk import between, inside, near, outline
@@ -346,8 +347,13 @@ def _noted(h, name, b):
 
 def _files(h):
     """The files that hold the work, each under the name it has in a step."""
-    folder = Path(photos.folder(h.path_of_site))
-    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name not in ("zones.json", "lent.json", "remarks.json", "alike.json", "shown.json", "compared.json")}  # who works where, what was looked at, checked and said of it, are no change of the plan
+    site, folder = Path(h.path_of_site), photos.folder(h.path_of_site)
+    try:
+        with os.scandir(folder) as L:  # each look at the disk makes a call wait for all the others at work: one for the folder, not one for each photo
+            names = [o.name for o in L if o.is_file()]
+    except (FileNotFoundError, NotADirectoryError):
+        names = []
+    return {**({"site.json": site} if site.is_file() else {}), **{f"site.photos/{n}": Path(folder, n) for n in names if not n.endswith(".new") and n not in ("zones.json", "lent.json", "remarks.json", "alike.json", "shown.json", "compared.json")}}  # who works where, what was looked at, checked and said of it, are no change of the plan
 
 
 def _same(a, b):
@@ -371,7 +377,8 @@ KEPT = (("the plan", "site.json"), ("the photos and their clicks", "site.photos/
 
 def _now(h):
     """What the work is, file by file, to know later whether someone else changed it."""
-    return {what: hashlib.sha1(p.read_bytes()).hexdigest() for what, k in KEPT if (p := _files(h).get(k))}
+    files = _files(h)
+    return {what: hashlib.sha1(files[k].read_bytes()).hexdigest() for what, k in KEPT if k in files}
 
 
 def _done(h, name, b):
@@ -412,6 +419,10 @@ def _kept(h, name, b):
             if k.endswith(".json") and old and (had := old[-1] / k).exists() and filecmp.cmp(had, p, shallow=False):
                 with contextlib.suppress(OSError):  # the steps are never written over: what did not change is one file for all of them
                     os.link(had, to / k)
+                    continue
+            if not k.endswith(".json"):
+                with contextlib.suppress(OSError):  # nothing is there yet: straight away
+                    os.link(p, to / k)
                     continue
             _same(p, to / k)
         (to / "about.json").write_text(json.dumps({"before": " ".join([name, *(str(b[k]) for k in ("name", "photo", "camera", "back_to") if b.get(k)), *b.get("names", [])[:3]]), "when": began, "who": h.who}), encoding="utf-8")
@@ -557,9 +568,12 @@ def of_zone(zone, o, s):
             return True
     if not zone:
         return zone is None
-    P, ring = [p[:2] for p in _spots(o)], [*zone, zone[0]]
+    P, ring, over = [p[:2] for p in _spots(o)], [*zone, zone[0]], {**sitefile.SETTINGS, **s.get("settings", {})}["zone_over_m"]
+    most = max(.05, over)
+    if any(p[k] < min(v) - most or p[k] > max(v) + most for k, v in enumerate(zip(*zone)) for p in P):  # told at once for nearly all of them
+        return False
     far = max((d for p in P if not inside(zone, *p) and (d := near(ring, *p)) >= .05), default=0)
-    return not far or o.get("does") in STANDS and far <= {**sitefile.SETTINGS, **s.get("settings", {})}["zone_over_m"] and inside(zone, *(statistics.mean(v) for v in zip(*P)))
+    return not far or o.get("does") in STANDS and far <= over and inside(zone, *(statistics.mean(v) for v in zip(*P)))
 
 
 def kept_now(h):
@@ -759,10 +773,15 @@ def _ground(h, s):
     return _hiding(json.dumps({k: v for k, v in s.items() if k != "things"}), h.workers)  # models hide nothing here, and are nearly all the weight of a plan
 
 
+def _bare(name):
+    """A name without its accents, nor the codes some programs send in their place (&#244;)."""
+    return "".join(c for c in unicodedata.normalize("NFKD", html.unescape(name)) if not unicodedata.combining(c))
+
+
 def _same_name(L, name):
     """What has this identifier or this name; else the only one whose name differs by its commas, dashes or spaces."""
     name, loose = str(name).strip(), lambda k: [v for v in re.split(r"[\s,._-]+", k.lower()) if v]
-    alike = [o for o in L if loose(o["name"]) == loose(name)]
+    alike = [o for o in L if loose(o["name"]) == loose(name)] or [o for o in L if loose(_bare(o["name"])) == loose(_bare(name))]
     return next((o for o in L if o["id"] == name), None) or next((o for o in L if o["name"].strip().lower() == name.lower()), None) or (alike[0] if len(alike) == 1 else None)
 
 
@@ -798,7 +817,7 @@ def _first(h, *only):
     return {"first": {"do": FIRST[s["do"]], **({"photos": [c["name"] for c in P if c["id"] in s["photos"]]} if s["photos"] else {})}} if s and (not only or s["do"] in only) else {}
 
 
-@functools.lru_cache(maxsize=3)  # the plan, and copies where something is tried
+@share.once(beside.PLANS)  # the plan, and the copies where something is tried
 def _read(path, was):
     return sitefile.load(path)
 
@@ -1254,8 +1273,17 @@ def _unseen(h, placed, x, y, do, far=math.inf, up=.05):
         return f"no placed photo shows this place: none is placed yet, adjust first; or {do}"
     z = photos.relief(net.load(h.path_of_site)["marks"])(x, y)
     near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["id"], c) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
-    g = _ground(h, _site(h))
-    wrong = lambda c, d: "too far" if d >= far else "something drawn stands before it" if g.hides(c, x, y, up) else "too near"
+    g, s = _ground(h, _site(h)), _site(h)
+
+    def wrong(c, d):
+        if d >= far or not (p := g.hides(c, x, y, up)):
+            return "too far" if d >= far else "too near"
+
+        def off(e):
+            P, line = outline(e["shape"]), e["does"] == "line"
+            return 0 if not line and inside(P, *p) else near(P if line else [*P, P[0]], *p)
+        who = min((e for e in s["elements"] if e["does"] in solid_ai.solid.STANDS), key=off, default=None)
+        return f"{who['name'] if who else 'something drawn'} stands before it"
     why = "in " + ", in ".join(f"{c['name']}, {d:.0f} m away, {wrong(c, d)}" for d, _, c in near_by[:3]) if near_by else f"it is out of the picture in all {len(placed)} of them"
     return f"no placed photo shows this place: {why}; or {do}"
 

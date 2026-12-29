@@ -1411,7 +1411,7 @@ function readGlb(buffer) { // only what model.py writes
   const read = (a, T, k) => { const o = j.accessors[a], b = j.bufferViews[o.bufferView]; return new T(buffer, from + b.byteOffset, o.count * k) };
   const all = j.nodes.map(o => j.meshes[o.mesh].primitives), long = mode => 8 * all.flat().filter(p => (p.mode === 4) === (mode === 4)).reduce((n, p) => n + j.accessors[p.indices].count, 0);
   const T = new Float32Array(long(4)), E = new Float32Array(long(1)), at = { T: 0, E: 0 }, inks = j.materials.map(m => m.pbrMetallicRoughness.baseColorFactor).map(m => [...m.slice(0, 3).map(web), m[3]]); // written in place: a plan has a million numbers, a small tablet waits for each
-  const bricks = new Float32Array(256); let n4 = 0; const stuff = []; // of each wall that tells the colours of its bricks: up to three, then the joint and how many they are
+  const bricks = new Float32Array(256); let n4 = 0, M = null; /* which way each corner of a smooth face looks: nothing in a plan that has none */ const stuff = []; // of each wall that tells the colours of its bricks: up to three, then the joint and how many they are
   const mixes = j.materials.map(m => { const { bricks: L, turn_deg: turn = 0, pieces: P, strokes: K, packed: Q } = m.extras ?? {}, rgb = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16) / 255);
     if (P && n4 < 16) { bricks.set([...rgb(P[3]), P[0], turn * Math.PI / 180, 0, 0, P[1], 0, 0, 0, P[2], ...rgb(P[4])], 16 * n4); return ++n4 }
     if (Q) { stuff.push({ Q, turn }); return 399 + stuff.length } // made for this plan: its numbers are in a picture, a row for each
@@ -1420,8 +1420,9 @@ function readGlb(buffer) { // only what model.py writes
   const things = j.nodes.map((o, i) => {
     const kind = { land: 1, missing: 2, doubtful: 3 }[o.extras.does === "land" ? "land" : o.extras.state] || 0, from = at.T, b = [Infinity, Infinity, -Infinity, -Infinity]; let low = Infinity, top = -Infinity;
     for (const p of all[i]) {
-      const P = read(p.attributes.POSITION, Float32Array, 3), I = read(p.indices, Uint32Array, 1), [r, g, h, thin] = inks[p.material], W = p.mode === 4 ? T : E, how = kind + (thin < 1 ? 10 * Math.round(10 * thin) : 0) + 100 * (MADE.indexOf(j.materials[p.material].name) + 1) + 10000 * mixes[p.material]; // seen through, made of, its bricks: told with its state
+      const P = read(p.attributes.POSITION, Float32Array, 3), V = p.attributes.NORMAL && read(p.attributes.NORMAL, Float32Array, 3), I = read(p.indices, Uint32Array, 1), [r, g, h, thin] = inks[p.material], W = p.mode === 4 ? T : E, how = kind + (thin < 1 ? 10 * Math.round(10 * thin) : 0) + 100 * (MADE.indexOf(j.materials[p.material].name) + 1) + 10000 * mixes[p.material]; // seen through, made of, its bricks: told with its state
       let n = p.mode === 4 ? at.T : at.E;
+      if (V) { M ||= new Int8Array(T.length / 2); I.forEach((k, q) => { for (const [a, b] of [[0, 0], [1, 2], [2, 1]]) M[n / 2 + 4 * q + a] = Math.round(127 * V[3 * k + b]) }) }
       for (let q = 0; q < I.length; q++, n += 8) { const k = 3 * I[q]; W[n] = P[k]; W[n + 1] = P[k + 2]; W[n + 2] = P[k + 1]; W[n + 3] = r; W[n + 4] = g; W[n + 5] = h; W[n + 6] = how; W[n + 7] = i }
       if (p.mode === 4) at.T = n; else at.E = n;
       for (let k = 0; k < P.length; k += 3) { const x = P[k], z = P[k + 1], y = P[k + 2]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; if (z < low) low = z; if (z > top) top = z }
@@ -1430,7 +1431,7 @@ function readGlb(buffer) { // only what model.py writes
   });
   const inks4 = new Float32Array(4 * 29 * Math.max(1, stuff.length)); // materials.packed: the colour and how many layers, then seven times four for each
   stuff.forEach(({ Q: [c, L], turn }, i) => { inks4.set([...c, L.length, ...L.flatMap(l => l.map((v, k) => k === 8 ? v + turn * Math.PI / 180 : v))], 116 * i) });
-  return { things, plans: j.scenes[0].extras.plans, T, E, bricks, inks4 };
+  return { things, plans: j.scenes[0].extras.plans, T, E, M, bricks, inks4 };
 }
 function facings(T) { // which way each face looks, turn and slope, for the strokes along it: worked out at each pixel it trembles close by, and the strokes, counted from the origin of the plan, tremble with it by centimetres
   const n = T.length / 24, N = new Int16Array(6 * n), V = new Float32Array(5 * n), put = (i, x, y, z) => { const a = Math.round(Math.atan2(y, x) / Math.PI * 32767), s = Math.round(z * 32767); for (let k = 0; k < 3; k++) N[6 * i + 2 * k] = a, N[6 * i + 2 * k + 1] = s };
@@ -1457,9 +1458,9 @@ vec3 seen(vec3 p){vec2 d=p.xy-view.xy;vec2 q=vec2(d.x*turn.x+d.y*turn.y,-d.x*tur
 return vec3(q.x*2./view.z,-(q.y*turn.w-z*turn.z)*2.*size.x/(view.z*size.y),-(q.y*turn.z+z*turn.w)/1000.);}`;
 const SUN = [-.09, .6, .795], SOFT = 2048; // where the light comes from; the side of the picture of shadows, in pixels
 // What each thing is made of is hinted by a few strokes, never by a picture. They fade out where they would be smaller than a pixel. beside.py draws the same ones for the AIs: change both.
-const FACES = [SHADE + `layout(location=0)in vec3 p;layout(location=1)in vec3 c;layout(location=2)in vec2 k;layout(location=3)in vec2 f;out vec3 at,ink;flat out vec2 kind;flat out vec3 facing;
-void main(){gl_Position=vec4(seen(p),1);at=p;ink=c;kind=k;float w=f.x*3.14159265;facing=vec3(vec2(cos(w),sin(w))*sqrt(max(0.,1.-f.y*f.y)),f.y);}`, `#version 300 es
-precision highp float;precision highp sampler2DShadow;in vec3 at,ink;flat in vec2 kind;flat in vec3 facing;uniform float on,plain;uniform vec4 turn,view,lit[6],bricks[64];uniform vec2 size;uniform sampler2DShadow sun,sky;uniform sampler2D stuff;out vec4 o;float px;
+const FACES = [SHADE + `layout(location=0)in vec3 p;layout(location=1)in vec3 c;layout(location=2)in vec2 k;layout(location=3)in vec2 f;layout(location=4)in vec3 l;out vec3 at,ink,lean;flat out vec2 kind;flat out vec3 facing;
+void main(){gl_Position=vec4(seen(p),1);at=p;ink=c;lean=l;kind=k;float w=f.x*3.14159265;facing=vec3(vec2(cos(w),sin(w))*sqrt(max(0.,1.-f.y*f.y)),f.y);}`, `#version 300 es
+precision highp float;precision highp sampler2DShadow;in vec3 at,ink,lean;flat in vec2 kind;flat in vec3 facing;uniform float on,plain;uniform vec4 turn,view,lit[6],bricks[64];uniform vec2 size;uniform sampler2DShadow sun,sky;uniform sampler2D stuff;out vec4 o;float px;
 const vec2 ROUND[6]=vec2[6](vec2(.29,0),vec2(-.37,.34),vec2(.06,-.64),vec2(.47,.6),vec2(-.86,-.15),vec2(.81,-.51));
 float hash(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*p.y*7.);}
 float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
@@ -1511,7 +1512,7 @@ else if(m==17.&&mix4>=0)c=mix(c,bricks[mix4].rgb,max(rule(g.x,.5,bricks[mix4].w*
 else if(m==17.){c=mix(c,vec3(.75,.85,.95),.6*max(rule(g.x,.5,.012),rule(g.y,.5,.012)));}
 else if(m==18.&&wall)c*=1.-.1*rule(g.x,.2,.015);
 else if(m==19.)c*=.985+.03*soft(g*1.3);
-else if(m==20.)c*=.96+.08*soft(g*2.2);
+else if(m==20.)c*=.96+.08*soft((dot(lean,lean)>.01?at.xy:g)*2.2);
 else if(m==22.)c*=.97+.06*soft(at.xy*6.);
 else if(m==23.)c*=vec3(.915,.93,.915)+.03*soft(at.xy*3.);
 else if(m==29.)c*=.95+.1*soft(g*vec2(2.2,1.1));
@@ -1521,7 +1522,8 @@ else if(m==26.&&wall){float r=floor(g.y/.09);c*=.93+.14*hash(vec2(r,floor(g.x/.2
 else if(m==27.&&wall)c*=1.-.3*rule(g.y,.14,.014);
 else if(m==28.)c*=.93+.14*soft(vec2(g.x*28.,g.y*1.6));
 c=s==2.?mix(c,vec3(1),.55):s==3.?mix(c,vec3(1),.22):c;
-float face=dot(side,lit[2].xyz)*-1.,light=smoothstep(-.1,.75,dot(n,normalize(-lit[2].xyz)));vec3 lift=at+side*.05;float sh=face<=0.?0.:clear(sun,place(0,lift),.0032),ao=plain>0.?.8:clear(sky,place(3,at+side*.12+vec3(0,0,.06)),.011);
+vec3 to=side;if(dot(lean,lean)>.01){to=normalize(lean);if(dot(to,side)<0.)to=-to;n=normalize(n+to-side);}
+float face=dot(to,lit[2].xyz)*-1.,light=smoothstep(-.1,.75,dot(n,normalize(-lit[2].xyz)));vec3 lift=at+side*.05;float sh=face<=0.?0.:clear(sun,place(0,lift),.0032),ao=plain>0.?.8:clear(sky,place(3,at+side*.12+vec3(0,0,.06)),.011);
 if(a<1.)sh=max(sh,.6);vec3 l=mix(vec3(.69,.7,.72),vec3(1.02,1.,.95),light*sh);l+=vec3(.03)*max(n.z,0.);l*=.87+.13*ao;if(s==1.)l=mix(l,vec3(1),.35);
 c*=l;if(kind.y==on)c=mix(c,vec3(.9,0,.48),.25);o=vec4(c*a,a);}`];
 const DEPTH = [`#version 300 es
@@ -1535,10 +1537,10 @@ void main(){if(kind.x==3.&&mod(along,6.)>3.5)discard;o=vec4(kind.y==on?vec3(.9,0
 function start3() {
   const gl = eye3.getContext("webgl2", { antialias: true }); if (!gl) return null;
   const make = L => { const p = gl.createProgram(); L.forEach((s, i) => { const h = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h) }); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw Error(gl.getProgramInfoLog(p)); return { p, u: Object.fromEntries(["turn", "view", "size", "on", "wide", "lit", "sun", "sky", "plain", "bricks", "stuff"].map(k => [k, gl.getUniformLocation(p, k)])) } };
-  const g = { gl, faces: make(FACES), thin: make([FACES[0], FACES[1].replace("\n", "\n#define THIN\n")]), lines: make(LINES), depth: make(DEPTH), lit: new Float32Array(24), T: gl.createBuffer(), E: gl.createBuffer(), I: gl.createBuffer(), N: gl.createBuffer() };
+  const g = { gl, faces: make(FACES), thin: make([FACES[0], FACES[1].replace("\n", "\n#define THIN\n")]), lines: make(LINES), depth: make(DEPTH), lit: new Float32Array(24), T: gl.createBuffer(), E: gl.createBuffer(), I: gl.createBuffer(), N: gl.createBuffer(), M: gl.createBuffer() };
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
   const attribute = (i, n, stride, from, each) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride, from); gl.vertexAttribDivisor(i, each) };
-  const faces = () => { gl.bindBuffer(gl.ARRAY_BUFFER, g.N); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.SHORT, true, 4, 0); gl.vertexAttribDivisor(3, 0); gl.bindBuffer(gl.ARRAY_BUFFER, g.T); [[0, 3, 0], [1, 3, 12], [2, 2, 24]].forEach(([i, n, f]) => attribute(i, n, 32, f, 0)) };
+  const faces = () => { gl.bindBuffer(gl.ARRAY_BUFFER, g.N); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.SHORT, true, 4, 0); gl.vertexAttribDivisor(3, 0); if (g.soft) { gl.bindBuffer(gl.ARRAY_BUFFER, g.M); gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.BYTE, true, 4, 0) } else gl.disableVertexAttribArray(4); gl.bindBuffer(gl.ARRAY_BUFFER, g.T); [[0, 3, 0], [1, 3, 12], [2, 2, 24]].forEach(([i, n, f]) => attribute(i, n, 32, f, 0)) };
   const map = [0, 1].map(i => { // the shadows are drawn once: neither the things nor the light move
     const t = gl.createTexture(), f = gl.createFramebuffer(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SOFT, SOFT);
     for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -1552,7 +1554,7 @@ function start3() {
       gl.bindBuffer(gl.ARRAY_BUFFER, g.T); attribute(0, 3, 32, 0, 0); attribute(2, 2, 32, 24, 0); gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(3); gl.drawArrays(gl.TRIANGLES, 0, d.T.length / 8);
     }); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   };
-  g.fill = d => { gl.bindBuffer(gl.ARRAY_BUFFER, g.T); gl.bufferData(gl.ARRAY_BUFFER, d.T, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, g.E); gl.bufferData(gl.ARRAY_BUFFER, d.E, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, g.N); gl.bufferData(gl.ARRAY_BUFFER, facings(d.T), gl.STATIC_DRAW); shadows(d); for (const { p, u } of [g.faces, g.thin]) { gl.useProgram(p); gl.uniform4fv(u.bricks, d.bricks); gl.uniform1i(u.stuff, 2) }
+  g.fill = d => { gl.bindBuffer(gl.ARRAY_BUFFER, g.T); gl.bufferData(gl.ARRAY_BUFFER, d.T, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, g.E); gl.bufferData(gl.ARRAY_BUFFER, d.E, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, g.N); gl.bufferData(gl.ARRAY_BUFFER, facings(d.T), gl.STATIC_DRAW); if (g.soft = !!d.M) { gl.bindBuffer(gl.ARRAY_BUFFER, g.M); gl.bufferData(gl.ARRAY_BUFFER, d.M, gl.STATIC_DRAW) } shadows(d); for (const { p, u } of [g.faces, g.thin]) { gl.useProgram(p); gl.uniform4fv(u.bricks, d.bricks); gl.uniform1i(u.stuff, 2) }
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, g.stuff ||= gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 29, d.inks4.length / 116, 0, gl.RGBA, gl.FLOAT, d.inks4); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST)
     const full = [], thin = []; for (let i = d.T.length - 24; i >= 0; i -= 24) (d.T[i + 6] % 100 > 9 ? thin : full).push(i / 8, i / 8 + 1, i / 8 + 2); // what stands first, so that the ground under it is not worked out for nothing
     g.full = full.length; g.thin3 = thin.length; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.I); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(full.concat(thin)), gl.STATIC_DRAW) };
