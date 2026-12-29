@@ -32,14 +32,22 @@ def _along(P, m, st, w, h):
 
 
 @functools.lru_cache(maxsize=32)
-def _view(camera, eye, tall, st, w, h):
+def _view(camera, eye, around, tall, st, w, h):
     """Where what this camera saw last is kept: [(cells its rays met, what stood on them, what it saw)]."""
     return []
 
 
+def _merged(bands, a, b):
+    """These stretches, in order and apart from one another, with one more."""
+    apart = [q for q in bands if q[1] < a or b < q[0]]
+    beside = [q for q in bands if not (q[1] < a or b < q[0])]
+    return sorted([*apart, (min(a, *(q[0] for q in beside)), max(b, *(q[1] for q in beside))) if beside else (a, b)])
+
+
 class Ground:
-    def __init__(self, site, views=True):
-        """`views`: what each camera sees too (`seen`, `clear`, `sees`), half of the work; not needed for `hides` nor `standable`."""
+    def __init__(self, site, views=True, heights=None):
+        """`views`: what each camera sees too (`seen`, `clear`, `sees`), half of the work; not needed for `hides` nor `standable`.
+        `heights`: {id: (underside, top)} above the ground of what the 3D knows (`solid_ai.heights`), the underside 0 for what stands on it."""
         self.site, m = site, model(site)
         self.made, self.places, self.problems = m["made"], m["places"], m["problems"]
         self.set = s = {**SETTINGS, **site.get("settings", {})}
@@ -52,15 +60,29 @@ class Ground:
         self.tall = array("f", bytes(4 * self.w * self.h))
         does = {e["id"]: e for e in site["elements"]}
         # What hides the view is as tall as needed to hide it all, unless it says its height; what is seen past is low.
-        high = lambda o: does.get(o["id"], {}).get("height_m", s.get(f'height_{does[o["id"]]["does"]}_m', 0) if o["see_through"] and o["id"] in does else 0 if o["see_through"] else math.inf)
+        heights = heights or {}
+        self.over = {}  # and what hangs over each cell, or is the inside of a building: [(underside, top, id)]
+        known = lambda o: None if o["see_through"] else heights.get(o["id"])
+        low = lambda o: (z := known(o)) is not None and not z[0] and z[1] <= s["person_height_m"]  # who is behind is seen all the same, and it carries no camera
+        high = lambda o: known(o)[1] if known(o) else does.get(o["id"], {}).get("height_m", s.get(f'height_{does[o["id"]]["does"]}_m', 0) if o["see_through"] and o["id"] in does else 0 if o["see_through"] else math.inf)
+
+        def hang(cells, o):
+            what = (*known(o), o["id"])
+            for k in cells:
+                self.over.setdefault(k, []).append(what)
+
         for o in m["objects"]:
             P = o["points"]
             v, grow = (1, 0) if o["kind"] == "step_over" else (2, r)
-            up = high(o)
+            up, hides, hangs = high(o), not o["see_through"] and not low(o), known(o) and known(o)[0] > 0
+            if hangs:
+                hang(self.filled(P), o)
             for k in self.filled(P):
                 if self.c[k] < v:
                     self.c[k] = v
-                if not o["see_through"]:
+                if hangs:
+                    continue
+                if hides:
                     self.opaque[k] = 1
                 if self.tall[k] < up:
                     self.tall[k] = up
@@ -72,12 +94,19 @@ class Ground:
         for b in m["barriers"]:
             t = b["thickness_m"] / 2
             v, grow = (1, max(t, st * .75)) if b["kind"] == "step_over" else (2, t + r)
+            up, hides, hangs = high(b), not low(b), known(b) and known(b)[0] > 0
             for k, d in self.along(b["points"], max(grow, st)):
                 if d < grow and self.c[k] < v:
                     self.c[k] = v
                 if not b["see_through"] and d < max(t, st * .75):  # a mesh hides nothing, however tall
-                    self.opaque[k] = 1
-                    self.tall[k] = max(self.tall[k], high(b))
+                    if hangs:
+                        hang((k,), b)
+                        continue
+                    if hides:
+                        self.opaque[k] = 1
+                    self.tall[k] = max(self.tall[k], up)
+            if known(b) and does[b["id"]]["does"] == "enclosed":  # seen over its walls, it has a roof all the same
+                hang(self.filled(b["points"][:-1]), b)
         # A passage opens the barriers it crosses, never the objects.
         self.passages = m["passages"]
         self.door = {}
@@ -95,8 +124,8 @@ class Ground:
                         self.door[k] = j
         # What can carry a camera: the lines and the edges of the areas that hide the view, with half their thickness.
         self.beside = {}  # the wall nearest to a place
-        self.walls = [(b["points"], b["thickness_m"] / 2) for b in m["barriers"] if not b["see_through"]]
-        self.walls += [(o["points"] + o["points"][:1], 0) for o in m["objects"] if not o["see_through"]]
+        self.walls = [(b["points"], b["thickness_m"] / 2) for b in m["barriers"] if not b["see_through"] and not low(b)]
+        self.walls += [(o["points"] + o["points"][:1], 0) for o in m["objects"] if not o["see_through"] and not low(o)]
         self._cache = {}
         self.indoors = {p["id"] for p in self.places if p["indoors"]}
         # Who goes in a home, or away through a gate to a space beyond the grounds, is no longer followed.
@@ -238,6 +267,10 @@ class Ground:
         side = 1 if -math.sin(a) * math.sin(yaw) - math.cos(a) * math.cos(yaw) >= 0 else -1
         return x - side * math.sin(a) * (t + out), y + side * math.cos(a) * (t + out)
 
+    def _around(self, c):
+        """What a camera is in: under a roof by its beams, or in a room. It is a frame or walls there, not a block: it does not hide what this one sees."""
+        return {i for at in ((c["x"], c["y"]), self._eye(c)) for low, up, i in self.over.get(self.at(*at), ()) if low < c["height_m"] < up} if self.over else set()
+
     def hides(self, c, x, y, z=0):
         """Whether something of the plan stands between a camera and a point at height z: taller, where the line of
         sight passes, than that line. The feet of a person (z = 0) behind a crate are hidden while the person is seen. Answers with
@@ -248,13 +281,15 @@ class Ground:
         ox, oy = (e - v for e, v in zip(self._eye(c), (cx, cy)))
         clears = max(1, ((x - cx) * ox + (y - cy) * oy) / (ox * ox + oy * oy or 1))
         d, up = math.hypot(x - cx, y - cy), c["height_m"]
-        q = self.step
+        q, was, around = self.step, up, self._around(c)
         while q < d - 2 * self.set["person_radius_m"]:  # what the person stands against does not hide them
             out = max(0, 1 - q / d * clears)
             px, py = cx + (x - cx) * q / d + ox * out, cy + (y - cy) * q / d + oy * out
             k = self.at(px, py)
-            if k >= 0 and self.tall[k] > up + (z - up) * q / d:
+            now = up + (z - up) * q / d
+            if k >= 0 and (self.tall[k] > now or self.over and any(low < max(was, now) and top > min(was, now) and i not in around for low, top, i in self.over.get(k, ()))):
                 return px, py
+            was = now
             q += self.step * .7
         return False
 
@@ -272,24 +307,47 @@ class Ground:
         for c in self.site["cameras"]:
             if not fitted(c):
                 continue
-            kept = _view(json.dumps(c), self._eye(c), self.set["person_height_m"], self.step, self.w, self.h)
-            read = lambda met: [array("f", map(g.__getitem__, met)) for g in (self.opaque, self.tall, built)]
+            around = self._around(c)
+            kept = _view(json.dumps(c), self._eye(c), frozenset(around), self.set["person_height_m"], self.step, self.w, self.h)
+            read = lambda met: [array("f", map(g.__getitem__, met)) for g in (self.opaque, self.tall, built)] + [[self.over.get(k) for k in met] if self.over else None]
             met, was, out = kept[0] if kept else ((), None, None)
             if read(met) != was:  # something changed where it looks
-                met, *out = self._seen_by(c, built)
+                met, *out = self._seen_by(c, built, around)
                 kept[:] = [(met, read(met), out)]
             seen, clear, self.sees[c["id"]] = out
             for k in seen:
                 self.seen.setdefault(k, set()).add(c["id"])
             self.clear.update(clear)
             if not seen:
-                self.problems.append({"id": c["id"], "en": f"{c['name']} sees nothing: it is inside something that hides the view", "fr": f"{c['name']} ne voit rien : elle est dans quelque chose qui cache la vue"})
+                L = self._before(c, around)
+                who, many = ", ".join(e["name"] for e in L), len(L) > 1
+                self.problems.append({"id": c["id"], "en": f"{c['name']} sees nothing: {who} {'hide' if many else 'hides'} its view", "fr": f"{c['name']} ne voit rien : {who} {'cachent' if many else 'cache'} sa vue", "with": L[0]["id"]} if L else
+                                     {"id": c["id"], "en": f"{c['name']} sees nothing of the plan: see where it is and which way it looks", "fr": f"{c['name']} ne voit rien du plan : voir où elle est et de quel côté elle regarde"})
         for p in self.passages:
             p["seen_by"] = sorted(set().union(*(self.seen.get(self.at(*q), set()) for q in p["sides"] if q)))
             for cam in p["seen_by"]:
                 self.tells.setdefault(cam, set()).update(self.away & set(p["joins"]))
 
-    def _seen_by(self, c, built):
+    def _before(self, c, around, most=3):
+        """The elements a camera that sees nothing meets first, those before most of its view at the head."""
+        (x, y), half, first = self._eye(c), Camera(c).field_deg / 2, {}
+        for d in range(int(-half), int(half) + 1):
+            a, q = math.radians(c["yaw_deg"] + d), self.step * .7
+            while q < c["range_m"] and (k := self.at(x + math.sin(a) * q, y - math.cos(a) * q)) >= 0:
+                if self.opaque[k] or self.tall[k] >= c["height_m"] or any(i not in around for _, _, i in self.over.get(k, ())):
+                    first[k] = first.get(k, 0) + 1
+                    break
+                q += self.step * .7
+        found = []
+        for e in self.site["elements"]:
+            if self.made[e["id"]]["kind"] != "free" and e["id"] not in around:
+                P, line = outline(e["shape"]), e["does"] == "line"
+                on = {k for k, d in self.along(P if line else P + P[:1], self.step) if d < max(e.get("thickness_m", self.set["line_thickness_m"]) / 2, self.step * .75)} if line or e["does"] == "enclosed" else set(self.filled(P))
+                if (n := sum(v for k, v in first.items() if k in on)) and (not self.made[e["id"]]["see_through"] or e.get("height_m", 0) >= c["height_m"]):
+                    found.append((-n, len(found), e))
+        return [e for *_, e in sorted(found)[:most]]
+
+    def _seen_by(self, c, built, around):
         """The cells met by the rays of a camera, those where it sees a person, those it sees otherwise than through a building, and its field."""
         cam = Camera(c)
         half, tall = cam.field_deg / 2, self.set["person_height_m"]
@@ -305,6 +363,7 @@ class Ground:
             s, t, q = math.sin(a), -math.cos(a), self.step * .7
             through = False
             edge, low = None, math.inf  # where the view first stops, for the drawing; the lowest line of sight left open
+            bands, last = [], {}  # the lines of sight that what hangs there closes, as how much they go down in a metre; those of each at the step before
             while q < c["range_m"]:
                 k = self.at(x + s * q, y + t * q)
                 if k < 0:
@@ -312,6 +371,8 @@ class Ground:
                 met.add(k)
                 through = through or built[k]
                 if self.opaque[k]:
+                    edge = edge or q
+                elif bands and not self._shows(bands, over / q, min(low, c["height_m"] / q)):
                     edge = edge or q
                 elif over / q <= low:
                     if k not in inside:
@@ -324,11 +385,26 @@ class Ground:
                     low = min(low, (c["height_m"] - self.tall[k]) / q)
                     if low <= 0:  # as tall as the camera: nothing is seen behind
                         break
+                now = {}
+                for under, top, i in self.over.get(k, ()) if self.over else ():
+                    if i not in around:
+                        now[i] = a, b = (c["height_m"] - top) / q, (c["height_m"] - under) / q
+                        was = last.get(i, (a, b))  # without a gap from one step to the next, however thin it is
+                        bands = _merged(bands, min(a, was[0]), max(b, was[1]))
+                last = now
                 q += self.step * .7
             if d % 2 == 0:
                 q = edge or q
                 P.append([round(x + s * q, 2), round(y + t * q, 2)])
         return *(array("L", L) for L in (met, seen, clear)), P
+
+    @staticmethod
+    def _shows(bands, head, feet):
+        """Whether a part of a person, from the line of sight to their head to the one to their feet, shows between these bands."""
+        for a, b in bands:
+            if a <= head < b:
+                head = b
+        return head < feet
 
     def spread(self, a, shut=(), only=None, limit=1e9, goal=None, known=(), watched=1, closed=()):
         """Distance in metres from a cell to every other one (Dijkstra), and the way back.

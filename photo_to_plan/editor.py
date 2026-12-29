@@ -131,29 +131,29 @@ def gaps(site):
     return out
 
 
-def check(site):
-    """Everything the page draws after a change: what is wrong, where one can walk, what each camera sees."""
+def check(site, heights=None):
+    """Everything the page draws after a change: what is wrong, where one can walk, what each camera sees. `heights`: those of `Ground`."""
     errors = sitefile.errors(site)
     if errors:
         return {"errors": errors}
-    g = Ground(site)
+    g = Ground(site, heights=heights)
     cells = bytes(c | (4 if k in g.seen else 0) for k, c in enumerate(g.c))
     return {"errors": [], "problems": g.problems + twins(site) + gaps(site), "made": g.made, "settings": g.set, "grid": {"w": g.w, "h": g.h, "step_m": g.step, "cells": base64.b64encode(cells).decode()},
             "passages": [{k: p[k] for k in ("id", "x", "y", "angle_deg", "joins", "seen_by")} for p in g.passages], "sees": g.sees}
 
 
-def _check(site):
-    return check(sitefile.parsed(site))
+def _check(site, heights="{}"):
+    return check(sitefile.parsed(site), json.loads(heights))
 
 
 @share.once(2)
-def _checked(site, workers):
-    return share.run(workers, _check, site)
+def _checked(site, workers, heights="{}"):
+    return share.run(workers, _check, site, heights)
 
 
-def checked(site, workers=1):
+def checked(site, workers=1, heights=None):
     """`check`, worked out again only when the plan changes: the page asks for it after each click. Only to be read."""
-    return _checked(json.dumps(site) if sitefile.errors(site) else sitefile.text(site), workers)  # as its file: read and written much sooner
+    return _checked(json.dumps(site) if sitefile.errors(site) else sitefile.text(site), workers, json.dumps(heights or {}))  # as its file: read and written much sooner
 
 
 def _above(models):
@@ -905,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(400, {"errors": [str(e)]})
         elif self.path == "/api/check":  # of the plan as it is kept: a page that changes nothing does not send it back
             try:
-                self.reply(200, checked(sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else sitefile.EMPTY, self.workers))
+                self.reply(200, checked(sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else sitefile.EMPTY, self.workers, ai.solid_ai.heights(self)))
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         else:
@@ -920,7 +920,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/check":
                 P = b.pop("photos", None) if isinstance(b, dict) else None  # with them, what comes first is told before anything is saved
-                told = checked(b, self.workers)
+                told = checked(b, self.workers, ai.solid_ai.heights(self))
                 self.reply(200, {**told, **({} if P is None or told["errors"] or photos.errors(P) else {"step": photos.step(P, b, PILLOW)})})
             elif self.path == "/api/fit":
                 seen = []
@@ -991,7 +991,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/ways":
                 if e := sitefile.errors(b["site"]):
                     return self.reply(400, {"errors": e})
-                self.reply(200, {"ways": Ground(b["site"]).between(b["a"], b["b"])})
+                self.reply(200, {"ways": Ground(b["site"], heights=ai.solid_ai.heights(self)).between(b["a"], b["b"])})
             else:
                 self.reply(404, {"errors": ["not found"]})
         except (ArithmeticError, AttributeError, LookupError, OSError, TypeError, ValueError, StopIteration) as e:

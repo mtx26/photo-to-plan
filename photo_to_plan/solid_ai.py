@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from . import beside, compared, materials, model, photos, shapes, share, solid, things
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _nearest, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, four, number, of_zone, text, texts, two, yes
-from .walk import inside, near, outline
+from .walk import HIDES, inside, near, outline
 
 if Image:
     from PIL import ImageChops, ImageDraw, ImageFilter
@@ -90,6 +90,33 @@ def _hides(s, S):
         up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + _tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
     # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
     return json.dumps({**{k: v for k, v in s.items() if k not in ("things", "materials")}, "elements": [{**{k: v for k, v in e.items() if k != "material"}, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]})
+
+
+def heights(h):
+    """What `Ground` takes for what the cameras see: {id: (underside, top)} above the ground under each thing that hides the view and whose height is known.
+    Of the plan as it is kept, and worked out again only when what tells them changes: the check of the plan waits for it."""
+    if not (path := h.path_of_site) or not any(map(sitefile.fitted, (s := _site(h))["cameras"])):  # a recording has no plan of its own
+        return {}
+    try:
+        told = {o["id"] for o in solid.load(path)}
+        drawn = [{k: e[k] for k in ("id", "name", "does", "look", "shape", "height_m", "thickness_m") if k in e} for e in s["elements"] if e["does"] in HIDES or e["id"] in told]
+        return _all_spans(path, json.dumps({"settings": s["settings"], "elements": drawn}), h.workers, tuple(_version(os.path.join(photos.folder(path), f"{k}.json")) for k in ("solids", "later", "photos", "marks", "heights")))
+    except (OSError, ValueError):  # the 3D says what is wrong with them
+        return {}
+
+
+@share.once(4)
+def _all_spans(path, site, workers, _versions):
+    return share.run(workers, _spans, path, site)
+
+
+def _spans(path, site):
+    of = {}
+    for t in solid.scene(path, json.loads(site)).things:
+        if t["does"] != "covered":  # what hides there is its posts, not its roof
+            of.setdefault(t["id"], []).append(t)
+    # a trunk and its crown are one: from the ground to the top of both
+    return {i: (max(0, round(min(0 if t["under_m"] is None else t["under_m"] - t["ground_m"] for t in L), 2)), round(max(max(t["low_m"], t["high_m"]) - t["ground_m"] for t in L), 2)) for i, L in of.items() if all(t["state"] != "missing" for t in L)}
 
 
 class _Best:

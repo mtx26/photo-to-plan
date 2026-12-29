@@ -14,6 +14,7 @@ import unittest.mock
 import unittest
 import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 
 from photo_to_plan import ai, beside, editor, holes, materials, model, net, photos, shapes, share, solid, solid_ai, things, walk
 from photo_to_plan import site as sitefile
@@ -247,6 +248,37 @@ class ToolsTest(unittest.TestCase):
         s["elements"] = [{"id": "p", "name": "post", "does": "go_around", "look": "stone", "shape": {"form": "rectangle", "x": m["x"], "y": m["y"], "length_m": .3, "width_m": .3, "angle_deg": 0}}]
         sitefile.save(self.file, s)
         return m, {k: [round(v, 1) for v in q] for k, e in eyes.items() if (q := e.project(m["x"], m["y"], m.get("z", 0) + 1.2)) and 0 < q[0] < 2000 and 0 < q[1] < 1500}
+
+    def test_what_a_camera_sees_goes_by_the_heights_of_the_3d(self):
+        self.plan()
+        s = sitefile.load(self.file)
+        block = lambda id, **more: {"id": id, "name": id, "does": "closed", "look": "stone", "shape": {"form": "rectangle", "x": 10, "y": 12, "length_m": 4, "width_m": 2, "angle_deg": 0}, **more}
+        s["elements"] = [block("pebbles"), block("frame"), block("tree", look="leaves"), block("unknown", shape={"form": "rectangle", "x": 2, "y": 2, "length_m": 1, "width_m": 1, "angle_deg": 0}), block("told", height_m=.4), block("port", does="covered"), block("lawn", does="ground", look="grass")]
+        eye = {"id": "cam", "name": "Cam", "x": 10, "y": 12, "image": [1280, 720], "range_m": 6, "yaw_deg": 0, "pitch_deg": 25, "focal_px": 800, "height_m": 2.5, "roll_deg": 0, "points": []}
+        metres = lambda what, v: {"what": what, "metres": v}
+        kept = [{"id": "pebbles", "reads": [metres("top", .1)]}, {"id": "frame", "reads": [metres("top", 2.8), metres("under", 1.5)]}, {"id": "tree", "reads": [metres("top", 1.9)]}, {"id": "tree", "part": "crown", "form": "round", "reads": [metres("top", 4), metres("under", 1.9)]},
+                {"id": "port", "reads": [metres("top", 2.6), metres("under", 2.4)]}]
+        h = SimpleNamespace(path_of_site=self.file, workers=1)
+        sitefile.save(self.file, s)
+        solid.save(self.file, kept)
+        self.assertEqual(solid_ai.heights(h), {})  # no camera is there: nothing is worked out
+        sitefile.save(self.file, {**s, "cameras": [eye]})
+        self.assertEqual(solid_ai.heights(h), {"pebbles": (0, .1), "frame": (1.5, 2.8), "tree": (0, 4), "told": (0, .4)})
+        misses = lambda: solid_ai._all_spans.cache_info().misses
+        n = misses()
+        sitefile.save(self.file, {**s, "elements": s["elements"][:-1], "cameras": [eye]})  # a lawn hides nothing
+        solid_ai.heights(h)
+        self.assertEqual(misses(), n)
+        sitefile.save(self.file, {**s, "elements": s["elements"][:2], "cameras": [eye]})
+        blind = lambda how, *site: [p["en"] for p in json.loads(self.call(how, "/api/check", *site)[1])["problems"] if p["id"] == "cam"]
+        self.assertEqual((blind("GET"), blind("POST", sitefile.load(self.file))), ([], []))
+        with unittest.mock.patch("builtins.print") as said:
+            main(["check", self.file])
+        self.assertNotIn("Cam", str(said.call_args))
+        solid.save(self.file, [])  # nobody knows how tall they are: as before
+        self.assertEqual(blind("GET"), ["Cam sees nothing: pebbles, frame hide its view"])
+        Path(solid.path(self.file)).write_text("{")
+        self.assertEqual(blind("GET"), ["Cam sees nothing: pebbles, frame hide its view"])  # heights that cannot be read never stop the check
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_an_ai_is_shown_what_has_no_height_clicks_it_and_takes_it_back(self):

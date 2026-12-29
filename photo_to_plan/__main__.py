@@ -36,10 +36,12 @@ import sys
 import threading
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import follow, model, solid
 from . import site as sitefile
 from .editor import remote, server
+from .ai import solid_ai
 from .film import Recorder, Recording, film, player
 from .ground import Ground
 
@@ -62,7 +64,7 @@ def main(argv):
         return 0
     if len(argv) == 2 and argv[0] == "check":
         site = sitefile.load(argv[1])
-        problems = Ground(site).problems
+        problems = Ground(site, heights=solid_ai.heights(SimpleNamespace(path_of_site=argv[1], workers=1))).problems
         for name in sitefile.unknown(site):
             print(f"setting {name}: not used here")
         print("\n".join(p["en"] for p in problems) or "nothing wrong")
