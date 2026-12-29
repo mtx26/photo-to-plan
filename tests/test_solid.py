@@ -515,6 +515,19 @@ class ToolsTest(unittest.TestCase):
         drawn = [any(data[3 * (y * W + x)] < beside.SKY[0] - 40 for y in range(H)) for x in range(W)]
         self.assertTrue(all(drawn[drawn.index(True):W - drawn[::-1].index(True)]))
 
+    def test_a_wire_far_away_is_as_faint_as_it_is_thin(self):
+        eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
+        def dark(far, w=.004):  # a square bar of 8 mm, and its edges
+            P = [(x, -far + y, 1 + z) for x in (-far, far) for y, z in ((-w, -w), (w, -w), (w, w), (-w, w))]
+            sides = [(k, (k + 1) % 4, (k + 1) % 4 + 4, k + 4) for k in range(4)]
+            bar = {"told": {"id": "bar"}, "look": "metal", "fill": "#000000", "edge": "#000000", "triangles": [[P[i] for i in t] for a, b, c, d in sides for t in ((a, b, c), (a, c, d))], "lines": [(P[k], P[k + 4]) for k in range(4)]}
+            (W, H), data, n = beside.seen([bar], eye, (0, 0, 2000, 1500))
+            self.assertGreater(n["bar"], 0)
+            return sum(1 - data[3 * (y * W + W // 2)] / beside.SKY[0] for y in range(H))
+        for far in (6, 15, 30):  # what it darkens is what it covers, in pixels
+            wide = .008 * 360 / far
+            self.assertAlmostEqual(dark(far) / wide, 1, delta=.4, msg=far)
+
     def test_the_3d_beside_a_photo_has_the_strokes_of_the_page_and_the_edges_that_nothing_hides(self):
         page = (Path(beside.__file__).parent / "editor.html").read_text(encoding="utf-8")
         for look in json.loads(re.search(r"const MADE = (\[.*?\])", page)[1]):  # a material the page draws and that has no strokes here would look flat to an AI
