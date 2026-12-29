@@ -107,6 +107,7 @@ class TrialTest(unittest.TestCase):
         self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
         grit = lambda colour, **b: self.tool("make_material", who="paint", name="grit", near="gravel", colour=colour, layers=[{"shape": "round", "size_m": [.03, .02], "every_m": [.03, .03], "colours": ["#d0d4d6"]}], **b)
         self.tool("trial", who="paint", start=True)
+        self.assertIn("goes on its parts", str((grit("#444a50"), self.tool("make_model", who="paint", name="step", look="grit", parts=[{"box": [1, 1, 1], "look": "grit"}]))[1]))
         r = grit("#444a50", **({"photo": "south", "centre": [900, 700], "wide": 400} if ai.Image else {}))
         self.assertEqual(r["material"], "grit", r)
         self.box("paint", "path", 2, material="grit")

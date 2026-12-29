@@ -640,6 +640,8 @@ def _make_model(h, b):
             parts[c["part"] - 1] = {k: v for k, v in {**old, **c["to"]}.items() if v is not None}
         parts = [p for i, p in enumerate(parts, 1) if i not in b.get("drop", [])] + b.get("add", [])
         m = {"en": name.replace("_", " ").capitalize(), "fr": name.replace("_", " ").capitalize(), **{k: v for k, v in was.items() if k != "size" and (not b.get("like") or k == "look")}, **{k: b[k] for k in ("en", "fr", "about", "look") if k in b}, "parts": parts}
+        if stuff := s.get("materials", {}).get(m.get("look")):  # an older version, and the plan as it is put back, know no such look
+            raise ValueError(f"look says what the model is of as a whole, for the flat plan: {m['look']}, a material of this plan, goes on its parts. Give look, {stuff['near']} for example; nothing was kept")
         if e := things.errors(m, (*sitefile.MADE, *s.get("materials", {}))):
             raise ValueError("; ".join([*e[:8], "nothing was kept"]))
         if name not in own and len(own) >= (most := {**sitefile.SETTINGS, **s.get("settings", {})}["models_most"]):
