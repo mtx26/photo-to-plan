@@ -121,7 +121,10 @@ class TrialTest(unittest.TestCase):
         make("paint", "sand")
         make("chief", "grit")
         self.box("chief", "yard", 2, material="grit")
+        others = lambda who: [(o["name"], o["who"]) for o in self.tool("models", who=who).get("materials_made_elsewhere", {}).get("are", [])]
+        self.assertEqual((others("chief"), others("paint")), ([("sand", "paint")], [("grit", "the plan")]))
         self.tool("trial", who="paint", update=True)
+        self.assertEqual(others("paint"), [])
         self.tool("trial", who="paint", back=True)
         now = lambda: self.get("/api/site")["site"]
         self.assertEqual((sorted(now()["materials"]), now()["elements"][0]["material"]), (["grit", "sand"], "grit"))

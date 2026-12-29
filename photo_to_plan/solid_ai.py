@@ -44,7 +44,7 @@ TOOLS = {
                            layers=_with({"type": "array", "minItems": 1, "maxItems": materials.LAYERS, "items": {"type": "object", "required": ["shape", "size_m", "colours"], "properties": {
                                "shape": {"type": "string", "enum": list(materials.SHAPES), "description": "; ".join(f"{k}: {v}" for k, v in materials.SHAPES.items())}, "size_m": _with(two, "[length, width] of one, in metres"),
                                "every_m": _with(two, "How far apart, from the middle of one to the next: [along a row, from one row to the next]. Closer than their size, they cover one another"),
-                               "colours": _with({**texts, "minItems": 1, "maxItems": 3}, "One to three, mixed at random; the same one twice makes it more frequent"),
+                               "colours": _with({**texts, "minItems": 1, "maxItems": 3}, "One to three, mixed at random; the same one twice makes it more frequent. A cloud has one only: a second cloud gives a second colour"),
                                "turn_deg": _with(number, "Which way the rows go: 0 along x, or along the wall; on a ground, its front_deg turns them too"), "any_way": _with(yes, "Each one turned its own way (leaves, stones); without it, all along the rows"),
                                "shift": _with(number, "How far each row starts after the one before, in steps: 0.5 as bricks"), "jitter": _with(number, "0 in even rows, 1 anywhere at random"), "share": _with(number, "Which part of the places hold one, 1 for all"),
                                "strength": _with(number, "How much it hides what is under it: 1 all of it, 0.1 just a hint"), "vary": _with(number, "How much lighter or darker one may be than another, 0 to 1; 0.2 is natural"),
@@ -495,6 +495,15 @@ def _users(h, s):
     return [(e["thing"], e["name"] + said) for said, L in (("", s["elements"]), *((f" (plan {k})", sitefile.load(f)["elements"]) for k, f in solid.plans(h.path_of_site).items())) for e in L if e.get("thing")]
 
 
+def _made_elsewhere(h):
+    """The materials that only other copies of the plan have, or the plan itself for who works in one: two AIs then do not make the same."""
+    mine, out = _site(h).get("materials", {}), []
+    for who, path in (("the plan", type(h).path_of_site), *((t["who"], t["state"]["path_of_site"]) for t in list(h.trials.values()))):
+        if str(path) != str(h.path_of_site):
+            out += [{"name": k, "who": who, "about": m.get("about", "")} for k, m in json.loads(sitefile._read(sitefile.stuffs(path)) or "{}").get("materials", {}).items() if k not in mine and k not in {o["name"] for o in out}]
+    return out
+
+
 def _models(h, b):
     s = _site(h)
     L = {**things.THINGS, **s.get("things", {})}
@@ -509,6 +518,8 @@ def _models(h, b):
     out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around: its `middle` (it takes the size of the model, height included, unless `size_m` and `tall_m` tell others), or its outline, as large as the object, and `tall_m`: without a height it shows on the plan, not in 3D"}
     if (own := s.get("materials")) and not b.get("names"):
         out["materials_of_this_plan"] = {k: {"about": m.get("about", ""), "colour_from_afar": materials.afar(materials.token(k, m))} for k, m in own.items()}
+    if not b.get("names") and (more := _made_elsewhere(h)):
+        out["materials_made_elsewhere"] = {"are": more, "then": "not in this plan yet: each comes with the trial it was made in. Rather than make the same one, wait for it and call trial update"}
     if not b.get("names"):  # hundreds of pictures would be long to make and to look at
         return [{**out, "to_see_them": "models with names, twelve at most"}]
     if Image is None:
@@ -523,8 +534,13 @@ def pictured(text, name):
     return f.getvalue()
 
 
+def in_full(s, n):
+    """A model of this plan with the materials it is made of, as `pictured` takes it; nothing for one of the tool."""
+    return json.dumps({"things": {n: m}, "materials": materials.used(s, m)}) if (m := s.get("things", {}).get(n)) else ""
+
+
 def _sides(h, s, n):
-    return _four(h.workers, json.dumps(s["things"][n]) if n in s.get("things", {}) else "", n)
+    return _four(h.workers, in_full(s, n), n)
 
 
 @share.once(32)  # by its text: several AIs look at the same ones
@@ -533,7 +549,7 @@ def _four(workers, text, name):  # not here: seconds for a large model, during w
 
 
 def _sheet_of(text, n):
-    F = catalogued({"things": {n: json.loads(text)}} if text else {}, n)
+    F = catalogued(json.loads(text) if text else {}, n)
     return _sheet([(f"{n}: {said}", _seen(F, 300, *way)) for said, *way in SEEN_FROM], 300, 4)
 
 
@@ -1034,6 +1050,8 @@ def _raise(h, b):
                 if far := next((far for o in L if (far := _past(h, zone, o))), None):
                     raise ValueError(f"{who}: carries: {far}; nothing was kept")
                 q = {**q, "carries": [o["id"] for o in L]}
+            if bad := [k for k in ("height_m", "under_m") if k in q and not 0 <= q[k] <= solid.TALLEST]:
+                raise ValueError(f"{who}: {' and '.join(bad)} is counted from the ground, 0 to {solid.TALLEST} metres; nothing was kept")
             reads = [_in_tile(h, c, P, who) for c in q.get("clicks", [])]
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form", was.get("form")) in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
             if "heights_at" in q:

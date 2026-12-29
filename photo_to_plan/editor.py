@@ -813,7 +813,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 name = dict(urllib.parse.parse_qsl(url.query)).get("thing", "")
                 s = ai._site(self)
-                text = json.dumps({"things": {name: m}, "materials": materials.used(s, m)}) if (m := s.get("things", {}).get(name)) else ""
+                text = ai.solid_ai.in_full(s, name)
                 tag = f'"{hashlib.sha256((name + text).encode()).hexdigest()[:16]}"'
                 self.reply(304, b"", tag=tag) if self.headers.get("If-None-Match") == tag else self.reply(200, _pictured(self.workers, text, name), "image/png", tag)
             except (ArithmeticError, LookupError, OSError, ValueError) as e:
