@@ -688,11 +688,16 @@ def _read(path, was):
 
 def _site(h):
     """The plan as its file is now, read once for all who ask: never to be changed, only copied."""
+    return _read(h.path_of_site, was) if (was := _version(h.path_of_site)) else sitefile.EMPTY
+
+
+def _version(path):
+    """Another one as soon as the file is written again; nothing when there is none."""
     try:
-        st = os.stat(h.path_of_site)
+        st = os.stat(path)
     except FileNotFoundError:
-        return sitefile.EMPTY
-    return _read(h.path_of_site, (st.st_ino, st.st_mtime_ns, st.st_size))
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
 
 
 def _jpeg(im):

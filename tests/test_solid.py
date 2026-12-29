@@ -708,6 +708,12 @@ class ToolsTest(unittest.TestCase):
         H = self.srv.RequestHandlerClass
         h = H.__new__(H)
 
+        was = ai.solid_ai._prints(h)
+        self.assertIs(ai.solid_ai._prints(h), was)
+        solid.save(self.file, [*solid.load(self.file), {"id": "p2", "form": "flat", "reads": [{"what": "top", "metres": 1}]}])
+        self.assertEqual({k for k, v in ai.solid_ai._prints(h).items() if v != was.get(k)}, {"p2"})  # as soon as either file is written
+        solid.save(self.file, [o for o in solid.load(self.file) if o["id"] != "p2"])
+
         def painted():
             parts = ai.solid_ai.built(h)[1]
             self.assertEqual({k for o in parts for k in o}, {"told", "ends", "packed"})  # what paints them is left to who paints
