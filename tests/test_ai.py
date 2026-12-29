@@ -1722,9 +1722,10 @@ class AiTest(unittest.TestCase):
 
     def test_a_thing_whose_name_ends_like_a_part_is_found_by_it(self):
         self.scene()
-        self.tool("draw", things=[{"name": n, "does": "closed", "points": [{"plan": p} for p in ([x, 2], [x + 1, 2], [x + 1, 3])]} for n, x in (("Oak", 2), ("Oak crown", 5))])
+        self.tool("draw", things=[{"name": n, "does": "closed", "points": [{"plan": p} for p in ([x, 2], [x + 1, 2], [x + 1, 3])]} for n, x in (("Oak", 2), ("Oak crown", 5), ("Moss", 3.5))])
         told = lambda name: self.tool("status", about=[name])["about"][0]["name"]
         self.assertEqual((told("Oak crown"), told("Oak")), ("Oak crown", "Oak"))
+        self.assertEqual(self.tool("status", about=["Oak"])["about"][0]["around"], ["Moss (closed-3): closed, leaves, boxes 0.5 m apart"])
         self.tool("erase", name="Oak crown")
         self.assertEqual(told("Oak crown"), "Oak")  # as heights writes a part of it
 
