@@ -305,7 +305,7 @@ def record(h, names):
         e = _which(s, n)
         P = outline(e["shape"])
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
-        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}), **({"slab": q} if (q := _level(s, S, e["id"])) else {}), **({"on_the_slab": next(o["name"] for o in s["elements"] if o["id"] == S.on[e["id"]][0])} if e["id"] in S.on else {}),
+        out.append({**{k: v for k, v in e.items() if k not in ("shape", "laps")}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}), **({"slab": q} if (q := _level(s, S, e["id"])) else {}), **({"on_the_slab": next(o["name"] for o in s["elements"] if o["id"] == S.on[e["id"]][0])} if e["id"] in S.on else {}),
                     **({"said_alike": {"by": a.get("who"), "largest_in": dict(zip(("photo", "centre", "wide", "points"), a["seen"]))}} if (a := alike.get(e["id"], {})).get("print") == prints.get(e["id"], 0) and "seen" in a else {}),
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads", "carries")} for o in kept if o["id"] == e["id"]], **({"openings": holes, "to_change_one": "give them all again as clicks of raise: those given replace all it had"} if (holes := [{**r, "photo": photo.get(r["photo"], r["photo"])} for o in kept if o["id"] == e["id"] for r in o.get("reads", []) if r["what"] in solid.OPENINGS]) else {}),
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
@@ -568,7 +568,7 @@ def _printed(path, *was):
     s, high = _site(SimpleNamespace(path_of_site=path)), {}
     for o in solid.load(path):
         high.setdefault(o["id"], []).append(o)
-    return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k != "note"}, high.get(e["id"]), s.get("things", {}).get(e.get("thing"))], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
+    return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k not in ("note", "laps")}, high.get(e["id"]), s.get("things", {}).get(e.get("thing"))], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
 
 
 def _alike(h):

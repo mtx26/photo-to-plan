@@ -1530,6 +1530,11 @@ class AiTest(unittest.TestCase):
         self.assertIn("leave a gap of 0.10 m", self.tool("draw", things=[slab("Lawn", 20), slab("Path", 22.1)])["problems"][0])
         self.assertIn("leave a gap of 0.05 m", self.tool("draw", things=[slab("Lawn", 20.05)])["problems"][0])  # whichever of the two is drawn again
         self.assertEqual(self.tool("draw", things=[slab("Lawn", 20.1)])["problems"], [])
+        self.assertIn("overlap by 0.10 m", self.tool("draw", things=[slab("Lawn", 20.2)])["problems"][0])
+        self.assertEqual(self.tool("draw", things=[{"name": "Path", "does": "ground", "over": "Lawn"}])["problems"], [])  # told which goes over: it is meant
+        self.assertEqual(self.tool("draw", things=[slab("Path", 22.12)])["problems"], [])  # and stays so when drawn again
+        self.assertIn("leave a gap", self.tool("draw", things=[slab("Path", 22.3)])["problems"][0])
+        self.assertNotIn("laps", str(site.export(json.loads(self.call("GET", "/api/site")[1])["site"])))
 
     def test_several_things_of_one_name_are_told_apart(self):
         square = lambda x: {"form": "points", "points": [[x, 1], [x + 1, 1], [x + 1, 2], [x, 2]]}

@@ -117,7 +117,7 @@ def gaps(site):
                 continue
             found = _strips(P, Q, most)
             for both, L in found.items():
-                if both and e.get("look") == o.get("look"):  # of one material: it does not show
+                if both and (e.get("look") == o.get("look") or o.get("id") in e.get("laps", ()) or e.get("id") in o.get("laps", ())):  # of one material: it does not show; or told to go over
                     continue
                 if not both and L:  # something else is drawn there: a border, a wall, a lawn under two paths
                     other = [(g, R, line) for g, R, r, line in A if g is not e and g is not o and _close(p, r, most) and _close(q, r, most)]
