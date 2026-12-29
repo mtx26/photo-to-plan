@@ -187,9 +187,9 @@ def pieces_of(parts, zone=None):
         pieces += [(o, L) for L in G.values()]
     for n, (_, L) in enumerate(pieces):
         for t in L:
-            B = _box(t)
+            one = n, t, (B := _box(t))
             for k in _over(B):
-                cells.setdefault(k, []).append((n, t, B))
+                cells.setdefault(k, []).append(one)
     return pieces, cells
 
 

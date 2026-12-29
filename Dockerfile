@@ -8,6 +8,8 @@ COPY photo_to_plan /app/photo_to_plan
 ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # many threads: by default each keeps the memory it gave back for itself, and the editor takes twice as much
 ENV MALLOC_ARENA_MAX=2
+# decoded photos: by default the memory of a large one, once given back, is kept for the next, and the editor holds 150 MB more
+ENV MALLOC_TRIM_THRESHOLD_=131072
 USER plan
 WORKDIR /tmp
 ENTRYPOINT ["python", "-m", "photo_to_plan"]
