@@ -4,6 +4,7 @@ import os
 import shutil
 import threading
 
+from . import materials
 from .things import THINGS as _MODELS, kept, own_colour
 from .things import errors as _model
 
@@ -95,8 +96,8 @@ COVERS = ("slate", "shingle", "glass", "sheet", "tarp")
 _FIELDS = {"elements": (), "openings": ("x", "y", "width_m"), "spaces": ("x", "y"), "cameras": ("x", "y", "range_m")}
 _OPTIONAL = {"elements": ("thickness_m",), "openings": ("angle_deg",), "spaces": (), "cameras": ("yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg", "distortion")}
 # Every key the file can hold: the editor draws what it reads, so nothing unknown gets in.
-_TOP = ("version", "extent", "settings", "background", "things", *_FIELDS)
-_EXTRA = {"elements": ("does", "look", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour", "pieces", "note", "laps"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
+_TOP = ("version", "extent", "settings", "background", "things", "materials", *_FIELDS)
+_EXTRA = {"elements": ("does", "look", "material", "thing", "crown", "shape", "fix", "home", "height_m", "roof", "front_deg", "colour", "pieces", "note", "laps"), "openings": (), "spaces": ("away",), "cameras": ("image", "points", "frigate", "lines", "lens", "along", "centre")}
 _SHAPE = {"points": ("points",), "rectangle": ("x", "y", "length_m", "width_m", "angle_deg"), "ellipse": ("x", "y", "length_m", "width_m", "angle_deg")}
 _POSITIVE = ("width_m", "length_m", "thickness_m", "range_m", "focal_px", "height_m")
 
@@ -134,9 +135,11 @@ def _shape(s, line=False):
     return ["a line is made of points"] if line else _numbers(s, ("x", "y", "length_m", "width_m", "angle_deg"))
 
 
-def _element(e, own=()):
+def _element(e, own=(), stuffs=()):
     out = [f"{k} must be one of {', '.join(known)}" for k, known in (("does", DOES), ("look", LOOKS)) if e.get(k) not in known]
     out += _shape(e.get("shape"), e.get("does") == "line")
+    if "material" in e and (not isinstance(e["material"], str) or e["material"] not in stuffs):
+        out.append(f"material is one of those made for this plan: {', '.join(stuffs) or 'there is none yet'}")
     if "colour" in e and not own_colour(e["colour"]):
         out.append("colour is the colour of its material, as #2f3b2c")
     if not isinstance(e.get("laps", []), list) or not all(isinstance(i, str) for i in e.get("laps", [])):
@@ -211,11 +214,16 @@ def errors(site):
     else:
         # One this program does not know may be of another that reads the same file: `unknown` tells it.
         out += [f"setting {k}: not a positive number" for k, v in settings.items() if not _num(v) or v <= 0]
+    stuffs = site.get("materials", {})
+    if not isinstance(stuffs, dict) or not all(k.isidentifier() and k not in MADE and k not in LOOKS for k in stuffs):
+        out.append("materials holds those of this place: {name: material}, a name of letters, digits and _ that is not one of the tool")
+        stuffs = {}
+    out += [f"material {k}: {m}" for k, v in stuffs.items() for m in materials.errors(v, MADE[:len(LOOKS) - 1])]
     own = site.get("things", {})
     if not isinstance(own, dict) or not all(k.isidentifier() for k in own):
         out.append("things holds the models of this place: {name: model}, a name of letters, digits and _. One of the same name as a model of the tool holds before it")
         own = {}
-    out += [f"model {k}: {m}" for k, v in own.items() for m in _model(v, MADE)]
+    out += [f"model {k}: {m}" for k, v in own.items() for m in _model(v, (*MADE, *stuffs))]
     seen = set()
     for part, fields in _FIELDS.items():
         if not isinstance(site.get(part), list):
@@ -233,7 +241,7 @@ def errors(site):
                 out.append(f"{part} {o.get('id')}: away can only be true, for a space beyond the grounds: who goes there is no longer followed")
             if unknown := set(o) - {"id", "name", *fields, *_OPTIONAL[part], *_EXTRA[part]}:
                 out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
-            wrong = _numbers(o, fields, _OPTIONAL[part]) + (_element(o, own) if part == "elements" else _camera(o) if part == "cameras" else [])
+            wrong = _numbers(o, fields, _OPTIONAL[part]) + (_element(o, own, stuffs) if part == "elements" else _camera(o) if part == "cameras" else [])
             out += [f"{w}: {m}" for m in wrong]
     return out
 
@@ -254,8 +262,9 @@ def export(site):
     thing looks here: it is then drawn by its material."""
     if e := errors(site):
         raise ValueError("; ".join(e))
-    plain = lambda e: {k: v for k, v in e.items() if k not in ("front_deg", "note", "laps") and (k != "thing" or v in SHARED)}
-    site = {k: [plain(e) for e in v] if k == "elements" else v for k, v in site.items() if k != "things"}
+    stuffs = {k: materials.afar(materials.token(k, m)) for k, m in site.get("materials", {}).items()}
+    plain = lambda e: {**({"colour": stuffs[e["material"]]} if "material" in e else {}), **{k: v for k, v in e.items() if k not in ("front_deg", "note", "laps", "material") and (k != "thing" or v in SHARED)}}
+    site = {k: [plain(e) for e in v] if k == "elements" else v for k, v in site.items() if k not in ("things", "materials")}
     return {**site, "settings": {k: v for k, v in site.get("settings", {}).items() if k not in OWN}}
 
 
@@ -270,9 +279,42 @@ def text(site):
     return "{\n" + ",\n".join(f' "{k}": ' + ("[\n  " + ",\n  ".join(map(one, v)) + "\n ]" if isinstance(v, list) and v else one(v)) for k, v in site.items()) + "\n}\n"
 
 
-def load(path):
+ASIDE = {"site.photos/materials.json": {"materials": {}, "elements": [], "things": {}}, "site.photos/later.json": []}  # the files that complete those any version reads, and what each says when it is not there
+
+
+def stuffs(path):
+    """Where the materials of a plan are, apart from it."""
+    return os.path.splitext(str(path))[0] + ".photos/materials.json"
+
+
+def raw(path):
+    """A plan as it is on the disk, with its materials, not checked."""
     with open(path, encoding="utf-8") as f:
-        site = kept(json.load(f))
+        site = json.load(f)
+    return whole(site, json.loads(_read(stuffs(path)) or "{}"))
+
+
+def whole(site, apart):
+    return materials.whole(site, apart, MADE[:len(LOOKS) - 1])
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def aside(path, what):
+    """Written beside the file it completes, where an older version does not look; nothing to say and no file yet: none is made."""
+    if what not in ASIDE.values() or os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write(path, json.dumps(what, ensure_ascii=False))
+
+
+def load(path):
+    site = kept(raw(path))
     if e := errors(site):
         raise ValueError(f"{path}: " + "; ".join(e))
     return site
@@ -326,4 +368,6 @@ def write(path, said):
 def save(path, site):
     if e := errors(site):
         raise ValueError("; ".join(e))
+    site, apart = materials.apart(site)
+    aside(stuffs(path), apart)
     write(path, text(site))

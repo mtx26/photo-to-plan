@@ -95,6 +95,41 @@ class TrialTest(unittest.TestCase):
         self.tool("erase", who="paint", back_to=int(r["undo"].split()[-1]))
         self.assertEqual(self.names(), ["bench", "table", "tree"])
 
+    def test_a_material_tried_goes_back_with_what_is_made_of_it(self):
+        self.scene()
+        for name, x in (("path", 2), ("far path", 12)):
+            self.box("chief", name, x)
+        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
+        grit = lambda colour, **b: self.tool("make_material", who="paint", name="grit", near="gravel", colour=colour, layers=[{"shape": "round", "size_m": [.03, .02], "every_m": [.03, .03], "colours": ["#d0d4d6"]}], **b)
+        self.tool("trial", who="paint", start=True)
+        r = grit("#444a50", **({"photo": "south", "centre": [900, 700], "wide": 400} if ai.Image else {}))
+        self.assertEqual(r["material"], "grit", r)
+        self.box("paint", "path", 2, material="grit")
+        self.assertEqual(sorted(self.tool("trial", who="paint", back=True)["now_in_the_plan"]), ["material grit", "path"])
+        now = lambda: self.get("/api/site")["site"]
+        self.assertEqual((now()["elements"][0]["material"], now()["elements"][0]["look"], now()["materials"]["grit"]["colour"]), ("grit", "gravel", "#444a50"))
+        self.tool("trial", who="paint", end="paint")
+        self.box("chief", "far path", 12, material="grit")
+        self.assertIn("outside the zone", str(grit("#101010")))  # it would change what others drew
+        self.assertEqual(now()["materials"]["grit"]["colour"], "#444a50")
+
+    def test_two_first_materials_do_not_undo_each_other(self):
+        self.scene()
+        make = lambda who, name: self.tool("make_material", who=who, name=name, near="gravel", colour="#444a50", layers=[{"shape": "cloud", "size_m": [1, 1], "colours": ["#d0d4d6"]}])
+        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[10, 0], [20, 0], [20, 10], [10, 10]]}])
+        self.tool("trial", who="paint", start=True)
+        make("paint", "sand")
+        make("chief", "grit")
+        self.box("chief", "yard", 2, material="grit")
+        self.tool("trial", who="paint", update=True)
+        self.tool("trial", who="paint", back=True)
+        now = lambda: self.get("/api/site")["site"]
+        self.assertEqual((sorted(now()["materials"]), now()["elements"][0]["material"]), (["grit", "sand"], "grit"))
+        steps = self.tool("erase", who="chief", steps=True)
+        first = min(s["step"] for s in steps["steps"] if "make_material" in s["before"] and s.get("who") == "chief")
+        self.tool("erase", who="chief", back_to=first)  # only what chief did
+        self.assertEqual((sorted(now()["materials"]), [e["name"] for e in now()["elements"]]), (["sand"], []))
+
     def test_a_photo_set_right_on_the_plan_keeps_its_clicks(self):
         self.scene()
         self.tool("trial", who="paint", start=True)

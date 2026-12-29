@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import net, photos, solid
+from . import materials, net, photos, solid
 from . import site as sitefile
 
 
@@ -76,7 +76,7 @@ def sound(path, now):
 
 def put(path, now):
     """These files written in their place; None takes one away."""
-    save = {"site.json": sitefile.save, "site.photos/photos.json": photos.save, "site.photos/marks.json": net.save, "site.photos/solids.json": solid.save}
+    save, told = {"site.photos/photos.json": photos.save, "site.photos/marks.json": net.save}, {"site.json": sitefile.text, "site.photos/solids.json": solid.text}
     for k, v in now.items():
         to = Path(path) if k == "site.json" else Path(photos.folder(path), k.split("/", 1)[1])
         if v is None:
@@ -84,15 +84,15 @@ def put(path, now):
         elif k in save:
             save[k](path, v)
         else:
-            sitefile.write(str(to), json.dumps(v))
+            sitefile.write(str(to), told.get(k, lambda v: json.dumps(v, ensure_ascii=False))(v))
 
 
 def back(t, path, plan, copy, past, apart):
     """What the trial drew put on the plan, thing by thing: things, their heights and the models. `past` tells how a thing, as it was
     and as it is, is out of the zone; `apart`, whether the zone holds only a part of the plan. Answers with what came, what stays in
     the trial with the reason, and what the plan keeps since both changed it."""
-    base, read = Path(t["state"]["path_of_site"]).parent / "base", lambda p, none: json.loads(p.read_text(encoding="utf-8")) if p and p.exists() else none
-    (now, was, tried), (up, low, high), P = ([read(f, none) for f in (plan.get(k), base / k, copy.get(k))] for k, none in (("site.json", sitefile.EMPTY), ("site.photos/solids.json", []), ("site.photos/photos.json", [])))
+    base, read = Path(t["state"]["path_of_site"]).parent / "base", lambda p, none, by: by(str(p)) if p and p.exists() else none
+    (now, was, tried), (up, low, high), P = ([read(f, none, by) for f in (plan.get(k), base / k, copy.get(k))] for k, none, by in (("site.json", sitefile.EMPTY, sitefile.raw), ("site.photos/solids.json", [], solid.raw), ("site.photos/photos.json", [], lambda p: json.loads(Path(p).read_text(encoding="utf-8")))))
     by, ids, seen = lambda L: {o["id"]: o for o in L}, lambda *L: dict.fromkeys(o["id"] for l in L for o in l), {c["id"] for c in P[0]}
     came, stays, lost, new = [], {}, [], dict(was)
     everything = {i: o for s in (was, now, tried) for p in ("elements", "openings", "spaces", "cameras") for i, o in by(s.get(p, [])).items()}
@@ -115,17 +115,20 @@ def back(t, path, plan, copy, past, apart):
             o = (z if not changed or i in took else a).get(i)
             out += [o] if o else []
         new[p] = out
-    models = {**was.get("things", {})}
-    for k in {**models, **tried.get("things", {})}:
-        if (m := tried.get("things", {}).get(k)) != was.get("things", {}).get(k):
-            if apart and any(o.get("thing") == k and past(o) for o in now["elements"]) and k in now.get("things", {}):
-                stays[f"model {k}"] = "things out of your zone are drawn with it"
-                continue
-            came.append(f"model {k}")
-            models.pop(k, None) if m is None else models.update({k: m})
-    if models:
-        new["things"] = models
-    out = {"site.json": sitefile.moved(now, was, new, lost), "site.photos/solids.json": sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost)}
+    for part, said in (("things", "model"), ("materials", "material")):
+        own = {**was.get(part, {})}
+        for k in {**own, **tried.get(part, {})}:
+            if (m := tried.get(part, {}).get(k)) != was.get(part, {}).get(k):
+                if apart and k in now.get(part, {}) and any((o.get("thing") == k if said == "model" else k in materials.of(now, o)) and past(o) for o in now["elements"]):
+                    stays[f"{said} {k}"] = "things out of your zone are drawn with it"
+                    continue
+                came.append(f"{said} {k}")
+                own.pop(k, None) if m is None else own.update({k: m})
+        if own:
+            new[part] = own
+    site, stuffs = materials.apart(sitefile.moved(now, was, new, lost))
+    L, later = solid.apart(sitefile.moved(up, low, [o for o in low if o["id"] not in took] + [o for o in high if o["id"] in took], lost))
+    out = {"site.json": site, "site.photos/solids.json": L, **{k: v for k, v in (("site.photos/materials.json", stuffs), ("site.photos/later.json", later)) if v != sitefile.ASIDE[k] or k in plan}}
     if e := sound(path, out):
         raise ValueError(f"what this trial did does not go with the plan as it is now ({'; '.join(e[:3])}): nothing was changed. Call update first, and look at it in the trial")
     put(path, out)
@@ -138,7 +141,7 @@ def update(t, plan, copy, same):
     path = t["state"]["path_of_site"]
     d = Path(path).parent
     base = {k: p for k in {*plan, *copy} | {f"site.photos/{p.name}" for p in (d / "base" / "site.photos").iterdir()} if (p := d / "base" / k).exists()}
-    read = lambda L, k: json.loads(L[k].read_text(encoding="utf-8")) if k in L else None
+    read = lambda L, k: json.loads(L[k].read_text(encoding="utf-8")) if k in L else sitefile.ASIDE.get(k)
     key = lambda L, k: (L[k].stat().st_size, L[k].stat().st_mtime_ns) if k in L else None  # an image is replaced, never written over
     images = {k for k in {*plan, *copy, *base} if not k.endswith(".json")}
     lost, now, was, mine = [], {}, {}, {}

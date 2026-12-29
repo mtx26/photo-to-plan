@@ -24,7 +24,7 @@ OWN = (*(k for k in sitefile.LOOKS if k != "invisible"), *SEEN)  # what stands i
 OPENINGS = ("window", "door", "gate", "skylight")  # on a wall, the last one on a roof: told by two opposite corners
 WHAT = ("top", "low", "high", "under", "sides", "foot", *OPENINGS)  # top: of what is flat; low, high: the lower and the upper edge of a sloping one
 PAIRS = ("sides", *OPENINGS)  # what takes two clicks in one photo
-LOOKS = ("look", "cover", "back_deg", "stack", "deep_m", "bed_m", "bars", "bricks", "joint", "cover_colour", "panels_colour", "frames_colour", "bed_look", "bed_colour", "carries", "edge_colour")  # what it is made of, what covers its roof, which way the back of a chair is, how many are stacked, how far below the ground its water is, how deep that water is, where the bars of its walls of glass stand, the colours of its bricks, of what joins them, of its roof, of the solar panels on it and of its frames, what the banks and the bed of its water are made of and their colour, what stands on it though it goes beyond its edge, the colour of that edge
+LOOKS = ("look", "cover", "back_deg", "stack", "deep_m", "bed_m", "bars", "bricks", "joint", "cover_colour", "panels_colour", "panels_joint", "panels_joint_m", "frames_colour", "bed_look", "bed_colour", "carries", "edge_colour")  # what it is made of, what covers its roof, which way the back of a chair is, how many are stacked, how far below the ground its water is, how deep that water is, where the bars of its walls of glass stand, the colours of its bricks, of what joins them, of its roof, of the solar panels on it and of its frames, what the banks and the bed of its water are made of and their colour, what stands on it though it goes beyond its edge, the colour of that edge
 SHARE = .7  # of the places where the ground is known, those that its margin must hold for
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
@@ -53,8 +53,8 @@ def errors(L):
             continue
         if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or any(o.get(k, True) is not True for k in ("flat", *FLAGS)):
             out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat, {', '.join(FLAGS)} can only be true")
-        if o.get("look", "wood") not in OWN or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not num(o.get("deep_m", 1)) or not 0 < o.get("deep_m", 1) <= TALLEST or not num(o.get("bed_m", 1)) or not 0 < o.get("bed_m", 1) <= TALLEST or not isinstance(o.get("plan", ""), str) or not isinstance(o.get("bars", []), list) or not all(map(point, o.get("bars", []))) or not isinstance(o.get("bricks", []), list) or len(o.get("bricks", [])) > 3 or not all(map(sitefile.own_colour, [*o.get("bricks", []), *(o.get(k, "#000000") for k in ("joint", "cover_colour", "panels_colour", "frames_colour", "bed_colour", "edge_colour"))])) or o.get("bed_look", "earth") not in BEDS or not isinstance(o.get("carries", []), list) or not all(isinstance(i, str) for i in o.get("carries", [])):
-            out.append(f"{w}: look is {', '.join(OWN)}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; deep_m and bed_m above 0; bars places [x, y]; bricks up to 3 colours as #a0563c, joint, cover_colour, panels_colour, frames_colour, bed_colour and edge_colour one; bed_look {', '.join(BEDS)}; carries identifiers; plan a name")
+        if o.get("look", "wood") not in OWN or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not num(o.get("deep_m", 1)) or not 0 < o.get("deep_m", 1) <= TALLEST or not num(o.get("bed_m", 1)) or not 0 < o.get("bed_m", 1) <= TALLEST or not num(o.get("panels_joint_m", .01)) or not .002 <= o.get("panels_joint_m", .01) <= .2 or not isinstance(o.get("plan", ""), str) or not isinstance(o.get("bars", []), list) or not all(map(point, o.get("bars", []))) or not isinstance(o.get("bricks", []), list) or len(o.get("bricks", [])) > 3 or not all(map(sitefile.own_colour, [*o.get("bricks", []), *(o.get(k, "#000000") for k in ("joint", "cover_colour", "panels_colour", "panels_joint", "frames_colour", "bed_colour", "edge_colour"))])) or o.get("bed_look", "earth") not in BEDS or not isinstance(o.get("carries", []), list) or not all(isinstance(i, str) for i in o.get("carries", [])):
+            out.append(f"{w}: look is {', '.join(OWN)}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; deep_m and bed_m above 0; bars places [x, y]; bricks up to 3 colours as #a0563c, joint, cover_colour, panels_colour, panels_joint, frames_colour, bed_colour and edge_colour one; bed_look {', '.join(BEDS)}; carries identifiers; panels_joint_m 0.002 to 0.2; plan a name")
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
@@ -65,12 +65,34 @@ def errors(L):
     return out
 
 
+LATER = ("panels_joint", "panels_joint_m")  # what 0.36 and before refuse: kept apart, so that they still open the plan. An option added to LOOKS goes here too
+
+
+def text(L):
+    return "[\n " + ",\n ".join(json.dumps(o, ensure_ascii=False) for o in L) + "\n]\n" if L else "[]\n"
+
+
+_whose = lambda o: tuple(o.get(k) for k in ("id", "part", "plan"))
+
+
+def apart(L):
+    """The heights as any version reads them, and what `whole` puts back."""
+    return [{k: v for k, v in o.items() if k not in LATER} for o in L], [{k: v for k, v in o.items() if k in ("id", "part", "plan", *LATER)} for o in L if set(LATER) & set(o)]
+
+
+def whole(L, later):
+    more = {_whose(o): {k: o[k] for k in LATER if k in o} for o in later}
+    return [{**o, **more.get(_whose(o), {})} for o in L]
+
+
+def raw(file):
+    """The heights as they are on the disk, not checked."""
+    read = lambda p: json.loads(sitefile._read(p) or "[]")
+    return whole(read(file), read(os.path.join(os.path.dirname(file), "later.json")))
+
+
 def load(site_path):
-    try:
-        with open(path(site_path), encoding="utf-8") as f:
-            L = json.load(f)
-    except FileNotFoundError:
-        return []
+    L = raw(path(site_path))
     if e := errors(L):
         raise ValueError("; ".join(e))
     return L
@@ -80,7 +102,9 @@ def save(site_path, L):
     if e := errors(L):
         raise ValueError("; ".join(e))
     os.makedirs(photos.folder(site_path), exist_ok=True)
-    sitefile.write(path(site_path), "[\n " + ",\n ".join(json.dumps(o, ensure_ascii=False) for o in L) + "\n]\n" if L else "[]\n")
+    L, later = apart(L)
+    sitefile.aside(os.path.join(photos.folder(site_path), "later.json"), later)
+    sitefile.write(path(site_path), text(L))
 
 
 # --- the shape on the plan

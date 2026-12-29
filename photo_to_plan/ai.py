@@ -23,7 +23,7 @@ import types
 import unicodedata
 from pathlib import Path
 
-from . import holes, lens, net, photos, share, things, trial
+from . import holes, lens, materials, net, photos, share, things, trial
 from . import site as sitefile
 from .ground import Ground
 from .walk import between, inside, near, outline
@@ -48,7 +48,7 @@ STARTED = time.time()  # nobody is taken for gone just because the program was s
 STANDS = ("line", "closed", "go_around", "covered", "movable")  # what may go a little beyond the edge of a zone
 QUICK = ("models", "status", "look", "click", "measure", "known", "erase", "zones", "trial")  # done in seconds: they do not wait behind the long ones
 READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "holes", "trial")  # these change nothing of the plan
-BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones", "trial")  # done at once: one after the other when several AIs ask together
+BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "make_material", "zones", "trial")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -136,7 +136,7 @@ TOOLS = {
                   tall_m=_with(number, "How tall it is, from its own foot to its top: raise is not needed then. Read it (measure, raise by clicks), never guess"),
                   on=_with(text, "The name of what it stands on (a table, a low wall, a slab): its foot is put on top of that, right under its middle"),
                   front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270. For a ground, where its paving looks, any angle: rows of setts go across that, boards along it (90 when not told); its outline only turns when `middle` is given too"),
-                  walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, colour=_with(text, "The colour its material has there, as #2f3b2c, when the usual one is too light or too dark: its texture stays. On a model whose parts have colours of their own, that of its largest part. none: the usual one"), pieces={"type": "object", "properties": {"size_m": {"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "Of one: [along its row, across it], in metres"}, "joint_m": _with(number, "How wide a joint is"), "joint": _with(text, "Its colour, as #2a2a28")}, "description": "Of a ground that looks setts or paving: its pieces, when they are not of the usual size (setts 0.24 x 0.18, paving 0.8 x 0.8). Measured, or counted along a known length. `colour` stays that of the whole, joints included. {}: the usual ones"}, see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
+                  walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, colour=_with(text, "The colour its material has there, as #2f3b2c, when the usual one is too light or too dark: its texture stays. On a model whose parts have colours of their own, that of its largest part. none: the usual one"), material=_with(text, "What it is made of, by the name of a material of this plan (make_material makes them), on all that is of its main material: a ground, a wall, a model. Told again with another `look`, or none, it is taken off"), pieces={"type": "object", "properties": {"size_m": {"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "Of one: [along its row, across it], in metres"}, "joint_m": _with(number, "How wide a joint is"), "joint": _with(text, "Its colour, as #2a2a28")}, "description": "Of a ground that looks setts or paving: its pieces, when they are not of the usual size (setts 0.24 x 0.18, paving 0.8 x 0.8). Measured, or counted along a known length. `colour` stays that of the whole, joints included. {}: the usual ones"}, see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
                   roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
                   roof=_with({"type": "string", "enum": list(sitefile.ROOFS)}, "With roof_to: its form (gable: two slopes)"),
@@ -147,7 +147,7 @@ TOOLS = {
                     part=_with(four, "When that image shows only a part of the photo: [left, top, width, height] of this part, in pixels of the image as the camera gave it"), range_m=_with(number, "How far it sees people, in metres"), anyway=_with(yes, "Keep it even so"), undo=_with(yes, "Back where it was before")),
     "export": _tool("The plan as the file another program reads, such as footprint-map, which follows people with these cameras. Names the cameras that are not fitted."),
     "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing; what stands with its middle there may go a little beyond the edge. It can make its own smaller too.", (),
-                   set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"), objects=_with(yes, "Instead of a zone: it makes objects (make_model), looks at everything and draws nothing. Who follows it sees its object, or the photo it looks at, never the plan")),
+                   set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"), objects=_with(yes, "Instead of a zone: it makes objects and materials (make_model, make_material), looks at everything and draws nothing. Who follows it sees its object, or the photo it looks at, never the plan")),
                    remove=_with(texts, "Names to take off the list, of AIs that will not come back: what they drew stays. Theirs must be as large as your zone, or smaller")),
     "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself: `back` puts there what you drew, when you are asked to or your zone is yours to draw. Without anything: the trials, with what each changed and its report.", (),
                    start=_with(yes, "A copy of the plan as it is now, for you"), update=_with(yes, "Your copy brought up to date: the plan as it is now, with your changes on it. `plan_stands`: what both changed, left as the plan has it. The steps before this can no longer be taken back"),
@@ -334,7 +334,7 @@ def _same(a, b):
     os.replace(new, b)
 
 
-KEPT = (("the plan", "site.json"), ("the photos and their clicks", "site.photos/photos.json"), ("the marks", "site.photos/marks.json"))
+KEPT = (("the plan", "site.json"), ("the photos and their clicks", "site.photos/photos.json"), ("the marks", "site.photos/marks.json"), ("the materials", "site.photos/materials.json"))
 
 
 def _now(h):
@@ -349,7 +349,7 @@ def _done(h, name, b):
     if h.quiet is None:  # what the person does on the page has no zone
         with h.lock:
             _place(h, name)
-    if _zoned(h).get(h.who) == [] and name not in ("make_model", "zones", "trial") and not b.get("back_to"):
+    if _zoned(h).get(h.who) == [] and name not in ("make_model", "make_material", "zones", "trial") and not b.get("back_to"):
         raise ValueError(f"{h.who} makes objects and draws nothing ({name}): ask the AI whose zone holds the place; nothing was changed")
     if _zoned(h).get(h.who) and name not in (*BRIEF, "add_photos") and not (name == "adjust" and b.get("tries")):
         raise ValueError(f"{name} changes the whole plan, which is larger than the zone of {h.who}: ask an AI whose zone is the whole plan; nothing was changed")
@@ -486,15 +486,16 @@ def of_zone(zone, o, s):
 def kept_now(h):
     """All that is kept of the work, as written: read only when something changed (`_parts`), for each call takes one."""
     folder = Path(photos.folder(h.path_of_site))
-    return [p.read_bytes() if p.exists() else b"" for p in (Path(h.path_of_site), folder / "marks.json", folder / "photos.json", Path(solid_ai.solid.path(h.path_of_site)))]
+    return [p.read_bytes() if p.exists() else b"" for p in (Path(h.path_of_site), folder / "marks.json", folder / "photos.json", Path(solid_ai.solid.path(h.path_of_site)), folder / "materials.json", folder / "later.json")]
 
 
 def _parts(kept):
     """Each part of the work by its kind and its identifier."""
-    s, m, P, H = (json.loads(t) if t else none for t, none in zip(kept, ({}, {}, [], [])))
+    s, m, P, H, stuffs, later = (json.loads(t) if t else none for t, none in zip(kept, ({}, {}, [], [], {}, [])))
+    s, H = sitefile.whole(s, stuffs), solid_ai.solid.whole(H, later)
     big = ("elements", "openings", "spaces", "cameras")
     return {**{(k, o["id"]): o for k in big for o in s.get(k, [])}, **{("mark", o["id"]): o for o in m.get("marks", [])}, **{("photo", c["id"]): c for c in P},
-            **{("height", o["id"], o.get("part"), o.get("plan")): o for o in H}, **{("model", n): o for n, o in s.get("things", {}).items()}, ("sizes", ""): m.get("ties", []), ("plan", ""): {k: v for k, v in s.items() if k not in (*big, "things")}}
+            **{("height", o["id"], o.get("part"), o.get("plan")): o for o in H}, **{("model", n): o for n, o in s.get("things", {}).items()}, **{("material", n): o for n, o in s.get("materials", {}).items()}, ("sizes", ""): m.get("ties", []), ("plan", ""): {k: v for k, v in s.items() if k not in (*big, "things", "materials")}}
 
 
 def changed_since(h, was):
@@ -505,6 +506,8 @@ def changed_since(h, was):
         if a == b:
             continue
         things = [q for d in (was, now) if (q := d.get(("elements", k[1]) if k[0] == "height" else k))]
+        if k[0] == "material" and zone:  # who draws with it sees its things change
+            continue
         if k[0] == "model" and not (things := [e for q, e in now.items() if q[0] == "elements" and e.get("thing") == k[1]]):  # drawn nowhere yet
             continue
         P = [_spots(q) for q in things if isinstance(q, dict)] if k[0] not in ("photo", "plan") else []
@@ -526,7 +529,8 @@ def _past(h, zone, *things):
 
 def _outside_zone(was, files, zone):
     """What changed and is not all in this zone, by name: things, marks, clicks of marks and heights, as they were and as they are."""
-    read = lambda d, k, none: json.loads(d.read_text(encoding="utf-8")) if d and d.exists() else none
+    by = {"site.json": sitefile.raw, "site.photos/solids.json": solid_ai.solid.raw}
+    read = lambda d, k, none: by.get(k, lambda p: json.loads(Path(p).read_text(encoding="utf-8")))(str(d)) if d and d.exists() else none
     both = lambda k, none: [read(was / k, k, none), read(files.get(k), k, none)]
     S, M, P, H = (both(k, none) for k, none in (("site.json", sitefile.EMPTY), ("site.photos/marks.json", {"marks": [], "ties": []}), ("site.photos/photos.json", []), ("site.photos/solids.json", [])))
     held = lambda o: of_zone(zone, o, S[1])
@@ -541,18 +545,19 @@ def _outside_zone(was, files, zone):
     out += [things[1].get(o["id"], {"name": o["id"]})["name"] for a, z in (H, H[::-1]) for o in a if o not in z and (far(o["id"]) or "shape" in o and not held({**things[1].get(o["id"], {}), "shape": o["shape"]}))]
     own = [sitefile.kept(s).get("things", {}) if zone else {} for s in S]  # who makes objects changes them wherever they stand
     out += [o["name"] for o in things[1].values() if (k := o.get("thing")) and own[0].get(k) != own[1].get(k) and not held(o)]
+    out += [o["name"] for o in things[1].values() if zone and materials.of(S[0], o) != materials.of(S[1], o) and not held(o)]
     return list(dict.fromkeys(out))
 
 
 def _changes(d):
     """What the tool of this step made of each file, {file: [from, to]}, or None when that was not kept. An older version kept it in full, in mine.json."""
-    p, was = next((p for n in ("mine.json.gz", "mine.json") if (p := d / n).exists()), None), lambda k: json.loads((d / k).read_text(encoding="utf-8")) if (d / k).exists() else None
+    p, was = next((p for n in ("mine.json.gz", "mine.json") if (p := d / n).exists()), None), lambda k: json.loads((d / k).read_text(encoding="utf-8")) if (d / k).exists() else sitefile.ASIDE.get(k)
     return p and {k: L if len(L) == 2 else [was(k), *L] for k, L in json.loads(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()).items()}
 
 
 def _own_steps(steps, to, began, before, after):
     """What this change made of each file, from and to: without what other tools finished while it was at work. When none did, where it comes from is in the step already."""
-    out, read = {}, lambda d, k: json.loads(d[k]) if k in d else None
+    out, read = {}, lambda d, k: json.loads(d[k]) if k in d else sitefile.ASIDE.get(k)
     for k in {k for k in {**before, **after} if k.endswith(".json") and before.get(k) != after.get(k)}:
         was, alone = read(before, k), True
         for d in sorted(steps.glob("[0-9]*")):
@@ -636,7 +641,7 @@ def _back_alone(h, n, steps, others):
     for d in reversed(steps):
         for k, (old, new) in _changes(d).items():
             if k not in now:
-                now[k] = json.loads(files[k].read_text(encoding="utf-8")) if k in files else None
+                now[k] = json.loads(files[k].read_text(encoding="utf-8")) if k in files else sitefile.ASIDE.get(k)
             now[k] = sitefile.moved(now[k], new, old, lost)
     P0, L = photos.load(h.path_of_site), now.get("site.photos/photos.json")
     P = P0 if L is None else L
@@ -893,7 +898,7 @@ def _status(h, b):
     mine = [o for o in drawn if not (zone and _past(h, zone, o))]
     notes = [{"name": e["name"], **e["note"]} for e in mine if "note" in e]
     out = {**_cut_short(h), **(_first(h) if P else {"first": {"do": "say the size of the plan with base (extent), then add photos with add_photos"}}), "extent": s["extent"], **now, "photo_names": [c["name"] for c in P], "photos_without_place": [c["name"] for c in P if not photos.laid(c)], "least_sure": _some([f"{m['name']} +-{m.get('margin_m', 0)} m" for m in weak]), "marks_without_place": _some([m["name"] for m in M if "x" not in m]), **({"why_without_place": "compare with one of these marks says it"} if any("x" not in m for m in M) else {}),
-           "grounds_in_usual_colour": _some(sorted({e["name"] for e in mine if e.get("does") == "ground" and "colour" not in e and e["look"] not in ("invisible", "steps")}), 40),
+           "grounds_in_usual_colour": _some(sorted({e["name"] for e in mine if e.get("does") == "ground" and not {"colour", "material"} & set(e) and e["look"] not in ("invisible", "steps")}), 40),
            "notes": _some(notes, 40), "drawn": list(dict.fromkeys(names)), "same_name": sorted({n for n in names if names.count(n) > 1}), **({"files": _some(files, 20)} if h.files else {})}
     out = {k: v for k, v in out.items() if v != []}
     if asked:
@@ -2072,6 +2077,14 @@ def _draw(h, b):
                 new.update({"colour": t["colour"]} if t.get("colour", "none") != "none" else {})
                 if t.get("colour") == "none" or "look" in t and "colour" not in t:  # another material has its own colour
                     new.pop("colour", None)
+                if "material" in t or "look" in t:
+                    new.pop("material", None)
+                if (stuff := t.get("material", "none")) != "none":
+                    if stuff not in (known := s.get("materials", {})):
+                        raise ValueError(f"{t['name']}: no material is called {stuff}; this plan has {', '.join(known) or 'none of its own yet'}: make_material makes one; nothing was drawn")
+                    new.update(material=stuff, **({} if "look" in t else {"look": known[stuff]["near"]}))
+                    if "colour" not in t:
+                        new.pop("colour", None)
                 if "pieces" in t or "look" in t and new["look"] != (old or {}).get("look"):
                     given = t.get("pieces") and {**new.get("pieces", {}), **t["pieces"]}
                     new.pop("pieces", None)
@@ -2341,6 +2354,6 @@ def _holes(h, b):
 from . import solid_ai  # noqa: E402  last: it is made of what is above
 
 TOOLS.update(solid_ai.TOOLS)
-_heights, _raise, _models, _make_model, _beside = solid_ai._heights, solid_ai._raise, solid_ai._models, solid_ai._make_model, solid_ai._beside
+_heights, _raise, _models, _make_model, _make_material, _beside = solid_ai._heights, solid_ai._raise, solid_ai._models, solid_ai._make_model, solid_ai._make_material, solid_ai._beside
 for _t in TOOLS.values():
     _t["inputSchema"]["properties"]["who"] = _with(text, "Your short name, the same at each call")

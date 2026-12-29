@@ -295,4 +295,5 @@ def of(site, name):
 
 def views(site=None):
     """What drawing.js needs of every model: {name: its view}."""
-    return {k: view(m) for k, m in {**THINGS, **(site or {}).get("things", {})}.items() if "parts" in m}
+    from . import materials  # it takes what checks a number from here
+    return {k: view(materials.plain(site or {}, m)) for k, m in {**THINGS, **(site or {}).get("things", {})}.items() if "parts" in m}
