@@ -734,10 +734,23 @@ def checked(h, zones):
     return _told[h.path_of_site][1]
 
 
+_sent = {}  # {(thing, part): (what it is drawn with, what is told of it, what `_built` gave of it)}: after a change nearly all are as they were
+
+
+def _packed(o):
+    key = o["told"].get("id"), o["name"]
+    had = _sent.get(key) if "painted" in o else None
+    if had and had[0] is o["painted"] and had[1] == o["told"]:
+        return {**had[2]}
+    out = {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)}
+    if "painted" in o:
+        _sent[key] = o["painted"], o["told"], out
+    return out
+
+
 def _built(path, plan=""):
     S = solid.scene(path, plan=plan)
-    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [  # what `model.glb` asks of a scene, which does not go from one process to another
-        {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)} for o in model.parts(S)], _hides(S.site, S)
+    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [_packed(o) for o in model.parts(S)], _hides(S.site, S)  # the first: what `model.glb` asks of a scene, which does not go from one process to another
 
 
 def _key(path, plan):
