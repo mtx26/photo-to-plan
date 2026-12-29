@@ -25,11 +25,17 @@ def _keep(kept, path, what):
     kept[path] = what
 
 
+def unpacked(data, old=()):
+    """The parts of a plan, each from its bytes. Those that are as they were in `old` are the very same, with what was worked out on them: a
+    large plan weighs 100 MB, a copy where something is tried is nearly the same, and calls that began before a change still hold the one they were given."""
+    known = {o["packed"]: o for o in old}
+    return [known.get(b) or {**pickle.loads(b), "packed": b} for b in data]
+
+
 def _seen(path, mark, data, without, c, box, only=None):
     """`seen`, in a process of its own, which keeps the parts it was given as long as the plan does not change."""
     if _held.get(path, (None,))[0] != mark:
-        _held.pop(path, None)  # before the new one is read: never both
-        parts = pickle.loads(data)
+        parts = unpacked(data, [o for _, L in _held.values() for o in L])
         for o in parts:  # only what is painted is kept, not what it was made of: each process has its own
             _ready(o)
             for k in ("painted", "triangles", "lines"):
@@ -46,7 +52,7 @@ def painter(path, parts, workers=1, without=()):
         return lambda c, box, only=None: lambda: here(c, box, only)
     with _lock:
         if _packed.get(path, (None,))[0] is not parts:
-            _keep(_packed, path, (parts, next(_marks), pickle.dumps([{k: o[k] for k in ("told", "painted", "look", "fill", "edge", "thin", "triangles", "lines") if k in o} for o in parts])))
+            _keep(_packed, path, (parts, next(_marks), [o.get("packed") or pickle.dumps(o) for o in parts]))
         kept = _packed[path]
     return lambda c, box, only=None: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, only, here=lambda: here(c, box, only))
 
