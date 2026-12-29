@@ -3,7 +3,8 @@ the slits of the ground itself. It is told, never filled: only who looks at the 
 import math
 import re
 
-from .walk import near, outline
+from .model import _on, _shares
+from .walk import inside, near, outline
 
 try:
     from PIL import Image, ImageDraw
@@ -12,6 +13,7 @@ except ImportError:
 
 FINEST, WIDEST = .02, 1600  # metres and points of the picture the plan is painted in: two grounds closer than one point touch
 LEAST_M2, LEAST_M = .02, .03  # a hole smaller, or narrower, is not seen
+REST, CELL = .02, .5  # metres: what is less high above something lies on it; the side of the squares in which triangles are looked for
 STEP = .01  # metres: a slit in the ground less high is not seen
 COVERS = ("ground", "go_around", "closed", "enclosed")  # a roof on posts or a car hides the ground from above only
 
@@ -119,3 +121,55 @@ def slits(site, parts):
                     out.append(one := {"place": [round(v, 2) for v in p[:2]], "high_m": 0, "of": o["name"]})
                 one["high_m"] = max(one["high_m"], round(high, 3))
     return sorted(out, key=lambda s: -s["high_m"])
+
+
+def floats(parts, zone=None):
+    """[{"thing", "id", "place", "gap_cm", "above"}], the widest gap first: each thing, or piece of its model, with nothing under its foot
+    from REST on, and that touches nothing that stands. Two triangles touch when their boxes do, REST apart: what hangs very near something is taken as held."""
+    near_it = [(min(v) - CELL, max(v) + CELL) for v in zip(*zone)] if zone else [(-math.inf, math.inf)] * 2
+    pieces, cells = [], {}  # pieces: (part, triangles); cells: the triangles over each square of the plan, with the piece they are of
+    for o in parts:
+        stands, T = "painted" in o, [t for q in o.get("painted", [o]) for t in q["triangles"]]
+        if not any(all(min(p[k] for p in t) <= b and max(p[k] for p in t) >= a for k, (a, b) in enumerate(near_it)) for t in T):
+            continue
+        root = {}
+
+        def top(p):
+            while root.setdefault(p, p) != p:
+                root[p] = p = root[root[p]]
+            return p
+        key, G = lambda p: tuple(round(v, 3) for v in p), {}
+        for t in T if stands else ():
+            a, b, c = map(key, t)
+            root[top(b)] = root[top(c)] = top(a)
+        for t in T:
+            G.setdefault(top(key(t[0])) if stands else 0, []).append(t)
+        pieces += [(o, L) for L in G.values()]
+    box = lambda t: [(min(v), max(v)) for v in zip(*t)]
+    over = lambda B: ((i, j) for i in range(math.floor((B[0][0] - REST) / CELL), math.floor((B[0][1] + REST) / CELL) + 1) for j in range(math.floor((B[1][0] - REST) / CELL), math.floor((B[1][1] + REST) / CELL) + 1))
+    for n, (_, L) in enumerate(pieces):
+        for t in L:
+            B = box(t)
+            for k in over(B):
+                cells.setdefault(k, []).append((n, t, B))
+    up = {}
+    for n, (o, L) in enumerate(pieces):
+        P = {p for t in L for p in map(tuple, t)}
+        x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
+        if "painted" not in o or zone and not inside(zone, x, y):
+            continue
+        low, high = min(p[2] for p in P), max(p[2] for p in P)
+        foot = sorted({p[:2] for p in P if p[2] < low + REST})
+        foot = [*foot[::max(1, len(foot) // 12)], tuple(sum(v) / len(foot) for v in zip(*foot))]
+        gap = None
+        for q in foot:
+            for m, t, B in cells.get((math.floor(q[0] / CELL), math.floor(q[1] / CELL)), ()):
+                if m != n and B[2][0] <= high and all(a <= v <= b for v, (a, b) in zip(q, B)) and min(_shares(t, *q)) >= -1e-9 and (z := _on(t, *q)) <= high and (gap is None or low - z < gap[0]):
+                    gap = low - z, pieces[m][0]["name"]
+        if gap and gap[0] > REST:
+            up[n] = {"thing": o["name"], "id": o["told"].get("id"), "place": [round(x, 2), round(y, 2)], "gap_cm": round(gap[0] * 100), "above": gap[1]}
+    touch = {n: {m for t in pieces[n][1] for B in [box(t)] for k in over(B) for m, _, C in cells[k] if m != n and all(a <= d + REST and c <= b + REST for (a, b), (c, d) in zip(B, C))} for n in up}
+    while held := [n for n in up if touch[n] - up.keys()]:  # by what stands, then by what that holds
+        for n in held:
+            del up[n]
+    return sorted(up.values(), key=lambda o: -o["gap_cm"])
