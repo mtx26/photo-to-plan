@@ -77,17 +77,30 @@ def _sides(eye, box):
     return [lambda p, i=i, m=m, s=s: (lambda q: s * (q[i] - m * q[0]))(eye._ahead(*p)) for i, m, s in ends]
 
 
+TILE = 3  # metres: a ground or a long wall is told apart by squares of this size, since a photo shows few of them
+FEW = 60  # faces: what has fewer stays whole
+
+
 def _ready(o):
-    """The corners of a thing, its faces and its lines by what they are made of, and the corners of the box that holds them: worked out
-    once, it does not change."""
+    """A thing piece by piece (its corners, its faces and its lines by what they are made of, and the corners of the box that holds
+    them), and the corners of the box around it all: worked out once, it does not change."""
     if "ready" not in o:
-        P, rgb = {}, lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))  # each corner once, however many faces meet there
-        at = lambda L: [tuple([P.setdefault(tuple(p), len(P)) for p in ps]) for ps in L]
-        told = o["told"]
+        rgb, told = lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)), o["told"]
         kind = "land" if told.get("does") == "land" else told.get("state")
-        faces = [((("brick", *map(rgb, q["bricks"])) if "bricks" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind), at(q["triangles"]), tuple(v * .92 for v in rgb(q.get("edge", q["fill"]))), at(q.get("lines", ()))) for q in o.get("painted", [o])]
-        ends = [(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)] if P else []
-        o["ready"] = list(P), faces, [(x, y, z) for x in ends[0] for y in ends[1] for z in ends[2]] if P else []
+        Q = o.get("painted", [o])
+        few = sum(len(q["triangles"]) for q in Q) <= FEW
+        tile = lambda ps: None if few else (ps[0][0] // TILE, ps[0][1] // TILE)
+        pieces = {}
+        for n, q in enumerate(Q):
+            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind
+            edge = tuple(v * .92 for v in rgb(q.get("edge", q["fill"])))
+            for k, L in ((1, q["triangles"]), (3, q.get("lines", ()))):
+                for ps in L:
+                    P, faces = pieces.setdefault(tile(ps), ({}, {}))  # each corner once, however many faces meet there
+                    faces.setdefault(n, (paint, [], edge, []))[k].append(tuple([P.setdefault(tuple(p), len(P)) for p in ps]))
+        ends = lambda P: [(x, y, z) for L in [[(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)]] for x in L[0] for y in L[1] for z in L[2]]
+        L = [(list(P), list(faces.values()), ends(P)) for P, faces in pieces.values()]
+        o["ready"] = L, ends([p for *_, E in L for p in E]) if L else []
     return o["ready"]
 
 
@@ -351,10 +364,9 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 P = _cut(P, [inside(p) for p in P])
         Q = [on(p) for p in P]
         return [] if any(q[0] is None for q in Q) else Q
-    limit = max((on(p)[3] for o in parts if o["told"].get("id") == only for p in _ready(o)[2]), default=0) if only else math.inf  # what is farther does not hide it
+    limit = max((on(p)[3] for o in parts if o["told"].get("id") == only for p in _ready(o)[1]), default=0) if only else math.inf  # what is farther does not hide it
     spare = .1 if only else 1  # what is left out wrongly there makes one picture more, never one less
-    for o in parts:
-        corners, faces, ends = _ready(o)
+    for o, (corners, faces, ends) in ((o, piece) for o in parts for piece in _ready(o)[0]):
         B = [on(p) for p in ends]
         if all(p[3] < CLOSE for p in B) or min(p[3] for p in B) > limit:
             continue
@@ -363,7 +375,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
             continue
         id, C = o["told"].get("id"), [on(p) for p in corners]
         whole = all(q[0] is not None and q[3] >= CLOSE for q in C)
-        out = () if whole else [sum(1 << n for n, inside in enumerate(sides) if inside(p) < 0) for p in corners]  # past which sides
+        out = functools.lru_cache(None)(lambda i: sum(1 << n for n, inside in enumerate(sides) if inside(corners[i]) < 0))  # past which sides
         for paint, T, edge, lines in faces:
             depth, whose = glass if paint[2] < 1 else plain
             strokes += [] if only else [(edge, paint[3], [corners[i] for i in l], [C[i] for i in l], whole) for l in lines]
@@ -371,7 +383,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 a, b, c = C[t[0]], C[t[1]], C[t[2]]
                 fan = ((a, b, c),)
                 if not whole and (a[0] is None or b[0] is None or c[0] is None or a[3] < CLOSE or b[3] < CLOSE or c[3] < CLOSE):
-                    if max(a[3], b[3], c[3]) < CLOSE or out[t[0]] & out[t[1]] & out[t[2]]:
+                    if max(a[3], b[3], c[3]) < CLOSE or out(t[0]) & out(t[1]) & out(t[2]):
                         continue
                     Q = cut([corners[i] for i in t], (a, b, c))
                     fan = [(Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)]

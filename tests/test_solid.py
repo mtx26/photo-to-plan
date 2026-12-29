@@ -803,6 +803,20 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(t["low_m"], S.things[0]["low_m"], places=2)
         self.assertAlmostEqual(t["ground_m"], -.6, places=2)
 
+    def test_a_large_thing_told_by_squares_is_seen_the_same(self):
+        lawn = thing([[1, 1], [19, 1], [19, 19], [1, 19]], "ground", "grass")
+        parts = model.parts(solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": [{**lawn, "id": "lawn", "name": "lawn"}, {**thing([[9, 9], [11, 9], [11, 11], [9, 11]], "closed", height_m=1), "id": "box", "name": "box"}]}, [], [], []))
+        eye = photos.eye({"image": [1600, 1200], "x": 10, "y": 18, "height_m": 1.6, "yaw_deg": 0, "pitch_deg": 5, "roll_deg": 0, "focal_px": 1200})  # it stands on what it sees
+        look = lambda few: [beside.seen([{**o} for o in parts], eye, (0, 0, 1600, 1200), only) for only in (None, "box", "lawn") for beside.FEW in (few,)]
+        was = beside.FEW
+        try:
+            whole, cut = look(math.inf), look(10)
+        finally:
+            beside.FEW = was
+        self.assertEqual([r[2] for r in whole], [r[2] for r in cut])
+        self.assertGreater(whole[0][2]["lawn"], 1000)
+        self.assertLess(sum(a != b for a, b in zip(whole[0][1], cut[0][1])), len(cut[0][1]) / 100)  # but for lines that cross in one pixel
+
     def test_what_did_not_change_is_kept_and_what_did_is_made_again(self):
         box = lambda i, x, y, l, does="closed", look="wood", **more: {**thing([[x, y], [x + l, y], [x + l, y + l], [x, y + l]], does, look, **more), "id": i, "name": i}
         E = [box("lawn", 1, 1, 12, "ground", "grass"), box("path", 2, 2, 3, "ground", "stone"), box("pond", 8, 2, 3, "go_around", "water"), box("shed", 5, 8, 2, height_m=2), box("post", 9, 9, .1, height_m=2), box("roof", 8.9, 8.9, 3, "covered", height_m=2.4)]

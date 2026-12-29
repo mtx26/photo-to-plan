@@ -629,7 +629,7 @@ def _framed(P, g, ends):
 def _all_sides(h, b):
     """A thing where it stands on the plan, from all around: what a photo does not show, such as a gap under it, is seen there."""
     e, parts = _which(_site(h), b["around"]), built(h)[1]
-    P = [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[2]]
+    P = [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[1]]
     if not P:
         raise ValueError(f"{e['name']}: nothing of it is drawn in 3D")
     draw = beside.painter(_key(h.path_of_site, ""), parts, h.workers, {_which(_site(h), n)["id"] for n in b.get("without", [])})
@@ -730,7 +730,7 @@ def _beside(h, b):
             if e["id"] not in solid_there:
                 bare.append(e["name"])
                 continue
-            sides = [(*o, left_out) for o in _framed(P, g, [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[2]])]
+            sides = [(*o, left_out) for o in _framed(P, g, [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[1]])]
             if (o := was.get(e["id"], {})).get("print") == prints.get(e["id"]) and "in" in o and any(c["name"] == o["in"][0] for c in P):
                 sides.insert(0, (*o["in"][:3], left_out.union(*o["in"][3:])))
             L.append((e, shown_by(e, sides, [drawn(*o, e["id"]) for o in sides[:enough]])))
