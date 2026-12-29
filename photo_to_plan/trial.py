@@ -17,7 +17,7 @@ from . import site as sitefile
 
 def state(path):
     """What the program keeps in memory of a plan while it is worked on: one for the plan, one for each copy."""
-    return {"path_of_site": path, "lock": threading.RLock(), "looks": [], "model": {}, "shown": {}, "making": threading.Lock(), "giving": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}, "holes": []}
+    return {"path_of_site": path, "lock": threading.RLock(), "looks": [], "model": {}, "making": threading.Lock(), "giving": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}, "holes": []}
 
 
 def _folder(path):

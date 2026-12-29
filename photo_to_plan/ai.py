@@ -155,8 +155,6 @@ TOOLS = {
     "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts plan, photos and marks as they were then; that can be taken back too.", (),
                    name=text, names=_with(texts, "Several at once, in one step to take back; when one is wrong, none is taken off"), back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, everyone=_with(yes, "With back_to: undoes what the others changed since then too. Ask the person first"), steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
 }
-# A program that calls tools may send those that only read several at once, instead of one after another.
-TOOLS["look"]["annotations"] = {"readOnlyHint": True}
 # What to do about an error told by the rest of the program, by the words it holds.
 ADVICE = {"do not hold the photo": "click more: each photo needs three marks or more, not in line, that have a place or that other photos show too",
           "no photo can be placed": "give the place of three marks of one photo with known, or lay outlines with base, and click them",
@@ -239,7 +237,8 @@ def answer(h, b):
     elif ask == "ping":
         r = {}
     elif ask == "tools/list":
-        r = {"tools": [{"name": k, **v} for k, v in TOOLS.items() if k != "camera_image" or h.frigate]}
+        # a program may send those that only read several at once, instead of one after another: not `beside`, which keeps what was seen, nor `trial`
+        r = {"tools": [{"name": k, **v, **({"annotations": {"readOnlyHint": True}} if k in READS and k not in ("beside", "trial") else {})} for k, v in TOOLS.items() if k != "camera_image" or h.frigate]}
     elif ask == "tools/call" and isinstance(p.get("name"), str) and p["name"] in TOOLS:
         try:
             asked = _asked(p["name"], p.get("arguments") or {})
@@ -315,7 +314,7 @@ def _noted(h, name, b):
 def _files(h):
     """The files that hold the work, each under the name it has in a step."""
     folder = Path(photos.folder(h.path_of_site))
-    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name not in ("zones.json", "alike.json")}  # who works where, and what was checked, are no change of the plan
+    return {n: p for n, p in (("site.json", Path(h.path_of_site)), *((f"site.photos/{p.name}", p) for p in (folder.iterdir() if folder.is_dir() else ()))) if p.is_file() and p.suffix != ".new" and p.name not in ("zones.json", "alike.json", "shown.json")}  # who works where, and what was looked at and checked, are no change of the plan
 
 
 def _same(a, b):
@@ -1098,13 +1097,15 @@ def _base(h, b):
     return [{"base": origin, "extent": extent, "ground": "its survey" if net.heights(h.path_of_site) else f"level to {up} m" if (up := _site(h).get("settings", {}).get("ground_level_m", sitefile.SETTINGS["ground_level_m"])) <= sitefile.SETTINGS["ground_level_m"] else f"not level, as told: the photos find how high each mark is, about {up} m more or less", **out}, *_status(h, {})[1:]]
 
 
-def _unseen(h, placed, x, y, do):
-    """Why no photo shows a place: the closest that would, were nothing before it, are named."""
+def _unseen(h, placed, x, y, do, far=math.inf, up=.05):
+    """Why no photo shows a place: the closest that have it in their picture are named, each with what is wrong. `far`: those farther are not used."""
     if not placed:
         return f"no placed photo shows this place: none is placed yet, adjust first; or {do}"
     z = photos.relief(net.load(h.path_of_site)["marks"])(x, y)
-    near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["name"]) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
-    why = f"what is drawn stands before it, or it is too far or too near, in {', '.join(f'{n} ({d:.0f} m away)' for d, n in near_by[:3])}" if near_by else f"it is out of the picture in all {len(placed)} of them"
+    near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["id"], c) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
+    g = _ground(json.dumps(_site(h)), h.workers)
+    wrong = lambda c, d: "too far" if d >= far else "something drawn stands before it" if g.hides(c, x, y, up) else "too near"
+    why = "in " + ", in ".join(f"{c['name']}, {d:.0f} m away, {wrong(c, d)}" for d, _, c in near_by[:3]) if near_by else f"it is out of the picture in all {len(placed)} of them"
     return f"no placed photo shows this place: {why}; or {do}"
 
 
@@ -1123,7 +1124,7 @@ def _above(h, b):
         if uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (b.get("photos") or not far or far < 40 and not g.hides(c, x, y, up + .05)):
             seen.append((far / c["focal_px"] * max(c["image"]) if far else 0, c["id"], c, uv))
     if not seen:
-        raise ValueError(_unseen(h, P, x, y, "name the photos to look in"))
+        raise ValueError(_unseen(h, P, x, y, "name the photos to look in", 40, up + .05))
     first = 1 if b.get("plan") else 0
     seen = sorted(seen, key=lambda q: q[:2])[:6 - first]
     n, cols = 13, min(3, len(seen) + first)
@@ -1237,7 +1238,7 @@ def _around(h, b):
         raise ValueError("wide_m is 0.05 to 50 metres")
     x, y, _ = _spot(h, b["at"])
     if not (best := _sides(h, x, y, wide / 5, wide / 2)):
-        raise ValueError(_unseen(h, [c for c in photos.load(h.path_of_site) if photos.laid(c)], x, y, "look at the photos one by one"))
+        raise ValueError(_unseen(h, [c for c in photos.load(h.path_of_site) if photos.laid(c)], x, y, "look at the photos one by one", up=wide / 5))
     for k, way, uv, name in best[:8]:
         said, im = _look(h, {"photo": name, "centre": [round(v, 1) for v in uv], "wide": round(max(40, wide * k)), "bare": b.get("bare")})
         out += [{**said, "seen_from_deg": round(way), "pixels_per_metre": round(k, 1)}, im]
