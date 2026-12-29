@@ -1730,7 +1730,7 @@ let reading = null; // the thing whose height is being read: its picture, the pa
 const wanted3 = R => R.form === "flat" || R.form === "round" ? "top" : "low";
 function readKept(kept) { // what is known already, to be changed
   const R = reading, k = kept.find(k => k.id === R.id && (k.part || "") === R.part && (k.plan || "") === R.plan) || {}, m = w => k.reads?.find(r => "metres" in r && w.includes(r.what));
-  Object.assign(R, { kept, had: !!k.id, form: k.form || (R.part ? "round" : "flat"), ridge: k.ridge || "", look: k.look || "", cover: k.cover || "", back_deg: k.back_deg, stack: k.stack, rest: Object.fromEntries(["deep_m", "bed_m", "bars", "bricks", "joint", "cover_colour", "panels_colour", "frames_colour", "bed_look", "bed_colour"].filter(f => k[f] != null).map(f => [f, k[f]])), flat: !!k.flat, flags: Object.fromEntries(FLAG3.map(f => [f, !!k[f]])), clicks: (k.reads || []).filter(r => r.photo), first: null,
+  Object.assign(R, { kept, had: !!k.id, form: k.form || (R.part ? "round" : "flat"), ridge: k.ridge || "", look: k.look || "", cover: k.cover || "", back_deg: k.back_deg, stack: k.stack, rest: Object.fromEntries(["deep_m", "bed_m", "bars", "bricks", "joint", "cover_colour", "panels_colour", "frames_colour", "bed_look", "bed_colour", "carries", "edge_colour"].filter(f => k[f] != null).map(f => [f, k[f]])), flat: !!k.flat, flags: Object.fromEntries(FLAG3.map(f => [f, !!k[f]])), clicks: (k.reads || []).filter(r => r.photo), first: null,
     height_m: m(["top", "high"])?.metres ?? "", under_m: m(["under"])?.metres ?? "", sure_m: m(["top", "high", "under"])?.sure_m ?? "" }); R.what = wanted3(R);
 }
 async function readOpen(o, photo) {
