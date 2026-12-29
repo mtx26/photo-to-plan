@@ -779,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, model.glb(ai.solid_ai.alone(ai._site(self), name)), "model/gltf-binary")
                 plan, zone = asked.get("plan", ""), ai._zoned(self).get(asked.get("zone"))  # of the AI that is followed: only what is in it
                 survey = os.path.join(photos.folder(self.path_of_site), "heights.json")
-                whole = None if plan or zone else ai.solid_ai.built(self)[:2]
+                whole = None if plan or zone else ai.solid_ai.whole(self)
                 now = self.version(), (plan, json.dumps(zone)), *(os.path.exists(f) and os.stat(f).st_mtime_ns for f in (survey, *solid.plans(self.path_of_site).values()))
                 with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
                     made = self.model.get(now)

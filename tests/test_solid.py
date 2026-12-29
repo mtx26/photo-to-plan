@@ -540,7 +540,7 @@ class ToolsTest(unittest.TestCase):
     def test_the_3d_is_kept_once_and_for_few_plans(self):
         self.plan()
         c, solid_ai = next(c for c in photos.load(self.file) if photos.laid(c)), ai.solid_ai
-        data = pickle.dumps(model.parts(solid.scene(self.file)))
+        data = [pickle.dumps(o) for o in model.parts(solid.scene(self.file))]
         self.addCleanup(beside._held.clear)
         self.addCleanup(solid_ai._made.clear)
         for n in range(4):
@@ -549,11 +549,28 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual([len(k) for k in (beside._held, solid_ai._made)], [beside.PLANS] * 2)
         self.assertFalse([o for _, L in beside._held.values() for o in L if {"painted", "triangles"} & o.keys()])
 
+    def test_what_a_change_leaves_as_it_was_is_kept_once(self):
+        self.plan()
+        self.addCleanup(ai.solid_ai._made.clear)
+        s = sitefile.load(self.file)
+        post = s["elements"][0]
+        s["elements"].append({**post, "id": "p2", "name": "far", "shape": {**post["shape"], "x": post["shape"]["x"] + 6}})
+        sitefile.save(self.file, s)
+        H = self.srv.RequestHandlerClass
+        h = H.__new__(H)
+        L = [{o["told"].get("id"): o for o in ai.solid_ai.built(h)[1]}]
+        s["elements"][-1]["shape"]["x"] += 1
+        sitefile.save(self.file, s)
+        L.append({o["told"].get("id"): o for o in ai.solid_ai.built(h)[1]})
+        self.assertIs(L[0]["p"], L[1]["p"])
+        self.assertNotEqual(L[0]["p2"], L[1]["p2"])
+        self.assertEqual(model.glb(*ai.solid_ai.whole(h)), model.glb(solid.scene(self.file)))
+
     def test_what_other_processes_work_out_is_the_same(self):
         self.plan()
         self.addCleanup(share.stop)
         s, S = sitefile.load(self.file), solid.scene(self.file)
-        alone, several = ((editor._checked.__wrapped__(json.dumps(s), n), model.glb(*share.run(n, ai.solid_ai._built, self.file)[:2]), ai.solid_ai._Best(s, S, n).g.c, ai._ground.__wrapped__(json.dumps(s), n).c) for n in (1, 2))
+        alone, several = ((editor._checked.__wrapped__(json.dumps(s), n), model.glb((r := share.run(n, ai.solid_ai._built, self.file))[0], beside.unpacked(r[1])), ai.solid_ai._Best(s, S, n).g.c, ai._ground.__wrapped__(json.dumps(s), n).c) for n in (1, 2))
         self.assertEqual(alone, several)
         self.assertEqual(alone[1], model.glb(S))
         share.stop()

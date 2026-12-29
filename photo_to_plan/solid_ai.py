@@ -7,6 +7,7 @@ import itertools
 import json
 import math
 import os
+import pickle
 import re
 import time
 from pathlib import Path
@@ -543,7 +544,7 @@ def checked(h, zones):
 
 def _built(path, plan=""):
     S = solid.scene(path, plan=plan)
-    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), model.parts(S)  # what `model.glb` asks of a scene, which does not go from one process to another
+    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [pickle.dumps(o) for o in model.parts(S)]  # what `model.glb` asks of a scene, which does not go from one process to another
 
 
 def _key(path, plan):
@@ -555,9 +556,15 @@ def built(h, plan=""):
     survey, key, of = Path(photos.folder(h.path_of_site), "heights.json"), _key(h.path_of_site, plan), solid.plans(h.path_of_site).get(plan)
     with h.making:
         if _made.get(key, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns, of and os.stat(of).st_mtime_ns)):
-            _made.pop(key, None)  # before the new one is there: never both
-            beside._keep(_made, key, (now, *share.run(h.workers, _built, h.path_of_site, plan, apart=True)))
+            of_file, data = share.run(h.workers, _built, h.path_of_site, plan, apart=True)
+            beside._keep(_made, key, (now, of_file, beside.unpacked(data, [o for _, _, L in _made.values() for o in L])))
         return _made[key][1:]
+
+
+def whole(h):
+    """What `model.glb` asks for, light enough to go to another process."""
+    of_file, parts = built(h)
+    return of_file, [{k: v for k, v in o.items() if k not in ("packed", "ready")} for o in parts]
 
 
 def forget(path):
