@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, WIDE, Image, _cross, _drawn, _each, _find, _in_photo, _list, _open, _part, _past, _picture, _site, _some, _tool, _with, _write, _zoned, number, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _cross, _drawn, _each, _find, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, text, texts, two, yes
 from .ground import Ground
 from .walk import inside, near, outline
 
@@ -640,6 +640,24 @@ def _all_sides(h, b):
             _sheet([(said, Image.frombytes("RGB", size, data).resize((390, 390), Image.LANCZOS)) for said, (size, data, _) in got], 390, 3)]
 
 
+def _colours(photo, drawn, part, box):
+    """The mean colour of a part of a photo, that of the 3D there, and in words how the second differs. `box`: what `drawn` shows of the photo."""
+    k, sky = drawn.width / box[2], bytes(beside.SKY)
+    x, y = (part[0] - box[0]) * k, (part[1] - box[1]) * k
+    raw = drawn.crop((int(x), int(y), max(int(x) + 1, min(drawn.width, math.ceil(x + part[2] * k))), max(int(y) + 1, min(drawn.height, math.ceil(y + part[3] * k))))).tobytes()
+    there = b"".join(p for i in range(0, len(raw), 3) if (p := raw[i:i + 3]) != sky)
+    a, mixed = _mean(photo, part)
+    out = {"of": [round(v, 1) for v in part], "photo": _hex(a), **({"mixed": VERY_MIXED} if mixed else {})}
+    if not there:
+        return {**out, "3d": None, "why": "nothing is drawn there"}
+    n = len(there) // 3
+    b, mixed = _mean(Image.frombytes("RGB", (n, 1), there), (0, 0, n, 1))
+    light, warm = (f(b) - f(a) for f in (lambda c: .2126 * c[0] + .7152 * c[1] + .0722 * c[2], lambda c: 100 * (c[0] - c[2]) / max(60, c[0] + c[2])))
+    return {**out, "3d": _hex(b), **({"3d_mixed": VERY_MIXED} if mixed else {}), **({"3d_empty": f"{100 - 300 * n / len(raw):.0f} % of that part, not counted in its colour"} if 3 * n < len(raw) else {}),
+            "the_3d_is": f"{'lighter' if light > 8 else 'darker' if light < -8 else 'as light'} ({light:+.0f} of 255), {'warmer' if warm > 4 else 'colder' if warm < -4 else 'as warm'} ({warm:+.0f} of 100)",
+            "beware": "the colour of the 3D already has its light or shade in it, that of the photo the light of that day: neither is to be copied as it is into `colour`; compare several places, in the sun and in the shade"}
+
+
 def _beside(h, b):
     from . import ai
     if Image is None:
@@ -648,6 +666,8 @@ def _beside(h, b):
         if set(b) - {"around", "without", "who"}:
             raise ValueError("around goes alone, or with without: it shows the 3D of the plan from all sides, beside no photo")
         return _all_sides(h, b)
+    if {"colour_of", "view"} & set(b):
+        b = _swatch(h, b)
     if plan := b.get("plan", ""):
         if plan not in (others := solid.plans(h.path_of_site)):
             raise ValueError(f"no other plan is called {plan}: there is {', '.join(others) or 'none'}")
@@ -691,15 +711,20 @@ def _beside(h, b):
             box = max(0, min(W - w, u - w / 2)), max(0, min(H - w * H / W, v - w * H / W / 2)), w, w * H / W
             return c, box, out, beside.painter(_key(h.path_of_site, plan), parts, h.workers, set(out))(c, box, only)
 
-        def show(c, box, without, wait, of=None):
+        def show(c, box, without, wait, of=None, part=None):
             """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
             name, (size, data, count) = c["name"], wait()
             shows = [i for i, n in sorted(count.items(), key=lambda q: -q[1]) if n >= PLAIN and i in prints]
             if of and of not in shows:
                 return False
             both, k = Image.new("RGB", (WIDE, round(WIDE / 2 * size[1] / size[0]))), WIDE // 2
-            both.paste(_part(_open(h, c), box, k)[0].resize((k, both.height)), (0, 0))
-            both.paste(Image.frombytes("RGB", size, data).resize((k, both.height)), (k, 0))
+            photo, there = _open(h, c), Image.frombytes("RGB", size, data)
+            both.paste(_part(photo, box, k)[0].resize((k, both.height)), (0, 0))
+            both.paste(there.resize((k, both.height)), (k, 0))
+            if part:
+                x, y, w, hi = ((v - o) * k / box[2] for v, o in zip(part, (*box[:2], 0, 0)))
+                for left in (x, x + k):
+                    ImageDraw.Draw(both).rectangle((left, y, left + w, y + hi), outline=(255, 255, 0), width=2)
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
@@ -709,7 +734,7 @@ def _beside(h, b):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
             paler = [E[i]["name"] for i in shows if i in unsure]
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"colour": _colours(photo, there, part, box)} if part else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
 
         def shown_by(e, sides, got):
@@ -745,7 +770,7 @@ def _beside(h, b):
                 keep[e["id"]] = {"unseen": _laid(h)}
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
-            show(*drawn(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]), left_out))
+            show(*drawn(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]), left_out), part=b.get("colour_of"))
     if keep:
         with h.lock:
             kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}

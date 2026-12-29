@@ -27,12 +27,14 @@ from .ground import Ground
 from .walk import inside, near, outline
 
 try:
-    from PIL import Image, ImageDraw, ImageFont, ImageOps
+    from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageStat
 except ImportError:
     Image = None
 
 WIDE = 1200  # pixels of a picture given to the AI
 KINDS = ("JPEG", "PNG")  # nothing else is opened, whatever its name
+MIXED = 40  # of 255, how far apart the colours of a place are before their mean tells little
+VERY_MIXED = "several colours there: their mean may be that of nothing; take a smaller part"
 PROOF = 50  # pixels of the photo shown around a click just made, to judge it
 PINK, GREEN, BLUE, ORANGE = (230, 0, 122), (48, 209, 88), (100, 210, 255), (255, 159, 10)
 PILLOW = "pictures need Pillow: ask the person to run pip install pillow, then to start the editor again"
@@ -55,6 +57,8 @@ at = {"type": "string", "enum": ["foot", "top", "side", "high"], "description": 
 place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo, or {"view": number, "image": [x, y]}, in pixels of that picture of look', "type": "object",
          "properties": {"mark": text, "plan": two, "photo": text, "image": two, "view": {"type": "integer"}}}
 airy = {**place, "description": place["description"] + '; {"clicks": [{"photo": name, "image": [x, y]}, {"view": number, "image": [x, y]}, ...]}, a point in the air', "properties": {**place["properties"], "clicks": {"type": "array", "items": {"type": "object", "properties": {"photo": text, "view": {"type": "integer"}, "image": two}, "required": ["image"]}, "minItems": 2}}}
+colour_of = {**four, "description": "[left, top, width, height] of a part of the photo, in pixels of the full photo, or of the picture `view` of look: its mean colour is told, and the picture is framed on it, whatever `centre` and `wide` say"}
+of_view = {"type": "integer", "description": "With colour_of, instead of photo: the `view` number of a picture given by look"}
 AT = {"foot": None, "high": None}  # how a click on the point itself is kept, on the ground or above it
 START = """Photos in, an exact plan out. You recognise things; the program does the geometry and says how sure each place is.
 A mark is one exact point (foot of a post, corner of a slab) clicked under one name in several photos: that is what ties them together.
@@ -97,7 +101,7 @@ TOOLS = {
                    sizes=_list("", ["kind", "marks"], kind={"type": "string", "enum": ["apart", "rectangle", "square", "tall", "level", "line", "even", "camera"], "description": "apart: `metres` between two marks. rectangle: four corners in turn of a flat thing on the ground, with its `size` if known (a EUR pallet is 1.2 x 0.8, an A4 sheet 0.297 x 0.21): a corner no photo shows gets its place from the three others. square: a right angle at the second of three marks. tall: posts `metres` high, or equally tall without it. level: as high as each other, whatever that is (the tops of the windows of one floor). line: in line; when two of them have their place, one photo is enough for the others (windows between the corners of their wall). even: in line and evenly spaced. camera: one mark, the lens of the fixed camera that took `photo`, clicked with `at` top in other photos"},
                                marks=texts, metres=number, size=_with(two, "Of a rectangle, in metres: first corner to second, second to third"), sure_m=_with(number, "How far off it may be (0.05)"), photo=_with(text, "Of a camera: its own image"), remove=yes)),
     "look": _tool("A photo, or a part of it enlarged, with a ruler in pixels of the full photo. See it whole, then by parts: `wide` 600 is enough to click, since click answers with each click enlarged; closer for what is far or not sharp. Green: marks clicked, with their gap. Once it is placed, pink rings: where marks not clicked in it should be, to check before naming anything; blue: the plan as it should show. With `files`, looks at files before adding them: several on one sheet, or one closely.", (),
-                  photo=text, views={**_list("Several looks in one call, a picture each: all the photos at first, all the places to check later", ["photo"], photo=text, centre=two, wide=number), "maxItems": 10}, files=_with(texts, "Instead of photo: paths of files or folders; nothing is added"), centre=_with(two, "Middle of the part, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), bare=_with(yes, "Only the ruler drawn over it"),
+                  photo=text, views={**_list("Several looks in one call, a picture each: all the photos at first, all the places to check later", ["photo"], photo=text, centre=two, wide=number), "maxItems": 10}, files=_with(texts, "Instead of photo: paths of files or folders; nothing is added"), centre=_with(two, "Middle of the part, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), colour_of=colour_of, view=of_view, bare=_with(yes, "Only the ruler drawn over it"),
                   at=_with(place, "Instead of photo: an object there, in the placed photos that show it, from as many sides as there are, the best first. To model it or to measure it"), wide_m=_with(number, "With at: metres shown across, the foot of the object in the lower half: half more than its width, or than its height (2)")),
     "click": _tool("Puts marks in a photo. One name for one exact thing (\"fence post 3 from the gate\"), the same in all photos. Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a sharp corner or edge close by, not taken by itself: click again with its `image` only if it is on the very thing you mean, not on its shadow or on one in front. Only what you recognise for certain. For a round thing, standing or flat (trunk, post, pot, round stepping stone), give its `sides`, for a slab its `corners`: the mark is its middle. To draw a slab, give draw its four corners as seen in one placed photo, or make a mark of each. All photos in one call, each click with its `photo`: a picture comes back for each.", ["clicks"], photo=_with(text, "Of all these clicks, when they are in one"),
                    clicks=_list("", ["mark"], mark=text, photo=text, image=_with(two, "[x, y] in pixels of the full photo, decimals allowed; with `view`, in pixels of that picture"), view=_with({"type": "integer"}, "The `view` number of a picture given by look, 1200 pixels wide: all the pixels of this click are then those of that picture. The closer the picture, the more exact the click: never a whole photo"), sides={"type": "array", "items": two, "minItems": 2, "maxItems": 2, "description": "Instead of image: its left and its right edge at the level of the ground, where its foot is widest: halfway between its near and its far edge, not at the near one"},
@@ -115,10 +119,10 @@ TOOLS = {
     "next": _tool("What is most useful to do now: `first`, the step that is missing; `doubtful` clicks to look at again; `clicks`, marks to find in photos that should show them (compare, then click); `shots`, photos to take: where to stand, which mark to aim at, what to keep in the picture, and what it brings."),
     "measure": _tool("The distance between two places, with its margin; or how high one place is, alone. A place in the air (the top of a pot, the end of a branch) is told by `clicks`: the very same point in two photos or more, taken from different sides. With `line` alone: a whole line in the air (a leaning trunk, a branch, a cable, the ridge of a tarpaulin), followed in two photos taken from different sides, five to fifteen clicks in each, not the same ones: all its points with their height, and `from_its_low_end`, ready for the `points` of a `bar` of make_model.", (), a=airy, b=airy,
                      line=_list("The same line, in two photos", ["points"], photo=text, view={"type": "integer"}, points={"type": "array", "items": two, "minItems": 2, "description": "Pixels along it, from one end to the other"})),
-    "holes": _tool("Finds the holes in the ground of your zone: places where nothing is drawn and the void is seen in 3D, from a strip of 3 cm between two grounds to a corner nobody drew, each with its middle, its size and what is beside it, numbered in red on a picture; and `slits`, where the ground itself comes apart (a fault of the program: tell the person). Also `floating`: each thing, or separate piece of a model, that rests on nothing and touches nothing, with the gap below it in centimetres and what is there (what really hangs is right so). The person sees them in red. Look at the photos for what is there, then draw it, or move the edges that should touch: do not lay a ground just to hide the void. Call it when the grounds are drawn, and before you say that the zone is done", (),
+    "holes": _tool("Finds the holes in the ground of your zone: places where nothing is drawn and the void is seen in 3D, from a strip of 3 cm between two grounds to a corner nobody drew, each with its middle, its size and what is beside it, numbered in red on a picture; and `slits`, where the ground itself comes apart (a fault of the program: tell the person). Also `floating`: each thing, or separate piece of a model, that rests on nothing and touches nothing, with the gap below it in centimetres and what is there (what really hangs is right so); `buried`: each thing, or separate piece, with more than half of its height, and more than 5 cm, below the ground drawn there, with how deep its foot is, how much of its height is hidden and under what (a stone may be set so on purpose); `crossing`: two things that share more than 5 cm of room, with how much (leaves, wire mesh, soil, and what is under a roof or in a building are left out). These are told, never corrected: compare with the photos, then raise or move what is wrong. The person sees the holes in red. Look at the photos for what is there, then draw it, or move the edges that should touch: do not lay a ground just to hide the void. Call it when the grounds are drawn, and before you say that the zone is done", (),
                    everywhere=_with(yes, "On the whole plan, not in your zone only")),
     "beside": _tool("Photos beside the 3D of the plan seen from the same place, through the same lens: does what is drawn look like what is there? Shape, size, height, colour, which way it faces, what is missing. Each picture says what it `shows`. Set right what differs, look again, then give the names of what looks like its photo in `alike`: the person sees what is left to check. Only what a picture has shown since it was last changed is taken, and what changes later is to be checked again. A zone is finished when nothing of it is left.", (),
-                    things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), around=_with(text, "The name of one thing drawn, to turn around it where it stands: the 3D alone, from its four sides and from above, with what is beside it. Does it float, sink, go into another one, face the right way, where no photo shows it?"), photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn"), plan=_with(text, "Another plan of the same place, in summer for instance, to look at only: a wrong name tells which there are")),
+                    things=_with({**texts, "maxItems": 4}, "Names of things drawn, each from up to three sides; without anything, those left to check that come first"), around=_with(text, "The name of one thing drawn, to turn around it where it stands: the 3D alone, from its four sides and from above, with what is beside it. Does it float, sink, go into another one, face the right way, where no photo shows it?"), photo=_with(text, "Or a photo, all that it shows at once"), centre=_with(two, "Middle of the part shown, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), colour_of=_with(colour_of, colour_of["description"] + ". The colour of the 3D at the same place comes with it, and the gap between both"), view=of_view, without=_with(texts, "Things left out of the 3D: a post, a pane or a wall right before the lens, that hides there what the photo shows. With `photo`, also for a thing said to be in no photo when one does show it"), alike=_with(texts, "Names of things that look like their photo: said once you have seen it, nothing is drawn"), plan=_with(text, "Another plan of the same place, in summer for instance, to look at only: a wrong name tells which there are")),
     "draw": _tool("Draws things on the plan, or draws them again when their name exists: one name for each thing. A point on a mark follows it when it moves, even one known, by a centimetre or so; for corners known exactly give `plan`. Answers with the margin of each point, and what is wrong with these things, such as a narrow gap or overlap left between two grounds side by side. Buildings first: what they hide is then no longer proposed by next and look. An object that has a model (`thing`) comes back pictured in 3D and over the photos.", ["things"], things=_list("Of a thing already drawn, only what changes is needed: its points stay when none are given", ["name"], name=text,
                   rename=_with(text, "Its new name, when it is drawn already and `name` is the one it has, or its identifier: all the rest is kept, its height too"),
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
@@ -666,6 +670,34 @@ def _part(im, box, size):
     return src.transform((round(size), round(hi * k)), Image.AFFINE, (w / size / shrink, 0, x / shrink, 0, w / size / shrink, y / shrink), Image.BICUBIC), k
 
 
+def _swatch(h, b):
+    """What is asked with `colour_of`: that part in pixels of the full photo, and the picture framed on it."""
+    if "colour_of" not in b:
+        raise ValueError("view goes with colour_of: which part of that picture? [left, top, width, height]")
+    if more := {"files", "views", "at", "things"} & set(b):
+        raise ValueError(f"colour_of goes with photo or view, without {', '.join(sorted(more))}")
+    if not {"photo", "view"} & set(b):
+        raise ValueError("colour_of: in which photo? photo, or view")
+    x, y, w, hi = b["colour_of"]
+    q = _in_photo(h, {"mark": "colour_of", "corners": [[x, y], [x + w, y + hi]], **{k: b[k] for k in ("photo", "view") if k in b}})
+    c, ((x, y), (r, s)) = _find(photos.load(h.path_of_site), q["photo"], "photo"), q["corners"]
+    W, H = c["image"]
+    if not (0 <= x < r <= W and 0 <= y < s <= H):
+        raise ValueError(f"colour_of is [left, top, width, height], inside the photo: {W} x {H} pixels")
+    return {**{k: v for k, v in b.items() if k != "view"}, "photo": c["name"], "colour_of": [x, y, r - x, s - y], "centre": [(x + r) / 2, (y + s) / 2], "wide": max(40, 4 * max(r - x, (s - y) * W / H))}
+
+
+def _mean(im, part):
+    """The mean colour of a part of an image, [left, top, width, height], and whether it is very mixed."""
+    x, y, w, hi = part
+    S = ImageStat.Stat(im.crop((math.floor(x), math.floor(y), min(im.width, math.ceil(x + w)), min(im.height, math.ceil(y + hi)))))
+    return S.mean, max(S.stddev) > MIXED
+
+
+def _hex(c):
+    return "#" + "".join(f"{round(v):02x}" for v in c)
+
+
 def _write(d, xy, said, colour, size=16):
     said = unicodedata.normalize("NFKD", said).encode("ascii", "ignore").decode()  # the font that comes with Pillow has no accents
     d.text(xy, said, fill=colour, font=ImageFont.load_default(size), stroke_width=2, stroke_fill=(0, 0, 0))
@@ -1068,6 +1100,8 @@ def _look(h, b):
     from .editor import view as laid_over
     if Image is None:
         raise ValueError(PILLOW)
+    if {"colour_of", "view"} & set(b):
+        b = _swatch(h, b)
     if b.get("files"):
         return _unadded(h, b)
     if b.get("views"):
@@ -1082,9 +1116,14 @@ def _look(h, b):
     u, v = b.get("centre") or (W / 2, H / 2)
     x, y, tall = u - w / 2, v - w * H / W / 2, w * H / W
     view = h.looked(c, "/api/photo/" + c["id"], (x, y, w), taken=[c["image"], c.get("was")]).get("n")
-    im, k = _part(_open(h, c), (x, y, w, tall), WIDE)
+    whole = _open(h, c)
+    im, k = _part(whole, (x, y, w, tall), WIDE)
     d, on = ImageDraw.Draw(im), lambda p: ((p[0] - x) * k, (p[1] - y) * k)
     out = {"photo": c["name"], "view": view, "shown": {"left": round(x, 1), "top": round(y, 1), "wide": round(w, 1), "enlarged": round(k, 2)}, "placed": photos.laid(c)}
+    if part := b.get("colour_of"):
+        mean, mixed = _mean(whole, part)
+        out["colour"] = {"of": [round(v, 1) for v in part], "photo": _hex(mean), **({"mixed": VERY_MIXED} if mixed else {})}
+        d.rectangle((*on(part), *on((part[0] + part[2], part[1] + part[3]))), outline=(255, 255, 0), width=2)
     if not b.get("bare"):
         for p in laid_over(s, c, photos.relief(kept))["plan"]:
             d.line([on(q) for q in p["points"]], fill=BLUE, width=2)
@@ -2052,7 +2091,8 @@ def _holes(h, b):
     s, zone = _site(h), None if b.get("everywhere") else _zoned(h).get(h.who) or None
     L, parts = holes.empty(s, zone), solid_ai.built(h)[1]
     slits = [o for o in holes.slits(s, parts) if not zone or inside(zone, *o["place"])]
-    floating = holes.floats(parts, zone)
+    pieces, cells = holes.pieces_of(parts, zone)
+    wrong = {"slits": slits, "floating": holes.floats(pieces, cells, zone), "buried": holes.buried(pieces, cells, zone), "crossing": holes.crossing(pieces, zone)}
     land = parts[0]["triangles"]
     for o in L[:HOLES]:
         o["z"] = round(next((solid_ai.model._on(T, *o["place"]) for T in land if min(solid_ai.model._shares(T, *o["place"])) >= 0), 0), 2)
@@ -2071,7 +2111,7 @@ def _holes(h, b):
     for n, o in enumerate(L[:HOLES], 1):
         _write(d, on(o["place"]), str(n), (255, 255, 255), 15)
     told = [{"n": n, **{k: o[k] for k in ("place", "area_m2", "wide_m", "long_m", "beside")}} for n, o in enumerate(L[:HOLES], 1)]
-    return [{"holes": told, **({"smaller_ones": len(L) - HOLES} if len(L) > HOLES else {}), "in": "your zone" if zone else "the whole plan", **({"slits": slits[:HOLES]} if slits else {}), **({"floating": floating[:HOLES]} if floating else {}),
+    return [{"holes": told, **({"smaller_ones": len(L) - HOLES} if len(L) > HOLES else {}), "in": "your zone" if zone else "the whole plan", **{k: v[:HOLES] for k, v in wrong.items() if v},
              "then": "look at each place in the photos (look, at), draw what is there, then call holes again" if L else "no hole left: every place has a ground or a thing"}, _picture(im)]
 
 

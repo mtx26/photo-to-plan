@@ -316,6 +316,36 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(self.tool("beside", things=["wall"])["like_their_photo"], 1)
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_the_colour_of_a_part_of_a_photo_is_told_with_that_of_the_3d_there(self):
+        self.lay([("wall", [[10, 8], [13, 8], [13, 9], [10, 9]], 4, {"look": "building", "colour": "#806040"})], {"name": "front", "x": 11.5, "y": 20})
+        W, H = SIZE
+        im = test_ai.Image.new("RGB", (W, H), "#90a0c0")
+        im.paste("#ffffff", (0, 0, W // 2, 200))
+        im.save(Path(photos.folder(self.file), "front"), "PNG")
+        at = lambda x, z: Camera({**eye("south"), "x": 11.5, "y": 20, "height_m": 1.7, "pitch_deg": 0, "roll_deg": 0}).project(x, 9, z)
+        (l, t), (r, s) = at(10.5, 3), at(12.5, 1)
+        wall, was = [l, t, r - l, s - t], Path(self.file).read_bytes()
+        c = self.tool("beside", photo="front", colour_of=wall)["colour"]
+        self.assertEqual(c["photo"], "#90a0c0")
+        self.assertRegex(c["the_3d_is"], r"darker \(-\d+ of 255\), warmer \(\+\d+ of 100\)")
+        self.assertGreater(int(c["3d"][1:3], 16), int(c["3d"][5:], 16) + 30)
+        self.assertFalse({"mixed", "3d_mixed", "3d_empty"} & set(c))
+        self.assertEqual(self.pictures[-1].getpixel((300, 450 // 2))[2] > self.pictures[-1].getpixel((900, 450 // 2))[2], True)  # framed on it, on both sides
+        v = self.tool("look", photo="front")
+        same = self.tool("beside", view=v["view"], colour_of=[q * 1200 / W for q in wall])["colour"]
+        self.assertEqual((same["photo"], same["the_3d_is"]), (c["photo"], c["the_3d_is"]))
+        c = self.tool("look", view=v["view"], colour_of=[540, 30, 120, 60])["colour"]
+        self.assertEqual((c["photo"], c["of"]), ("#c8d0e0", [900, 50, 200, 100]))
+        self.assertIn("mixed", c)
+        c = self.tool("beside", photo="front", colour_of=[0, 0, 50, 50])["colour"]
+        self.assertEqual((c["photo"], c["3d"], c["why"]), ("#ffffff", None, "nothing is drawn there"))
+        self.assertIn("% of that part", self.tool("beside", photo="front", colour_of=[l - 120, t, r - l, 100])["colour"]["3d_empty"])
+        for asked, why in (({"photo": "front", "colour_of": [W - 10, 0, 20, 20]}, "inside the photo"), ({"view": v["view"]}, "goes with colour_of"), ({"colour_of": [0, 0, 5, 5]}, "in which photo")):
+            for tool in ("look", "beside"):
+                self.assertIn(why, self.tool(tool, **asked)[1])
+        self.assertEqual(Path(self.file).read_bytes(), was)  # no colour is changed
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_a_photo_that_shows_a_thing_whole_comes_before_a_closer_one_that_cuts_it(self):
         self.lay([("wall", [[10, 8], [13, 8], [13, 9], [10, 9]], 4, {})], {"name": "close", "x": 11.5, "y": 11}, {"name": "whole", "x": 11.5, "y": 22})
         self.assertEqual(self.tool("beside", things=["wall"])["photo"], "whole")
@@ -499,6 +529,15 @@ class ToolsTest(unittest.TestCase):
         (bare, n), (lined, same), (hidden, _) = dark(wall("w", -4, 1)), dark(wall("w", -4, 1, across)), dark(wall("w", -4, 1, across), wall("before", -2, .3))
         self.assertLess(lined, .7 * bare)
         self.assertEqual((n, hidden), (same, bare))  # a line takes nothing from what is counted as seen
+
+    def test_the_shade_is_that_of_the_page_and_leaves_a_warm_colour_warm(self):
+        page = (Path(beside.__file__).parent / "editor.html").read_text(encoding="utf-8")
+        shade, sun = ([round(v, 3) for v in beside._light(n, n, 1, None)] for n in (tuple(-v for v in beside.SUN), beside.SUN))
+        sun = [round(v - .03 * beside.SUN[2], 3) for v in sun]
+        drawn = [[float(v) for v in L.split(",")] for L in re.search(r"vec3 l=mix\(vec3\((.*?)\),vec3\((.*?)\),light", page).groups()]
+        self.assertEqual([shade, sun], drawn)
+        self.assertEqual([list(q) for q in zip(shade, sun)], json.loads(re.sub(r"(?<!\d)\.", "0.", re.search(r"rgb\(\.\.\.(\[\[.*?\]\])\.map\(\(\[dark, lit\]", page)[1])))  # without WebGL 2
+        self.assertLess(max(shade) - min(shade), .05)
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_a_model_is_shown_with_the_materials_of_the_page(self):

@@ -857,9 +857,29 @@ class AiTest(unittest.TestCase):
         thing = lambda name, *L: {"name": name, "told": {"id": name}, "painted": [{"triangles": [t for b in L for t in b]}]}
         parts = [{"name": "ground", "told": {"does": "land"}, "triangles": [((-9, -9, 0), (9, -9, 0), (0, 9, 0))]}, thing("lies", box(0, .01)), thing("sunk", box(1, -.1)), thing("hangs", box(2, .3)),
                  thing("on it", box(0, .21)), thing("shelf", box(1.2, .05, .04)), thing("two stones", box(3, 0), box(3.5, .08)), thing("pair in the air", box(4, .5), box(4.21, .5))]
-        told = [(o["thing"], o["gap_cm"], o["above"]) for o in holes.floats(parts)]
+        told = [(o["thing"], o["gap_cm"], o["above"]) for o in holes.floats(*holes.pieces_of(parts))]
         self.assertEqual(told, [("pair in the air", 50, "ground"), ("pair in the air", 50, "ground"), ("hangs", 30, "ground"), ("two stones", 8, "ground")])
-        self.assertEqual([o["thing"] for o in holes.floats(parts, [(1.8, -1), (2.5, -1), (2.5, 1), (1.8, 1)])], ["hangs"])
+        zone = [(1.8, -1), (2.5, -1), (2.5, 1), (1.8, 1)]
+        self.assertEqual([o["thing"] for o in holes.floats(*holes.pieces_of(parts, zone), zone)], ["hangs"])
+
+    def test_what_is_under_the_ground_and_what_goes_into_another_thing_are_told(self):
+        from photo_to_plan import holes
+
+        def box(x, z, w=.4, h=.4):
+            a, b, c, d, A, B, C, D = [(X, Y, Z) for Z in (z, z + h) for X, Y in ((x, 0), (x + w, 0), (x + w, .4), (x, .4))]
+            return [t for p, q, r, s in ((a, b, c, d), (A, B, C, D), (a, b, B, A), (b, c, C, B), (c, d, D, C), (d, a, A, D)) for t in ((p, q, r), (p, r, s))]
+        thing = lambda name, *L, look="stone", does="closed": {"name": name, "told": {"id": name, "does": does}, "painted": [{"look": look, "triangles": [t for b in L for t in b]}]}
+        sheet = lambda name, z, look, **told: {"name": name, "look": look, "told": {"id": name, "does": "ground", **told}, "triangles": [((-9, -9, z), (90, -9, z), (-9, 90, z))]}
+        parts = [sheet("ground", 0, "paper"), sheet("lawn", .1, "grass"), sheet("pond", 2, "water"), sheet("not read", 2, "wood", state="missing"),
+                 thing("half sunk", box(0, -.1)), thing("deep", box(1, -.2)), thing("gone", box(2, -.5)), thing("two stones", box(3, .1), box(3.5, -.25)), thing("thin slab", box(4, .06, h=.04)),
+                 thing("block", box(10, .1)), thing("in it", box(10.3, .1)), thing("beside it", box(9.6, .1)), thing("on it", box(10, .5)), thing("set in it", box(9.96, .5, .06)),
+                 thing("post", box(20, .1), box(20.2, .1)), thing("bush", box(20.1, .1), look="leaves"), thing("shed", box(20.1, .1), does="enclosed")]
+        kept = holes.pieces_of(parts)
+        self.assertEqual([(o["thing"], o["deep_cm"], o["hidden_percent"], o["under"]) for o in holes.buried(*kept)], [("gone", 60, 100, "lawn"), ("two stones", 35, 87, "lawn"), ("deep", 30, 75, "lawn")])
+        self.assertEqual([({o["thing"], o["into"]}, o["deep_cm"]) for o in holes.crossing(kept[0])], [({"block", "in it"}, 10)])
+        zone = [(1.8, -1), (2.8, -1), (2.8, 1), (1.8, 1)]
+        kept = holes.pieces_of(parts, zone)
+        self.assertEqual(([o["thing"] for o in holes.buried(*kept, zone)], holes.crossing(kept[0], zone)), (["gone"], []))
 
     def test_what_is_drawn_takes_another_name_and_keeps_the_rest(self):
         self.scene()

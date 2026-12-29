@@ -273,7 +273,7 @@ def _light(n, side, thin, kind):
     sun = 1 if side[0] * SUN[0] + side[1] * SUN[1] + side[2] * SUN[2] > 0 else .6 if thin < 1 else 0
     sun = sun and sun * _step(-.1, .75, n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2])
     up = .03 * max(n[2], 0)
-    L = .66 + .36 * sun + up, .7 + .3 * sun + up, .78 + .17 * sun + up
+    L = .69 + .33 * sun + up, .7 + .3 * sun + up, .72 + .23 * sun + up  # shade is nearly neutral: a bluer one turns beige, brick and wood grey
     return tuple(v + (1 - v) * .35 for v in L) if kind == "land" else L
 
 
