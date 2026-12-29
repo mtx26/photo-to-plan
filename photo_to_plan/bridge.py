@@ -63,8 +63,13 @@ class Bridge(Handler):
     seen = {}  # which files there were when last put or taken, of the plan and of each trial
 
     def known(self):
-        ok = hmac.compare_digest(self.headers.get("X-Bridge", "").encode(), self.key.encode())
-        return ok or bool(self.reply(401, {"errors": ["not here"]}))
+        if not hmac.compare_digest(self.headers.get("X-Bridge", "").encode(), self.key.encode()):
+            return bool(self.reply(401, {"errors": ["not here"]}))
+        if self.headers.get("X-Cameras") != "yes":  # who asks may not see through the linked cameras: only what was taken from them as a photo
+            self.frigate = None
+            if self.path.startswith("/api/best") or self.path.startswith("/api/shot.svg") and "camera=" in self.path:
+                return bool(self.reply(403, {"errors": ["the images of the cameras are not shown here"]}))
+        return True
 
     def do_GET(self):
         self.known() and super().do_GET()
@@ -270,7 +275,11 @@ class Bridge(Handler):
 def main(argv):
     told = dict(a[2:].split("=", 1) for a in argv if a.startswith("--") and "=" in a)
     path, = (a for a in argv if not a.startswith("--"))
-    s = Server(("127.0.0.1", 0), type("B", (Bridge,), {**trial.state(path), "key": os.environ.get("BRIDGE_KEY", ""), "frigate": told.get("frigate") or None, "files": told.get("files") or None, "workers": int(told.get("workers", 1)), "trials": {}}))
+    files = told.get("files")
+    if not files:  # without a folder of its own a tool would read any file: an empty one
+        files = str(Path(path).parent.parent / "no-files")
+        os.makedirs(files, exist_ok=True)
+    s = Server(("127.0.0.1", 0), type("B", (Bridge,), {**trial.state(path), "key": os.environ.get("BRIDGE_KEY", ""), "frigate": told.get("frigate") or None, "files": files, "workers": int(told.get("workers", 1)), "trials": {}}))
     if len(s.RequestHandlerClass.key) < 16:
         raise SystemExit("BRIDGE_KEY is missing")
     threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()  # what started it is gone

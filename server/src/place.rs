@@ -79,6 +79,11 @@ impl Place {
         self.ready.now(&branch, season)
     }
 
+    /// The trial of this number, as the page tells it.
+    pub fn numbered(&self, n: &str) -> Option<String> {
+        self.store.trials().into_iter().find(|t| self.store.number(t).is_ok_and(|m| m.to_string() == n))
+    }
+
     /// Refuses a plan of the place that is not there, with the names of those that are.
     pub fn known(&self, v: &Version, season: &str) -> Result<(), String> {
         if season.is_empty() || v.plans().contains(&season) {

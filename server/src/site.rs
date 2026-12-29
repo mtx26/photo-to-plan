@@ -92,7 +92,7 @@ pub struct Site {
     pub materials: HashMap<String, Arc<crate::materials::Material>>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Form {
     Flat,

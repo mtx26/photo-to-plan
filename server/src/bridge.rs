@@ -14,6 +14,7 @@ pub struct Started {
     pub files: Option<String>,
     pub frigate: Option<String>,
     pub workers: usize,
+    pub cameras: bool, // whether the AIs, and those who only look, see the images of Frigate
 }
 
 struct Other {
@@ -126,7 +127,7 @@ impl Bridge {
     }
 
     fn told(&self, port: u16, what: &str, b: &Value) -> Result<Value, String> {
-        let p = self.ask(port, "POST", &format!("/bridge/{what}"), &[], b.to_string().as_bytes())?;
+        let p = self.ask(port, "POST", &format!("/bridge/{what}"), &[("X-Cameras", if self.how.cameras { "yes" } else { "no" })], b.to_string().as_bytes())?;
         serde_json::from_slice(&p.body).map_err(|e| format!("the program beside: {e}"))
     }
 
@@ -295,11 +296,13 @@ impl Bridge {
     }
 
     /// A request of the page, and the step it made. `trial`: its number, as the page tells it.
-    pub fn page(&self, method: &str, path: &str, trial: Option<&str>, headers: &[(&str, &str)], body: &[u8]) -> Result<(Page, Option<i64>), String> {
+    /// `edits`: it is the person, on the address where the plan is changed.
+    pub fn page(&self, edits: bool, method: &str, path: &str, trial: Option<&str>, headers: &[(&str, &str)], body: &[u8]) -> Result<(Page, Option<i64>), String> {
         let branch = trial.and_then(|n| self.store.trials().into_iter().find(|t| self.number(t).is_ok_and(|m| m == n))).unwrap_or_default();
         let port = self.sync(&branch)?;
         let before = self.store.now(&branch).map_or(0, |v| v.n);
-        let p = self.ask(port, method, path, headers, body)?;
+        let headers = [headers, &[("X-Cameras", if edits || self.how.cameras { "yes" } else { "no" })]].concat();
+        let p = self.ask(port, method, path, &headers, body)?;
         if method == "GET" {
             return Ok((p, None));
         }

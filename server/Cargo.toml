@@ -22,3 +22,4 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 font8x8 = "0.3"
 sha1 = "0.10"
+flate2 = "1"

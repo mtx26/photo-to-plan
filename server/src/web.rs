@@ -1,10 +1,10 @@
 //! What is served: the tools for the AIs, behind a token, and the page. Where everyone looks it changes nothing; the person sets the plan right on an
 //! address of its own, for this machine only.
-use crate::{look, place::{Place, Told}, plane::Shape, tools};
+use crate::{glb, look, place::{Place, Told}, plane::Shape, tools, zones::{Held, Zone}};
 use axum::{Json, Router, body::{Body, Bytes}, extract::{DefaultBodyLimit, Path, Query, State}, http::{HeaderMap, Method, StatusCode, Uri, header}, response::{Html, IntoResponse, Response, sse::{Event, KeepAlive, Sse}}, routing::{any, get, post}};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashMap, convert::Infallible, sync::{Arc, Mutex}, time::Duration};
+use std::{collections::HashMap, convert::Infallible, io::Write, sync::{Arc, Mutex}, time::Duration};
 use tokio::sync::{Semaphore, watch};
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
@@ -50,7 +50,7 @@ async fn no_change() -> Response {
 }
 
 async fn watch_only(state: On, uri: Uri, headers: HeaderMap) -> Response {
-    page(state, Method::GET, uri, headers, Bytes::new()).await
+    page(state, Method::GET, uri, headers, Bytes::new(), false).await
 }
 
 async fn edit(state: On, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
@@ -59,11 +59,34 @@ async fn edit(state: On, method: Method, uri: Uri, headers: HeaderMap, body: Byt
     if !["127.0.0.1", "localhost", "[::1]"].contains(&host.rsplit_once(':').map_or(host, |h| h.0)) {
         return (StatusCode::FORBIDDEN, Json(json!({"errors": ["open it at http://127.0.0.1"]}))).into_response();
     }
-    page(state, method, uri, headers, body).await
+    // nor write here: a browser asks first before it sends one of these from elsewhere, and it is told no
+    let kind = headers.get(header::CONTENT_TYPE).and_then(|h| h.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim();
+    let own = headers.get(header::ORIGIN).is_none_or(|o| o.to_str().is_ok_and(|o| o.strip_prefix("http://") == Some(host)));
+    let known = match method {
+        Method::GET => true,
+        Method::POST => kind == "application/json",
+        Method::PUT => kind == "application/json" || ["image/jpeg", "image/png"].contains(&kind) && uri.path().starts_with("/api/photo/"),
+        _ => false,
+    };
+    if !known || !own && method != Method::GET {
+        return (StatusCode::FORBIDDEN, Json(json!({"errors": ["this is not asked by the page"]}))).into_response();
+    }
+    page(state, method, uri, headers, body, true).await
+}
+
+/// A large answer, smaller on the way when who asks can read it so.
+fn sent_small(headers: &HeaderMap, kind: &str, data: Vec<u8>) -> Result<Response, String> {
+    let r = Response::builder().header(header::CONTENT_TYPE, kind).header(header::CACHE_CONTROL, "no-store").header(header::VARY, "Accept-Encoding");
+    if !headers.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("gzip")) {
+        return r.body(Body::from(data)).map_err(|e| e.to_string());
+    }
+    let mut to = flate2::write::GzEncoder::new(Vec::with_capacity(data.len() / 3), flate2::Compression::fast());
+    let small = to.write_all(&data).and_then(|()| to.finish()).map_err(|e| e.to_string())?;
+    r.header(header::CONTENT_ENCODING, "gzip").body(Body::from(small)).map_err(|e| e.to_string())
 }
 
 /// The whole page, and all it asks for: made by the other program, but for the steps, that are kept here.
-async fn page(State(on): On, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+async fn page(State(on): On, method: Method, uri: Uri, headers: HeaderMap, body: Bytes, edits: bool) -> Response {
     let Some(bridge) = on.place.bridge().cloned() else { return missing("this server was started without the whole page: see /light".into()) };
     let path = uri.path_and_query().map_or("/", |p| p.as_str()).to_string();
     let asked: HashMap<String, String> = Query::try_from_uri(&uri).map(|q: Query<HashMap<_, _>>| q.0).unwrap_or_default();
@@ -77,12 +100,19 @@ async fn page(State(on): On, method: Method, uri: Uri, headers: HeaderMap, body:
         if uri.path() == "/api/see" && asked.get("tool").is_some_and(|t| t == "erase") {
             return Ok(told(tools::steps(&place, "").map(|s| json!({"steps": s}))));
         }
-        let does = if uri.path() == "/api/do" { serde_json::from_slice::<Value>(&body).ok() } else { None };
+        if uri.path() == "/api/solid.glb" && !asked.contains_key("thing") {
+            let branch = trial.as_deref().and_then(|n| place.numbered(n)).unwrap_or_default();
+            let b = place.built(&branch, asked.get("plan").map_or("", |p| p))?;
+            let held = asked.get("zone").and_then(|w| Held::of(&*place.store.now("")?, w));
+            let zone = held.as_ref().and_then(|h| if let Zone::Within(z) = &h.zone { Some(&**z) } else { None });
+            return sent_small(&headers, "model/gltf-binary", glb::of(&b, zone));
+        }
+        let does = if method == Method::POST && uri.path() == "/api/do" { serde_json::from_slice::<Value>(&body).ok() } else { None };
         if let Some(from) = does.as_ref().filter(|b| b["tool"] == "erase").and_then(|b| b["with"]["back_to"].as_i64()) {
             return Ok(told(tools::take_back(&place, "", from, does.is_some_and(|b| b["with"]["everyone"] == true))));
         }
         let sent: Vec<(&str, &str)> = ["Content-Type", "If-Match", "If-None-Match", "Accept-Encoding", "X-From"].into_iter().filter(|k| does.is_none() || *k != "Accept-Encoding").filter_map(|k| Some((k, headers.get(k)?.to_str().ok()?))).collect();
-        let (mut p, step) = bridge.page(method.as_str(), &path, trial.as_deref(), &sent, &body)?;
+        let (mut p, step) = bridge.page(edits, method.as_str(), &path, trial.as_deref(), &sent, &body)?;
         if let Some(n) = step {
             place.tell(json!({"changed": n, "trial": "", "who": "", "what": "the page"}));
             if does.is_some() && let Ok(mut v) = serde_json::from_slice::<Value>(&p.body) && v["told"][0].is_object() {

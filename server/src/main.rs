@@ -16,6 +16,7 @@ photo-to-plan serve FOLDER --token=FILE [options]
   --edit=ADDRESS          the page where the plan is set right by hand; without a token: for this machine only
   --files=FOLDER          the only folder where the AIs find files to add; none without it
   --frigate=URL           takes the cameras and their images from Frigate
+  --cameras               the AIs, and those who only look, see the images of Frigate too, not only the photos taken from it
   --workers=2             processes that share a long calculation
   --within=50             seconds an AI waits for one, before it is told to ask again
   --python=python3        runs the tools seldom called and the page; none: only status, beside, draw, erase, trial and /light";
@@ -124,7 +125,7 @@ fn export(folder: &Path, site: &Path, branch: &str) -> Result<(), String> {
 
 fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     let (mut listen, mut edits, mut tokens, mut python, mut within) = ("127.0.0.1:8400", None, vec![], "python3", 50.);
-    let mut how = Started { python: String::new(), files: None, frigate: None, workers: 2 };
+    let mut how = Started { python: String::new(), files: None, frigate: None, workers: 2, cameras: false };
     for a in more {
         match a.split_once('=') {
             Some(("--listen", v)) => listen = v,
@@ -141,6 +142,7 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
             Some(("--workers", v)) => how.workers = v.parse().map_err(|_| format!("{a}?"))?,
             Some(("--within", v)) => within = v.parse().ok().filter(|v: &f64| *v > 0. && *v < 1e6).ok_or_else(|| format!("{a}?"))?,
             Some(("--python", v)) => python = v,
+            None if *a == "--cameras" => how.cameras = true,
             _ => return Err(format!("{a}?\n{HOW}")),
         }
     }

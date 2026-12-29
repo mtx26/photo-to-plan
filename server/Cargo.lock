@@ -541,6 +541,7 @@ name = "photo-to-plan"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "flate2",
  "font8x8",
  "image",
  "jpeg-encoder",
