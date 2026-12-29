@@ -1,3 +1,4 @@
+import concurrent.futures
 import json
 import os
 import subprocess
@@ -71,6 +72,35 @@ class ImportTest(unittest.TestCase):
         self.assertEqual([s["before"].split()[0] for s in theirs][:2], ["draw", "draw"])
         self.tool("erase", who="paint", back_to=theirs[1]["step"])  # what a trial did can be taken back too
         self.assertEqual("red bench" in names("?trial=1"), False)
+
+    def test_what_the_plan_and_a_trial_both_changed_is_told_after_the_import(self):
+        self.scene()
+        self.box("chief", "bench", 2, tall_m=1)
+        self.tool("trial", who="paint", start=True)
+        self.box("paint", "bench", 2, tall_m=2)
+        self.box("chief", "bench", 2, tall_m=3)
+        self.do("import", self.file, self.there / "plan")
+        self.start()
+        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
+        r = self.tool("trial", who="paint", back=True)
+        self.assertNotIsInstance(r, tuple, r)
+        self.assertEqual((r["now_in_the_plan"], r["plan_stands"]), ([], ["bench"]))
+
+    def test_two_that_draw_at_the_same_time_lose_nothing(self):
+        self.start()
+        self.scene()
+        self.box("one", "bench", 2)
+        self.tool("zones", who="one", set=[{"who": "two", "zone": [[5, 0], [10, 0], [10, 10], [5, 10]]}])
+        square = lambda x, n: [{"plan": p} for p in ([x, n + 1], [x + .5, n + 1], [x + .5, n + 1.5], [x, n + 1.5])]
+        ways = {"one": lambda n: {"points": square(3, n)}, "two": lambda n: {"points": square(6, n), "round": "circle"}}  # by the server, by the Python code
+        drawn = lambda who, n: self.tool("draw", who=who, things=[{"name": f"{who} {n}", "does": "go_around", **ways[who](n)}])
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            for n in range(6):
+                for r in [pool.submit(drawn, who, n) for who in ways]:
+                    self.assertNotIsInstance(r.result(), tuple, r.result())
+        there = {e["name"]: e["id"] for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]}
+        self.assertLessEqual({f"{w} {n}" for w in ways for n in range(6)}, set(there))
+        self.assertEqual([there[f"{w} 0"].startswith("b-") for w in ways], [False, True])  # one by each
 
     def test_a_step_that_cannot_be_read_does_not_hold_the_rest(self):
         self.scene()

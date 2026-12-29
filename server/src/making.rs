@@ -1,5 +1,5 @@
 //! `make_model`: models of the plan's own, made or changed, each shown from four sides.
-use crate::{camera::{Camera, Pose}, draw::LOOKS, drawing::given, faces::ends, images::Image, look::{self, View}, materials::Material, models::Model, picture::{Frame, Ready, seen}, place::{Answer, Place, Told, back, photo, said, some}, scene::Scene, site::{Extent, Marks, Plan, Site}, store::{Edit, Key, Refused, Version}};
+use crate::{camera::{Camera, Pose}, draw::LOOKS, drawing::given, faces::ends, images::Image, look::{self, View}, materials::Material, models::Model, picture::{Frame, Ready, seen}, place::{Answer, Place, Told, back, photo, said, some}, scene::Scene, sound::TOOL, site::{Extent, Marks, Plan, Site}, store::{Edit, Key, Refused, Version}};
 use rayon::prelude::*;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -7,9 +7,8 @@ use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 const SHAPES: [(&str, &[&str]); 6] = [("box", &["top"]), ("ball", &["sides"]), ("lathe", &["sides"]), ("bar", &["r", "sides"]), ("plate", &["thick"]), ("cloth", &[])];
 const COMMON: [&str; 7] = ["look", "at", "turn", "repeat", "mirror", "above", "smooth"];
-const PARTS: [&str; 8] = ["brick", "slats", "timber", "pane", "panel", "frame", "frosted", "bark"]; // what only a part of a model can be made of, besides the looks
+pub const PARTS: [&str; 8] = ["brick", "slats", "timber", "pane", "panel", "frame", "frosted", "bark"]; // what only a part of a model can be made of, besides the looks
 /// Drawn by the program itself: they have no parts, and a model of the plan of the same name holds before them.
-const TOOL: [&str; 10] = ["table", "chair", "armchair", "chest", "cabinet", "shed", "tunnel", "conifer", "fruit_tree", "ivy_tree"];
 const MOST: usize = 600; // triangles of one model
 const COPIES: usize = 300; // of one shape, all its repeats together
 const LONGEST: usize = 64; // parts of a model, places of a shape

@@ -10,6 +10,7 @@ pub struct Place {
     pub photos: Arc<Photos>,
     pub live: broadcast::Sender<Arc<str>>, // what goes on, as JSON
     warned: Mutex<HashMap<String, Vec<String>>>, // what an AI was told it would lose with a trial
+    busy: Mutex<HashMap<String, usize>>, // tools at work, by trial
     beside: OnceLock<(Arc<Bridge>, SyncSender<(String, Value)>)>, // the tools seldom called, and what is told to who follows there
 }
 
@@ -19,7 +20,7 @@ const TOLD: usize = 64; // things done that wait to be told: more are not
 impl Place {
     pub fn open(folder: &Path) -> Result<Self, String> {
         let store = Arc::new(Store::open(&folder.join("plan.db")).map_err(|e| said(&e))?);
-        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Arc::new(Photos::new(folder.join("photos"))), live: broadcast::channel(256).0, warned: Mutex::default(), beside: OnceLock::new() })
+        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Arc::new(Photos::new(folder.join("photos"))), live: broadcast::channel(256).0, warned: Mutex::default(), busy: Mutex::default(), beside: OnceLock::new() })
     }
 
     /// The other program goes with this place from now on.
@@ -111,8 +112,34 @@ impl Place {
         self.warned.lock().unwrap().insert(trial.into(), of.to_vec()).is_some_and(|had| had == of)
     }
 
+    /// A tool at work in this trial, as long as what is given back is held.
+    pub fn at_work<'a>(&'a self, trial: &str) -> AtWork<'a> {
+        *self.busy.lock().unwrap().entry(trial.into()).or_default() += 1;
+        AtWork { place: self, trial: trial.into() }
+    }
+    /// A trial is not closed nor moved under a tool that will write in it.
+    pub fn idle(&self, trial: &str) -> Result<(), String> {
+        if self.busy.lock().unwrap().contains_key(trial) { Err("a tool is still at work in this copy: wait for its answer; nothing was changed".into()) } else { Ok(()) }
+    }
+
     pub fn tell(&self, what: Value) {
         let _ = self.live.send(what.to_string().into()); // nobody follows: nothing to do
+    }
+}
+
+pub struct AtWork<'a> {
+    place: &'a Place,
+    trial: String,
+}
+impl Drop for AtWork<'_> {
+    fn drop(&mut self) {
+        let mut busy = self.place.busy.lock().unwrap();
+        if let Some(n) = busy.get_mut(&self.trial) {
+            *n -= 1;
+            if *n == 0 {
+                busy.remove(&self.trial);
+            }
+        }
     }
 }
 
@@ -127,6 +154,8 @@ pub fn said(e: &Refused) -> String {
         Refused::Disk(e) => format!("it could not be written ({e}): nothing was changed"),
         Refused::Taken(keys) => format!("changed by someone else since: {}", some(keys.iter().map(|k| k.id.clone()))),
         Refused::Unknown(what) => format!("there is no {what}"),
+        Refused::Unsound(why) => format!("the plan would not hold together: {}", some(why)),
+        Refused::Held(why) => why.clone(),
     }
 }
 

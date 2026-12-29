@@ -284,6 +284,7 @@ class Handler(BaseHTTPRequestHandler):
     frigate = None  # its address, to take the cameras and their images from it; it is only read
     trials = None  # the copies of the plan where an AI tries something, by number
     trial = None  # that of this request
+    apart = ""  # the same, of a program that draws while another does
     tag = ""  # before the identifiers given in a copy: the plan goes on giving its own meanwhile
 
     def enter(self, n):

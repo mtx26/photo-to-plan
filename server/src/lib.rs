@@ -24,6 +24,7 @@ pub mod problems;
 pub mod scene;
 pub mod shapes;
 pub mod site;
+pub mod sound;
 pub mod store;
 pub mod terrain;
 pub mod tools;

@@ -141,11 +141,16 @@ pub fn take_back(place: &Place, who: &str, from: i64, everyone: bool) -> Result<
             format!("since step {from} only others changed the plan ({}): nothing of yours to undo. everyone undoes theirs, once the person agrees", others.join(", "))
         });
     }
+    // who has no zone, such as the person, takes back what is theirs
+    let zone = if branch == MAIN { place.store.now(MAIN).and_then(|v| Held::of(&v, who)) } else { None };
     let what = format!("back to {from}");
     let mut others: Vec<String> = all.iter().filter(|c| c.n >= from && c.who != who && !c.undone).map(|c| if c.who.is_empty() { "an AI without a name".into() } else { c.who.clone() }).collect();
     others.sort();
     others.dedup();
-    let (v, stays) = place.store.undo(&branch, who, &what, &those).map_err(|e| format!("{}; nothing was taken back", said(&e)))?;
+    let (v, stays) = place.store.undo(&branch, who, &what, &those, |v, edits| {
+        let far = zone.as_ref().map(|z| z.outside(v, edits)).filter(|f| !f.is_empty())?;
+        Some(format!("outside the zone of {who}: {}; ask an AI whose zone holds it, or whose thing it is", some(far)))
+    }).map_err(|e| format!("{}; nothing was taken back", said(&e)))?;
     let mut told = json!({"back_to": from, "undo": back(v.n)});
     if !others.is_empty() {
         let others = others.join(", ");
@@ -297,6 +302,7 @@ fn trial(place: &Place, q: Trial) -> Answer {
         if end != who && !own_zone.is_some_and(|h| matches!(h.zone, Zone::Whole)) {
             return Err(format!("this trial is not yours: {end} ends it, or an AI whose zone is the whole plan; nothing was changed"));
         }
+        place.idle(end)?;
         let left = listed(&*store.now(MAIN).ok_or("no plan")?, &v, &store.own(end).map_err(fail)?);
         if !left.is_empty() && !place.warned(end, &left) { // told once, before it is lost
             return Err(format!("only in this trial, not in the plan: {}. Ending it erases them for good. Bring them with back, or ask the AI whose zone it is; when nothing of it is to be kept, to erase them all the same, call end again. Nothing was changed", left.join(", ")));
@@ -359,6 +365,7 @@ fn trial(place: &Place, q: Trial) -> Answer {
         store.report(who, &said.chars().take(4000).collect::<String>()).map_err(fail)?;
         return Ok(vec![Told::Json(json!({"kept": true, "then": "tell the AI that asked for this trial: it reads the report with trial, then ends it"}))]);
     }
+    place.idle(who)?;
     if q.update {
         let (now, lost) = store.update(who).map_err(fail)?;
         let main = store.now(MAIN).ok_or("no plan")?;
@@ -414,6 +421,7 @@ pub fn call(place: &Place, name: &str, mut asked: Value) -> Answer {
     }
     let began = std::time::Instant::now();
     let branch = if name == "zones" { MAIN.to_string() } else { place.branch(&who) }; // who works where is of the plan
+    let _at_work = (name != "trial" && branch != MAIN).then(|| place.at_work(&branch));
     let out = native(place, name, &asked);
     let Some(mut out) = out.transpose() else { return beyond(place, &branch, &who, name, asked) };
     if let Some(b) = place.bridge() {

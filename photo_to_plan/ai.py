@@ -2253,7 +2253,7 @@ def _draw(h, b):
             if not old and not t["name"].strip():
                 raise ValueError("a thing needs a name; nothing was drawn")
             used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]} | raised
-            new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
+            new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{h.apart}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
             if "rename" in t:
                 if not old:
                     raise ValueError(f"{t['name']} is not drawn yet, it has no name to change; nothing was drawn")

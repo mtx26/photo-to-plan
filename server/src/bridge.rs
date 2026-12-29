@@ -2,10 +2,10 @@
 //!
 //! The store alone holds the plan. Before a request the files whose lines changed are written (`sync`); what the other program then writes is put
 //! aside by it, as it was and as it is, and becomes a change of the store (`collect`), made on the plan as it is by then.
-use crate::{files::{self, COMMON}, images::Photos, place::said, store::{Key, MAIN, PAGE, QUIET, Refused, Store, Version}};
+use crate::{files::{self, COMMON}, images::Photos, place::said, store::{Key, MAIN, QUIET, Refused, Store, Version}};
 use axum::body::Bytes;
 use serde_json::{Map, Value, json};
-use std::{collections::{BTreeMap, HashMap, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, net::TcpStream, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, MutexGuard}, time::Duration};
+use std::{collections::{BTreeMap, HashMap, VecDeque}, fs, io::{BufRead, BufReader, Read, Write}, net::TcpStream, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, MutexGuard, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 const LONGEST: Duration = Duration::from_secs(3600); // for a tool to answer
 const COUNTS: [&str; 4] = ["beside", "status", "next", "trial"]; // tools that ask what was compared
@@ -35,7 +35,7 @@ struct At {
     other: Option<Other>,
     had: HashMap<String, Arc<Version>>, // what the files of each branch say
     trials: Value,
-    done: BTreeMap<i64, Result<Option<i64>, String>>, // the step each change of the other program became, for who asked for it
+    done: BTreeMap<i64, (i64, Result<Option<i64>, String>)>, // the request that made each change of the other program, and the step it became
 }
 
 pub struct Bridge {
@@ -45,6 +45,7 @@ pub struct Bridge {
     store: Arc<Store>,
     photos: Arc<Photos>,
     at: Mutex<At>,
+    asked: AtomicI64, // the requests, by number
     seen: Mutex<VecDeque<Arc<Seen>>>, // told before the next tool that asks what was compared, and nobody waits for it meanwhile
     telling: Mutex<()>, // one at a time; each stays in `seen` until it is told
 }
@@ -73,7 +74,7 @@ fn key() -> Result<String, String> {
 impl Bridge {
     /// `work` is a folder of its own, on the disk of the images: it is made anew.
     pub fn new(work: PathBuf, how: Started, store: Arc<Store>, photos: Arc<Photos>) -> Result<Self, String> {
-        let b = Bridge { work, key: key()?, how, store, photos, at: Mutex::default(), seen: Mutex::default(), telling: Mutex::default() };
+        let b = Bridge { work, key: key()?, how, store, photos, at: Mutex::default(), asked: AtomicI64::default(), seen: Mutex::default(), telling: Mutex::default() };
         b.sync("")?;
         Ok(b)
     }
@@ -118,12 +119,17 @@ impl Bridge {
         Ok(port)
     }
 
-    fn ask(&self, port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<Page, String> {
+    /// The number of a request, by which what it changes is known.
+    fn number_of_ask(&self) -> i64 {
+        self.asked.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn ask(&self, port: u16, of: i64, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<Page, String> {
         let said = |e: std::io::Error| format!("the program beside does not answer ({e}): nothing more is known of this call");
         let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(said)?;
         s.set_read_timeout(Some(LONGEST)).map_err(said)?;
         s.set_nodelay(true).map_err(said)?;
-        let mut head = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nX-Bridge: {}\r\nContent-Length: {}\r\n", self.key, body.len());
+        let mut head = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nX-Bridge: {}\r\nX-Ask: {of}\r\nContent-Length: {}\r\n", self.key, body.len());
         for (k, v) in headers {
             head += &format!("{k}: {v}\r\n");
         }
@@ -140,7 +146,10 @@ impl Bridge {
     }
 
     fn told(&self, port: u16, what: &str, b: &Value) -> Result<Value, String> {
-        let p = self.ask(port, "POST", &format!("/bridge/{what}"), &[("X-Cameras", if self.how.cameras { "yes" } else { "no" })], b.to_string().as_bytes())?;
+        self.told_as(port, 0, what, b)
+    }
+    fn told_as(&self, port: u16, of: i64, what: &str, b: &Value) -> Result<Value, String> {
+        let p = self.ask(port, of, "POST", &format!("/bridge/{what}"), &[("X-Cameras", if self.how.cameras { "yes" } else { "no" })], b.to_string().as_bytes())?;
         serde_json::from_slice(&p.body).map_err(|e| format!("the program beside: {e}"))
     }
 
@@ -222,7 +231,10 @@ impl Bridge {
             if came.is_err() {
                 at.had.remove(&branch); // the files say what the store does not
             }
-            at.done.insert(n, came);
+            if let Err(e) = &came {
+                eprintln!("what {} did was not kept: {e}", t["who"]);
+            }
+            at.done.insert(n, (t["ask"].as_i64().unwrap_or(0), came));
             if at.done.len() > KEPT {
                 at.done.pop_first();
             }
@@ -256,15 +268,12 @@ impl Bridge {
         Ok(drawn.then_some(v.n))
     }
 
-    /// The steps that these changes of the other program became, the last one told.
-    fn steps(&self, port: u16, takes: &Value) -> Result<Option<i64>, String> {
+    /// The last step that this request became. An error when something it changed could not be kept: it must not be told as done.
+    fn steps(&self, port: u16, of: i64) -> Result<Option<i64>, String> {
         let mut at = self.at();
         self.collect(&mut at, port, None)?;
-        let mut last = None;
-        for n in takes.as_array().into_iter().flatten().filter_map(Value::as_i64) {
-            last = at.done.remove(&n).transpose()?.flatten().or(last);
-        }
-        Ok(last)
+        let its: Vec<i64> = at.done.iter().filter(|d| d.1.0 == of).map(|d| *d.0).collect();
+        its.into_iter().filter_map(|n| at.done.remove(&n)).try_fold(None, |last, (_, came)| Ok(came?.or(last)))
     }
 
     pub fn saw(&self, seen: Seen) {
@@ -315,8 +324,9 @@ impl Bridge {
         }
         let nowhere: Vec<_> = s.nowhere.iter().filter(|id| as_was(id)).collect();
         let port = self.sync(&s.branch)?;
-        let r = self.told(port, "saw", &json!({"trial": self.number(&s.branch)?, "who": s.who, "shots": shots, "nowhere": nowhere}))?;
-        self.steps(port, &json!([]))?;
+        let of = self.number_of_ask();
+        let r = self.told_as(port, of, "saw", &json!({"trial": self.number(&s.branch)?, "who": s.who, "shots": shots, "nowhere": nowhere}))?;
+        self.steps(port, of)?;
         if let Some(e) = r["error"].as_str() {
             return Err(e.into());
         }
@@ -329,8 +339,9 @@ impl Bridge {
             self.tell_seen()?;
         }
         let port = self.sync(branch)?;
-        let mut r = self.told(port, "call", &json!({"trial": self.number(branch)?, "who": who, "name": name, "args": args}))?;
-        let step = self.steps(port, &r["takes"])?;
+        let of = self.number_of_ask();
+        let mut r = self.told_as(port, of, "call", &json!({"trial": self.number(branch)?, "who": who, "name": name, "args": args}))?;
+        let step = self.steps(port, of)?;
         if let Some(e) = r["error"].as_str() {
             return Err(match step {
                 Some(n) => format!("{e}. What it did before that is kept: step {n}"),
@@ -346,16 +357,18 @@ impl Bridge {
     /// Gives an AI that begins its zone, or says why it has none.
     pub fn place(&self, who: &str, name: &str) -> Result<(), String> {
         let port = self.sync(MAIN)?;
-        let r = self.told(port, "place", &json!({"who": who, "name": name}))?;
-        self.steps(port, &json!([]))?;
+        let of = self.number_of_ask();
+        let r = self.told_as(port, of, "place", &json!({"who": who, "name": name}))?;
+        self.steps(port, of)?;
         r["error"].as_str().map_or(Ok(()), |e| Err(e.into()))
     }
 
     /// What others said of the things of this AI, once.
     pub fn remarks(&self, who: &str) -> Result<Map<String, Value>, String> {
         let port = self.sync(MAIN)?;
-        let mut r = self.told(port, "remarks", &json!({"who": who}))?;
-        self.steps(port, &json!([]))?;
+        let of = self.number_of_ask();
+        let mut r = self.told_as(port, of, "remarks", &json!({"who": who}))?;
+        self.steps(port, of)?;
         Ok(r.as_object_mut().map(std::mem::take).unwrap_or_default())
     }
 
@@ -378,14 +391,12 @@ impl Bridge {
     pub fn page(&self, edits: bool, method: &str, path: &str, trial: Option<&str>, headers: &[(&str, &str)], body: &[u8]) -> Result<(Page, Option<i64>), String> {
         let branch = trial.and_then(|n| self.store.trials().into_iter().find(|t| self.number(t).is_ok_and(|m| m == n))).unwrap_or_default();
         let port = self.sync(&branch)?;
-        let before = self.store.now(&branch).map_or(0, |v| v.n);
         let headers = [headers, &[("X-Cameras", if edits || self.how.cameras { "yes" } else { "no" })]].concat();
-        let p = self.ask(port, method, path, &headers, body)?;
+        let of = self.number_of_ask();
+        let p = self.ask(port, of, method, path, &headers, body)?;
         if method == "GET" {
             return Ok((p, None));
         }
-        self.steps(port, &json!([]))?;
-        let mine = self.store.changes(&branch, Some(PAGE), 1).map_err(|e| said(&e))?.first().map(|c| c.n).filter(|n| *n > before);
-        Ok((p, mine))
+        Ok((p, self.steps(port, of)?))
     }
 }

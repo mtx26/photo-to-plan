@@ -42,6 +42,7 @@ impl Row {
     }
 }
 
+const STEPS_KEPT: f64 = 300.; // the setting `steps_kept`
 /// What is kept beside a plan and is no change of it: who works where, what was looked at, found alike, said of it. Not among the steps.
 pub const QUIET: [&str; 6] = ["alike", "compared", "lent", "remarks", "shown", "zones"];
 
@@ -230,6 +231,10 @@ pub enum Refused {
     /// Somebody else changed these meanwhile.
     Taken(Vec<Key>),
     Unknown(String),
+    /// The plan would not hold together.
+    Unsound(Vec<String>),
+    /// Who asks may not.
+    Held(String),
 }
 impl From<rusqlite::Error> for Refused {
     fn from(e: rusqlite::Error) -> Self {
@@ -262,8 +267,19 @@ impl Store {
                     let body = body.map(|b| serde_json::from_str(&b).map_err(|e| Refused::Disk(format!("{k:?}: {e}")))).transpose()?;
                     Ok((k, body.map(|b| (place, b))))
                 }).collect::<Done<Vec<Edit>>>()?;
-                // shortcut: started again, a trial takes in the plan as it is by then, as `update` does; what both changed is still told, `began` being the old one
-                let from = now.get(MAIN).map_or_else(Version::default, |v| (**v).clone());
+                // a trial stands on the plan as it was when they parted: what each thing was before the first change since
+                let mut from = now.get(MAIN).map_or_else(Version::default, |v| (**v).clone());
+                if name != MAIN {
+                    let mut since = file.prepare("SELECT w.plan, w.kind, w.id, w.place, w.body FROM was w JOIN change c ON c.n = w.n WHERE c.branch = '' AND w.n > (SELECT began FROM trial WHERE name = ?) ORDER BY w.n DESC")?;
+                    let mut had: HashMap<Key, Option<(f64, Value)>> = HashMap::new();
+                    let mut rows = since.query([&name])?;
+                    while let Some(r) = rows.next()? {
+                        let body = r.get::<_, Option<String>>(4)?.map(|b| serde_json::from_str(&b).map_err(|e| Refused::Disk(e.to_string()))).transpose()?;
+                        let place: Option<f64> = r.get(3)?;
+                        had.insert(Key { plan: r.get(0)?, kind: r.get(1)?, id: r.get(2)? }, body.map(|b| (place.unwrap_or(0.), b)));
+                    }
+                    from = from.with(n, &had.into_iter().collect::<Vec<_>>());
+                }
                 now.insert(name, Arc::new(from.with(n, &edits)));
             }
         }
@@ -322,7 +338,7 @@ impl Store {
 
     /// Takes back these changes, and nothing that others did: what somebody else changed since stays, and is told. Refused when that is all. This is a
     /// change like the others: it can be taken back too.
-    pub fn undo(&self, branch: &str, who: &str, what: &str, those: &[i64]) -> Done<(Arc<Version>, Vec<Key>)> {
+    pub fn undo(&self, branch: &str, who: &str, what: &str, those: &[i64], held: impl Fn(&Version, &[Edit]) -> Option<String>) -> Done<(Arc<Version>, Vec<Key>)> {
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         let from = self.now(branch).ok_or_else(|| Refused::Unknown(branch.into()))?;
         let mut those = those.to_vec();
@@ -359,6 +375,10 @@ impl Store {
         if edits.is_empty() {
             return Err(Refused::Unknown("change of yours left to take back".into()));
         }
+        if let Some(why) = held(&from, &edits) {
+            return Err(Refused::Held(why));
+        }
+        stands(&from, &from, &edits)?;
         let t = file.transaction()?;
         let n = write(&t, branch, &from, who, what, &edits)?;
         for &m in &those {
@@ -435,10 +455,13 @@ impl Store {
             }
             own.push((e, None));
         }
+        let edits: Vec<Edit> = own.iter().map(|o: &(Edit, _)| o.0.clone()).filter(|e| main.edit(&e.0) != *e).collect();
+        stands(&*self.now(name).ok_or_else(|| Refused::Unknown(name.into()))?, &main, &edits)?;
         let t = file.transaction()?;
         let left = Self::left(&t, name, main.n, &main, &own)?;
+        let n = Self::anew(&t, name)?;
         t.commit()?;
-        Ok((self.set(name, &main, main.n, &left), lost))
+        Ok((self.set(name, &main, n, &left), lost))
     }
 
     /// What the trial changed becomes a change of the plan, thing by thing: all that is told of one comes, or none of it. `held` gives a reason for
@@ -482,16 +505,45 @@ impl Store {
             }
         }
         edits.retain(|e| from.edit(&e.0) != *e);
+        stands(&from, &from, &edits)?;
         let t = file.transaction()?;
         let n = if edits.is_empty() { from.n } else { write(&t, MAIN, &from, who, what, &edits)? };
         let main = from.with(n, &edits);
         let left = Self::left(&t, name, n, &main, &own)?;
+        let next = Self::anew(&t, name)?;
         t.commit()?;
         if !edits.is_empty() {
             out.version = self.set(MAIN, &from, n, &edits);
         }
-        self.set(name, &out.version, n, &left);
+        self.set(name, &out.version, next, &left);
         Ok(out)
+    }
+
+    /// The number of a trial that stands on the plan as it is now. Its steps go: they tell of things as they were on another, and one taken back would
+    /// undo what somebody did in the plan.
+    fn anew(t: &Transaction, name: &str) -> Done<i64> {
+        forget(t, name, i64::MAX)?;
+        t.execute("INSERT INTO change (branch, at, who, what) VALUES (?1, ?2, ?1, '')", params![name, now()])?;
+        Ok(t.last_insert_rowid())
+    }
+
+    /// How the things of a trial that another program made were before it: where the plan changed them too, both are told apart.
+    pub fn stood_on(&self, name: &str, base: &[Edit]) -> Done<()> {
+        let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        let (main, base) = (self.now(MAIN).unwrap(), Version::of(base));
+        let there = self.now(name).ok_or_else(|| Refused::Unknown(name.into()))?;
+        let t = file.transaction()?;
+        for (plan, kind) in there.kinds().chain(main.kinds()).chain(base.kinds()).filter(|k| !QUIET.contains(&k.1)).collect::<HashSet<_>>() {
+            for id in main.all(plan, kind).iter().chain(base.all(plan, kind)).map(|r| &r.id).collect::<HashSet<_>>() {
+                let k = Key::new(plan, kind, id);
+                let of = |v: &Version| v.get(&k).map(|r| r.body.clone());
+                if of(&base) != of(&main) {
+                    t.execute("UPDATE row SET base = ?1 WHERE branch = ?2 AND plan = ?3 AND kind = ?4 AND id = ?5", params![of(&base).unwrap_or_default().to_string(), name, plan, kind, id])?;
+                }
+            }
+        }
+        t.commit()?;
+        Ok(())
     }
 
     /// Forgets a trial, with what was only there.
@@ -502,9 +554,7 @@ impl Store {
         }
         let t = file.transaction()?;
         t.execute("DELETE FROM row WHERE branch = ?", [name])?;
-        t.execute("DELETE FROM was WHERE n IN (SELECT n FROM change WHERE branch = ?)", [name])?;
-        t.execute("DELETE FROM undoing WHERE n IN (SELECT n FROM change WHERE branch = ?)", [name])?;
-        t.execute("DELETE FROM change WHERE branch = ?", [name])?;
+        forget(&t, name, i64::MAX)?;
         t.execute("DELETE FROM trial WHERE name = ?", [name])?;
         t.commit()?;
         self.now.write().unwrap().remove(name);
@@ -589,6 +639,20 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Refuses a plan that would not hold together: `from` with these edits. What was wrong already in `was` is not told.
+fn stands(was: &Version, from: &Version, edits: &[Edit]) -> Done<()> {
+    let wrong = crate::sound::wrong(was, &from.with(from.n, edits), edits);
+    if wrong.is_empty() { Ok(()) } else { Err(Refused::Unsound(wrong)) }
+}
+
+/// The steps of a branch before this one are no longer kept.
+fn forget(t: &Transaction, branch: &str, before: i64) -> Done<()> {
+    t.execute("DELETE FROM was WHERE n IN (SELECT n FROM change WHERE branch = ?1 AND n < ?2)", params![branch, before])?;
+    t.execute("DELETE FROM undoing WHERE n IN (SELECT n FROM change WHERE branch = ?1 AND n < ?2)", params![branch, before])?;
+    t.execute("DELETE FROM change WHERE branch = ?1 AND n < ?2", params![branch, before])?;
+    Ok(())
+}
+
 /// One change, and what each thing it touches was before.
 fn write(t: &Transaction, branch: &str, from: &Version, who: &str, what: &str, edits: &[Edit]) -> Done<i64> {
     write_as(t, (None, now()), branch, from, who, what, edits)
@@ -597,18 +661,33 @@ fn write(t: &Transaction, branch: &str, from: &Version, who: &str, what: &str, e
 fn write_as(t: &Transaction, (n, at): (Option<i64>, i64), branch: &str, from: &Version, who: &str, what: &str, edits: &[Edit]) -> Done<i64> {
     t.execute("INSERT INTO change (n, branch, at, who, what) VALUES (?1, ?2, ?3, ?4, ?5)", params![n, branch, at, who, what])?;
     let n = t.last_insert_rowid();
+    let quiet = what.is_empty() && edits.iter().all(|e| QUIET.contains(&&*e.0.kind)); // nobody takes it back: hundreds an hour
+    if quiet {
+        t.execute("DELETE FROM change WHERE branch = ?1 AND what = '' AND n < ?2 AND NOT EXISTS (SELECT 1 FROM was WHERE was.n = change.n)", params![branch, n])?;
+    }
     let mut was = t.prepare_cached("INSERT INTO was VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
     let mut put = t.prepare_cached("INSERT INTO row (branch, plan, kind, id, place, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO UPDATE SET place = excluded.place, body = excluded.body")?;
     let mut off = t.prepare_cached("DELETE FROM row WHERE branch = ?1 AND plan = ?2 AND kind = ?3 AND id = ?4")?;
     for (k, to) in edits {
         let had = from.get(k);
-        was.execute(params![n, k.plan, k.kind, k.id, had.map(|r| r.place), had.map(|r| r.body.to_string())])?;
+        if !quiet {
+            was.execute(params![n, k.plan, k.kind, k.id, had.map(|r| r.place), had.map(|r| r.body.to_string())])?;
+        }
         match to {
             None if branch == MAIN => off.execute(params![branch, k.plan, k.kind, k.id])?,
             // a trial tells what it took off, or the plan would give it back
             None => put.execute(params![branch, k.plan, k.kind, k.id, 0., None::<String>])?,
             Some((place, body)) => put.execute(params![branch, k.plan, k.kind, k.id, place, body.to_string()])?,
         };
+    }
+    if !quiet {
+        // the last steps alone are kept, and what the trials need to tell what changed since they began
+        let most = from.get(&Key::new("", "head", "")).and_then(|r| r.body["settings"]["steps_kept"].as_f64()).unwrap_or(STEPS_KEPT).max(1.) as i64;
+        let last: Option<i64> = t.query_row("SELECT n FROM change WHERE branch = ?1 AND what <> '' ORDER BY n DESC LIMIT 1 OFFSET ?2", params![branch, most - 1], |r| r.get(0)).optional()?;
+        let began: Option<i64> = if branch == MAIN { t.query_row("SELECT min(began) FROM trial", [], |r| r.get(0))? } else { None };
+        if let Some(last) = last {
+            forget(t, branch, last.min(began.map_or(i64::MAX, |b| b + 1)))?;
+        }
     }
     Ok(n)
 }
@@ -652,17 +731,17 @@ mod tests {
         let before = s.now(MAIN).unwrap();
         let a2 = put(&s, MAIN, "a", "x", 2);
         assert_eq!(before.all("", "element")[0].body["v"], 1, "who reads keeps its version");
-        assert!(matches!(s.undo(MAIN, "a", "back", &[a]), Err(Refused::Taken(_))), "changed since");
-        let back = s.undo(MAIN, "a", "back", &[a2]).unwrap().0.n;
+        assert!(matches!(s.undo(MAIN, "a", "back", &[a], |_, _| None), Err(Refused::Taken(_))), "changed since");
+        let back = s.undo(MAIN, "a", "back", &[a2], |_, _| None).unwrap().0.n;
         assert_eq!(all(&s, MAIN), told(&[("x", 1), ("y", 1)]));
-        let again = s.undo(MAIN, "a", "back", &[back]).unwrap().0.n;
+        let again = s.undo(MAIN, "a", "back", &[back], |_, _| None).unwrap().0.n;
         assert_eq!(all(&s, MAIN), told(&[("x", 2), ("y", 1)]), "what was taken back is there again");
-        s.undo(MAIN, "a", "back", &[again, a2, a]).unwrap();
+        s.undo(MAIN, "a", "back", &[again, a2, a], |_, _| None).unwrap();
         assert_eq!(all(&s, MAIN), told(&[("y", 1)]), "only what was asked");
-        assert!(s.undo(MAIN, "a", "back", &[a]).is_err(), "once");
+        assert!(s.undo(MAIN, "a", "back", &[a], |_, _| None).is_err(), "once");
         let (p, q) = (put(&s, MAIN, "a", "y", 3), put(&s, MAIN, "a", "q", 1));
         put(&s, MAIN, "b", "y", 4);
-        assert_eq!(s.undo(MAIN, "a", "back", &[p, q]).unwrap().1, [Key::new("", "element", "y")], "that of b stays, the rest goes");
+        assert_eq!(s.undo(MAIN, "a", "back", &[p, q], |_, _| None).unwrap().1, [Key::new("", "element", "y")], "that of b stays, the rest goes");
         assert_eq!(all(&s, MAIN), told(&[("y", 4)]));
         put(&s, MAIN, "b", "y", 1);
         assert_eq!(s.touched(p, 9).unwrap(), (1, vec![(Key::new("", "element", "y"), Some(json!({"v": 1})))]));
@@ -672,8 +751,12 @@ mod tests {
         put(&s, "t", "a", "z", 5);
         assert_eq!(all(&s, MAIN), told(&[("y", 1)]), "a trial changes nothing");
         put(&s, MAIN, "b", "w", 7);
+        assert_eq!(all(&Store::open(&path).unwrap(), "t"), all(&s, "t"), "started again, a trial does not take in what the plan became");
+        let (old, own) = (s.now("t").unwrap().n, s.changes("t", None, 9).unwrap()[0].n);
         assert!(s.update("t").unwrap().1.is_empty());
         assert_eq!(all(&s, "t"), told(&[("w", 7), ("y", 5), ("z", 5)]));
+        assert!(s.now("t").unwrap().n > old, "another version has another number");
+        assert!(s.undo("t", "a", "back", &[own], |_, _| None).is_err(), "a step made on another plan would undo what was done in this one");
         put(&s, MAIN, "b", "y", 9);
         let got = s.bring("t", "a", "keep", |_, _| None).unwrap();
         assert_eq!((got.stands, got.came), (vec![Key::new("", "element", "y")], vec![Key::new("", "element", "z")]));
@@ -691,6 +774,16 @@ mod tests {
         assert_eq!(all(&Store::open(&path).unwrap(), "t"), told(&[("w", 7), ("y", 9)]), "taken off in a trial");
         s.end("t").unwrap();
         assert_eq!((all(&s, MAIN).len(), s.trials().len(), s.changes(MAIN, Some("b"), 9).unwrap().iter().any(|c| c.n == b)), (3, 0, true));
+        let few = |_: &Version| Ok::<_, Refused>((vec![(Key::new("", "head", ""), Some((1., json!({"settings": {"steps_kept": 3}}))))], ()));
+        s.change(MAIN, "", "fewer", few).unwrap();
+        s.start("t").unwrap();
+        for v in 20..30 {
+            put(&s, MAIN, "b", "y", v);
+        }
+        assert_eq!((s.changes(MAIN, None, 99).unwrap().len() > 9, all(&Store::open(&path).unwrap(), "t")), (true, all(&s, "t")), "what a trial needs is kept");
+        s.end("t").unwrap();
+        put(&s, MAIN, "b", "y", 30);
+        assert_eq!(s.changes(MAIN, None, 99).unwrap().len(), 3, "the last steps alone");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

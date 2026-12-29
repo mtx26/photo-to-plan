@@ -70,6 +70,7 @@ def _link(a, b):
 
 class Bridge(Handler):
     key, protocol_version = "", "HTTP/1.0"
+    apart = "b-"  # in the identifiers of what is drawn here: the server draws at the same time
     lock_of_takes, takes, numbers, at_work = threading.Lock(), [], itertools.count(1), {}  # for the plan and all its trials
     seen = {}  # which files there were when last put or taken, of the plan and of each trial
 
@@ -103,11 +104,9 @@ class Bridge(Handler):
         try:
             self.reply(200, work(b))
         except WRONG as e:
-            self.reply(200, {"error": ai._advised(e), "takes": self.mine})
+            self.reply(200, {"error": ai._advised(e)})
 
     # --- the files, and what is written in them
-
-    mine = ()  # the changes of this request, by number
 
     def stand(self, n):
         """The state of the plan, or of the trial `n`: a request changes that of its own."""
@@ -142,10 +141,10 @@ class Bridge(Handler):
             if not changed:
                 return
             here, last = Path(path).parent, self.kept(n)
-            own = self.at_work.get(threading.get_ident(), (0, 0, ()))[2]
+            own, ask = self.at_work.get(threading.get_ident(), (0, 0, (), 0))[2:]
             wrote = {os.path.realpath(here / k) for k in changed}
             if not wrote & set(own):
-                who, what = next(((w, t) for w, t, its in list(self.at_work.values()) if wrote & set(its)), (who, what))
+                who, what, ask = next(((w, t, a) for w, t, its, a in list(self.at_work.values()) if wrote & set(its)), (who, what, ask))
             at = next(self.numbers)
             to = self.home() / "out" / str(at)
             for k in {*changed, *(PAIRS[k] for k in changed if k in PAIRS)}:
@@ -158,9 +157,7 @@ class Bridge(Handler):
             gone = [k.split("/", 1)[1] for k in changed if k not in now and not k.endswith(".json")]
             self.see(n, now, changed)
             with self.lock_of_takes:
-                self.takes.append({"n": at, "trial": n or "", "who": who, "what": what, "gone": gone})
-            if threading.get_ident() in self.at_work:
-                self.mine = (*self.mine, at)
+                self.takes.append({"n": at, "trial": n or "", "who": who, "what": what, "gone": gone, "ask": ask})
 
     def see(self, n, now, changed):
         here, last = Path(self.stand(n)["path_of_site"]).parent, self.kept(n)
@@ -179,7 +176,7 @@ class Bridge(Handler):
     @contextlib.contextmanager
     def working(self, who, what):
         me, its = threading.get_ident(), set()
-        sitefile.WATCH[me], self.at_work[me] = (its, set()), (who, what, its)
+        sitefile.WATCH[me], self.at_work[me] = (its, set()), (who, what, its, int(self.headers.get("X-Ask", 0)))
         try:
             yield
         finally:
@@ -261,7 +258,7 @@ class Bridge(Handler):
             out = ai._noted(self, b["name"], asked)
             if out[0].get("type") != "image" and (said := ai._remarks_for(self)):
                 out = [{**out[0], **said}, *out[1:]]
-        return {"out": out, "takes": self.mine}
+        return {"out": out}
 
     def place(self, b):
         """The zone of an AI that begins, given as for any tool that changes something."""

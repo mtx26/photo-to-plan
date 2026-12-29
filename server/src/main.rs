@@ -138,7 +138,8 @@ fn import(site: &Path, folder: &Path) -> Result<(), String> {
         let who = told["who"].as_str().ok_or_else(|| format!("trial {n}: whose is it?"))?;
         let base = lines(&d.join("base/site.json"), &photos, &mut seen).map_err(|e| format!("trial {n}: {e}: nothing was imported"))?;
         store.take_trial(who, *n, told["began"].as_f64().unwrap_or(0.) as i64, told["report"].as_str()).map_err(|e| said(&e))?;
-        many += steps(&store, who, &d.join("site.json"), &photos, &mut seen, Some(base))?;
+        many += steps(&store, who, &d.join("site.json"), &photos, &mut seen, Some(base.clone()))?;
+        store.stood_on(who, &base).map_err(|e| said(&e))?;
     }
     let v = store.now(MAIN).ok_or("no plan")?;
     println!("{} lines, {} images, {many} steps and {} trials taken in", v.kinds().map(|(p, k)| v.all(p, k).len()).sum::<usize>(), v.all("", "image").len(), tries.len());

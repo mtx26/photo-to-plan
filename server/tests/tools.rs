@@ -115,3 +115,58 @@ fn a_model_is_made_changed_and_kept_whole_or_not_at_all() {
     told(&p, "erase", json!({"who": "a", "back_to": step(&two)}));
     assert!(kept("toad").is_none() && kept("newt").is_none() && kept("old_frog").is_some());
 }
+
+#[test]
+fn a_plan_that_would_not_hold_together_is_refused() {
+    let p = place("sound");
+    let made = told(&p, "make_model", json!({"who": "a", "name": "crate_a", "parts": [{"box": [1, 1, 1], "look": "wood"}]}));
+    let with = json!({"name": "Crate", "does": "closed", "thing": "crate_a", "middle": {"plan": [3, 3]}, "size_m": [1, 1]});
+    let one = told(&p, "draw", json!({"who": "b", "things": [with]}));
+    assert!(refused(&p, "erase", json!({"who": "a", "back_to": step(&made)})).contains("Crate needs the model crate_a"));
+    told(&p, "erase", json!({"who": "b", "back_to": step(&one)}));
+    told(&p, "erase", json!({"who": "a", "back_to": step(&made)}));
+
+    let line = json!({"name": "Edge", "does": "line", "points": [{"plan": [1, 1]}, {"plan": [4, 1]}]});
+    told(&p, "draw", json!({"who": "a", "things": [line]}));
+    assert!(refused(&p, "draw", json!({"who": "a", "things": [{"name": "Edge", "does": "ground"}]})).contains("three points"));
+    told(&p, "draw", json!({"who": "a", "things": [post("Stake", 3.)]}));
+    assert!(refused(&p, "draw", json!({"who": "a", "things": [{"name": "Stake", "does": "line"}]})).contains("a line is made of points"));
+    assert!(refused(&p, "draw", json!({"who": "a", "things": [{"name": "Far", "does": "ground", "middle": {"plan": [3, 3]}, "size_m": [1, 1], "front_deg": 1e13}]})).contains("too large"));
+}
+
+#[test]
+fn a_trial_shows_the_plan_as_soon_as_it_is_brought_up_to_date() {
+    let p = place("dated");
+    told(&p, "trial", json!({"who": "a", "start": true}));
+    for x in [3., 4., 5.] {
+        told(&p, "draw", json!({"who": "a", "things": [post("Mine", x)]}));
+    }
+    assert!(p.built("a", "").is_ok());
+    told(&p, "trial", json!({"who": "b", "start": true}));
+    told(&p, "trial", json!({"who": "b", "end": "b"}));
+    told(&p, "draw", json!({"who": "c", "things": [post("Theirs", 7.)]}));
+    told(&p, "draw", json!({"who": "a", "things": [post("Mine", 6.)]}));
+    p.built("a", "").unwrap();
+    told(&p, "trial", json!({"who": "a", "update": true}));
+    assert!(p.built("a", "").unwrap().scene.plan.site.elements.iter().any(|e| e.name == "Theirs"));
+}
+
+#[test]
+fn a_thing_does_not_get_what_was_said_or_given_of_another() {
+    let p = place("lent");
+    let lent = |_: &plan::store::Version| Ok::<_, Refused>((vec![(Key::new("", "lent", "closed-1"), Some((1., json!({"to": "b", "zone": []})))), (Key::new("", "zones", "b"), Some((1., json!([]))))], ()));
+    p.store.change(MAIN, "", "", lent).unwrap();
+    told(&p, "draw", json!({"who": "a", "things": [{"name": "One", "does": "closed", "points": [{"plan": [3, 3]}, {"plan": [4, 3]}, {"plan": [4, 4]}]}]}));
+    let v = p.store.now(MAIN).unwrap();
+    assert!(v.all("", "element").iter().filter(|r| r.body["name"] == "One").all(|r| r.id != "closed-1"));
+}
+
+#[test]
+fn going_back_stays_in_the_zone() {
+    let p = place("zone");
+    let zone = |z: Value| p.store.change(MAIN, "", "", |_| Ok::<_, Refused>((vec![(Key::new("", "zones", "c"), Some((1., z)))], ()))).map(drop).unwrap();
+    zone(json!([[0, 0], [10, 0], [10, 10], [0, 10]]));
+    let one = told(&p, "draw", json!({"who": "c", "things": [post("Stake", 3.)]}));
+    zone(json!([[20, 0], [30, 0], [30, 10], [20, 10]]));
+    assert!(refused(&p, "erase", json!({"who": "c", "back_to": step(&one)})).contains("outside the zone of c: Stake"));
+}

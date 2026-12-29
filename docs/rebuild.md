@@ -63,7 +63,16 @@ Known differences:
 
 - `draw` no longer tells the problems it finds elsewhere nor what is out of date; `beside` does not count what is left to check.
 - The steps told by `status` are not put together when they are alike.
+- What was tried apart and not brought back has its steps taken away by `update` and `back`: they tell of another plan.
+- `export` writes the plan as it is, or one trial with `--trial=NAME`, without the steps: going back to 0.44.1 loses what could be taken back.
+- Images that no step needs any more stay in `FOLDER/photos`.
 - A plan of a version that kept no models of its own is not completed when it is taken in: open it and save it once with 0.44.1 before.
+
+## Taking in a plan
+
+`import` takes in the plan, its steps with their numbers, hours and authors, its trials with theirs, and what is shared by all (zones, remarks, things given). Checked on the private copy of 30 December 2026: 5,418 lines, 42 photos, 804 clicks and the 300 steps, each compared with the files of 0.44.1, without a difference; the same for three trials opened with 0.44.1. It takes a minute and a half.
+
+Killed six times in the middle of the work of four callers, the server had all of the 380 changes it had answered for, and answered again after some 3 s. On a full disk changes are refused, what is kept stays whole, and work goes on once there is room.
 
 ## Where the time goes today
 

@@ -20,7 +20,7 @@ pub struct Served {
     pub searches: Arc<Semaphore>, // one at a time: each uses all the processors
     /// How long an AI waits for one before it is told to ask again: what stands between often cuts at 60 s.
     pub within: Duration,
-    pub jobs: Mutex<HashMap<String, watch::Receiver<Option<Reply>>>>,
+    pub jobs: Mutex<HashMap<String, watch::Receiver<Option<Made>>>>,
     /// Apart from the tools, that whoever looks at the page never holds back.
     pub page: Arc<Semaphore>,
     /// The last 3D files made: who looks at the same plan shares them.
@@ -38,6 +38,8 @@ const PHOTO: usize = 50 << 20; // bytes of a photo sent by the page
 const WAITING: usize = 64; // long calls, at work or done, whose answer nobody took yet
 type On = State<Arc<Served>>;
 type Reply = Arc<Result<Value, String>>;
+/// An answer, and the plan it was worked out on: its trial, and its step.
+type Made = (Reply, String, i64);
 
 /// `edits`: the address where the person changes the plan. It has no token: it is for this machine, or for what stands before it and knows who asks.
 pub fn router(served: Arc<Served>, edits: bool) -> Router {
@@ -50,7 +52,7 @@ pub fn router(served: Arc<Served>, edits: bool) -> Router {
         .route("/seen/{photo}", get(from))
         .route("/events", get(events))
         .route("/health", get(async || Json(json!({"status": "ok"}))));
-    let all = if edits { both.layer(DefaultBodyLimit::max(PHOTO)) } else { both.route("/mcp", post(mcp)) };
+    let all = if edits { both.layer(DefaultBodyLimit::max(PHOTO)).layer(axum::middleware::from_fn(here)) } else { both.route("/mcp", post(mcp)) };
     all.with_state(served)
 }
 
@@ -62,13 +64,18 @@ async fn watch_only(state: On, uri: Uri, headers: HeaderMap) -> Response {
     page(state, Method::GET, uri, headers, Bytes::new(), false).await
 }
 
-async fn edit(state: On, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
-    // the page of another site must not reach this address through a name that leads here
-    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
+/// The page of another site must not reach the address where the plan is changed through a name that leads here.
+async fn here(asked: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let host = asked.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     if !["127.0.0.1", "localhost", "[::1]"].contains(&host.rsplit_once(':').map_or(host, |h| h.0)) {
         return (StatusCode::FORBIDDEN, Json(json!({"errors": ["open it at http://127.0.0.1"]}))).into_response();
     }
-    // nor write here: a browser asks first before it sends one of these from elsewhere, and it is told no
+    next.run(asked).await
+}
+
+async fn edit(state: On, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
+    // the page of another site must not write here: a browser asks first before it sends one of these from elsewhere, and it is told no
     let kind = headers.get(header::CONTENT_TYPE).and_then(|h| h.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim();
     let own = headers.get(header::ORIGIN).is_none_or(|o| o.to_str().is_ok_and(|o| o.strip_prefix("http://") == Some(host)));
     let known = match method {
@@ -237,24 +244,35 @@ async fn apart<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Sen
 async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
     let quick = QUICK.contains(&&*name);
     let key = format!("{name} {asked}"); // `who` is in it
+    let mut late = false;
     let mut job = {
         let mut jobs = on.jobs.lock().unwrap();
-        match jobs.get(&key).filter(|_| !quick) {
-            Some(job) => job.clone(),
+        match jobs.get(&key) {
+            Some(job) => {
+                late = true;
+                job.clone()
+            }
             None => {
                 let (done, job) = watch::channel(None);
                 let place = on.place.clone();
                 let turns = if quick { (matches!(&*name, "beside" | "draw" | "make_model") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else if name == "holes" { Some(on.searches.clone()) } else { Some(on.long.clone()) };
                 let tool = name.clone();
+                let who = asked["who"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
                 tokio::spawn(async move {
                     // held until the work is done, even if who asked has left
                     let _turn = match turns { Some(t) => t.acquire_owned().await.ok(), None => None };
-                    let all = apart(move || tools::call(&place, &tool, asked)).await.map(|all| all.into_iter().map(|t| match t {
+                    let (branch, on) = (place.branch(&who), place.clone());
+                    let step = |b: &str| on.store.now(b).map_or(0, |v| v.n);
+                    let began = step(&branch);
+                    let all = apart(move || tools::call(&place, &tool, asked)).await;
+                    let wrote = all.as_ref().is_ok_and(|a| matches!(a.first(), Some(Told::Json(o)) if o.get("undo").is_some()));
+                    let n = if wrote { step(&branch) } else { began };
+                    let all = all.map(|all| all.into_iter().map(|t| match t {
                         Told::Json(v) => json!({"type": "text", "text": v.to_string()}),
                         Told::Picture(p) => json!({"type": "image", "mimeType": "image/jpeg", "data": base64(&p)}),
                         Told::Sent(v) => v,
                     }).collect());
-                    let _ = done.send(Some(Arc::new(all)));
+                    let _ = done.send(Some((Arc::new(all), branch, n)));
                 });
                 if !quick {
                     if jobs.len() >= WAITING {
@@ -266,14 +284,31 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
             }
         }
     };
-    let got = tokio::time::timeout(on.within, job.wait_for(Option::is_some)).await.map(|r| r.map_or_else(|_| Arc::new(Err("the program failed on this call: its log says why".into())), |v| v.clone().unwrap()));
+    let got = tokio::time::timeout(on.within, job.wait_for(Option::is_some)).await.map(|r| r.map_or_else(|_| (Arc::new(Err("the program failed on this call: its log says why".into())), String::new(), i64::MAX), |v| v.clone().unwrap()));
     match got {
-        Ok(r) => {
+        Ok((r, branch, n)) => {
             on.jobs.lock().unwrap().remove(&key);
-            r
+            if late { dated(on, &name, r, &branch, n) } else { r }
         }
-        Err(_) => Arc::new(Ok(json!([{"type": "text", "text": json!({"running": true, "then": format!("still calculating: call {name} again, the same way, for its answer")}).to_string()}]))),
+        Err(_) => {
+            on.jobs.lock().unwrap().entry(key).or_insert(job); // a quick one too: asked again it gives its answer, and is not done twice
+            Arc::new(Ok(json!([{"type": "text", "text": json!({"running": true, "then": format!("still calculating: call {name} again, the same way, for its answer")}).to_string()}])))
+        }
     }
+}
+
+/// An answer taken later than it was made, with what changed since.
+fn dated(on: &Served, name: &str, r: Reply, branch: &str, n: i64) -> Reply {
+    let since: Vec<String> = on.place.store.changes(branch, None, 100).unwrap_or_default().into_iter().filter(|c| c.n > n).map(|c| if c.who.is_empty() { c.what } else { format!("{} ({})", c.what, c.who) }).collect();
+    let Ok(Value::Array(all)) = &*r else { return r };
+    let Some(Ok(Value::Object(mut first))) = all.first().and_then(|o| o["text"].as_str()).map(serde_json::from_str) else { return r };
+    if since.is_empty() {
+        return r;
+    }
+    first.insert("out_of_date".into(), json!(format!("changed since this was worked out: {}. Call {name} again only if that counts for you", crate::place::some(since))));
+    let mut all = all.clone();
+    all[0]["text"] = json!(Value::Object(first).to_string());
+    Arc::new(Ok(Value::Array(all)))
 }
 
 async fn mcp(State(on): On, headers: HeaderMap, body: Bytes) -> Response {

@@ -495,11 +495,16 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
             // a thing taken off may leave its height: a new one must not get it
             ids.extend(v.all(plan, "height").iter().filter_map(|r| r.body["id"].as_str().map(String::from)));
         }
+        // nor what was said of it, nor to whom it was given
+        for kind in ["lent", "remarks"] {
+            ids.extend(v.all("", kind).iter().map(|r| r.id.clone()));
+        }
         // shortcut: marks and the ground are those of the version just read; `adjust` in the same second is not seen by a point told by its mark
         let mut w = Work { tag: &tag, s: &b.scene, v, season: &q.plan, bodies: HashMap::new(), ids, last: v.last(&q.plan, "element") };
         let (mut told, mut refused, mut edits) = (vec![], vec![], HashMap::new());
         for t in &q.things {
-            match w.one(t) {
+            let unsound = |e: &[Edit]| e.iter().filter(|e| e.0.kind == "element").find_map(|e| crate::sound::thing(&e.1.as_ref()?.1));
+            match w.one(t).and_then(|(o, e)| unsound(&e).map_or(Ok((o, e)), |why| Err(why.into()))) {
                 Ok((_, e)) if zone.as_ref().is_some_and(|z| !z.outside(v, &e).is_empty()) => refused.push(json!({"name": t.name, "why": format!("outside the zone of {}: ask an AI whose zone holds it, or whose thing it is", q.who)})),
                 Ok((o, e)) => {
                     told.push(o);
