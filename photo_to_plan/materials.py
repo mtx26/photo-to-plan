@@ -5,7 +5,7 @@ import functools
 import json
 import math
 
-from .things import _num, _nums, own_colour
+from .things import _num, _nums, made_of, own_colour
 
 SHAPES = {"round": "a pebble, a drop", "chip": "an uneven stone with straight sides", "leaf": "pointed at both ends", "box": "a brick, a slab, a strip", "line": "endless, one every `every_m`[1], as wide as `size_m`[1]; with `bend_m` it waves, once every `every_m`[0]", "cloud": "soft patches as large as `size_m`, all over"}
 AREA = {"round": (math.pi / 4, .59), "chip": (.6, .52), "leaf": (2 / 3, .66), "box": (1, .58)}  # the share of its length by its width that one covers, and how light it is as a whole when its rim is black: measured
@@ -41,8 +41,20 @@ def errors(m, looks):
     return out
 
 
+_tokens = {}  # by name, the last material asked for and its token: each part of each model asks for it
+
+
 def token(name, m):
     """A material in full, where the name of a look goes: what draws a face then needs nothing else."""
+    had = _tokens.get((name, "roof" in m))
+    if not had or had[0] != m:
+        had = _tokens[name, "roof" in m] = json.loads(json.dumps(m)), _token(name, m)
+        for k in list(_tokens)[:-1024]:
+            _tokens.pop(k, None)
+    return had[1]
+
+
+def _token(name, m):
     return MARK + json.dumps({"name": name, **{k: m[k] for k in ("near", "colour", "layers", "roof") if k in m}}, sort_keys=True)
 
 
@@ -66,8 +78,10 @@ def of(site, e, heights=()):
 
 def used(site, *models, names=()):
     """The materials of the plan that these models are made of."""
-    names = {*names, *(str(p.get("look", "")).partition(" #")[0] for m in models if m for p in m.get("parts", []))}
-    return {k: v for k, v in site.get("materials", {}).items() if k in names}
+    if not (stuffs := site.get("materials")):
+        return {}
+    names = {*names, *(n for m in models if m for n in made_of(m))}
+    return {k: v for k, v in stuffs.items() if k in names}
 
 
 def plain(site, model):

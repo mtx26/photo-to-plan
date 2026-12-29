@@ -1607,6 +1607,16 @@ class AiTest(unittest.TestCase):
         self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": walls(12)}])  # redrawn elsewhere, its roof goes with it
         self.assertEqual(drawn()["roof"]["over"]["x"], 13.1)
 
+    def test_what_was_read_is_read_again_once_it_is_written(self):
+        h = unittest.mock.Mock(path_of_site=str(self.file))
+        said = lambda: json.loads(ai.kept_now(h)[0])["elements"]
+        self.assertIs(ai.kept_now(h)[0], ai.kept_now(h)[0])  # once for all who ask
+        for n in (1, 2):
+            s = site.load(self.file)
+            site.save(self.file, {**s, "elements": [{"id": str(i), "name": str(i), "does": "closed", "look": "wood", "shape": {"form": "rectangle", "x": 3, "y": 3, "length_m": 1, "width_m": 1, "angle_deg": 0}} for i in range(n)]})
+            self.assertEqual(len(said()), n)
+        self.assertIsNone(ai._bytes(self.file + ".gone"))
+
     def test_solar_panels_are_taken_off_a_roof_and_nothing_else_changes(self):
         self.tool("draw", things=[{"name": "Shed", "does": "enclosed", "points": [{"plan": p} for p in ([10, 10], [16, 10], [16, 14], [10, 14])]}])
         s, field = site.load(self.file), lambda x: {"form": "rectangle", "x": x, "y": 11, "length_m": 2, "width_m": 1, "angle_deg": 0}

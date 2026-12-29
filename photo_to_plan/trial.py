@@ -140,11 +140,12 @@ def back(t, path, plan, copy, past, apart):
             o = (z if not changed or i in took else a).get(i)
             out += [o] if o else []
         new[p] = out
+    roofs = [o for o in up if "cover_material" in o]
     for part, said in (("things", "model"), ("materials", "material")):
         own = {**was.get(part, {})}
         for k in {**own, **tried.get(part, {})}:
             if (m := tried.get(part, {}).get(k)) != was.get(part, {}).get(k):
-                if apart and k in now.get(part, {}) and any((o.get("thing") == k if said == "model" else k in materials.of(now, o, up)) and past(o) for o in now["elements"]):
+                if apart and k in now.get(part, {}) and any((o.get("thing") == k if said == "model" else k in materials.of(now, o, roofs)) and past(o) for o in now["elements"]):
                     stays[f"{said} {k}"] = "things out of your zone are drawn with it"
                     continue
                 came.append(f"{said} {k}")
