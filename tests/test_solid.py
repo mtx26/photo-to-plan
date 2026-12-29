@@ -324,6 +324,19 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(sitefile.export(s)["elements"][0].get("colour"), r["colour_from_afar"])
         self.assertNotIn("materials", sitefile.export(s))
         self.assertIn("gravel #", things.views(s)["heap"]["seen"][0][0])
+        with open(self.file, encoding="utf-8") as f:  # on the disk, a plan that a version without materials opens; what it changes stays as it left it
+            old = json.load(f)
+        self.assertNotIn("grit", json.dumps(old))
+        self.assertEqual((old["elements"][0]["look"], old["elements"][0]["colour"]), ("gravel", r["colour_from_afar"]))
+        old["elements"][0]["name"], old["things"]["heap"]["parts"][0]["look"] = "court", "stone"
+        sitefile.write(self.file, sitefile.text(old))
+        again = sitefile.load(self.file)
+        self.assertEqual((again["elements"][0]["material"], "colour" in again["elements"][0], again["things"]["heap"]["parts"][0]["look"]), ("grit", False, "stone"))
+        old["elements"][0]["colour"] = "#102030"
+        sitefile.write(self.file, sitefile.text(old))
+        self.assertNotIn("material", sitefile.load(self.file)["elements"][0])
+        sitefile.save(self.file, s)
+        self.assertEqual(sitefile.load(self.file), s)
         self.assertEqual(self.tool("make_material", name="grit", colour="#202020")["made_of_it"], ["yard", "model heap"])
         self.assertIn("yard, model heap: made of it", str(make(remove=True)))
         self.tool("draw", things=[{"name": "yard", "does": "ground", "look": "gravel"}])

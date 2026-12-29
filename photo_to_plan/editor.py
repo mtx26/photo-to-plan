@@ -291,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
     def version(self):
         """Changes when one of the files does, whoever wrote it: a page that has another one no longer shows what is kept."""
         folder, seen = photos.folder(self.path_of_site), []
-        for path in (self.path_of_site, os.path.join(folder, "photos.json"), os.path.join(folder, "marks.json"), solid.path(self.path_of_site)):
+        for path in (self.path_of_site, os.path.join(folder, "photos.json"), os.path.join(folder, "marks.json"), solid.path(self.path_of_site), sitefile.stuffs(self.path_of_site), os.path.join(folder, "later.json")):
             try:
                 st = os.stat(path)
                 seen.append((st.st_ino, st.st_mtime_ns, st.st_size))  # two saves in one tick of the clock: another file each time

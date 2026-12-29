@@ -279,9 +279,42 @@ def text(site):
     return "{\n" + ",\n".join(f' "{k}": ' + ("[\n  " + ",\n  ".join(map(one, v)) + "\n ]" if isinstance(v, list) and v else one(v)) for k, v in site.items()) + "\n}\n"
 
 
-def load(path):
+ASIDE = {"site.photos/materials.json": {"materials": {}, "elements": [], "things": {}}, "site.photos/later.json": []}  # the files that complete those any version reads, and what each says when it is not there
+
+
+def stuffs(path):
+    """Where the materials of a plan are, apart from it."""
+    return os.path.splitext(str(path))[0] + ".photos/materials.json"
+
+
+def raw(path):
+    """A plan as it is on the disk, with its materials, not checked."""
     with open(path, encoding="utf-8") as f:
-        site = kept(json.load(f))
+        site = json.load(f)
+    return whole(site, json.loads(_read(stuffs(path)) or "{}"))
+
+
+def whole(site, apart):
+    return materials.whole(site, apart, MADE[:len(LOOKS) - 1])
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def aside(path, what):
+    """Written beside the file it completes, where an older version does not look; nothing to say and no file yet: none is made."""
+    if what not in ASIDE.values() or os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write(path, json.dumps(what, ensure_ascii=False))
+
+
+def load(path):
+    site = kept(raw(path))
     if e := errors(site):
         raise ValueError(f"{path}: " + "; ".join(e))
     return site
@@ -335,4 +368,6 @@ def write(path, said):
 def save(path, site):
     if e := errors(site):
         raise ValueError("; ".join(e))
+    site, apart = materials.apart(site)
+    aside(stuffs(path), apart)
     write(path, text(site))

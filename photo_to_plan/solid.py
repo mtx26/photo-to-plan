@@ -65,12 +65,34 @@ def errors(L):
     return out
 
 
+LATER = ("panels_joint", "panels_joint_m")  # what 0.36 and before refuse: kept apart, so that they still open the plan. An option added to LOOKS goes here too
+
+
+def text(L):
+    return "[\n " + ",\n ".join(json.dumps(o, ensure_ascii=False) for o in L) + "\n]\n" if L else "[]\n"
+
+
+_whose = lambda o: tuple(o.get(k) for k in ("id", "part", "plan"))
+
+
+def apart(L):
+    """The heights as any version reads them, and what `whole` puts back."""
+    return [{k: v for k, v in o.items() if k not in LATER} for o in L], [{k: v for k, v in o.items() if k in ("id", "part", "plan", *LATER)} for o in L if set(LATER) & set(o)]
+
+
+def whole(L, later):
+    more = {_whose(o): {k: o[k] for k in LATER if k in o} for o in later}
+    return [{**o, **more.get(_whose(o), {})} for o in L]
+
+
+def raw(file):
+    """The heights as they are on the disk, not checked."""
+    read = lambda p: json.loads(sitefile._read(p) or "[]")
+    return whole(read(file), read(os.path.join(os.path.dirname(file), "later.json")))
+
+
 def load(site_path):
-    try:
-        with open(path(site_path), encoding="utf-8") as f:
-            L = json.load(f)
-    except FileNotFoundError:
-        return []
+    L = raw(path(site_path))
     if e := errors(L):
         raise ValueError("; ".join(e))
     return L
@@ -80,7 +102,9 @@ def save(site_path, L):
     if e := errors(L):
         raise ValueError("; ".join(e))
     os.makedirs(photos.folder(site_path), exist_ok=True)
-    sitefile.write(path(site_path), "[\n " + ",\n ".join(json.dumps(o, ensure_ascii=False) for o in L) + "\n]\n" if L else "[]\n")
+    L, later = apart(L)
+    sitefile.aside(os.path.join(photos.folder(site_path), "later.json"), later)
+    sitefile.write(path(site_path), text(L))
 
 
 # --- the shape on the plan

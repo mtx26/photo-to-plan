@@ -334,7 +334,7 @@ def _same(a, b):
     os.replace(new, b)
 
 
-KEPT = (("the plan", "site.json"), ("the photos and their clicks", "site.photos/photos.json"), ("the marks", "site.photos/marks.json"))
+KEPT = (("the plan", "site.json"), ("the photos and their clicks", "site.photos/photos.json"), ("the marks", "site.photos/marks.json"), ("the materials", "site.photos/materials.json"))
 
 
 def _now(h):
@@ -486,12 +486,13 @@ def of_zone(zone, o, s):
 def kept_now(h):
     """All that is kept of the work, as written: read only when something changed (`_parts`), for each call takes one."""
     folder = Path(photos.folder(h.path_of_site))
-    return [p.read_bytes() if p.exists() else b"" for p in (Path(h.path_of_site), folder / "marks.json", folder / "photos.json", Path(solid_ai.solid.path(h.path_of_site)))]
+    return [p.read_bytes() if p.exists() else b"" for p in (Path(h.path_of_site), folder / "marks.json", folder / "photos.json", Path(solid_ai.solid.path(h.path_of_site)), folder / "materials.json", folder / "later.json")]
 
 
 def _parts(kept):
     """Each part of the work by its kind and its identifier."""
-    s, m, P, H = (json.loads(t) if t else none for t, none in zip(kept, ({}, {}, [], [])))
+    s, m, P, H, stuffs, later = (json.loads(t) if t else none for t, none in zip(kept, ({}, {}, [], [], {}, [])))
+    s, H = sitefile.whole(s, stuffs), solid_ai.solid.whole(H, later)
     big = ("elements", "openings", "spaces", "cameras")
     return {**{(k, o["id"]): o for k in big for o in s.get(k, [])}, **{("mark", o["id"]): o for o in m.get("marks", [])}, **{("photo", c["id"]): c for c in P},
             **{("height", o["id"], o.get("part"), o.get("plan")): o for o in H}, **{("model", n): o for n, o in s.get("things", {}).items()}, **{("material", n): o for n, o in s.get("materials", {}).items()}, ("sizes", ""): m.get("ties", []), ("plan", ""): {k: v for k, v in s.items() if k not in (*big, "things", "materials")}}
@@ -528,7 +529,8 @@ def _past(h, zone, *things):
 
 def _outside_zone(was, files, zone):
     """What changed and is not all in this zone, by name: things, marks, clicks of marks and heights, as they were and as they are."""
-    read = lambda d, k, none: json.loads(d.read_text(encoding="utf-8")) if d and d.exists() else none
+    by = {"site.json": sitefile.raw, "site.photos/solids.json": solid_ai.solid.raw}
+    read = lambda d, k, none: by.get(k, lambda p: json.loads(Path(p).read_text(encoding="utf-8")))(str(d)) if d and d.exists() else none
     both = lambda k, none: [read(was / k, k, none), read(files.get(k), k, none)]
     S, M, P, H = (both(k, none) for k, none in (("site.json", sitefile.EMPTY), ("site.photos/marks.json", {"marks": [], "ties": []}), ("site.photos/photos.json", []), ("site.photos/solids.json", [])))
     held = lambda o: of_zone(zone, o, S[1])
@@ -549,13 +551,13 @@ def _outside_zone(was, files, zone):
 
 def _changes(d):
     """What the tool of this step made of each file, {file: [from, to]}, or None when that was not kept. An older version kept it in full, in mine.json."""
-    p, was = next((p for n in ("mine.json.gz", "mine.json") if (p := d / n).exists()), None), lambda k: json.loads((d / k).read_text(encoding="utf-8")) if (d / k).exists() else None
+    p, was = next((p for n in ("mine.json.gz", "mine.json") if (p := d / n).exists()), None), lambda k: json.loads((d / k).read_text(encoding="utf-8")) if (d / k).exists() else sitefile.ASIDE.get(k)
     return p and {k: L if len(L) == 2 else [was(k), *L] for k, L in json.loads(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()).items()}
 
 
 def _own_steps(steps, to, began, before, after):
     """What this change made of each file, from and to: without what other tools finished while it was at work. When none did, where it comes from is in the step already."""
-    out, read = {}, lambda d, k: json.loads(d[k]) if k in d else None
+    out, read = {}, lambda d, k: json.loads(d[k]) if k in d else sitefile.ASIDE.get(k)
     for k in {k for k in {**before, **after} if k.endswith(".json") and before.get(k) != after.get(k)}:
         was, alone = read(before, k), True
         for d in sorted(steps.glob("[0-9]*")):
@@ -639,7 +641,7 @@ def _back_alone(h, n, steps, others):
     for d in reversed(steps):
         for k, (old, new) in _changes(d).items():
             if k not in now:
-                now[k] = json.loads(files[k].read_text(encoding="utf-8")) if k in files else None
+                now[k] = json.loads(files[k].read_text(encoding="utf-8")) if k in files else sitefile.ASIDE.get(k)
             now[k] = sitefile.moved(now[k], new, old, lost)
     P0, L = photos.load(h.path_of_site), now.get("site.photos/photos.json")
     P = P0 if L is None else L

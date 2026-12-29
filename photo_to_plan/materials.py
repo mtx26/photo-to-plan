@@ -1,5 +1,5 @@
 """Materials an AI makes for one plan: a colour, then up to four layers of plain shapes laid over it, each repeated as it says. They are
-data, kept in the site file under `materials`; the tool has none of its own there. `beside.py` and the page (FACES in editor.html) draw them
+data, under `materials` of the plan; the tool has none of its own there. On the disk they are apart from the site file (`apart`), which any older version then opens. `beside.py` and the page (FACES in editor.html) draw them
 the same way, from `packed`."""
 import functools
 import json
@@ -75,6 +75,42 @@ def plain(site, model):
         return model
     flat = lambda look: f"{m['near']} {afar(look)}" if (m := read(look := told(site, look))) else look
     return {**model, "parts": [{**p, "look": flat(p["look"])} if "look" in p else p for p in model["parts"]]}
+
+
+def _flat(e, stuffs):
+    """A thing drawn as its material is near and in the colour it has from afar: all that a version that knows no material needs."""
+    return {**{k: v for k, v in e.items() if k != "material"}, "colour": afar(tinted(token(e["material"], stuffs[e["material"]]), e.get("colour")))}
+
+
+def apart(site):
+    """The plan without its materials, and what `whole` puts back."""
+    if not (stuffs := site.get("materials")):
+        return {k: v for k, v in site.items() if k != "materials"}, {"materials": {}, "elements": [], "things": {}}
+    own = {n: {str(i): p["look"] for i, p in enumerate(m.get("parts", [])) if p.get("look", "").partition(" #")[0] in stuffs} for n, m in site.get("things", {}).items()}
+    flat = {k: v for k, v in site.items() if k != "materials"}
+    if any(own.values()):
+        flat["things"] = {n: plain(site, m) for n, m in site["things"].items()}
+    flat["elements"] = [_flat(e, stuffs) if "material" in e else e for e in site["elements"]]
+    return flat, {"materials": stuffs, "elements": [{k: e[k] for k in ("id", "name", "material", "colour") if k in e} for e in site["elements"] if "material" in e], "things": {n: L for n, L in own.items() if L}}
+
+
+def whole(site, kept, looks):
+    """The plan with its materials again. What an older version gave another look or colour meanwhile stays as it left it, and so does what
+    is made of a material this version cannot read."""
+    if not (stuffs := {k: m for k, m in kept.get("materials", {}).items() if not errors(m, looks)}):
+        return site
+    made = {o["id"]: {k: o[k] for k in ("material", "colour") if k in o} for o in kept.get("elements", []) if o.get("material") in stuffs}
+    own, site = kept.get("things", {}), {**site, "materials": stuffs}
+
+    def thing(e):
+        was = {**{k: v for k, v in e.items() if k != "colour"}, **made[e["id"]]} if e["id"] in made else e
+        return was if was is not e and _flat(was, stuffs) == e else e
+
+    def model(m, L):
+        was = {**m, "parts": [{**p, "look": L[str(i)]} if str(i) in L else p for i, p in enumerate(m["parts"])]}
+        flat = plain(site, was)["parts"]
+        return {**m, "parts": [w if f == p else p for w, f, p in zip(was["parts"], flat, m["parts"])]}
+    return {**site, "elements": [thing(e) for e in site.get("elements", [])], **({"things": {n: model(m, own[n]) if n in own and "parts" in m else m for n, m in site["things"].items()}} if own and "things" in site else {})}
 
 
 _rgb = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)]
