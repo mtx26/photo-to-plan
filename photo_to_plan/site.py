@@ -59,6 +59,7 @@ SETTINGS = {
     "mark_height_margin_m": 0.05,  # and a known height, or a survey of the ground, to this
     "ground_level_m": 0.05,     # without a survey, the ground is level to this; 0.5 where it slopes: the photos then find its height, a little less surely
     "ai_away_min": 10,          # an AI that has not called for this long has left: its zone is free
+    "zone_over_m": 1.6,         # an AI may draw a thing of its zone that goes beyond its edge by this much, as a branch or the end of a fence; 0: none
     "models_most": 600,         # models of objects a plan can have of its own: the page and the 3D stay quick with this many
     "mark_sure_m": 0.15,        # a mark is sure when it is within this of its place among the others, 19 times out of 20,
     "mark_sure_views": 3,       # and when it is held by this many: photos, or its place on the plan
