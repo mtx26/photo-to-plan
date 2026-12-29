@@ -92,7 +92,7 @@ def _ready(o):
         tile = lambda ps: None if few else (ps[0][0] // TILE, ps[0][1] // TILE)
         pieces = {}
         for n, q in enumerate(Q):
-            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind
+            paint = ("brick", *map(rgb, q["bricks"])) if "bricks" in q else q.get("look", ""), rgb(q["fill"]), q.get("thin", 1), kind, math.radians(q.get("turn_deg", 0))
             edge = tuple(v * .92 for v in rgb(q.get("edge", q["fill"])))
             for k, L in ((1, q["triangles"]), (3, q.get("lines", ()))):
                 for ps in L:
@@ -285,7 +285,7 @@ def _coloured(eye, box, shown, plain, glass, W):
 
     def turned(f, ray):
         """What is the same all over a face: made of, turned to, lit."""
-        _, (look, c, thin, kind), corners, t, _ = shown[f]
+        _, (look, c, thin, kind, way), corners, t, _ = shown[f]
         a, b, c3 = (corners[i] for i in t)
         (p, q, r), (l, m, o) = ([j - i for i, j in zip(a, e)] for e in (b, c3))
         n = q * o - r * m, r * l - p * o, p * m - q * l
@@ -294,7 +294,7 @@ def _coloured(eye, box, shown, plain, glass, W):
             size = -size
         n = n[0] / size, n[1] / size, n[2] / size
         flat = math.hypot(n[0], n[1]) or 1
-        faces[f] = got = look, c, thin, {"missing": .55, "doubtful": .22}.get(kind, 0), n, (-n[1] / flat, n[0] / flat, 1 / max(.2, flat)), _light(n, n, thin, kind)  # paler when its height is not known, or not sure
+        faces[f] = got = look, c, thin, {"missing": .55, "doubtful": .22}.get(kind, 0), n, (math.cos(way), math.sin(way)) if n[2] > .97 else (-n[1] / flat, n[0] / flat, 1 / max(.2, flat)), _light(n, n, thin, kind)  # paler when its height is not known, or not sure
         return got
 
     def shade(f, ray, z):
@@ -311,7 +311,7 @@ def _coloured(eye, box, shown, plain, glass, W):
             l, m, o = l + s * (_soft(X + Z * .7, Y + Z * .7, 0) - .5), m + s * (_soft(Y + X * .7 + 9, Z + X * .7 + 9, 0) - .5), o + s * (_soft(Z + Y * .7 + 17, X + Y * .7 + 17, 0) - .5)
             s = math.sqrt(l * l + m * m + o * o) or 1
             light = _light((l / s, m / s, o / s), n, thin, None)
-        r, s, b, a = _made(look, c, thin, (x, y, up), (x, y) if n[2] > .97 else (x * along[0] + y * along[1], up * along[2]), n, px)
+        r, s, b, a = _made(look, c, thin, (x, y, up), (x * along[0] + y * along[1], y * along[0] - x * along[1]) if n[2] > .97 else (x * along[0] + y * along[1], up * along[2]), n, px)
         if pale:
             r, s, b = r + (255 - r) * pale, s + (255 - s) * pale, b + (255 - b) * pale
         r, s, b = r * light[0], s * light[1], b * light[2]

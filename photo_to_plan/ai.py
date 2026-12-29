@@ -134,7 +134,7 @@ TOOLS = {
                   size_m={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "With middle: [its length across, seen from its front, and its depth], in metres. Without `front_deg`, the length goes along x"},
                   tall_m=_with(number, "How tall it is, from its own foot to its top: raise is not needed then. Read it (measure, raise by clicks), never guess"),
                   on=_with(text, "The name of what it stands on (a table, a low wall, a slab): its foot is put on top of that, right under its middle"),
-                  front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270"),
+                  front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270. For a ground, where its paving looks, any angle: rows of setts go across that, boards along it, its outline does not move (90 when not told)"),
                   walk={"type": "string", "enum": [*sitefile.WALKS, "none"], "description": "When who walks there does otherwise than `does` tells. free: under the crown of a tree, whose outline is wide; closed: nobody goes; none: as usual again"}, colour=_with(text, "The colour its material has there, as #2f3b2c, when the usual one is too light or too dark: its texture stays. On a model whose parts have colours of their own, that of its largest part. none: the usual one"), see_through={"type": "boolean", "description": "Whether a camera sees through it, when that is not as usual"},
                   does={"type": "string", "enum": ["enclosed", "line", "closed", "go_around", "covered", "ground", "movable", "opening"], "description": "enclosed: a building; line: fence, wall; closed: nobody walks through (hedge, big furniture); go_around: flower bed, pond; covered: a roof on posts of its own, drawn at its corners (carport, pergola); a roof that only goes beyond the walls of a building is part of that building, not a thing to draw; ground: lawn, path, terrace; movable: parked cars, chairs; opening: a door or a gate in a line or an enclosed outline: its two sides, or its middle and `width_m`"},
                   roof_to=_with({"type": "array", "items": place, "minItems": 4, "maxItems": 4}, "For a building whose roof goes beyond its walls: the four corners of all the roof, in turn (marks clicked `at` high). points stay those of the walls"),
@@ -1997,7 +1997,7 @@ def _draw(h, b):
                 if old and not same:
                     new = net.carried(new, old)
                 if "thing" in t or t["does"] not in ("closed", "go_around"):  # a thing drawn again as something else keeps no model
-                    for k in ("thing",) if t.get("thing", "none") != "none" else ("thing", "front_deg"):
+                    for k in ("thing",) if t.get("thing", "none") != "none" or t["does"] == "ground" else ("thing", "front_deg"):
                         new.pop(k, None)
                 new.update({k: t[k] for k in ("thing", "front_deg") if t.get(k, "none") != "none"})
                 new.update({"colour": t["colour"]} if t.get("colour", "none") != "none" else {})

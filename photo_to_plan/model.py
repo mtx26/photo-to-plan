@@ -364,7 +364,7 @@ def parts(S, zone=None):
             bare = lambda L: [l for l in L if not any(inside(Q[:-1], x, y) or near(Q, x, y) < SEAM for x, y in [[(l[0][k] + l[1][k]) / 2 for k in (0, 1)]] for Q in same)]  # no edge between two grounds of one material
             rings = stones(P) if steps else [P]
             edges = [tuple((*p[:2], p[2] + lift + .004) for p in l) for l in rims[q["id"]]] if q["id"] in rims else [b for R in rings for b in land.line(R if line else [*R, R[0]], lift + .004, not lying)]
-            sheets[made] = {"name": q["name"], "look": "concrete" if steps else q["look"], "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), "triangles": [] if line else _dry([f for R in rings for f in land.laid(R, lift)], over),
+            sheets[made] = {"name": q["name"], "look": "concrete" if steps else q["look"], "fill": fill, "edge": edge, **({"thin": CLEAR} if q["id"] in ponds else {}), **({"turn_deg": turn} if q["does"] == "ground" and (turn := round(q.get("front_deg", 90) - 90) % 180) else {}), "triangles": [] if line else _dry([f for R in rings for f in land.laid(R, lift)], over),
                             "lines": _dry(bare(seen(edges)), over), "told": {"id": q["id"], "does": q["does"], "state": "flat" if lying else "missing"}}
         out.append({**sheets[made]})
         used.add(made)
@@ -388,13 +388,13 @@ def glb(S, P=None, zone=None):
     """The whole plan as the bytes of a GLB file, in metres: x as on the plan, y up, z down the plan. `P`, its parts when they are known."""
     data, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], []
 
-    def material(colour, thin, name, bricks):
-        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {}), **({"extras": {"bricks": bricks}} if bricks else {})}
+    def material(colour, thin, name, bricks, turn):
+        m = {"name": name, "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": _linear(colour, thin), "metallicFactor": 0, "roughnessFactor": 1}, **({"alphaMode": "BLEND"} if thin < 1 else {}), **({"extras": {"bricks": bricks}} if bricks else {"extras": {"turn_deg": turn}} if turn else {})}
         if m not in materials:
             materials.append(m)
         return materials.index(m)
 
-    def primitive(L, mode, colour, thin=1, look="line", bricks=None):
+    def primitive(L, mode, colour, thin=1, look="line", bricks=None, turn=0):
         known, index = {}, []
         for p in (p for one in L for p in one):
             index.append(known.setdefault((round(p[0], 3), round(p[2], 3), round(p[1], 3)), len(known)))
@@ -404,9 +404,9 @@ def glb(S, P=None, zone=None):
             accessors.append({"bufferView": len(views) - 1, "componentType": 5126 if code == "f" else 5125, "count": len(known) if code == "f" else len(index), "type": kind})
         low, high = zip(*((min(v), max(v)) for v in zip(*known)))
         accessors[-2].update(min=[struct.unpack("<f", struct.pack("<f", v))[0] for v in low], max=[struct.unpack("<f", struct.pack("<f", v))[0] for v in high])
-        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, bricks)}
+        return {"attributes": {"POSITION": len(accessors) - 2}, "indices": len(accessors) - 1, "mode": mode, "material": material(colour, thin, look, bricks, turn)}
     for o in P or parts(S, zone):
-        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], q.get("bricks")) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
+        P = [primitive(q[k], mode, q[c], *((q.get("thin", 1), q["look"], q.get("bricks"), q.get("turn_deg", 0)) if mode == 4 else ())) for q in o.get("painted", [o]) for k, mode, c in (("triangles", 4, "fill"), ("lines", 1, "edge")) if q[k]]
         if P:
             meshes.append({"name": o["name"], "primitives": P})
             nodes.append({"name": o["name"] + (" (height unknown)" if o["told"].get("state") == "missing" else ""), "mesh": len(meshes) - 1, "extras": o["told"]})
