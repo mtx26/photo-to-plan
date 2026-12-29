@@ -54,24 +54,32 @@ pub fn triangles(ring: &[Place]) -> Vec<[usize; 3]> {
 /// The lines to draw: where two faces meet at an angle, or where one ends. Not where a face was only cut in two, nor along what is round.
 /// `faces`: whether each is round, and its ring.
 pub fn edges(faces: &[(bool, &[Place])]) -> Vec<[Place; 2]> {
+    let all: Vec<&Place> = faces.iter().flat_map(|f| f.1).collect();
+    edges_at(faces).iter().map(|l| l.map(|i| *all[i])).collect()
+}
+
+/// The same, as places among those of all the faces.
+pub fn edges_at(faces: &[(bool, &[Place])]) -> Vec<[usize; 2]> {
     struct Side {
-        ends: [Place; 2],
+        ends: [usize; 2],
         normals: [Place; 2], // of the first two faces that have it
         faces: usize,
         round: bool, // all of them
     }
     let at = |p: &Place| p.map(|v| (round(v, 3) + 0.).to_bits()); // one zero, not two
     let (mut known, mut seen) = (HashMap::new(), Vec::<Side>::new());
+    let mut start = 0;
     for &(curve, face) in faces {
         let n = normal(face);
-        for (a, b) in sides(face) {
+        for (i, (a, b)) in sides(face).enumerate() {
+            let ends = [start + i, start + (i + 1) % face.len()];
             let (p, q) = (at(a), at(b));
             if p == q {
                 continue;
             }
             let i = *known.entry(if p < q { (p, q) } else { (q, p) }).or_insert(seen.len());
             if i == seen.len() {
-                seen.push(Side { ends: [*a, *b], normals: [n; 2], faces: 0, round: true });
+                seen.push(Side { ends, normals: [n; 2], faces: 0, round: true });
             }
             let s = &mut seen[i];
             if s.faces == 1 {
@@ -80,6 +88,7 @@ pub fn edges(faces: &[(bool, &[Place])]) -> Vec<[Place; 2]> {
             s.faces += 1;
             s.round &= curve;
         }
+        start += face.len();
     }
     let drawn = |s: &Side| !s.round && (s.faces == 1 || sum((0..3).map(|k| s.normals[0][k] * s.normals[1][k])).abs() < 0.97);
     seen.iter().filter(|s| drawn(s)).map(|s| s.ends).collect()

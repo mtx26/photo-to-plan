@@ -32,6 +32,16 @@ impl Pull {
         let e = e.abs();
         if e < self.cut { 1. } else { self.cut / e * if e < self.wrong || plain { 1. } else { self.wrong / e } }
     }
+
+    /// What that gap costs.
+    pub fn loss(&self, e: f64, plain: bool) -> f64 {
+        let e = e.abs();
+        if e < self.cut {
+            return e * e;
+        }
+        let far = if e < self.wrong || plain { e } else { self.wrong * (1. + (e / self.wrong).ln()) };
+        2. * self.cut * far - self.cut * self.cut
+    }
 }
 
 /// The normal equations: the table right of its diagonal in `a`, its right side in `g`, both full of zeros. `rank`: the row of each unknown.
@@ -208,4 +218,56 @@ pub fn left_out(rows: &Rows, gaps: &[f64], weights: &[f64], c: &[f64], n: usize)
     let mut s = Sums::new(n);
     cj.iter().zip(y).for_each(|(q, v)| s.add(q, v));
     Some(s.told())
+}
+
+/// `_order` then `_steps`, in one: which unknowns leave one after the other so that their table fills the least, and the rows that leave
+/// together, as `factor` reads them. `sizes`: how many numbers each holds; `pairs`: which are tied, each both ways.
+pub fn order(sizes: &[i32], pairs: &[[i32; 2]]) -> (Vec<i32>, Vec<i32>) {
+    let (n, words) = (sizes.len(), sizes.len().div_ceil(64));
+    let mut ties = vec![vec![0u64; words]; n];
+    for &[a, b] in pairs {
+        if a != b {
+            ties[a as usize][b as usize / 64] |= 1 << (b % 64);
+            ties[b as usize][a as usize / 64] |= 1 << (a % 64);
+        }
+    }
+    let held = |set: &[u64]| -> Vec<usize> { (0..n).filter(|i| set[i / 64] >> (i % 64) & 1 != 0).collect() };
+    let weigh = |set: &[u64]| held(set).iter().map(|&j| sizes[j]).sum::<i32>();
+    let mut weight: Vec<i32> = ties.iter().map(|t| weigh(t)).collect();
+    let (mut left, mut out) = ((0..n).collect::<Vec<_>>(), Vec::with_capacity(n));
+    while let Some(at) = (0..left.len()).min_by_key(|&i| weight[left[i]]) {
+        let k = left.remove(at); // the first of the lightest
+        let near = std::mem::take(&mut ties[k]);
+        let tied = held(&near);
+        for &j in &tied {
+            ties[j].iter_mut().zip(&near).for_each(|(a, b)| *a |= b);
+            for gone in [j, k] {
+                ties[j][gone / 64] &= !(1 << (gone % 64));
+            }
+        }
+        for &j in &tied {
+            weight[j] = weigh(&ties[j]);
+        }
+        out.push((k, tied));
+    }
+    let mut first = vec![0; n];
+    out.iter().fold(0, |at, &(k, _)| {
+        first[k] = at;
+        at + sizes[k]
+    });
+    let mut steps: Vec<(i32, i32, Vec<i32>)> = Vec::new();
+    for (k, near) in &out {
+        let end = first[*k] + sizes[*k];
+        let mut far: Vec<i32> = near.iter().flat_map(|&j| first[j]..first[j] + sizes[j]).collect();
+        far.sort_unstable();
+        for i in (first[*k]..end).step_by(2) {
+            let cols: Vec<i32> = (i + 2..end).chain(far.iter().copied()).collect();
+            match steps.last_mut() {
+                Some(last) if last.1 - last.0 == 2 && last.2[..] == [&[i, i + 1], &cols[..]].concat()[..] => *last = (i - 2, i + 2, cols),
+                _ => steps.push((i, i + 2, cols)),
+            }
+        }
+    }
+    let flat = steps.into_iter().flat_map(|(i, end, cols)| [i, end, cols.len() as i32].into_iter().chain(cols)).collect();
+    (out.iter().map(|o| o.0 as i32).collect(), flat)
 }

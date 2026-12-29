@@ -2,11 +2,13 @@
 //! A negative answer, also when something went wrong here: Python then draws.
 // `!(a < b)` is not `a >= b` for what is not a number, and the sums are those of Python, written as they are there
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop, clippy::manual_range_contains, clippy::missing_safety_doc)]
+mod clicks;
 mod colour;
 mod draw;
 pub mod maths;
 pub mod net;
 pub mod paint;
+mod shape;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::slice::{from_raw_parts, from_raw_parts_mut};
@@ -110,20 +112,45 @@ unsafe fn rows_of<'a>(rows: i64, starts: *const i64, cols: *const i32, vals: *co
     }
 }
 
-/// `Net._table`, in `a` (n x n) and `g` (n), both full of zeros.
+/// `Net._table` of the clicks and of what else is known, in `a` (n x n) and `g` (n), both full of zeros. `ints` and `nums`: the photos.
 ///
 /// # Safety
 /// Called by fast.py, which makes arrays of these sizes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quick_table(
-    n: i64, rows: i64, gaps: *const f64, plain: *const u8, starts: *const i64, cols: *const i32, vals: *const f64, cut: f64, wrong: f64, rank: *const i32, a: *mut f64, g: *mut f64,
+    n: i64, x: *const f64, ints: *const i32, many_ints: i64, nums: *const f64, many_nums: i64, rows: i64, gaps: *const f64, plain: *const u8, starts: *const i64, cols: *const i32, vals: *const f64,
+    cut: f64, wrong: f64, rank: *const i32, a: *mut f64, g: *mut f64,
 ) -> i64 {
     told(|| {
-        let (n, m) = (n as usize, rows as usize);
+        let (n, m, pull) = (n as usize, rows as usize, net::Pull { cut, wrong });
         // SAFETY: the sizes of the arrays fast.py makes
-        unsafe { net::table(&rows_of(rows, starts, cols, vals), many(gaps, m), many(plain, m), &net::Pull { cut, wrong }, many(rank, n), many_mut(a, n * n), many_mut(g, n)) };
+        unsafe {
+            let (rank, a, g) = (many(rank, n), many_mut(a, n * n), many_mut(g, n));
+            let clicks = clicks::clicks(&clicks::read(many(ints, many_ints as usize), many(nums, many_nums as usize))?, &mut many(x, n).to_vec(), true)?;
+            net::table(&net::Rows { starts: &clicks.starts, cols: &clicks.cols, vals: &clicks.vals }, &clicks.gaps, &clicks.plain, &pull, rank, a, g);
+            net::table(&rows_of(rows, starts, cols, vals), many(gaps, m), many(plain, m), &pull, rank, a, g);
+        }
         Some(0)
     })
+}
+
+/// `Net.cost`: not a number when something went wrong.
+///
+/// # Safety
+/// As `quick_table`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_cost(n: i64, x: *const f64, ints: *const i32, many_ints: i64, nums: *const f64, many_nums: i64, rows: i64, gaps: *const f64, plain: *const u8, cut: f64, wrong: f64) -> f64 {
+    let mut out = f64::NAN;
+    told(|| {
+        // SAFETY: the sizes of the arrays fast.py makes
+        let (x, ints, nums, gaps, plain) = unsafe { (many(x, n as usize), many(ints, many_ints as usize), many(nums, many_nums as usize), many(gaps, rows as usize), many(plain, rows as usize)) };
+        let clicks = clicks::clicks(&clicks::read(ints, nums)?, &mut x.to_vec(), false)?;
+        let pull = net::Pull { cut, wrong };
+        let all = clicks.gaps.iter().zip(&clicks.plain).chain(gaps.iter().zip(plain));
+        out = maths::sum(all.map(|(&e, &plain)| pull.loss(e, plain != 0)));
+        Some(0)
+    });
+    out
 }
 
 /// A step of `Net.run`: its table, `damp` more on its diagonal, solved for `y`, which comes as the right side.
@@ -178,6 +205,85 @@ pub unsafe extern "C" fn quick_left_out(n: i64, c: *const f64, rows: i64, gaps: 
             let moved = net::left_out(&rows_of(rows, starts, cols, vals), many(gaps, m), many(weights, m), many(c, n * n), n)?;
             many_mut(out, n).copy_from_slice(&moved);
         }
+        Some(0)
+    })
+}
+
+/// `_order` and `_steps` of net.py: the order in `out`, then the steps in `steps`, which has room for `room` numbers; how many they are.
+///
+/// # Safety
+/// Called by fast.py, which makes arrays of these sizes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_order(n: i64, sizes: *const i32, pairs: i64, tied: *const i32, out: *mut i32, room: i64, steps: *mut i32) -> i64 {
+    told(|| {
+        // SAFETY: the sizes of the arrays fast.py makes
+        let (sizes, tied, out, steps) = unsafe { (many(sizes, n as usize), many(tied.cast(), pairs as usize), many_mut(out, n as usize), many_mut(steps, room as usize)) };
+        let (order, flat) = net::order(sizes, tied);
+        out.copy_from_slice(&order);
+        steps.get_mut(..flat.len())?.copy_from_slice(&flat);
+        Some(flat.len() as i64)
+    })
+}
+
+/// The triangles and the edges of these faces, as places among all of theirs: 3 numbers for each triangle, 2 for each edge; how many edges.
+///
+/// # Safety
+/// `places` holds the sum of `sizes` places, `triangles` two less of 3 numbers for each face, `edges` 2 numbers for each place.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_paint(faces: i64, sizes: *const i32, curve: *const u8, places: *const f64, triangles: *mut i32, edges: *mut i32) -> i64 {
+    told(|| {
+        // SAFETY: as said above
+        unsafe {
+            let (sizes, curve) = (many(sizes, faces as usize), many(curve, faces as usize));
+            let n = sizes.iter().map(|&n| n as usize).sum::<usize>();
+            let mut rest: &[paint::Place] = many(places.cast(), n);
+            let (mut all, mut start) = (Vec::with_capacity(sizes.len()), 0);
+            let mut out = many_mut(triangles.cast::<[i32; 3]>(), n.checked_sub(2 * sizes.len())?).iter_mut();
+            for (&n, &c) in sizes.iter().zip(curve) {
+                let (face, more) = rest.split_at(n as usize);
+                rest = more;
+                for t in paint::triangles(face) {
+                    *out.next()? = t.map(|i| (start + i) as i32);
+                }
+                start += face.len();
+                all.push((c != 0, face));
+            }
+            let lines = paint::edges_at(&all);
+            for (to, l) in many_mut(edges.cast::<[i32; 2]>(), n).iter_mut().zip(&lines) {
+                *to = l.map(|i| i as i32);
+            }
+            Some(lines.len() as i64)
+        }
+    })
+}
+
+/// # Safety
+/// `ring` holds `n` places of 2 numbers, `out` 3 numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_core(n: i64, ring: *const f64, precision: f64, out: *mut f64) -> i64 {
+    told(|| {
+        // SAFETY: as said above
+        unsafe { many_mut(out, 3).copy_from_slice(&shape::core(many(ring.cast(), n as usize), precision)) };
+        Some(0)
+    })
+}
+
+/// # Safety
+/// `points`: 3 numbers each; `walls`: 4 each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_level(x: f64, y: f64, n: i64, points: *const f64, m: i64, walls: *const f64, near: i64) -> f64 {
+    // SAFETY: as said above
+    let (points, walls) = unsafe { (many(points.cast(), n as usize), many(walls.cast(), m as usize)) };
+    shape::level(x, y, points, walls, near as usize)
+}
+
+/// # Safety
+/// `ring`: `n` places of 2 numbers; `places`: `m` of 3.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_stand(s: *const shape::Stand, n: i64, ring: *const f64, m: i64, places: *mut f64) -> i64 {
+    told(|| {
+        // SAFETY: as said above
+        unsafe { shape::stand(&*s, many(ring.cast(), n as usize), many_mut(places.cast(), m as usize)) };
         Some(0)
     })
 }
