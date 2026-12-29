@@ -970,7 +970,9 @@ class AiTest(unittest.TestCase):
         site.save(self.file, {**s, "elements": [{**e, "name": "Pile"} for e in s["elements"]]})
         solid.save(self.file, [{"id": a, "form": "flat", "reads": [{"what": "top", "metres": 1}]}, {"id": b, "form": "flat", "reads": [{"what": "top", "metres": 1, "sure_m": .9}]}])
         r = self.tool("beside", things=[b])
-        self.assertEqual((r["paler_in_the_page"], r["next"], r["next_of_one_name"]), (["Pile"], [a, b], {a: "Pile", b: "Pile"}))
+        self.assertEqual((r["paler_in_the_page"], "next" in r), (["Pile"], False))
+        r = self.tool("status", list=["to_check"])["to_check"]
+        self.assertEqual((r["left_to_check"], r["of_one_name"]), ([a, b], {a: "Pile", b: "Pile"}))
         self.assertNotIn("paler_in_the_page", self.tool("beside", things=[a], without=[b]))
         self.assertEqual(ai._find([{"id": "1", "name": "2026-05-01_pond-and-shed"}, {"id": "2", "name": "2026-05-01_pond"}], "pond-and-shed", "photo")["id"], "1")
         self.assertRaises(ValueError, ai._find, [{"id": "1", "name": "2026-05-01_pond-and-shed"}, {"id": "2", "name": "2026-05-01_ponds"}], "2026-05", "photo")
@@ -988,8 +990,11 @@ class AiTest(unittest.TestCase):
         self.assertIn("Near", r["shows"])
         self.assertTrue(self.pictures)
         self.assertEqual((r["drawn"], r["next"]), (1, ["Near"]))
-        self.tool("beside", who="chief", things=["Far"])
         photo = r["photo"]
+        self.assertEqual(self.tool("beside", who="chief", photo=photo)["only_small_here"], ["Far"])
+        self.assertIn("only seen small", self.tool("beside", who="chief", alike=["Far"])[1])
+        self.assertIn("4 or fewer", self.tool("beside", who="chief", alike=["Far"] * 5)[1])
+        self.tool("beside", who="chief", things=["Far"])
         self.assertNotIn("only_small_here", r)
         self.assertEqual(self.tool("beside", who="chief", photo=photo)["only_small_here"], ["Far"])  # in the whole photo
         self.assertNotIn("Near", self.tool("beside", who="chief", photo=photo, without=["Near"])["shows"])
@@ -999,6 +1004,7 @@ class AiTest(unittest.TestCase):
         self.assertEqual(count()["alike"], 0)  # nothing was kept
         r = self.tool("beside", who="trees", alike=["Far", "Near"])
         self.assertEqual(([o["name"] for o in r["refused"]], r["left_to_check"]), (["Far"], 0))  # one that is wrong does not undo the others
+        self.assertIn(photo, r["kept_seen_in"]["Near"])
         self.assertEqual((count("trees")["left"], count()["left"]), (0, 1))
         self.tool("draw", who="trees", things=[{"name": "Near", "note": {"is": "again", "why": "seen from too far"}}])
         self.assertEqual(count("trees")["left"], 1)
@@ -1020,6 +1026,18 @@ class AiTest(unittest.TestCase):
         self.assertIn("Pool", self.tool("beside", who="trees", plan="summer", photo=photo)["shows"])
         self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])  # that was not the plan itself
         self.assertIn("there is summer", self.tool("beside", who="trees", plan="winter", photo=photo)[1])
+
+    def test_a_change_is_shown_beside_its_photo_in_the_same_answer(self):
+        self.scene()
+        self.tool("adjust")
+        photo = next(c["name"] for c in photos.load(self.file) if photos.laid(c))
+        thing = {"name": "Box", "does": "closed", "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9], [8, 9])]}
+        self.tool("draw", things=[thing], beside={"photo": photo})
+        self.assertTrue(self.pictures)
+        out = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "raise", "arguments": {"things": [{"thing": "Box", "height_m": 1}], "beside": {"photo": "none such"}}}})[1])["result"]
+        self.assertFalse(out.get("isError"))
+        self.assertIn("is kept, only this view failed", out["content"][-1]["text"])
+        self.assertIn("photo missing", str(self.tool("draw", things=[thing], beside={"wide": 200})))
 
     def test_a_thing_no_photo_shows_is_told_until_one_more_is_placed(self):
         self.scene()
