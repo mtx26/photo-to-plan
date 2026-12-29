@@ -14,6 +14,37 @@ static double (*volatile lib_pow)(double, double) = pow;
 static double least(double a, double b) { return b < a ? b : a; } /* `min` and `max` of Python */
 static double most(double a, double b) { return b > a ? b : a; }
 
+/* --- What stands between a camera and a point (`hides` of ground.py) --- */
+
+static double cell(double v, double step) { /* `//` of Python */
+    double left = fmod(v, step), n = (v - left) / step;
+    if (left != 0 && left < 0) n -= 1;
+    double whole = floor(n);
+    return n == 0 ? 0 : n - whole > .5 ? whole + 1 : whole;
+}
+
+typedef struct { double x, y, dx, dy, ox, oy, clears, d, up, z, step, end; int64_t wide, high; } sight;
+
+/* From `at` metres on: 0 when nothing is in the way, 1 where something is, 2 where something hangs over (`hung`), for Python to look at. `out`: how
+   far, the place, the height of the sight there and just before, and the cell. */
+int quick_hides(const sight *s, const float *tall, const unsigned char *hung, double at, double was, double *out) {
+    for (double q = at; q < s->end; q += s->step * .7) {
+        double by = 1 - q / s->d * s->clears, x, y, now = s->up + (s->z - s->up) * q / s->d;
+        by = most(0, by);
+        x = s->x + s->dx * q / s->d + s->ox * by, y = s->y + s->dy * q / s->d + s->oy * by;
+        double i = cell(x, s->step), j = cell(y, s->step);
+        if (i >= 0 && i < s->wide && j >= 0 && j < s->high) {
+            int64_t k = (int64_t)j * s->wide + (int64_t)i;
+            if (tall[k] > now || (hung && hung[k])) {
+                out[0] = q, out[1] = x, out[2] = y, out[3] = now, out[4] = was, out[5] = (double)k;
+                return tall[k] > now ? 1 : 2;
+            }
+        }
+        was = now;
+    }
+    return 0;
+}
+
 /* --- The heart of an outline --- */
 
 typedef struct { double v[5]; } square; /* less how deep it may be, its middle, half its side, how deep its middle is */

@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSION = 6  # of what is passed: the same as in quick.c
+VERSION = 7  # of what is passed: the same as in quick.c
 
 
 def _built():
@@ -29,7 +29,7 @@ def _built():
     lib.quick_hypot.restype, lib.quick_hypot.argtypes = ctypes.c_double, [ctypes.c_double] * 2
     d = ctypes.c_double
     for f, takes in ((lib.quick_table, [n, p, p, n, p, n, n, p, p, p, p, p, n, d, d, p, p, p]), (lib.quick_step, [n, p, p, n, d, p]), (lib.quick_spread, [n, p, p, n, p]), (lib.quick_left_out, [n, p, n, p, p, p, p, p, n, p, p]), (lib.quick_soft, [n, p, n, p, d, p]),
-                     (lib.quick_core, [n, p, d, p]), (lib.quick_level, [d, d, n, p, n, p, i, n, p]), (lib.quick_closest, [d, d, n, p, n, p, n, p]), (lib.quick_stand, [p, n, p, n, p])):
+                     (lib.quick_core, [n, p, d, p]), (lib.quick_level, [d, d, n, p, n, p, i, n, p]), (lib.quick_closest, [d, d, n, p, n, p, n, p]), (lib.quick_stand, [p, n, p, n, p]), (lib.quick_hides, [p, p, p, d, d, p])):
         f.restype, f.argtypes = i, takes
     lib.quick_faces.restype, lib.quick_faces.argtypes = n, [n, p, p, n, p, p, p]
     lib.quick_sums(sys.version_info >= (3, 12))
@@ -243,6 +243,22 @@ class Known:
         """How far the closest place is that no wall hides, less than nothing when all are hidden; None when Python is to look."""
         out = ctypes.c_double()
         return None if not LIB or LIB.quick_closest(x, y, *self.told, but, ctypes.addressof(out)) else out.value
+
+
+def hides(told, tall, hung, over):
+    """Where something stands in the way of a sight, or False. `told`: see `sight` in places.c. `over`: whether what hangs over a cell is in the way, by the
+    cell and the height of the sight there and just before."""
+    s, out, q, was = _Sight(*told), (ctypes.c_double * 6)(), told[10], told[8]
+    while r := LIB.quick_hides(ctypes.addressof(s), _at(tall), hung and _at(hung), q, was, ctypes.addressof(out)):
+        q, x, y, now, was, k = out
+        if r == 1 or over(int(k), now, was):
+            return x, y
+        q, was = q + told[10] * .7, now
+    return False
+
+
+class _Sight(ctypes.Structure):
+    _fields_ = [*((n, ctypes.c_double) for n in "x y dx dy ox oy clears d up z step end".split()), ("wide", ctypes.c_int64), ("high", ctypes.c_int64)]
 
 
 def stand(P, ring, *told):

@@ -17,7 +17,7 @@
 #error "sums are not made in 64 bits here: they would not be those of Python"
 #endif
 
-#define VERSION 6 /* of what is passed between quick.py and here: a part built from an older file is not used */
+#define VERSION 7 /* of what is passed between quick.py and here: a part built from an older file is not used */
 #define LEAST .05 /* metres before the lens, under which `on` gives no place */
 
 typedef struct { /* in the order of quick.py */

@@ -1,4 +1,7 @@
 *
 !photo_to_plan
+!server
 photo_to_plan/__pycache__
+server/target
+server/tests
 photo_to_plan/*.so

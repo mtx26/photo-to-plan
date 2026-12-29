@@ -17,7 +17,7 @@ photo-to-plan serve FOLDER --token=FILE [options]
   --files=FOLDER          the only folder where the AIs find files to add; none without it
   --frigate=URL           takes the cameras and their images from Frigate
   --cameras               the AIs, and those who only look, see the images of Frigate too, not only the photos taken from it
-  --workers=2             processes that share a long calculation
+  --workers=N             processes that share a long calculation (one a core, four at most)
   --within=50             seconds an AI waits for one, before it is told to ask again
   --python=python3        runs the tools seldom called and the page; none: only status, beside, draw, erase, trial and /light";
 
@@ -125,7 +125,7 @@ fn export(folder: &Path, site: &Path, branch: &str) -> Result<(), String> {
 
 fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     let (mut listen, mut edits, mut tokens, mut python, mut within) = ("127.0.0.1:8400", None, vec![], "python3", 50.);
-    let mut how = Started { python: String::new(), files: None, frigate: None, workers: 2, cameras: false };
+    let mut how = Started { python: String::new(), files: None, frigate: None, workers: std::thread::available_parallelism().map_or(1, |n| n.get().min(4)), cameras: false };
     for a in more {
         match a.split_once('=') {
             Some(("--listen", v)) => listen = v,
