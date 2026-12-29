@@ -43,6 +43,11 @@ def thing(P=BOX, does="enclosed", look="building", **more):
     return {"id": "t", "name": "thing", "does": does, "look": look, "shape": {"form": "points", "points": P}, **more}
 
 
+def unfolded(parts):
+    """Parts of the 3D, each with what it is drawn with as a plain list (`model.Drawn`)."""
+    return [{**o, "painted": [*o["painted"]]} if "painted" in o else o for o in parts]
+
+
 def told(clicks, form="flat", e=None, slope=lambda x, y: 0, **more):
     """The things of a plan of one thing, once these places were clicked: (what, photo, x, y, z)."""
     P = [{**eye(k, slope), "marks": [{"mark": m["id"], "image": [0, 0]} for m in marks()[:12]]} for k in EYES]
@@ -1297,6 +1302,19 @@ class ToolsTest(unittest.TestCase):
         self.assertGreater(whole[0][2]["lawn"], 1000)
         self.assertLess(sum(a != b for a, b in zip(whole[0][1], cut[0][1])), len(cut[0][1]) / 100)  # but for lines that cross in one pixel
 
+    def test_a_thing_that_was_sent_is_kept_folded_and_reads_the_same(self):
+        S = told([], "flat", thing(BOX, "go_around", "wood", height_m=2))
+        model._painted.clear(), solid_ai._sent.clear()
+        plain = [*map(pickle.dumps, unfolded(model.parts(S)))]
+        self.assertEqual([solid_ai._packed(o)["packed"] for o in model.each_part(S)], plain)
+        drawn = [v for *_, v in model._painted.values()]
+        self.assertTrue(drawn and all(list.__len__(d) == 0 and d.data for d in drawn))
+        self.assertEqual([*map(pickle.dumps, unfolded(model.parts(S)))], plain)
+        for o in model.parts(S):  # the same drawing, told otherwise: opened again to be sent
+            if "painted" in o:
+                got = pickle.loads(solid_ai._packed({**o, "told": {**o["told"], "margin_m": 9}})["packed"])
+                self.assertEqual((got["told"]["margin_m"], got["painted"]), (9, [*o["painted"]]))
+
     def test_what_did_not_change_is_kept_and_what_did_is_made_again(self):
         box = lambda i, x, y, l, does="closed", look="wood", **more: {**thing([[x, y], [x + l, y], [x + l, y + l], [x, y + l]], does, look, **more), "id": i, "name": i}
         E = [box("lawn", 1, 1, 12, "ground", "grass"), box("path", 2, 2, 3, "ground", "stone"), box("pond", 8, 2, 3, "go_around", "water"), box("shed", 5, 8, 2, height_m=2), box("post", 9, 9, .1, height_m=2), box("roof", 8.9, 8.9, 3, "covered", height_m=2.4)]
@@ -1309,11 +1327,12 @@ class ToolsTest(unittest.TestCase):
             self.assertTrue(all(o["painted"] is p["painted"] for o, p in zip(before, made(E)) if "painted" in o))
             after = made(*args)
             self.assertNotEqual(before, after)
-            for L in (before, after):  # as it goes to the other processes
-                self.assertEqual([pickle.loads(solid_ai._packed(o)["packed"]) for o in L], L)
+            told_ = [unfolded(L) for L in (before, after)]
+            for L, plain in zip((before, after), told_):  # as it goes to the other processes
+                self.assertEqual([pickle.loads(solid_ai._packed(o)["packed"]) for o in L], plain)
             model._painted.clear()
             model._lands.clear()
-            self.assertEqual(after, made(*args))
+            self.assertEqual(told_[1], unfolded(made(*args)))
 
     def test_nothing_stands_that_nobody_drew(self):
         for look in ("water", "earth", "crops", "stone"):
