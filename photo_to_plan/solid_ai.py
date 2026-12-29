@@ -816,15 +816,19 @@ def _packed(o):
     had = _sent.get(key) if "painted" in o else None
     if had and had[0] is o["painted"] and had[1] == o["told"]:
         return {**had[2]}
+    drawn = o.get("painted")
+    if drawn is not None:
+        o = {**o, "painted": [*drawn]}
     out = {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)}
-    if "painted" in o:
-        _sent[key] = o["painted"], o["told"], out
+    if drawn is not None:
+        drawn.fold(out["packed"])
+        _sent[key] = drawn, o["told"], out
     return out
 
 
 def _built(path, plan=""):
     S = solid.scene(path, plan=plan) if plan else _worked(*_as_kept(path))
-    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [_packed(o) for o in model.parts(S)], _hides(S.site, S)  # the first: what `model.glb` asks of a scene, which does not go from one process to another
+    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [_packed(o) for o in model.each_part(S)], _hides(S.site, S)  # the first: what `model.glb` asks of a scene, which does not go from one process to another
 
 
 def _key(path, plan):

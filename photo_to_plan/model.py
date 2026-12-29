@@ -4,6 +4,7 @@ import json
 import marshal
 import math
 import operator
+import pickle
 import re
 import struct
 from functools import lru_cache
@@ -212,6 +213,19 @@ _lands = []  # the last ones, the newest last: (the ground, what it is cut by, t
 LANDS = 4  # the plan, and the zones that are looked at
 
 
+class Drawn(list):
+    """What a thing is drawn with. Once it is sent, `fold` leaves only the bytes that were sent, five times lighter: who reads it again opens them.
+    Only to go through then: its length is no longer told."""
+    data = None
+
+    def fold(self, data):
+        self.data = data
+        self.clear()
+
+    def __iter__(self):
+        return iter(pickle.loads(self.data)["painted"]) if self.data else super().__iter__()
+
+
 def _dressed(S, t, e):
     """What a thing is drawn with."""
     alone = not t["braces"]  # those go to the posts around
@@ -219,7 +233,7 @@ def _dressed(S, t, e):
     had = _painted.get((t["id"], t["part"]))
     if had and alone and had[0] is S.rests_on and had[1] == made:
         return had[2]
-    out = painting(_coloured(dressed(S, t), t.get("own_look") or e["look"], e.get("colour"), materials.told(S.site, e.get("material"))), t)
+    out = Drawn(painting(_coloured(dressed(S, t), t.get("own_look") or e["look"], e.get("colour"), materials.told(S.site, e.get("material"))), t))
     _painted[t["id"], t["part"]] = S.rests_on, made, out
     return out
 
@@ -376,6 +390,10 @@ def _shored(S, frame, ponds, slabs):
 
 
 def parts(S, zone=None):
+    return [*each_part(S, zone)]
+
+
+def each_part(S, zone=None):
     """What there is to draw: the ground, what lies on it, then each thing: {name, look, triangles, lines, told}. With a `zone`, what
     is in it and nothing else: little to work out, to send and to paint."""
     s = S.site
@@ -467,11 +485,11 @@ def parts(S, zone=None):
     for i, F in beds.items():
         look, fill, edge = paint(f"{(said := S.lies.get(i, {})).get('bed_look', 'earth')} {said.get('bed_colour', '')}".strip())
         out.append({"name": E[i]["name"] + " (bed)", "look": look, "fill": fill, "edge": edge, "triangles": F, "lines": [], "told": {"id": i, "does": E[i]["does"], "state": "flat", "bed": True}})
+    yield from out  # then each thing as it is made, for who sends it and forgets it: unfolded, those of a large plan take 100 MB
     for t in (t for t in S.things if t["id"] in up):  # nothing that nobody drew: neither stones around water nor plants in a bed
         above = lambda k: round(t[k] - t["ground_m"], 2) if t.get(k) is not None else None
         told = {"id": t["id"], "does": t["does"], "form": t["form"], "state": t["state"], **{k: v for k in ("low_m", "high_m", "under_m") if (v := above(k)) is not None}, "margin_m": round(max(t["margins_m"].values(), default=0), 2), **({"why": t["why"]} if "why" in t else {})}
-        out.append({"name": f"{t['name']} {t['part']}".strip(), "painted": _dressed(S, t, E[t["id"]]), "told": told})
-    return out
+        yield {"name": f"{t['name']} {t['part']}".strip(), "painted": _dressed(S, t, E[t["id"]]), "told": told}
 
 
 def _linear(colour, thin=1):
