@@ -1,5 +1,6 @@
-"""What beside.py, net.py and model.py work out in Python, and quick.c, adjust.c and faces.c, are the same to the last bit."""
+"""What beside.py, net.py and model.py work out in Python, or walk.py, solid.py and things.py, and the C files, are the same to the last bit."""
 import array
+import contextlib
 import inspect
 import itertools
 import math
@@ -9,7 +10,7 @@ import struct
 import unittest
 import unittest.mock
 
-from photo_to_plan import beside, materials, model, net, photos, quick
+from photo_to_plan import beside, materials, model, net, photos, quick, solid, things, walk
 from photo_to_plan import site as sitefile
 
 LENSES = ({}, {"distortion": -.12}, {"distortion": .05}, {"lens": "cylinder"}, {"lens": "fisheye", "distortion": -.03})
@@ -264,6 +265,59 @@ class Faces(unittest.TestCase):
         for bad in ([], [("top", [])], [("top", [(0, 0, 0), (1, 0, 0)])], [("top", [(0, 0), (1, 0), (1, 1)])], [("top", [(0, 0, 0), (1, 0, 0), (1, math.nan, 0)])], [("top", [(0, 0, 0), (1, 0, 0), (1, math.inf, 0)])]):
             self.assertIsNone(quick.faces(bad))
             self.assertIsNone(quick.soft([f for _, f in bad], .5))
+
+
+@unittest.skipUnless(quick.LIB, "places.c is not built")
+class Places(unittest.TestCase):
+    def both(self, work, **left):
+        """The same with and without C. `left`: {function of Python: its module}, not to be called with it."""
+        with unittest.mock.patch.object(quick, "LIB", None):
+            slow = work()
+        with contextlib.ExitStack() as stack:
+            [stack.enter_context(unittest.mock.patch.object(where, name, None)) for name, where in left.items()]
+            fast = work()
+        self.assertEqual(repr(fast), repr(slow))
+        return fast
+
+    def ring(self, r):
+        n = r.choice((3, 4, 4, 6, 12, 30))
+        P = [(r.uniform(.3, 3) * math.cos(2 * math.pi * i / n), r.uniform(.3, 9) * math.sin(2 * math.pi * i / n)) for i in range(n)]
+        return r.choice((P, [tuple(round(v, 1) for v in p) for p in P], [(0, 0), (4, 0), (4, 2), (0, 2)], [(0, 0), (30, 0), (30, .2), (0, .2)], [(0, 0), (4, 0), (4, 4), (2, 4), (2, 2), (0, 2)]))
+
+    def test_the_heart_of_an_outline_is_the_same(self):
+        r = random.Random(14)
+        core = walk._core.__wrapped__  # not what was kept
+        for _ in range(120):
+            P, precision = self.ring(r), r.choice((.01, .1))
+            self.assertGreaterEqual(self.both(lambda: core(tuple(P), precision), near=walk)[1], 0)
+        for flat in (((0, 0), (1, 0), (2, 0)), ((1, 1), (1, 1), (1, 1)), ((0, 0), (1, 1), (0, math.nan))):
+            self.assertIsNone(quick.core(flat, .01))
+        self.assertEqual(self.both(lambda: core(((1, 1),) * 3, .01)), ((1, 1), 0))
+
+    def test_the_height_of_the_ground_and_its_margin_are_the_same(self):
+        r = random.Random(15)
+        for n in (1, 2, 7, 60):
+            for walls in ([], [((r.uniform(0, 20), r.uniform(0, 20)), (r.uniform(0, 20), r.uniform(0, 20))) for _ in range(12)]):
+                P = tuple((r.uniform(0, 20), r.uniform(0, 20), r.uniform(-1, 1) / 4) for _ in range(n))
+                P += tuple((*p[:2], p[2] + .1) for p in P[:2])  # two heights in one place: the lowest first
+                at = [(round(r.uniform(-2, 22), 2), round(r.uniform(-2, 22), 2)) for _ in range(80)] + [p[:2] for p in P]
+
+                def heights():
+                    g, m = solid._ground.__wrapped__(P, tuple(walls), 8), solid._margin.__wrapped__(P, tuple(walls))
+                    return [(g(*q), m(*q)) for q in at]
+                self.both(heights, _level=solid)
+        known = quick.Known([(0, 0, 1)], [((1, -1), (1, 1))])
+        self.assertEqual([known.closest(2, 0), known.closest(0, 1), known.closest(0, 0, 0)], [-1, 1, -1])
+        self.assertEqual([known.level(math.nan, 0, 8), known.level(0, 0, 8, 0), known.level(0, 0, 99)], [None] * 3)
+
+    def test_a_model_is_put_in_its_outline_the_same(self):
+        r, some = random.Random(16), {"parts": [{"box": [1, .4, .7], "turn": [0, 0, 20]}, {"ball": [.5, .5, .5], "at": [.3, 0, .7], "smooth": True}, {"bar": [[0, 0, 0], [0, .2, 1.2]], "r": .05, "look": "metal"}]}
+        for _ in range(40):
+            P, front = self.ring(r), r.choice((None, 0, 130))
+            F = self.both(lambda: things.stood(some, {"form": "points"}, P, .5, r.choice((2,)), lambda x, y: x / 10 - y / 7, "wood", front), _laid=things)
+            self.assertEqual(len(F), len(things.built(some)))
+        self.assertIsNone(quick.stand([(0, 0, 0), (1, 1, 0)], [(0, 0), (1, 0), (1, 1)], 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 1, 0, 1))  # flat
+        self.assertIsNone(quick.stand([(0, 0), (1, 1)], [(0, 0), (1, 0), (1, 1)], *[0, 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1]))
 
 
 if __name__ == "__main__":

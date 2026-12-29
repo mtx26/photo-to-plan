@@ -46,7 +46,7 @@ jobs:
       - run: pip install "pillow>=10.1" pytest-xdist  # Pillow is optional: the pictures given to an AI
       - if: matrix.film
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg  # the test that writes a film, with the Chrome of the runner
-      - run: gcc -O2 -ffp-contract=off -Wall -Wextra -Werror -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c photo_to_plan/faces.c -o photo_to_plan/_quick.so -lm && python -c "from photo_to_plan import quick; assert quick.LIB"
+      - run: gcc -O2 -ffp-contract=off -Wall -Wextra -Werror -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c photo_to_plan/faces.c photo_to_plan/places.c -o photo_to_plan/_quick.so -lm && python -c "from photo_to_plan import quick; assert quick.LIB"
       - run: ${{ matrix.run }}  # the tests are those of `python -m unittest`, shared between the cores
       - name: A vX.Y.Z tag is the version in pyproject.toml
         if: startsWith(github.ref, 'refs/tags/v')

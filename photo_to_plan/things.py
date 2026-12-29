@@ -2,10 +2,13 @@
 its site file, under `things`. `things.json` names what the program draws by itself. A few plain shapes, in metres at the usual size of the thing: x to its right, y to its front, z up. The
 model is then stretched to the outline and the height the plan tells, so that it never goes past them. See docs/design.md, "Models"."""
 import functools
+import itertools
 import json
 import marshal
 import math
 from pathlib import Path
+
+from . import quick
 
 MOST = 600  # triangles of one model: a garden has dozens, on a weak tablet
 SOFT = " soft"  # after the kind of a face: the light passes softly from it to the next one
@@ -273,11 +276,17 @@ def _fit(P, c, Q):
     return least
 
 
+def _put(F, shape, P, front):
+    """Where these faces go in an outline: their lowest and highest corner, then the middle, the direction (its cosine and sine), the length and the width they get."""
+    Q = [p for *_, f in F for p in f]
+    lo, hi = ([f(L) for L in zip(*Q)] for f in (min, max))
+    c, a, l, w = frame(shape, P, hi[0] - lo[0] >= hi[1] - lo[1], front)
+    return lo, hi, c, math.cos(math.radians(a)), math.sin(math.radians(a)), l, w
+
+
 def _laid(F, shape, P, front):
     """These faces in an outline: what gives the place of a point, the lowest and the highest corner, and the length, the width and how much smaller."""
-    lo, hi = ([f(p[k] for *_, g in F for p in g) for k in range(3)] for f in (min, max))
-    c, a, l, w = frame(shape, P, hi[0] - lo[0] >= hi[1] - lo[1], front)
-    cos, sin = math.cos(math.radians(a)), math.sin(math.radians(a))
+    lo, hi, c, cos, sin, l, w = _put(F, shape, P, front)
     unit = lambda p: [(p[0] - (lo[0] + hi[0]) / 2) / (hi[0] - lo[0]) * l, (p[1] - (lo[1] + hi[1]) / 2) / (hi[1] - lo[1]) * w]
     turned = lambda x, y: (c[0] + x * cos - y * sin, c[1] + x * sin + y * cos)
     s = _fit(P, c, {turned(*unit(p)) for *_, f in F for p in f})
@@ -292,6 +301,10 @@ def fits(model, shape, P, front=None):
 def stood(model, shape, P, low, high, ground, look, front=None):
     """The model on the plan: [(kind, face, look)], inside the outline, from the ground to its height."""
     F = built(model, look)
+    if quick.LIB:
+        lo, hi, c, *more = _put(F, shape, P, front)
+        if Q := quick.stand([p for *_, f in F for p in f], P, *lo, *hi, *c, *more, low, high):
+            return [(k, [[x, y, z if z == z else ground(x, y)] for x, y, z in itertools.islice(Q, len(f))], m) for k, m, f in F]
     place, lo, hi, _ = _laid(F, shape, P, front)
 
     def at(p):

@@ -13,7 +13,7 @@ import os
 import statistics
 from functools import cached_property, lru_cache
 
-from . import net, photos
+from . import net, photos, quick
 from . import site as sitefile
 from .walk import core, inside, near, outline
 
@@ -237,7 +237,8 @@ def _ground(points, walls, near):
     if not points:
         return lambda x, y: 0
 
-    at = lru_cache(maxsize=20000)(lambda x, y: _level(x, y, points, walls, near))
+    known = quick.Known(points, walls)
+    at = lru_cache(maxsize=20000)(lambda x, y: _level(x, y, points, walls, near) if (z := known.level(x, y, near)) is None else z)
     return lambda x, y: at(round(x, 2), round(y, 2))
 
 
@@ -261,12 +262,18 @@ def ground_margin(points, walls=()):
 @lru_cache(maxsize=8)
 def _margin(points, walls):
     points = _sane(points, walls)
-    nearest = lambda x, y, L: next((d for d, p in sorted((math.dist((x, y), p[:2]), p) for p in L) if not any(_cross((x, y), p, a, b) for a, b in walls)), None)  # the closest first: the walls are looked at for few of them
+    known = quick.Known(points, walls)
+    first = lambda x, y, L: next((d for d, p in sorted((math.dist((x, y), p[:2]), p) for p in L) if not any(_cross((x, y), p, a, b) for a, b in walls)), None)  # the closest first: the walls are looked at for few of them
+
+    def nearest(x, y, L, but=-1):
+        d = known.closest(x, y, but)
+        return first(x, y, L) if d is None else d if d >= 0 else None
     rates = []
     for i, p in enumerate(points):
         rest = points[:i] + points[i + 1:]
-        if (d := nearest(*p[:2], rest)) and d > .1:
-            rates.append(abs(_level(*p[:2], rest, walls) - p[2]) / d)
+        if (d := nearest(*p[:2], rest, i)) and d > .1:
+            z = known.level(*p[:2], 8, i)
+            rates.append(abs((_level(*p[:2], rest, walls) if z is None else z) - p[2]) / d)
     if not rates:
         return lambda x, y: 0
     rate = sorted(rates)[int(len(rates) * SHARE)]

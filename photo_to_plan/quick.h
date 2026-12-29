@@ -1,4 +1,4 @@
-/* What quick.c, adjust.c and faces.c share: sums that come out as those of Python. */
+/* What quick.c, adjust.c, faces.c and places.c share: sums that come out as those of Python. */
 #include <math.h>
 #include <stdint.h>
 
