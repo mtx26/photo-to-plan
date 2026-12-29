@@ -526,6 +526,18 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(rows(90), -rows(0), delta=.3 * abs(rows(0)))
         self.assertLess(abs(rows(45)), .3 * abs(rows(0)))
 
+    def test_what_is_behind_a_long_board_stays_hidden_through_a_lens_that_bends(self):
+        def box(x0, x1, y0, y1, z0, z1):
+            P = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+            return [t for a, b, c, d in ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)) for t in ([P[a], P[b], P[c]], [P[a], P[c], P[d]])]
+        boards = {"told": {"id": "boards"}, "look": "frame", "fill": "#e0c090", "triangles": [t for k in range(7) for t in box(-6, 6, -6.034, -6.01, k * .25, k * .25 + .25)]}
+        battens = {"told": {"id": "battens"}, "look": "frame", "fill": "#404040", "triangles": [t for k in range(9) for t in box(-4 + k, -3.93 + k, -6.075, -6.056, 0, 1.75)]}
+        for bend in (0, -.12):
+            eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": -5, "y": -3, "height_m": 1.6, "yaw_deg": 35, "pitch_deg": 5, "roll_deg": 0, "focal_px": 1450, "distortion": bend})
+            n = beside.seen([boards, battens], eye, (0, 0, 2000, 1500))[2]
+            self.assertLess(n.get("battens", 0), 30, bend)
+            self.assertGreater(n["boards"], 60000)
+
     def test_a_wire_far_away_is_as_faint_as_it_is_thin(self):
         eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
         def dark(far, w=.004):  # a square bar of 8 mm, and its edges

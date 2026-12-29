@@ -363,7 +363,35 @@ def seen(parts, eye, box, only=None, across=WIDE):
             for inside in sides:
                 P = _cut(P, [inside(p) for p in P])
         Q = [on(p) for p in P]
-        return [] if any(q[0] is None for q in Q) else Q
+        return ([], []) if any(q[0] is None for q in Q) else (P, Q)
+
+    def bends(p, q, a, b):
+        """The middle of this side, when the lens takes it off the straight line between its ends, or what is there closer or farther than that line tells."""
+        u, v = b[0] - a[0], b[1] - a[1]
+        long = u * u + v * v
+        if long < 400 or (m := on(middle := tuple((i + j) / 2 for i, j in zip(p, q))))[0] is None:
+            return None
+        k = ((m[0] - a[0]) * u + (m[1] - a[1]) * v) / long
+        return (middle, m) if abs(m[2] - a[2] - (b[2] - a[2]) * k) > 1e-3 * m[2] or abs((m[0] - a[0]) * v - (m[1] - a[1]) * u) > .5 * math.sqrt(long) else None
+
+    def fitting(P, Q):
+        """A face cut until each piece is as the lens shows it. A side is cut the same for the two faces that share it: nothing opens between them."""
+        todo, out = [(P, Q)], []
+        while todo:
+            P, Q = todo.pop()
+            (a, b, _, _), (c, d, _, _), (e, f, _, _) = Q
+            if a < -40 > c and e < -40 or b < -40 > d and f < -40 or a > W + 40 < c and e > W + 40 or b > H + 40 < d and f > H + 40:
+                continue
+            if abs(a - c) + abs(b - d) < 40 and abs(a - e) + abs(b - f) < 40 and abs(c - e) + abs(d - f) < 40:
+                out.append(Q)
+                continue
+            L = [(math.dist(Q[i][:2], Q[i - 1][:2]), i, got) for i in range(3) if (got := bends(*sorted((P[i], P[i - 1])), *((Q[i], Q[i - 1]) if P[i] <= P[i - 1] else (Q[i - 1], Q[i]))))]
+            if not L:
+                out.append(Q)
+                continue
+            _, i, (p, q) = max(L, key=lambda o: o[:2])
+            todo += [((P[i], P[i - 2], p), (Q[i], Q[i - 2], q)), ((p, P[i - 2], P[i - 1]), (q, Q[i - 2], Q[i - 1]))]
+        return out
     limit = max((on(p)[3] for o in parts if o["told"].get("id") == only for p in _ready(o)[1]), default=0) if only else math.inf  # what is farther does not hide it
     spare = .1 if only else 1  # what is left out wrongly there makes one picture more, never one less
     for o, (corners, faces, ends) in ((o, piece) for o in parts for piece in _ready(o)[0]):
@@ -385,8 +413,10 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 if not whole and (a[0] is None or b[0] is None or c[0] is None or a[3] < CLOSE or b[3] < CLOSE or c[3] < CLOSE):
                     if max(a[3], b[3], c[3]) < CLOSE or out(t[0]) & out(t[1]) & out(t[2]):
                         continue
-                    Q = cut([corners[i] for i in t], (a, b, c))
-                    fan = [(Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)]
+                    P, Q = cut([corners[i] for i in t], (a, b, c))
+                    fan = [f for i in range(1, len(Q) - 1) for f in fitting((P[0], P[i], P[i + 1]), (Q[0], Q[i], Q[i + 1]))]
+                elif abs(a[0] - b[0]) + abs(a[1] - b[1]) > 40 or abs(a[0] - c[0]) + abs(a[1] - c[1]) > 40:
+                    fan = fitting([corners[i] for i in t], (a, b, c))
                 for a, b, c in fan:
                     if a[1] > b[1]:
                         a, b = b, a
@@ -454,10 +484,14 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 count[shown[f][0]] += n
     if only:
         return None, None, {only: count[only] * ROUGH ** 2}
-    for edge, kind, P, Q, whole, much, id in strokes:
+    for edge, kind, P, Q, whole, much, id in strokes:  # one that is cut goes on at the end of the list
         if not whole and any(q[0] is None or q[3] < CLOSE for q in Q):
-            if max(q[3] for q in Q) < CLOSE or len(Q := cut(P, Q)) < 2:
+            if max(q[3] for q in Q) < CLOSE or len((kept := cut(P, Q))[1]) < 2:
                 continue
+            P, Q = kept
+        if P and abs(Q[0][0] - Q[1][0]) + abs(Q[0][1] - Q[1][1]) > 40 and (got := bends(P[0], P[1], Q[0], Q[1])):
+            strokes += [(edge, kind, [P[0], got[0]], [Q[0], got[1]], True, much, id), (edge, kind, [got[0], P[1]], [got[1], Q[1]], True, much, id)]
+            continue
         (ax, ay, az, _), (bx, by, bz, _) = Q[:2]
         flat = abs(bx - ax) > abs(by - ay)
         if not flat:
