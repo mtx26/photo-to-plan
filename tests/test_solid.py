@@ -675,9 +675,13 @@ class ToolsTest(unittest.TestCase):
             beside.painter(self.file, parts)(c, (0, 0, 40, 30))()
             return {o["told"].get("id"): o for o in beside._held[self.file][1]}
         L = [painted()]
+        was = ai._site(h)
+        self.assertIs(ai._site(h), was)  # read once as long as its file is the same
         s["elements"][-1]["shape"]["x"] += 1
         sitefile.save(self.file, s)
         L.append(painted())
+        self.assertEqual(ai._site(h), s)
+        self.assertNotEqual(was, s)
         self.assertIs(L[0]["p"], L[1]["p"])
         self.assertNotEqual(L[0]["p2"], L[1]["p2"])
         self.assertEqual(ai.solid_ai.glb(*ai.solid_ai.whole(h)), model.glb(solid.scene(self.file)))

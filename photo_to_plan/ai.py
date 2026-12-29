@@ -679,8 +679,18 @@ def _first(h, *only):
     return {"first": {"do": FIRST[s["do"]], **({"photos": [c["name"] for c in P if c["id"] in s["photos"]]} if s["photos"] else {})}} if s and (not only or s["do"] in only) else {}
 
 
+@functools.lru_cache(maxsize=3)  # the plan, and copies where something is tried
+def _read(path, was):
+    return sitefile.load(path)
+
+
 def _site(h):
-    return sitefile.load(h.path_of_site) if os.path.exists(h.path_of_site) else sitefile.EMPTY
+    """The plan as its file is now, read once for all who ask: never to be changed, only copied."""
+    try:
+        st = os.stat(h.path_of_site)
+    except FileNotFoundError:
+        return sitefile.EMPTY
+    return _read(h.path_of_site, (st.st_ino, st.st_mtime_ns, st.st_size))
 
 
 def _jpeg(im):

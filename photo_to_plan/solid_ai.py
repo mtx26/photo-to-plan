@@ -765,7 +765,7 @@ def _beside(h, b):
                     n += 1
                     yield o
         late, short = time.monotonic() + 40, set()
-        enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, plan=plan), h.workers).g if asked else None
+        enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, s, plan=plan), h.workers).g if asked else None
         for e in asked:
             if e["id"] not in solid_there:
                 bare.append(e["name"])
