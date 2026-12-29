@@ -798,7 +798,8 @@ class ToolsTest(unittest.TestCase):
         data = [pickle.dumps(o) for o in model.parts(solid.scene(self.file))]
         self.addCleanup(beside._held.clear)
         self.addCleanup(solid_ai._made.clear)
-        for n in range(4):
+        self.assertIsNone(beside._seen("plan 0", 0, None, set(), c, (0, 0, *c["image"])))  # it has not what it was not sent: it is asked again with it
+        for n in range(beside.PLANS + 2):
             beside._seen(f"plan {n}", n, data, set(), c, (0, 0, *c["image"]))
             beside._keep(solid_ai._made, f"plan {n}", (n,))
         self.assertEqual([len(k) for k in (beside._held, solid_ai._made)], [beside.PLANS] * 2)

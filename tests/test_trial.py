@@ -69,6 +69,11 @@ class TrialTest(unittest.TestCase):
         self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}, {"who": "maker", "objects": True}])
         self.assertIn("no trial", self.tool("trial", who="paint", back=True)[1])
         self.tool("trial", who="paint", start=True)
+        doing = self.srv.RequestHandlerClass.trials["1"]["state"]["doing"]
+        for tool, refused in (("draw", True), ("beside", False)):  # only what writes in the copy is waited for
+            doing.append({"tool": tool, "who": "paint"})
+            self.assertEqual("still at work" in str(self.tool("trial", who="paint", update=True)), refused, tool)
+            doing.pop()
         self.tool("make_model", who="paint", name="seat", parts=[{"box": [1, 1, .4]}])
         self.box("paint", "red seat", 7, thing="seat", tall_m=.4)
         self.box("paint", "table", 5)
@@ -116,7 +121,7 @@ class TrialTest(unittest.TestCase):
     def test_two_first_materials_do_not_undo_each_other(self):
         self.scene()
         make = lambda who, name: self.tool("make_material", who=who, name=name, near="gravel", colour="#444a50", layers=[{"shape": "cloud", "size_m": [1, 1], "colours": ["#d0d4d6"]}])
-        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[10, 0], [20, 0], [20, 10], [10, 10]]}])
+        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[10, 0], [20, 0], [20, 10], [10, 10]]}, {"who": "maker", "zone": [[10, 0], [20, 0], [20, 10], [10, 10]]}])
         self.tool("trial", who="paint", start=True)
         make("paint", "sand")
         make("chief", "grit")
@@ -128,10 +133,17 @@ class TrialTest(unittest.TestCase):
         self.tool("trial", who="paint", back=True)
         now = lambda: self.get("/api/site")["site"]
         self.assertEqual((sorted(now()["materials"]), now()["elements"][0]["material"]), (["grit", "sand"], "grit"))
+        with self.subTest("the first of the plan and the first of a trial, without update"):
+            self.tool("trial", who="maker", start=True)
+            make("chief", "tile")
+            make("maker", "pond")
+            self.box("maker", "pool", 12, material="pond")
+            self.assertIn("pool", self.tool("trial", who="maker", back=True)["now_in_the_plan"])
+            self.assertEqual(sorted(now()["materials"]), ["grit", "pond", "sand", "tile"])
         steps = self.tool("erase", who="chief", steps=True)
         first = min(s["step"] for s in steps["steps"] if "make_material" in s["before"] and s.get("who") == "chief")
         self.tool("erase", who="chief", back_to=first)  # only what chief did
-        self.assertEqual((sorted(now()["materials"]), [e["name"] for e in now()["elements"]]), (["sand"], []))
+        self.assertEqual((sorted(now()["materials"]), [e["name"] for e in now()["elements"]]), (["pond", "sand"], ["pool"]))
 
     def test_a_photo_set_right_on_the_plan_keeps_its_clicks(self):
         self.scene()

@@ -68,28 +68,34 @@ TOOLS = {
 }
 
 
-@share.once(2)  # seconds on a large plan, and asked for by each call
+@share.once(beside.PLANS)  # seconds on a large plan, and asked for by each call
 def _hiding(workers, text):
     return share.run(workers, _grounds, text)
+
+
+def _tall(t):
+    if t["high_m"] is not None or t["low_m"] is not None:
+        return max(.3, max(v for v in (t["high_m"], t["low_m"]) if v is not None) - t["ground_m"])
+    if t["does"] == "enclosed":  # a shed or a house: by its width, with its roof
+        return min(8, 2 + .7 * 2 * solid.core(t["points"])[1])
+    return SLENDER if solid.slender(t) else LOOKED[t["does"]]
+
+
+def _hides(s, S):
+    """The plan as `_hiding` takes it: each thing as tall as it is known to be."""
+    up = {}
+    for t in S.things:
+        up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + _tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
+    # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
+    return json.dumps({**{k: v for k, v in s.items() if k not in ("things", "materials")}, "elements": [{**{k: v for k, v in e.items() if k != "material"}, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]})
 
 
 class _Best:
     """For each thing, the placed photos in which its height is read best."""
 
     def __init__(self, s, S, workers=1):
-        self.S, up = S, {}
-        for t in S.things:
-            up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + self.tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
-        # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
-        self.g = _hiding(workers, json.dumps({**{k: v for k, v in s.items() if k != "things"}, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}))
+        self.S, self.g = S, _hiding(workers, _hides(s, S))
         self.trees = list({t["id"]: t for t in S.things if solid.slender(t) and t["look"] in ("wood", "logs") or t["form"] == "round"}.values())
-
-    def tall(self, t):
-        if t["high_m"] is not None or t["low_m"] is not None:
-            return max(.3, max(v for v in (t["high_m"], t["low_m"]) if v is not None) - t["ground_m"])
-        if t["does"] == "enclosed":  # a shed or a house: by its width, with its roof
-            return min(8, 2 + .7 * 2 * solid.core(t["points"])[1])
-        return SLENDER if solid.slender(t) else LOOKED[t["does"]]
 
     def leafy(self, k, x, y, z):
         """Whether the crown of a tree is in the way: read, or else guessed over each wooden trunk. Leaves let some of it through."""
@@ -118,7 +124,7 @@ class _Best:
     def seen(self, t, k):
         """How well a photo tells the height of a thing: the margin to expect, worse where the photo stops below its top or shows a small
         part of it, and the best place of it to look at."""
-        S, c, eye, tall = self.S, self.S.photos[k], self.S.eyes[k], self.tall(t)
+        S, c, eye, tall = self.S, self.S.photos[k], self.S.eyes[k], _tall(t)
         shows = lambda q: q and 0 < q[0] < c["image"][0] and 0 < q[1] < c["image"][1]
         out, places = [], self.places(t)
         for x, y in places:
@@ -390,9 +396,9 @@ def _heights(h, b):
         where = [(_find([c for c in S.photos.values()], n, "placed photo")["id"], None) for n in b.get("photos", [])] or best.photos(t, 4 if t["does"] in ("enclosed", "covered") else 2)
         where = [(k, at or (best.seen(t, k) or (0, t["points"][0]))[1]) for k, at in where]
         if not where:
-            blind.append({"thing": t["name"], "take": f"a photo from about {max(3, round(1.5 * best.tall(t)))} m away that shows its top and its foot, with marks already placed in it"})
+            blind.append({"thing": t["name"], "take": f"a photo from about {max(3, round(1.5 * _tall(t)))} m away that shows its top and its foot, with marks already placed in it"})
             continue
-        tall = max(best.tall(o) for o in same)
+        tall = max(_tall(o) for o in same)
         kept = [(k, at) for k, at in where if any(S.eyes[k].project(*p, S.ground(*p) + z) for p in t["points"] for z in (0, tall))]
         if len(kept) < len(where):
             behind.append(f"{t['name']}: {', '.join(S.photos[k]['name'] for k, _ in where if k not in [i for i, _ in kept])}")
@@ -421,7 +427,7 @@ def _over(h, s, S):
 
     def drawn(same):
         used = list(dict.fromkeys(r["photo"] for t in same for r in t["reads"] if "photo" in r))
-        tall = max(best.tall(t) for t in same)
+        tall = max(_tall(t) for t in same)
         look = [(k, (best.seen(same[0], k) or (0, same[0]["points"][0]))[1]) for k in used[:2]]
         look += best.photos(same[0], 1, used) if len(look) < 3 else []  # one that was not clicked in: the honest check
         return [_tiles(h, S, [(same, k, at, tall) for k, at in look])[1]] if look else []
@@ -716,7 +722,7 @@ def checked(h, zones):
 def _built(path, plan=""):
     S = solid.scene(path, plan=plan)
     return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [  # what `model.glb` asks of a scene, which does not go from one process to another
-        {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)} for o in model.parts(S)]
+        {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)} for o in model.parts(S)], _hides(S.site, S)
 
 
 def _key(path, plan):
@@ -725,17 +731,21 @@ def _key(path, plan):
 
 def built(h, plan=""):
     """The 3D: what its file needs, and of each part what is told of it, the corners of its box, and the rest as bytes: these take ten times
-    less room, and only who paints or searches needs what is in them. Some seconds after a change, then kept."""
+    less room, and only who paints or searches needs what is in them. Then what `_hiding` takes. Some seconds after a change, then kept."""
     survey, key, of = Path(photos.folder(h.path_of_site), "heights.json"), _key(h.path_of_site, plan), solid.plans(h.path_of_site).get(plan)
     with h.making:
         if _made.get(key, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns, of and os.stat(of).st_mtime_ns)):
-            beside._keep(_made, key, (now, *share.run(h.workers, _built, h.path_of_site, plan, apart=True)))
+            of_file, parts, hides = share.run(h.workers, _built, h.path_of_site, plan, apart=True)
+            known = {o["packed"]: o["packed"] for kept in list(_made.values()) for o in kept[2]}  # a copy of the plan is nearly the same: kept once
+            for o in parts:
+                o["packed"] = known.get(o["packed"], o["packed"])
+            beside._keep(_made, key, (now, of_file, parts, hides))
         return _made[key][1:]
 
 
 def whole(h):
     """What `glb` asks for."""
-    of_file, parts = built(h)
+    of_file, parts, _ = built(h)
     return of_file, [o["packed"] for o in parts]
 
 
@@ -867,7 +877,7 @@ def _beside(h, b):
     if not asked and not b.get("photo") and not keep:
         asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
     if asked or b.get("photo"):
-        _, parts = built(h, plan)
+        _, parts, hides = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
         solid_there = {o["told"].get("id") for o in parts if o["ends"]} - left_out
@@ -920,7 +930,7 @@ def _beside(h, b):
                     n += 1
                     yield o
         late, short = time.monotonic() + .8 * getattr(h, "within", 50), set()  # the rest is for the pictures
-        enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, s, plan=plan), h.workers).g if asked else None
+        enough, L, g = 3 if len(asked) < 2 else 2, [], _hiding(h.workers, hides) if asked else None
         for e in asked:
             if e["id"] not in solid_there:
                 bare.append(e["name"])

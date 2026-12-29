@@ -223,7 +223,7 @@ def errors(site):
     if not isinstance(own, dict) or not all(k.isidentifier() for k in own):
         out.append("things holds the models of this place: {name: model}, a name of letters, digits and _. One of the same name as a model of the tool holds before it")
         own = {}
-    out += [f"model {k}: {m}" for k, v in own.items() for m in _model(v, (*MADE, *stuffs))]
+    out += [f"model {k}: {m}" for k, v in own.items() for m in _model(v, (*MADE, *materials.used(site, v))) and _model(v, (*MADE, *stuffs))]  # those it names first: a model is then looked at once, whatever other materials are made
     seen = set()
     for part, fields in _FIELDS.items():
         if not isinstance(site.get(part), list):
