@@ -191,11 +191,19 @@ def _shape(l, a, b):
     return math.cos(t), math.sin(t), [v * lit for v in l[k:k + 3]], [(math.cos(w := 1.2566 * n + 1.1 * _hash(a + n, b + 20)), math.sin(w), .6 + .4 * _hash(a + 20, b + n)) for n in range(5)] if l[0] == 1 else ()
 
 
+RIMMED = [light for _, light in materials.AREA.values()]
+
+
 def _layer(c, l, u, v, px):
     """A colour under one more layer of a material made for the plan (`materials.packed`)."""
     shape, strength, cover, fine, ex, ey, hl, hw, turn, any_, _, _, share, vary, bend, count = l[:16]
     f, x, y = _fade(fine, px), u * math.cos(turn) + v * math.sin(turn), v * math.cos(turn) - u * math.sin(turn)
-    c = [a + (b - a) * strength * cover * (1 - f) for a, b in zip(c, (l[19], l[23], l[27]))]
+    under, c = c, [a + (b - a) * strength * cover * (1 - f) for a, b in zip(c, (l[19], l[23], l[27]))]
+    if shape < 4 and f < 1:  # too small to be told apart: a place is one of them or none, the fainter the more of them a pixel holds
+        s = fine * 2 ** max(0, math.ceil(math.log2(px / fine)))
+        one, k = _hash(math.floor(u / s) + any_ // 2 * 31 + 17, math.floor(v / s) + 9) / cover, strength * (1 - f) / (1 + (px / fine) ** 2)
+        n, lit = 16 + 4 * int(one * count), 1 - bend * (1 - RIMMED[shape])
+        c = [a + ((l[n + i] * lit - b if one < 1 else 0) - cover * (m - b)) * k for i, (a, b, m) in enumerate(zip(c, under, (l[19], l[23], l[27])))]
     if not f:
         return c
     if shape == 5:
@@ -208,19 +216,20 @@ def _layer(c, l, u, v, px):
         n, lit = 16 + 4 * int(_hash(i + 13, 2) * count), 1 + vary * (2 * _hash(i + 4, 11) - 1)
         d, k, f = [q * lit for q in l[n:n + 3]], _rule(y, ey, hw, px), 1
     else:
-        near = px / min(hl, hw)
-        far = hl * hl + hw * hw
+        soft = px / min(hl, hw) / 4  # half of its edge, narrow: under it is often another one, not the ground
+        wide = 1 + soft
+        far = (hl * hl + hw * hw) * wide * wide
         for _, p, q, a, b in _shapes(l, math.floor(x / ex), math.floor(y / ey)):
             p, q = x - p, y - q
             if p * p + q * q > far:
                 continue
             cos, sin, d, sides = _shape(l, a, b)
             a, b = (p * cos + q * sin) / hl, (q * cos - p * sin) / hw
-            if a > 1 or a < -1 or b > 1 or b < -1:
+            if a > wide or a < -wide or b > wide or b < -wide:
                 continue
             e = 1 - math.sqrt(a * a + b * b) if shape == 0 else min(r - a * m - b * n for m, n, r in sides) if shape == 1 else 1 - a * a - abs(b) if shape == 2 else 1 - max(abs(a), abs(b))
-            if e > 0:
-                k, lit = _step(0, near, e), 1 - bend * (1 - min(1, 2 * e))
+            if e > -soft:
+                k, lit = _step(-soft, soft, e), 1 - bend * (1 - max(0, min(1, 2 * e)))
                 d = [q * lit for q in d]
                 break
         else:

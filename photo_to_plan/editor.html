@@ -1471,15 +1471,17 @@ vec3 place(int k,vec3 p){return vec3(dot(lit[k].xyz,p)+lit[k].w,dot(lit[k+1].xyz
 float clear(sampler2DShadow m,vec3 q,float r){if(any(greaterThan(abs(q-.5),vec3(.5))))return 1.;if(plain>0.)return texture(m,q);float s=0.;for(int i=0;i<6;i++)s+=texture(m,vec3(q.xy+ROUND[i]*r,q.z));return s/6.;}
 vec4 ink4(int k,int row){return texelFetch(stuff,ivec2(k,row),0);}
 vec3 layer(vec3 c,vec2 g,int row,int n){int at=1+7*n;vec4 A=ink4(at,row),B=ink4(at+1,row),C=ink4(at+2,row),D=ink4(at+3,row);int shape=int(A.x+.5),count=int(D.w+.5);
-float f=fade(A.w),seed=floor(C.y/2.+.001)*31.,each=mod(C.y,2.),k=1.;c=mix(c,vec3(ink4(at+4,row).w,ink4(at+5,row).w,ink4(at+6,row).w)/255.,A.y*A.z*(1.-f));if(f<=0.)return c;
+float f=fade(A.w),seed=floor(C.y/2.+.001)*31.,each=mod(C.y,2.),k=1.;vec3 under=c,mean=vec3(ink4(at+4,row).w,ink4(at+5,row).w,ink4(at+6,row).w)/255.;c=mix(c,mean,A.y*A.z*(1.-f));
+if(shape<4&&f<1.){float s=A.w*exp2(max(0.,ceil(log2(px/A.w)))),h=hash(floor(g/s)+vec2(seed+17.,9))/A.z;vec3 d=h<1.?ink4(at+4+int(h*float(count)),row).rgb/255.*(1.-D.z*(1.-vec4(.59,.52,.66,.58)[shape]))-under:vec3(0);c+=(d-A.z*(mean-under))*A.y*(1.-f)/(1.+px*px/A.w/A.w);}
+if(f<=0.)return c;
 vec2 q=vec2(g.x*cos(C.x)+g.y*sin(C.x),g.y*cos(C.x)-g.x*sin(C.x));float one=0.,lit=1.;
 if(shape==5)k=smoothstep(.3,.7,soft(q/B.zw*.5));
 else if(shape==4){float y=q.y+D.z*sin(6.2832*q.x/B.x),i=floor(y/B.y+.5)+seed;if(hash(vec2(i+7.,15))>=D.x)return c;one=hash(vec2(i+13.,2));lit=1.+D.y*(2.*hash(vec2(i+4.,11))-1.);k=rule(y,B.y,B.w);f=1.;}
-else{float top=-1.,edge=0.;for(int j=0;j<9;j++){float r=floor(q.y/B.y)+float(j/3-1),s=fract(C.z*r),p=floor(q.x/B.x+s)+float(j%3-1);vec2 u=vec2(p,r)+seed;if(hash(u+vec2(7,15))>=D.x)continue;float h=hash(u+3.);if(h<=top)continue;
-vec2 d=q-vec2(p+.5+C.w*(hash(u)-.5)-s,r+.5+C.w*(hash(u+5.)-.5))*B.xy;if(each>.5){float w=6.2832*hash(u+vec2(9,1));d=vec2(d.x*cos(w)+d.y*sin(w),d.y*cos(w)-d.x*sin(w));}d/=B.zw;if(max(abs(d.x),abs(d.y))>1.)continue;
+else{float top=-1.,edge=0.,soften=.25*px/min(B.z,B.w);for(int j=0;j<9;j++){float r=floor(q.y/B.y)+float(j/3-1),s=fract(C.z*r),p=floor(q.x/B.x+s)+float(j%3-1);vec2 u=vec2(p,r)+seed;if(hash(u+vec2(7,15))>=D.x)continue;float h=hash(u+3.);if(h<=top)continue;
+vec2 d=q-vec2(p+.5+C.w*(hash(u)-.5)-s,r+.5+C.w*(hash(u+5.)-.5))*B.xy;if(each>.5){float w=6.2832*hash(u+vec2(9,1));d=vec2(d.x*cos(w)+d.y*sin(w),d.y*cos(w)-d.x*sin(w));}d/=B.zw;if(max(abs(d.x),abs(d.y))>1.+soften)continue;
 float e=shape==0?1.-length(d):shape==2?1.-d.x*d.x-abs(d.y):1.-max(abs(d.x),abs(d.y));if(shape==1)for(int m=0;m<5;m++){float v=float(m),w=1.2566*v+1.1*hash(u+vec2(v,20));e=min(m==0?9.:e,.6+.4*hash(u+vec2(20,v))-dot(d,vec2(cos(w),sin(w))));}
-if(e>0.){top=h;edge=e;one=hash(u+vec2(13,2));lit=1.+D.y*(2.*hash(u+vec2(4,11))-1.);}}
-if(top<0.)return c;k=smoothstep(0.,px/min(B.z,B.w),edge);lit*=1.-D.z*(1.-min(1.,2.*edge));}
+if(e>-soften){top=h;edge=e;one=hash(u+vec2(13,2));lit=1.+D.y*(2.*hash(u+vec2(4,11))-1.);}}
+if(top<0.)return c;k=smoothstep(-soften,soften,edge);lit*=1.-D.z*(1.-clamp(2.*edge,0.,1.));}
 return mix(c,ink4(at+4+int(one*float(count)),row).rgb/255.*lit,k*A.y*f);}
 void main(){float a=1.,own=floor(kind.x/10000.+.0001),s=kind.x-10000.*own,m=floor(s/100.+.001);s-=100.*m;int mix4=own>16.?-1:int(own)*4-4;if(s>9.){a=floor(s/10.)/10.;s=mod(s,10.);}
 #ifndef THIN

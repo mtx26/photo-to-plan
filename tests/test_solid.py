@@ -4,6 +4,7 @@ import os
 import pickle
 import re
 import shutil
+import statistics
 import struct
 import tempfile
 import threading
@@ -360,6 +361,14 @@ class ToolsTest(unittest.TestCase):
             for a, b in zip(materials._rgb(materials.afar(materials.tinted(look, "#806040"))), (128, 96, 64)):
                 self.assertAlmostEqual(a, b, delta=2)
 
+    def test_a_gravel_keeps_its_lightness_and_some_grain_with_distance(self):
+        chips = {"shape": "chip", "size_m": [.023, .016], "every_m": [.02, .018], "colours": ["#7a7d82", "#c5c8cd"], "any_way": True, "jitter": 1, "rim": .3}
+        look = ("layers", *materials.packed(materials.token("m", {"near": "gravel", "colour": "#34353a", "layers": [chips]})))
+        light, grain = zip(*((statistics.mean(v), statistics.pstdev(v)) for px in (.001, .006, .01, .02, .04) for v in [[beside._made(look, (0, 0, 0), 1, (x * .137, y * .141, 0), (x * .137, y * .141), (0, 0, 1), px)[0] for x in range(45) for y in range(45)]]))
+        self.assertLess(max(light) - min(light), 9)
+        self.assertGreater(grain[3], grain[0] / 4)
+        self.assertLess(grain[4], grain[3])
+
     def test_the_lines_of_solar_panels_have_the_colour_and_the_width_told(self):
         F = [("top", [[0, 0, 1], [2, 0, 1], [2, 2, 1], [0, 2, 1]], "panel #101214")]
         plain, told = (model.painting(F, t)[0] for t in ({}, {"panels_joint": "#050505", "panels_joint_m": .04}))
@@ -543,6 +552,14 @@ class ToolsTest(unittest.TestCase):
         wall = sum(shapes._area([(p[0], p[2]) for p in f]) for k, f, look in F if look == "building" and all(abs(p[1] - 11) < .01 for p in f))
         self.assertAlmostEqual(wall, 6 * 3 - 1.5 * 1.2, delta=.15)
         self.assertAlmostEqual(next(f for _, f, k in F if k == "pane")[0][1], 11 - S.set["window_inset_m"], delta=.02)
+        S.things[0]["openings"][0]["inset_m"] = .25  # its own, whatever the plan says
+        self.assertAlmostEqual(next(f for _, f, k in shapes.dressed(S, S.things[0]) if k == "pane")[0][1], 10.75, delta=.02)
+        del S.things[0]["openings"][0]["inset_m"]
+        L = [{"id": "t", "reads": [{"what": "window", "photo": "south", "image": [[1, 2], [3, 4]], "inset_m": .25}, {"what": "top", "metres": 2}], "panels_joint": "#ffffff"}, {"id": "u"}]
+        plain, later = solid.apart(L)
+        self.assertNotIn("inset", str(plain))  # an older version opens it
+        self.assertEqual((solid.errors(L), solid.whole(plain, later), solid.apart([{"id": "u"}])[1]), ([], L, []))
+        self.assertIn("inset_m", str(solid.errors([{"id": "t", "reads": [{"what": "skylight", "photo": "p", "image": [[1, 2], [3, 4]], "inset_m": .2}]}])))
         S.things[0]["openings"].append({"what": "window", "photo": "south", "image": [seen("south", 10.5, 11, .6), seen("south", 12, 11, 1.7)]})
         for a, b in model.edges([(k, f) for k, f, look in shapes.dressed(S, S.things[0]) if look == "building"]):  # none is drawn where the wall was only cut
             if abs(a[1] - 11) < .01 and abs(b[1] - 11) < .01:
