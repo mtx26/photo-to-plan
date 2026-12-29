@@ -6,6 +6,7 @@ import heapq
 import math
 from functools import lru_cache
 
+from . import quick
 from .site import SETTINGS
 
 AUTO = {"enclosed": "outline", "line": "closed", "closed": "closed", "covered": "posts", "ground": "free", "movable": "free"}
@@ -76,6 +77,8 @@ def core(P, precision=.01):
 
 @lru_cache(maxsize=16384)  # the editor asks again for every shape at every change
 def _core(P, precision):
+    if told := quick.core(P, precision):
+        return told
     P = list(P)
     ring = P + P[:1]
     depth = lambda x, y: near(ring, x, y) * (1 if inside(P, x, y) else -1)

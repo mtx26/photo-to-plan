@@ -25,7 +25,7 @@ jobs:
           python-version: "3.11"
       - run: pip install "pillow>=10.1"  # optional: the pictures given to an AI
       - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg  # the test that writes a film, with the Chrome of the runner
-      - run: gcc -O2 -ffp-contract=off -Wall -Wextra -Werror -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c photo_to_plan/faces.c -o photo_to_plan/_quick.so -lm && python -c "from photo_to_plan import quick; assert quick.LIB"
+      - run: gcc -O2 -ffp-contract=off -Wall -Wextra -Werror -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c photo_to_plan/faces.c photo_to_plan/places.c -o photo_to_plan/_quick.so -lm && python -c "from photo_to_plan import quick; assert quick.LIB"
       - run: pip install pytest-xdist && python -m pytest -q -n auto --durations=10  # the tests are those of `python -m unittest`, shared between the cores
       - name: Pictures drawn, and photos adjusted, without the part in C
         run: PHOTO_TO_PLAN_QUICK=0 python -m pytest -q -n auto tests/test_solid.py tests/test_net.py tests/test_fixed.py

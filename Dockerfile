@@ -7,7 +7,7 @@ FROM python:3.13-slim-bookworm@sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652a
 FROM base AS quick
 RUN apt-get update -q && apt-get install -yq --no-install-recommends gcc libc6-dev
 COPY photo_to_plan/*.c photo_to_plan/*.h /
-RUN gcc -O2 -ffp-contract=off -shared -fPIC /quick.c /adjust.c /faces.c -o /_quick.so -lm
+RUN gcc -O2 -ffp-contract=off -shared -fPIC /quick.c /adjust.c /faces.c /places.c -o /_quick.so -lm
 
 FROM base
 RUN useradd --system --uid 10005 --no-create-home --shell /usr/sbin/nologin plan

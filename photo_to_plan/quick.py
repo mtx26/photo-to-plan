@@ -1,5 +1,5 @@
-"""`quick.c`, `adjust.c` and `faces.c`, when they were built: what `beside.seen` works out, the heavy sums of an adjustment (net.py), and what a thing
-is drawn with (model.py), many times sooner and the same to the last bit.
+"""`quick.c`, `adjust.c`, `faces.c` and `places.c`, when they were built: what `beside.seen` works out, the heavy sums of an adjustment (net.py), what a thing
+is drawn with (model.py), and where it stands (walk.py, solid.py, things.py), many times sooner and the same to the last bit.
 Without it, or with PHOTO_TO_PLAN_QUICK=0, Python does it all."""
 import array
 import ctypes
@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSION = 5  # of what is passed: the same as in quick.c
+VERSION = 6  # of what is passed: the same as in quick.c
 
 
 def _built():
@@ -28,7 +28,8 @@ def _built():
     lib.quick_coloured.restype, lib.quick_coloured.argtypes = n, [p, i, i, p, p, p, ctypes.c_int32, p, p, ctypes.c_int32, p, p, p]
     lib.quick_hypot.restype, lib.quick_hypot.argtypes = ctypes.c_double, [ctypes.c_double] * 2
     d = ctypes.c_double
-    for f, takes in ((lib.quick_table, [n, p, p, n, p, n, n, p, p, p, p, p, n, d, d, p, p, p]), (lib.quick_step, [n, p, p, n, d, p]), (lib.quick_spread, [n, p, p, n, p]), (lib.quick_left_out, [n, p, n, p, p, p, p, p, n, p, p]), (lib.quick_soft, [n, p, n, p, d, p])):
+    for f, takes in ((lib.quick_table, [n, p, p, n, p, n, n, p, p, p, p, p, n, d, d, p, p, p]), (lib.quick_step, [n, p, p, n, d, p]), (lib.quick_spread, [n, p, p, n, p]), (lib.quick_left_out, [n, p, n, p, p, p, p, p, n, p, p]), (lib.quick_soft, [n, p, n, p, d, p]),
+                     (lib.quick_core, [n, p, d, p]), (lib.quick_level, [d, d, n, p, n, p, i, n, p]), (lib.quick_closest, [d, d, n, p, n, p, n, p]), (lib.quick_stand, [p, n, p, n, p])):
         f.restype, f.argtypes = i, takes
     lib.quick_faces.restype, lib.quick_faces.argtypes = n, [n, p, p, n, p, p, p]
     lib.quick_sums(sys.version_info >= (3, 12))
@@ -216,3 +217,37 @@ def soft(F, sharp):
         return None
     N = zip(*[iter(out)] * 3)
     return [list(itertools.islice(N, n)) for n in sizes]
+
+
+def core(P, precision):
+    """`walk._core`, or None."""
+    if not LIB:
+        return None
+    ring, out = array.array("d", [v for p in P for v in p[:2]]), array.array("d", bytes(24))
+    return None if LIB.quick_core(len(P), _at(ring), precision, _at(out)) else ((out[1], out[2]), max(0, out[0]))
+
+
+class Known:
+    """The places where the height of the ground is known, and the walls that may hold it, as C reads them. `but`: the number of a place left out."""
+
+    def __init__(self, points, walls):
+        self.points, self.walls = array.array("d", [v for p in points for v in p[:3]]), array.array("d", [v for w in walls for p in w for v in p[:2]])
+        self.told = len(points), _at(self.points), len(walls), _at(self.walls)
+
+    def level(self, x, y, near, but=-1):
+        """`solid._level`, or None."""
+        out = ctypes.c_double()  # one for each call: several threads may ask at once
+        return None if not LIB or LIB.quick_level(x, y, *self.told, near, but, ctypes.addressof(out)) else out.value
+
+    def closest(self, x, y, but=-1):
+        """How far the closest place is that no wall hides, less than nothing when all are hidden; None when Python is to look."""
+        out = ctypes.c_double()
+        return None if not LIB or LIB.quick_closest(x, y, *self.told, but, ctypes.addressof(out)) else out.value
+
+
+def stand(P, ring, *told):
+    """The places of a model on the plan, [x, y, z], z not a number where the ground tells it; None when Python is to do it. `told`: see `stand` in places.c."""
+    if not LIB:
+        return None
+    at, ring, told = array.array("d", itertools.chain.from_iterable(P)), array.array("d", [v for p in ring for v in p[:2]]), array.array("d", told)
+    return None if len(at) != 3 * len(P) or LIB.quick_stand(_at(told), len(ring) // 2, _at(ring), len(P), _at(at)) else map(list, zip(*[iter(at)] * 3))
