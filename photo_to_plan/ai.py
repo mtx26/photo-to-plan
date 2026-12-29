@@ -1694,7 +1694,7 @@ def _each(L, name, work, none):
     return {"refused": refused, "then": "the rest is done: send again only these, set right"} if refused else {}
 
 
-def _around(s, t, old, at):
+def _sized(s, t, old, at):
     """The outline of a thing told by its middle: of the size told, of the one it had, or of that of its model."""
     move = lambda v: [round(k, 3) for k in v]
     if old and not {"size_m", "front_deg", "thing"} & set(t):
@@ -1800,7 +1800,7 @@ def _draw(h, b):
                 elif old and old["shape"]["form"] == "rectangle" and (kept := net.squared([p[:2] for p in P])):
                     shape = kept
                 if "middle" in t:
-                    shape = _around(s, t, old, P[0])
+                    shape = _sized(s, t, old, P[0])
                 elif middle:
                     shape = {"form": "ellipse", "x": round(P[0][0], 3), "y": round(P[0][1], 3), "length_m": t["width_m"], "width_m": t["width_m"], "angle_deg": 0}
                 elif t.get("round") and not same:
