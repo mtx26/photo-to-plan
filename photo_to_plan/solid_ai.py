@@ -9,6 +9,7 @@ import math
 import os
 import pickle
 import re
+import statistics
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,6 +47,7 @@ TOOLS = {
                                              view=_with({"type": "integer"}, "Number of the picture clicked in: image is then in pixels of that picture"), photo=_with(text, "Without view: image is in pixels of the full photo"), image={"type": "array", "items": {}, "description": "[x, y]; for sides and openings, [[x, y], [x, y]]"},
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp"), panes=_with({"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 12}, "minItems": 2, "maxItems": 2}, "Of a window, a door or a roof window with bars across its glass: how many panes they make, [across, up], as [3, 2]"), colour=_with(text, "Of a window, a door, a gate or a roof window: the colour of its panel or glass, as #6f7f8c"), frame_colour=_with(text, "The colour of its frame alone; without it, `frames_colour` of the building")),
                                 heights_at=_with({"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "minItems": 3, "maxItems": 20}, "Of a ground, in place of height_m, when it is not as high everywhere: [x, y, height in metres above the ground beside it, there] at three places of its edge or more, 0 where it is level with the ground. Its top goes through each, evenly from one to the next: tell every corner where the step begins, ends or changes; between two at 0 it stays level with the ground"),
+                                carries=_with(texts, "Of a ground with a level: names of the things that stand on it though they go a little beyond its edge (a planter at the edge of a terrace), as seen in the photos. They then go up with it, as what is drawn whole on it does. Replaces those told before; [] for none"),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
                                 posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), bars=_with({"type": "array", "items": two, "maxItems": 60}, "Of a building with walls of glass only (for a window, `panes` of its clicks): where the upright bars of its walls stand, [x, y] on the plan. A wall that is told none has them spread, a metre apart; [] spreads them all again. None crosses an opening"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, bricks=_with({**texts, "maxItems": 3}, "Of a wall of bricks: the two or three colours they have, as #a0563c, seen in the photos where the light is even. They are mixed along the wall, in the page and in beside"), joint=_with(text, "The colour of what joins its bricks, as #cbbfae"), cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, cover_colour=_with(text, "Of a building or something covered: the colour of its roof alone, as #5a5048; `colour` of draw is that of its walls. none: that of what covers it"), panels_colour=_with(text, "The same for the solar panels on its roof; most are nearly black"), frames_colour=_with(text, "The same for the frames of its windows, doors and roof windows, and the bars of its walls of glass"), back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), bed_look={"type": "string", "enum": list(solid.BEDS), "description": "With flat, of a stream or a pond: what its banks and its bed are made of (earth, when not told)"}, bed_colour=_with(text, "The same: their colour, as #2f2a22; look at the bank in a photo"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path); a slab lies as the ground does again"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
@@ -93,6 +95,8 @@ class _Best:
         return False
 
     def places(self, t):
+        if "steps" in t:
+            return t["steps"]
         P = t["points"]
         ring = P if t["does"] == "line" else [*P, P[0]]
         return [q for a, b in zip(ring, ring[1:]) for q in (a, solid._mid(a, b))] + [P[-1]]
@@ -161,10 +165,10 @@ def _behind(o, p, T):
 
 def _wires(d, S, eye, L, on):
     """The 3D of these things as this photo should show it: the edges of their faces, thin where they are behind."""
-    F = [f for t in L for f in S.faces(t)]
+    F = [f for t in L for f in (t["edge"][0] if "edge" in t else S.faces(t))]
     T = [(f[i], *([b - a for a, b in zip(f[i], f[k])] for k in (j, l))) for _, f in F for i, j, l in model.triangles(f)]
     o = (eye.x, eye.y, eye.height)
-    lines = [(a, b) for t in L for a, b in (model.edges([(k, f) for k, f, _ in shapes.dressed(S, t)]) if t["form"] != "round" else [s for _, f in S.faces(t) for s in zip(f, f[1:] + f[:1])])]
+    lines = [(a, b) for t in L for a, b in (t["edge"][1] if "edge" in t else model.edges([(k, f) for k, f, _ in shapes.dressed(S, t)]) if t["form"] != "round" else [s for _, f in S.faces(t) for s in zip(f, f[1:] + f[:1])])]
     for a, b in lines:
         n = min(40, max(1, math.ceil(2 * math.dist(a, b))))
         L3 = [[a[i] + (b[i] - a[i]) * j / n for i in range(3)] for j in range(n + 1)]
@@ -278,7 +282,19 @@ def _level(s, S, i):
     P, (low, high), slope = solid.outline(e["shape"]), q["step_m"], math.hypot(*q["plane"][:2])
     part = [o["name"] for o in s["elements"] if o["id"] != i and o["does"] in solid.STANDS and not _rests(S, o["id"], i) and 0 < sum(near([*P, P[0]], *p) > solid.EDGE and inside(P, *p) for p in solid.outline(o["shape"]))]
     return {"thing": e["name"], "level": f"its top is {low:.2f} to {high:.2f} m above {on or 'the ground'} at its corners, +-{q['margin_m']:.2f}" + (", through each height told, not all on one slope" if len(q["plane"]) > 3 else f", with a slope of {100 * slope:.1f} %" if slope else ", level"), "state": "doubtful" if "why" in q else "done", **({"why": q["why"]} if "why" in q else {}),
-            **({"reads": reads} if len(reads := [f"{S.photos[r['photo']]['name']}: {r['z'] - S.under(i).ground(*r['place']):.2f}" for r in q["reads"] if "photo" in r]) > 1 else {}), "on_it": _some([o["name"] for o in s["elements"] if S.on.get(o["id"], ("",))[0] == i], 30), **({"only_partly_on_it": _some(part, 15), "these": "count their heights from the ground beside it, and their foot goes into it: what stands on it alone is to be drawn whole on it"} if part else {})}
+            **({"reads": reads} if len(reads := [f"{S.photos[r['photo']]['name']}: {r['z'] - S.under(i).ground(*r['place']):.2f}" for r in q["reads"] if "photo" in r]) > 1 else {}), "on_it": _some([o["name"] for o in s["elements"] if S.on.get(o["id"], ("",))[0] == i], 30), **({"only_partly_on_it": _some(part, 15), "these": "count their heights from the ground beside it, and their foot goes into it: name in carries those that stand on it all the same"} if part else {})}
+
+
+def _slab(s, S, i):
+    """A slab as `_tiles` draws a thing. `edge`: its top, and the lines of its edge; `steps`: where to look at it, the places of its edge where the step is high."""
+    if not (plane := S.slabs.get(i, {}).get("plane")):
+        return []
+    e, S, up = next(e for e in s["elements"] if e["id"] == i), S.under(i), lambda p: [*p[:2], solid._high(plane, *p[:2])]
+    P = solid.outline(e["shape"])
+    ring = [up(p) for p in sorted({tuple(p[:2]) for p in (*P, *(plane[3] if len(plane) > 3 else ()))}, key=lambda p: solid._along_ring(P, *p))]
+    step = {tuple(p): abs(up(p)[2] - S.ground(*p)) for a, b in zip(P, [*P[1:], P[0]]) for n in [math.ceil(math.dist(a, b)) or 1] for p in (solid._mid(a, b, j / n) for j in range(n))}
+    lines = [*zip(ring, ring[1:] + ring[:1]), *((up(p), [*p, S.ground(*p)]) for p in P)]
+    return [{"id": i, "name": e["name"], "part": "", "does": e["does"], "look": e["look"], "form": "flat", "points": [list(p) for p in P], "ground_m": statistics.median(S.ground(*p) for p in P), "low_m": min(p[2] for p in ring), "high_m": max(p[2] for p in ring), "under_m": None, "reads": S.slabs[i]["reads"], "steps": [p for p, v in step.items() if v >= .5 * max(step.values())], "edge": ([("top", [up(p) for p in P])], lines)}]
 
 
 def record(h, names):
@@ -291,7 +307,7 @@ def record(h, names):
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
         out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}), **({"slab": q} if (q := _level(s, S, e["id"])) else {}), **({"on_the_slab": next(o["name"] for o in s["elements"] if o["id"] == S.on[e["id"]][0])} if e["id"] in S.on else {}),
                     **({"said_alike": {"by": a.get("who"), "largest_in": dict(zip(("photo", "centre", "wide", "points"), a["seen"]))}} if (a := alike.get(e["id"], {})).get("print") == prints.get(e["id"], 0) and "seen" in a else {}),
-                    "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]], **({"openings": holes, "to_change_one": "give them all again as clicks of raise: those given replace all it had"} if (holes := [{**r, "photo": photo.get(r["photo"], r["photo"])} for o in kept if o["id"] == e["id"] for r in o.get("reads", []) if r["what"] in solid.OPENINGS]) else {}),
+                    "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads", "carries")} for o in kept if o["id"] == e["id"]], **({"openings": holes, "to_change_one": "give them all again as clicks of raise: those given replace all it had"} if (holes := [{**r, "photo": photo.get(r["photo"], r["photo"])} for o in kept if o["id"] == e["id"] for r in o.get("reads", []) if r["what"] in solid.OPENINGS]) else {}),
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
     return {**_each(names, str, one, "nothing was told"), "about": out}
 
@@ -336,7 +352,7 @@ def _heights(h, b):
     if not S.photos:
         raise ValueError("no photo has a place: adjust first")
     best, count = _Best(s, S, h.workers), lambda k: sum(t["state"] == k for t in S.things)
-    out = {"done": count("done"), "doubtful": _some([f"{t['name']} {t['part']}".strip() + f": {t['why']}" for t in S.things if t["state"] == "doubtful"], 15), "no_height": _some([f"{t['name']} {t['part']}".strip() for t in S.things if t["state"] == "missing"], 80)}
+    out = {"done": count("done"), "doubtful": _some([f"{t['name']} {t['part']}".strip() + f": {t['why']}" for t in S.things if t["state"] == "doubtful"], 15), "no_height": _some([f"{t['name']} {t['part']}".strip() for t in S.things if t["state"] == "missing"], 80), "levels_of_grounds": _some([f"{e['name']}: {'lies as the ground does, its level is lost' if not q['plane'] else 'doubtful'}: {q['why']}" for e in s["elements"] if "why" in (q := S.slabs.get(e["id"], {}))], 15)}
     if b.get("things"):
         ids = [_which(s, n) for n in b["things"]]
         L = [t for e in ids for t in S.things if t["id"] == e["id"]]
@@ -900,8 +916,8 @@ def _raise(h, b):
             told_ = {*q, *(c.get("what") for c in q.get("clicks", []))} - {"thing", "plan", "flat", "only", "remove"}
             if slab and e["look"] in solid.NO_SLAB and (e["look"] != "water" or told_ - {"deep_m", "bed_m", "bed_look", "bed_colour"}):
                 raise ValueError(f"{e['name']} is a ground of {e['look']}: it lies as the ground does and takes no level of its own; nothing was kept")
-            if slab and e["look"] != "water" and (more := told_ - {"clicks", "top", "height_m", "heights_at", "sure_m", "look", "add"}):
-                raise ValueError(f"{e['name']} is a ground: it takes clicks on its top, height_m or heights_at, look for its edge, flat to lie as the ground does again, not {', '.join(sorted(more))}; nothing was kept")
+            if slab and e["look"] != "water" and (more := told_ - {"clicks", "top", "height_m", "heights_at", "sure_m", "look", "add", "carries"}):
+                raise ValueError(f"{e['name']} is a ground: it takes clicks on its top, height_m or heights_at, carries, look for its edge, flat to lie as the ground does again, not {', '.join(sorted(more))}; nothing was kept")
             if far := _past(h, zone, e):
                 raise ValueError(f"{e['name']}: {far}; nothing was kept")
             who, part, plan = e["name"], q.get("part", ""), q.get("plan")
@@ -926,6 +942,15 @@ def _raise(h, b):
                 raise ValueError(f"{who}: the bars at {lost} are on none of its walls; nothing was kept")
             if q.get("bars") and not (q.get("glass", was.get("glass")) or q.get("look", was.get("look", e["look"])) == "glass" or "glass" in (q.get("cover", was.get("cover")), e.get("roof", {}).get("cover"))):
                 raise ValueError(f"{who}: bars are of a building with walls of glass, and its walls are not; those of a window are told by the `panes` of its clicks; nothing was kept")
+            if "carries" in q:
+                if not slab:
+                    raise ValueError(f"{who}: carries is of a ground with a level; nothing was kept")
+                L = [_which(s, n) for n in q["carries"]]
+                if out := [o["name"] for o in L if o["does"] not in solid.STANDS or not model._over(solid.outline(o["shape"]), ring, o["does"] == "line")]:
+                    raise ValueError(f"{who}: {', '.join(out)} does not stand over any part of it; nothing was kept")
+                if far := next((far for o in L if (far := _past(h, zone, o))), None):
+                    raise ValueError(f"{who}: carries: {far}; nothing was kept")
+                q = {**q, "carries": [o["id"] for o in L]}
             reads = [_in_tile(h, c, P, who) for c in q.get("clicks", [])]
             reads += [{"what": w, "metres": q[k], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for k, w in (("height_m", "high" if q.get("form") in ("lean", "gable", "hip") else "top"), ("under_m", "under")) if k in q]
             if "heights_at" in q:
@@ -940,6 +965,8 @@ def _raise(h, b):
                 reads = [{"what": "top", "metres": z, "at": [x, y], **({"sure_m": q["sure_m"]} if "sure_m" in q else {})} for x, y, z in q["heights_at"]]
             if not reads and not q.get("flat") and not (was and {"ridge", "form", "wide_m", "points", *solid.FLAGS, *solid.LOOKS} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
+            if q.get("carries") and not reads and not was.get("reads"):
+                raise ValueError(f"{who} lies as the ground does: give it a level too, height_m, heights_at or clicks; nothing was kept")
             if q.get("add"):  # what its marks already told counts as read
                 reads = (old.get("reads", []) if old else [] if part or slab else _scene(h, []).of_marks(e)) + reads
             hole = lambda r: r["what"] in solid.OPENINGS
@@ -966,11 +993,12 @@ def _raised(h, s, S, told, refused):
     for i in dict.fromkeys(k for k, _ in told):
         same = [t for t in S.things if t["id"] == i]
         out += [_said(S, t) for t in same] or [q for q in [_level(s, S, i)] if q]
-        if Image is None or not any(S.faces(t) for t in same):
+        same = same or _slab(s, S, i)
+        if Image is None or not any("edge" in t or S.faces(t) for t in same):
             continue
         if len(pictures) >= 10:
             bare.append(same[0]["name"])
             continue
-        pictures += drawn(same)
+        pictures += drawn(same) or (drawn([{k: v for k, v in t.items() if k != "steps"} for t in same]) if "steps" in same[0] else [])  # no photo may show its high side
     left = _todo(S)
     return [{**refused, "things": out, "left": len([t for t in left if t["state"] == "missing"]), "doubtful": _some([f"{t['name']} {t['part']}".strip() for t in left if t["state"] == "doubtful"]), **({"not_pictured": bare} if bare else {}), "then": ("compare the pink lines with the photos, the last one of each picture was not clicked in; then heights" if pictures else "beside shows a ground next to the photos; heights") + " shows what is left"}, *pictures]

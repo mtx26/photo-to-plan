@@ -968,6 +968,16 @@ class ToolsTest(unittest.TestCase):
         self.assertNotIn("painted", edge)
         self.assertEqual([o["look"] for o in model.parts(self.slab(looks={"look": "brick"})[1]) if o["name"] == "slab (edge)"], ["brick"])
 
+    def test_what_goes_beyond_a_slab_stands_on_it_when_told_so(self):
+        tub = {**thing([[2.8, 5], [3.8, 5], [3.8, 6], [2.8, 6]], "closed", "wood", height_m=.5), "id": "tub", "name": "tub"}
+        plant = {**thing([[3.2, 5.2], [3.6, 5.2], [3.6, 5.6], [3.2, 5.6]], "closed", "leaves", height_m=.8), "id": "plant", "name": "plant"}
+        post = {**tub, "id": "post", "name": "post", "shape": thing([[8.8, 5], [9.3, 5], [9.3, 6], [8.8, 6]])["shape"]}
+        feet = lambda S: {t["id"]: round(t["ground_m"], 3) for t in S.things}
+        self.assertEqual(feet(self.slab(more=[tub, plant, post])[1]), {"tub": 0, "plant": .09, "post": 0})
+        site, S = self.slab(more=[tub, plant, post], looks={"carries": ["tub", "gone"]})
+        self.assertEqual(feet(S), {"tub": .09, "plant": .09, "post": 0})
+        self.assertNotIn("tub", [o["id"] for told_ in (holes.floats, holes.buried) for o in told_(*holes.pieces_of(model.parts(S)))])
+
     def test_a_slab_shows_no_edge_where_the_ground_is_as_high_and_the_higher_of_two_shows_theirs(self):
         site, S = self.slab(({"what": "top", "metres": 0},))
         self.assertFalse([o for o in model.parts(S) if o["name"] == "slab (edge)"])
@@ -1240,7 +1250,23 @@ class ToolsTest(unittest.TestCase):
         for bad in ([[0, 0, .1], [10, 0, .1], [20, 0, 0]], [[0, 0, .1], [10, 0, .1], [90, 90, 0]]):
             self.assertIn("nothing was kept", str(self.tool("raise", things=[{"thing": "deck", "heights_at": bad}])))
         self.assertIn("0.00 to 0.10 m above the ground", str(self.tool("raise", things=[{"thing": "deck", "heights_at": [[0, 0, .1], [20, 0, 0], [20, 20, 0], [0, 20, .1]]}])))
+        self.assertTrue(self.pictures)  # its edge, over a photo
         self.assertIn("is of a ground", str(self.tool("raise", things=[{"thing": "post", "heights_at": [[0, 0, .1], [20, 0, 0], [20, 20, 0]]}])))
+        self.tool("draw", things=[{"name": "tub", "does": "closed", "look": "wood", "tall_m": .5, "points": [{"plan": p} for p in ([19.5, 1], [20.2, 1], [20.2, 2], [19.5, 2])]}])
+        about = lambda: self.tool("status", about=["deck"])["about"][0]["slab"]
+        self.assertEqual(about()["only_partly_on_it"], ["tub"])
+        self.assertIn("does not stand over", str(self.tool("raise", things=[{"thing": "deck", "carries": ["deck"]}])))
+        self.assertIn("is of a ground", str(self.tool("raise", things=[{"thing": "post", "carries": ["tub"]}])))
+        self.tool("raise", things=[{"thing": "deck", "carries": ["tub"]}])
+        self.tool("raise", things=[{"thing": "deck", "height_m": .2}])  # still so with another height
+        self.assertIn("tub", about()["on_it"])
+        self.assertNotIn("only_partly_on_it", about())
+        self.tool("raise", things=[{"thing": "deck", "carries": []}])
+        self.assertEqual(about()["only_partly_on_it"], ["tub"])
+        had = solid.load(self.file)
+        solid.save(self.file, [{**o, "reads": [{"what": "top", "photo": "gone", "image": [1, 1]}]} if o["id"] != "p" and "carries" in o else o for o in had])
+        self.assertIn("deck: lies as the ground does, its level is lost", str(self.tool("heights")["levels_of_grounds"]))
+        solid.save(self.file, had)
         self.tool("raise", things=[{"thing": "deck", "flat": True}])
         self.assertNotIn("slab", self.tool("status", about=["deck"])["about"][0])
         self.tool("draw", things=[{"name": "pool", "does": "ground", "look": "water", "points": [{"plan": p} for p in ([1, 1], [2, 1], [2, 2])]}])
