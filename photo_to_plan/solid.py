@@ -197,10 +197,15 @@ def _ground(points, walls, near):
     return lambda x, y: at(round(x, 2), round(y, 2))
 
 
-def _level(x, y, points, walls, near=8):
+def _held_by(x, y, points, walls, near=8):
+    """What tells the height of the ground at a place: [(how much each counts, the place where it is known)], the closest first."""
     L = sorted((math.dist((x, y), p[:2]), p) for p in points)[:near]
-    W = [(1 / (d * d + .02) ** 2 * (.02 if any(_cross((x, y), p, a, b) for a, b in walls) else 1), p[2]) for d, p in L]
-    return sum(w * z for w, z in W) / sum(w for w, _ in W)
+    return [(1 / (d * d + .02) ** 2 * (.02 if any(_cross((x, y), p, a, b) for a, b in walls) else 1), p) for d, p in L]
+
+
+def _level(x, y, points, walls, near=8):
+    W = _held_by(x, y, points, walls, near)
+    return sum(w * p[2] for w, p in W) / sum(w for w, _ in W)
 
 
 def ground_margin(points, walls=()):
@@ -258,14 +263,14 @@ class Scene:
         self.loose = {k: self._loose(c) for k, c in self.photos.items()}
         self.walls = [s for e in site["elements"] if e["does"] == "line" and e["look"] in ("stone", "building") for P in [outline(e["shape"])] for s in zip(P, P[1:])]  # they may hold the ground
         self.survey = survey
-        self.kept, self.ground, self.ground_m = kept, (lambda x, y: net.height_at(survey, x, y)), (lambda x, y: 0)
+        self.kept, self.ground, self.ground_m, self.known = kept, (lambda x, y: net.height_at(survey, x, y)), (lambda x, y: 0), []
         if not survey:
             known, drawn = [[m["x"], m["y"], m["z"]] for m in marks if "z" in m and not m.get("raised")], {e["id"]: e for e in site["elements"]}
             self.ground = ground(known, self.walls)
             feet = [(self._read(r, self._sides(drawn[o["id"]], o)), self.eyes.get(r.get("photo"))) for o in kept if o["id"] in drawn for r in o.get("reads", []) if r["what"] == "foot"]
             # a foot is on the side it is seen from
             known += [[r["place"][0] + (eye.x - r["place"][0]) * .15 / d, r["place"][1] + (eye.y - r["place"][1]) * .15 / d, r["z"]] for r, eye in feet if r.get("z") is not None for d in [math.dist(r["place"], (eye.x, eye.y)) or 1]]
-            self.ground, self.ground_m = ground(known, self.walls), ground_margin(known, self.walls)
+            self.ground, self.ground_m, self.known = ground(known, self.walls), ground_margin(known, self.walls), known
         self.rests_on = survey or self.ground  # the same one from a scene to the next as long as the ground is
         water = [(outline(e["shape"]), o["deep_m"]) for e in site["elements"] if e["look"] == "water" for o in kept if o["id"] == e["id"] and not o.get("part") and o.get("flat") and "deep_m" in o]
         self.afloat = {e["id"]: d for e in site["elements"] if e["does"] != "line" and e["look"] != "water" for P, d in water if all(inside(P, *p) for p in outline(e["shape"]))}
@@ -275,6 +280,17 @@ class Scene:
         if k < 1 and any(v > least for v in self.loose.values()):
             self.loose = {i: min(v, max(least, k * v)) for i, v in self.loose.items()}
             self.things = work()
+
+    def ground_at(self, x, y):
+        """The height of the ground at a place, and what tells it: how high it is there, how far, how sure along the plan, how much of the height it makes."""
+        if not self.known:
+            return {"height_m": round(self.ground(x, y), 2), "from": "the survey of the ground" if self.survey else "nothing: no mark tells a height"}
+        r, near = lambda v: round(v, 2), {(m["x"], m["y"], m["z"]): m for m in self.marks if "z" in m}
+        W = _held_by(x, y, _sane(self.known, self.walls), self.walls)
+        whole = sum(w for w, _ in W)
+        said = lambda p: {"mark": m["name"], **({"margin_m": r(m["margin_m"])} if "margin_m" in m else {})} if (m := near.get(tuple(p))) else {"foot": "clicked with raise"}
+        return {"height_m": r(self.ground(x, y)), "margin_m": r(self.ground_m(x, y)),
+                "from": [{**said(p), "height_m": r(p[2]), "away_m": r(math.dist((x, y), p[:2])), "counts_percent": n} for w, p in W if (n := round(100 * w / whole))]}
 
     # what a reading is worth
 

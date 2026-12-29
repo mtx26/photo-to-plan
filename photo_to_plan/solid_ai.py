@@ -263,7 +263,7 @@ def record(h, names):
     for e in (_which(s, n) for n in names):
         P = outline(e["shape"])
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
-        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]],
+        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]],
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]],
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
     return out
@@ -510,6 +510,7 @@ def _make_model(h, b):
 
 
 PLAIN = 150  # pixels a thing has in a picture of `beside` for it to be seen there: some 12 x 12
+LARGE = 1200  # and to be judged there, not only found: some 35 x 35
 _made, _told = {}, {}  # by plan, the last one: what its 3D is made of, and what was checked
 
 
@@ -748,7 +749,7 @@ def _beside(h, b):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
             paler = [E[i]["name"] for i in shows if i in unsure]
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"colour": _colours(photo, there, part, box)} if part else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": _colours(photo, there, part, box)} if part else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
 
         def shown_by(e, sides, got):
