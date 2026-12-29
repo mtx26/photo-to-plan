@@ -775,7 +775,7 @@ def _first(h, *only):
     return {"first": {"do": FIRST[s["do"]], **({"photos": [c["name"] for c in P if c["id"] in s["photos"]]} if s["photos"] else {})}} if s and (not only or s["do"] in only) else {}
 
 
-@functools.lru_cache(maxsize=3)  # the plan, and copies where something is tried
+@share.once(beside.PLANS)  # the plan, and the copies where something is tried
 def _read(path, was):
     return sitefile.load(path)
 
