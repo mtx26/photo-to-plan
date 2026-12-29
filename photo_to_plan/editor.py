@@ -155,6 +155,30 @@ def checked(site, workers=1):
     return _checked(json.dumps(site), workers)
 
 
+@functools.lru_cache(maxsize=2048)
+def _above(name, text):
+    """What the page needs of a model, and what tells it from another."""
+    m = json.loads(text)
+    return hashlib.sha1((name + text).encode()).hexdigest()[:12], {"view": things.view(m), "name": [m.get("en") or name, m.get("fr") or name], "size": things.usual(m), "parts": len(m["parts"])}
+
+
+SENT = {}  # which models a page has, by the name given to the lot
+
+
+def _apart(site, has):
+    """The plan and its models for the page. They weigh far more than the plan and few change at a time: a page that says which it has gets the others, and the names of all."""
+    T = site.get("things", {})
+    seen = {k: _above(k, json.dumps(m)) for k, m in T.items()}
+    now = {k: tag for k, (tag, _) in seen.items()}
+    lot = hashlib.sha1(json.dumps(now).encode()).hexdigest()[:12]
+    old = SENT.get(has)
+    SENT[lot] = now
+    for k in list(SENT)[:-40]:
+        SENT.pop(k, None)
+    new = [k for k in T if old is None or old.get(k) != now[k]]
+    return {"site": site if old is None or not T else {**site, "things": {k: T[k] for k in new}}, "models": {k: seen[k][1] for k in new}, "has": lot, **({} if old is None else {"names": list(T)})}
+
+
 @functools.lru_cache(maxsize=2)
 def _step(path, _version):  # asked every second, worked out again only when a file changes
     return photos.step(photos.load(path), sitefile.load(path) if os.path.exists(path) else sitefile.EMPTY, PILLOW)
@@ -852,10 +876,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, data, next(k for k, start in PICTURES.items() if data.startswith(start)))
             except ValueError as e:
                 self.reply(404, {"errors": [str(e)]})
-        elif self.path == "/api/site":
+        elif url.path == "/api/site":  # ?has= which models the page has already: the others alone are sent
             p = self.path_of_site
             try:
-                self.reply(200, {"file": os.path.basename(p), "site": (s := sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY), "models": {k: {"view": things.view(m), "name": [m.get("en") or k, m.get("fr") or k], "size": things.usual(m), "parts": len(m["parts"])} for k, m in s.get("things", {}).items()}})
+                s = sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY
+                self.reply(200, {"file": os.path.basename(p), **_apart(s, dict(urllib.parse.parse_qsl(url.query)).get("has"))})
+            except (OSError, ValueError) as e:
+                self.reply(400, {"errors": [str(e)]})
+        elif self.path == "/api/check":  # of the plan as it is kept: a page that changes nothing does not send it back
+            try:
+                self.reply(200, checked(sitefile.load(self.path_of_site) if os.path.exists(self.path_of_site) else sitefile.EMPTY, self.workers))
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         else:

@@ -100,6 +100,7 @@ class FilmTest(unittest.TestCase):
         self.assertEqual(json.loads(self.ask(base, "/api/marks"))["marks"], [])
         self.assertEqual(len(json.loads(self.ask(base, "/api/marks", r.end))["marks"]), 1)
         self.assertEqual(json.loads(self.ask(base, "/api/site", r.end))["site"], self.drawn)
+        self.assertEqual(json.loads(self.ask(base, "/api/check", r.end))["errors"], [])  # the page asks what is wrong with the plan it is shown
         self.assertEqual(json.loads(self.ask(base, "/api/live?after=0", 0))["looks"], [])
         self.assertEqual([k["id"] for k in json.loads(self.ask(base, "/api/live?after=0", OPEN))["looks"]], ["p1"])
         self.assertEqual(self.ask(base, "/api/photo/p1"), PNG)

@@ -27,6 +27,7 @@ from pathlib import Path
 from . import net, photos
 from . import site as sitefile
 from .editor import PICTURES, Handler, page
+from .editor import checked as walked
 
 LOOK, MOVE, QUEUE = 1.5, 3, 8  # as in editor.html: seconds an image is shown, seconds the plan takes to move, images it keeps waiting
 OPEN, CLOSE = 2, 5  # seconds the plan is shown alone, as it was found and once finished
@@ -265,11 +266,13 @@ class Player(Handler):
             self.reply(200, {"version": state, "busy": False, "pillow": False, "looks": looks})
         elif self.path == "/api/frigate":
             self.reply(200, {"cameras": []})
-        elif self.path[5:] in KEPT:
-            said = r.state(state)[self.path[5:]]
+        elif (kind := self.path[5:].split("?")[0]) in KEPT:
+            said = r.state(state)[kind]
             if self.path == "/api/photos":  # laid under the plan, dozens of photos taken on foot would hide it: only views from above stay
                 said = {**said, "photos": [{**c, "hidden": c.get("hidden", False) or c.get("view") != "above"} for c in said["photos"]]}
             self.reply(200, said)
+        elif self.path == "/api/check":
+            self.reply(200, walked(r.state(state)["site"]["site"]))
         elif name := r.image(self.path, so_far[-1][1]["t"]):
             data = (r.folder / "images" / name).read_bytes()
             self.reply(200, data, next((k for k, start in PICTURES.items() if data.startswith(start)), "application/octet-stream"))
