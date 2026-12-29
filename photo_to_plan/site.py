@@ -323,26 +323,27 @@ def load(path):
 GONE = object()
 
 
-def moved(now, old, new, lost, name=""):
+def moved(now, old, new, lost, name="", stands=0):
     """`now` with what changed from `old` to `new` changed in it too, thing by thing: what someone else changed since stays as they
-    left it, and is named in `lost`."""
+    left it, and is named in `lost`. `stands`: which of the three is kept where both changed
+    the same; with 1, `now` but for those: what the two are told apart from later on."""
     if old == new or now == new:
         return now
     if now == old:
-        return new
+        return old if stands == 1 else new
     if all(isinstance(v, dict) for v in (now, old, new)):
         out, name = dict(now), now.get("name") or old.get("name") or now.get("id") or name
         for k in [*old, *(k for k in new if k not in old)]:
-            v = moved(now.get(k, GONE), old.get(k, GONE), new.get(k, GONE), lost, isinstance(name, str) and name or k)
+            v = moved(now.get(k, GONE), old.get(k, GONE), new.get(k, GONE), lost, isinstance(name, str) and name or k, stands)
             out.pop(k, None) if v is GONE else out.update({k: v})
         return out
     if all(isinstance(v, list) and all(isinstance(o, dict) for o in v) for v in (now, old, new)):
         by = [{_which(o): o for o in L} for L in (now, old, new)]
         if all(len(d) == len(L) for d, L in zip(by, (now, old, new))):
-            return list(moved(*by, lost, name).values())
+            return list(moved(*by, lost, name, stands).values())
     if (said := next((o[k] for k in ("name", "id") for o in (now, old, new) if isinstance(o, dict) and k in o), name)) not in lost:
         lost.append(said)
-    return now
+    return (now, old, new)[stands]
 
 
 def _which(o):

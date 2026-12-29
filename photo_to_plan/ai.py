@@ -152,7 +152,7 @@ TOOLS = {
     "zones": _tool("Which AI works where, when several share the plan. Without anything, lists the zones, who is at work, and the zones left free by an AI that no longer calls: the next one to come takes the largest. An AI gives others a zone as large as its own, or smaller: there they can change everything, elsewhere nothing; what stands with its middle there may go a little beyond the edge. It can make its own smaller too.", (),
                    set=_list("", ["who"], who=_with(text, "Its short name, the one it gives with each call"), zone=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 100}, "The outline of its zone, [x, y] in metres"), whole=_with(yes, "The whole plan again, instead of a zone"), things=_with(texts, "Names of things drawn that you may change: they are its own from now on, wherever they stand, and nobody else's, not even in the zone that holds them; it may move them within your zone or its own. Alone, or with a zone. Give your own name to take back what stands in your zone"), objects=_with(yes, "Instead of a zone: it makes objects and materials (make_model, make_material), looks at everything and draws nothing. Who follows it sees its object, or the photo it looks at, never the plan")),
                    remove=_with(texts, "Names to take off the list, of AIs that will not come back: what they drew stays. Theirs must be as large as your zone, or smaller")),
-    "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself: `back` puts there what you drew, when you are asked to or your zone is yours to draw. Without anything: the trials, with what each changed and its report.", (),
+    "trial": _tool("To try something (materials, another way to draw a place) without touching the plan. `start`: a copy of the plan is yours, and from then on all you do with the same `who` goes into it, all of it being your zone; the plan does not move, and the person sees you at work with a trial badge. When done, `report` what you found, and tell the AI that asked for it: it decides what to do in the plan, nothing goes there by itself: `back` puts there what you drew, when you are asked to or your zone is yours to draw. Without anything: the trials with their reports, and what yours changed.", (),
                    start=_with(yes, "A copy of the plan as it is now, for you"), update=_with(yes, "Your copy brought up to date: the plan as it is now, with your changes on it. `plan_stands`: what both changed, left as the plan has it. The steps before this can no longer be taken back"),
                    back=_with(yes, "What you drew in your trial goes into the plan: things, their heights, models, in your zone of the plan only. What others changed meanwhile stays as they left it (`plan_stands`), and what is out of your zone stays in the trial. Look at it first (beside)"),
                    report=_with(text, "What the trial showed, in short: kept with it"), end=_with(text, "The `who` of the trial to end, when its report was read: its copy is erased for good, and that AI works on the plan again. Yours, or any when your zone is the whole plan")),
@@ -2318,7 +2318,9 @@ def _remarks_for(h):
     plan, out, answered = _plan(h), [], []
     if not h.who or not _beside_plan(plan, "remarks.json"):
         return {}
-    with plan.lock:
+    if not plan.lock.acquire(timeout=1):  # the plan is being written: with the next answer. This one may have taken nearly all the time its caller waits
+        return {}
+    try:
         kept, of, E = _beside_plan(plan, "remarks.json"), _whose(plan), {e["id"]: e for e in _site(plan)["elements"]}
         for i, R in kept.items():
             for r in R:
@@ -2333,6 +2335,8 @@ def _remarks_for(h):
                 r["told"].append(h.who)
         if out or answered:
             _keep_beside(plan, "remarks.json", kept)
+    finally:
+        plan.lock.release()
     return {**({"remarks_for_you": out, "to_settle_one": "look at the photo; when it is right, set the thing right in the plan, then draw with its name and note: is settled, n, why (what you did) and the photo you checked it in. status lists those left"} if out else {}), **({"your_remarks_settled": answered} if answered else {})}
 
 
@@ -2466,12 +2470,12 @@ def _trial(h, b):
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
         with t["state"]["lock"]:
             came, stays, lost = trial.back(t, h.path_of_site, _files(h), _files(_copy(t)), lambda *L: _past(h, zone, *L), bool(zone))
-        t["back"] = True
 
         def brought():  # once it is kept: the copy starts again from the plan as it is now
             with h.lock, t["state"]["lock"]:
-                trial.update(t, _files(h), _files(_copy(t)), _same)
-            return [{"now_in_the_plan": _some(came, 40), **({"stays_in_the_trial": stays} if stays else {}), **({"plan_stands": lost} if lost else {}), "then": "photos, clicks and marks do not come: do those in the plan. All you do still goes into your copy, until end; to take this back: end, then erase with the back_to of `undo`"}]
+                kept = trial.update(t, _files(h), _files(_copy(t)), _same, stands=2)
+                solid_ai.like_there(h, _copy(t), zone)
+            return [{"now_in_the_plan": _some(came, 40), **({"stays_in_the_trial": stays} if stays else {}), **({"plan_stands": lost} if lost else {}), **({"yours_only_in_your_copy": kept, "why": "both changed them: look at the one of the plan. update would put it in your copy, over yours"} if kept else {}), "then": "photos, clicks and marks do not come: do those in the plan. All you do still goes into your copy, until end; to take this back: end, then erase with the back_to of `undo`"}]
         return brought
     if "report" in b:
         trial.report(h.trials[n], b["report"][:4000])
@@ -2485,15 +2489,15 @@ def _trial(h, b):
         if h.trials[n]["state"]["doing"]:
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
         left = _some(_changed_there(h.trials[n]), 40)
-        if left and h.trials[n].get("back") and h.trials[n].get("warned") != left:  # it was meant for the plan, and a part never got there
+        if left and h.trials[n].get("warned") != left:  # told once, before it is lost
             h.trials[n]["warned"] = left
-            raise ValueError(f"only in this trial, not in the plan: {', '.join(map(str, left))}. Ending it erases them for good. Bring them with back, or ask the AI whose zone it is; to erase them all the same, call end again. Nothing was changed")
+            raise ValueError(f"only in this trial, not in the plan: {', '.join(map(str, left))}. Ending it erases them for good. Bring them with back, or ask the AI whose zone it is; when nothing of it is to be kept, to erase them all the same, call end again. Nothing was changed")
         with h.lock:
             solid_ai.forget(h.trials[n]["state"]["path_of_site"])
             trial.end(h.trials, n)
         return [{"ended": b["end"], **({"erased_with_it": left} if left else {})}]
     when = lambda t: time.strftime("%m-%d %H:%M", time.localtime(t))
-    return [{"trials": [{"who": t["who"], "began": when(t["began"]), **({"updated": when(t["updated"])} if "updated" in t else {}), "changed": _some(_changed_there(t), 40), **({"report": t["report"]} if "report" in t else {})} for t in list(h.trials.values())]}]
+    return [{"trials": [{"who": t["who"], "began": when(t["began"]), **({"updated": when(t["updated"])} if "updated" in t else {}), **({"changed": _some(_changed_there(t), 40)} if t["who"] == h.who else {}), **({"report": t["report"]} if "report" in t else {})} for t in list(h.trials.values())]}]
 
 
 def _copy(t):
@@ -2504,7 +2508,10 @@ def _changed_there(t):
     """What a trial changed since the plan was last copied, by name."""
     nowhere = [[1e9, 1e9], [1e9 + 1, 1e9], [1e9, 1e9 + 1]]  # all that changed is outside it
     with t["state"]["lock"]:  # update writes its base again
-        return _outside_zone(Path(t["state"]["path_of_site"]).parent / "base", _files(_copy(t)), nowhere)
+        base, copy = Path(t["state"]["path_of_site"]).parent / "base", _files(_copy(t))
+        S = [sitefile.raw(str(p)) if p and p.exists() else {} for p in (base / "site.json", copy.get("site.json"))]
+        made = [f"{said} {n}" for part, said in (("things", "model"), ("materials", "material")) for a, z in [[s.get(part, {}) for s in S]] for n in dict.fromkeys([*a, *z]) if a.get(n) != z.get(n)]  # also those nothing is drawn with
+        return [*_outside_zone(base, copy, nowhere), *made]
 
 
 def _erase(h, b):

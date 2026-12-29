@@ -31,6 +31,7 @@
 """
 import contextlib
 import os
+import signal
 import sys
 import threading
 import urllib.request
@@ -56,6 +57,7 @@ def main(argv):
             threading.Thread(target=r.serve_forever, daemon=True).start()
         print(f"Editor: http://127.0.0.1:{s.server_port}  (Ctrl+C to stop)\nTools for an AI (MCP): http://127.0.0.1:{s.server_port}/mcp")
         threading.Thread(target=ready, args=(f"http://127.0.0.1:{s.server_port}/api/solid.glb",), daemon=True).start()
+        signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=leave, args=(s.RequestHandlerClass,)).start())
         s.serve_forever()
         return 0
     if len(argv) == 2 and argv[0] == "check":
@@ -101,6 +103,14 @@ def main(argv):
         s.serve_forever()
     print(__doc__)
     return 2
+
+
+def leave(h, stop=os._exit):
+    """Asked to stop, by a container for example: what is being written is finished first, nothing else is waited for."""
+    with contextlib.ExitStack() as held:
+        for lock in (h.lock, *(t["state"]["lock"] for t in list(h.trials.values()))):
+            held.enter_context(lock)
+        stop(0)
 
 
 def ready(url):

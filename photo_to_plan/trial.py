@@ -88,13 +88,13 @@ def put(path, now):
             sitefile.write(str(to), told.get(k, lambda v: json.dumps(v, ensure_ascii=False))(v))
 
 
-def _met(now, was, new, lost):
+def _met(now, was, new, lost, stands=0):
     """`sitefile.moved` for whole plans, their materials in them: what a version writes in the colour of a material is worked out its own
     way, so two files, each on its own, can differ where nobody changed anything. A model or a material both changed is named as such."""
     kinds, L = {"things": "model", "materials": "material"}, (now, was, new)
-    out = sitefile.moved(*({k: v for k, v in s.items() if k not in kinds} for s in L), lost)
+    out = sitefile.moved(*({k: v for k, v in s.items() if k not in kinds} for s in L), lost, stands=stands)
     for p, said in kinds.items():
-        own = {n: sitefile.moved(*(s.get(p, {}).get(n, sitefile.GONE) for s in L), lost, f"{said} {n}") for n in dict.fromkeys(n for s in L for n in s.get(p, {}))}
+        own = {n: sitefile.moved(*(s.get(p, {}).get(n, sitefile.GONE) for s in L), lost, f"{said} {n}", stands) for n in dict.fromkeys(n for s in L for n in s.get(p, {}))}
         if (own := {n: v for n, v in own.items() if v is not sitefile.GONE}) or p in now:
             out[p] = own
     return out
@@ -160,9 +160,10 @@ def back(t, path, plan, copy, past, apart):
     return [n for n in dict.fromkeys(came) if n not in lost], stays, lost
 
 
-def update(t, plan, copy, same):
+def update(t, plan, copy, same, stands=0):
     """The copy brought up to date: the plan as it is now, with what the trial changed put again on it. Where both changed the same
-    thing the plan stands, and the thing is named. `plan` and `copy` are the files of each."""
+    thing the plan stands, and the thing is named. With `stands` 2 the copy keeps its own version of those, and its base the one both
+    began from: they are told apart from the plan as before. `plan` and `copy` are the files of each."""
     path = t["state"]["path_of_site"]
     d = Path(path).parent
     base = {k: p for k in {*plan, *copy} | {f"site.photos/{p.name}" for p in (d / "base" / "site.photos").iterdir()} if (p := d / "base" / k).exists()}
@@ -185,7 +186,11 @@ def update(t, plan, copy, same):
         stuffs, later = (L.pop(k, sitefile.ASIDE[k]) for k in ("site.photos/materials.json", "site.photos/later.json"))
         L["site.json"], L["site.photos/solids.json"] = sitefile.whole(L.get("site.json") or sitefile.EMPTY, stuffs), solid.whole(L.get("site.photos/solids.json") or [], later)
     plans, heights = ([L.pop(k) for L in (now, was, mine)] for k in ("site.json", "site.photos/solids.json"))
-    out = {**{k: sitefile.moved(now[k], was[k], mine[k], lost) for k in now}, **_files(_met(*plans, lost), sitefile.moved(*heights, lost), aside)}
+
+    def met(stands, lost):
+        return {**{k: sitefile.moved(now[k], was[k], mine[k], lost, stands=stands) for k in now}, **_files(_met(*plans, lost, stands), sitefile.moved(*heights, lost, stands=stands), aside)}
+    out = met(stands, lost)
+    began = met(1, []) if stands and lost else {}
     lost = _named(lost, *plans)
     if e := sound(path, out):
         raise ValueError(f"what this trial did no longer goes with the plan ({'; '.join(e[:3])}): nothing was changed. Undo that in the copy first, or start another trial")
@@ -201,6 +206,7 @@ def update(t, plan, copy, same):
     (d / "base" / "site.photos").mkdir(parents=True)
     for k, p in plan.items():
         same(p, d / "base" / k)
+    put(str(d / "base" / "site.json"), began)
     shutil.rmtree(folder / "steps", ignore_errors=True)  # going back past this would undo what came from the plan
     t.update(_tell(d, updated=time.time()))
     return lost

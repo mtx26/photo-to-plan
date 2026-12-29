@@ -909,7 +909,19 @@ class AiTest(unittest.TestCase):
         live = json.loads(self.call("GET", "/api/live")[1])["remarks"]
         self.assertEqual([r["from"] for L in live.values() for r in L], ["critic"])
         self.assertNotIn("remarks_for_you", self.tool("status", who="chief"))
-        self.assertIn("trial_of", self.tool("trial", who="trees", start=True))  # its next answer, even at work in a copy
+        held, done = threading.Event(), threading.Event()
+
+        def write():
+            with self.srv.RequestHandlerClass.lock:
+                held.set()
+                done.wait(20)
+        threading.Thread(target=write, daemon=True).start()
+        held.wait(5)
+        began = time.monotonic()
+        self.assertNotIn("remarks_for_you", self.tool("status", who="trees"))  # not waited for while the plan is written: with the next answer
+        self.assertLess(time.monotonic() - began, 8)
+        done.set()
+        self.assertLessEqual({"trial_of", "remarks_for_you"}, set(self.tool("trial", who="trees", start=True)))  # its next answer, even at work in a copy
         got = self.tool("status", who="trees")
         self.assertNotIn("remarks_for_you", got)  # it came with the answer before
         self.assertEqual([(r["thing"], r["n"], r["why"], r["photo"], r["at"]) for r in got["remarks"]], [("Near", 1, "a third too tall", photo, [10, 20])])
