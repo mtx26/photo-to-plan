@@ -361,13 +361,14 @@ def _opening(S, t, o):
         foot = lambda x, y: S.ground(*put(x, y, 0)[:2]) - put(x, y, 0)[2]
         b, d = (b + foot(a, b) / v[2], d) if v[2] > 0 else (b, d + foot(a, d) / v[2])
     leaf = {"door": "timber", "gate": "slats"}.get(o["what"], "pane")
+    frame, painted = (f"{k} {o[c]}" if c in o else k for k, c in (("frame", "frame_colour"), (leaf, "colour")))
     off = ON_WALL if o["what"] in ("door", "gate") else .035  # the pane of a door is in front of it
     rim = min(.05, (c - a) / 5, (d - b) / 5)
-    R = [("wall", [put(a, b, off), put(c, b, off), put(c, d, off), put(a, d, off)], leaf)]
+    R = [("wall", [put(a, b, off), put(c, b, off), put(c, d, off), put(a, d, off)], painted)]
     X = [(a, b, c, b), (a, d, c, d), (a, b, a, d), (c, b, c, d)] + ([((a + c) / 2, b, (a + c) / 2, d)] if leaf != "slats" and c - a > 1 and "panes" not in o else [])
     m, k = o.get("panes", (1, 1))
     X += [(x, b, x, d) for i in range(1, m) for x in [a + (c - a) * i / m]] + [(a, y, c, y) for i in range(1, k) for y in [b + (d - b) * i / k]]
-    return R + [("wall", f, "frame") for x, y, z, w in X for f in _bar(put(x, y, off), put(z, w, off), rim / 2)]
+    return R + [("wall", f, frame) for x, y, z, w in X for f in _bar(put(x, y, off), put(z, w, off), rim / 2)]
 
 
 def _set_back(F, R, deep):
