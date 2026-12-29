@@ -829,6 +829,67 @@ class AiTest(unittest.TestCase):
         self.tool("zones", who="chief", set=[{"who": "trees", "whole": True}])
         self.assertIn("sure", self.tool("adjust", who="trees"))
 
+    def shared(self):
+        """The whole plan is of chief, its corner of trees; Near stands in that corner, Far does not."""
+        self.scene()
+        self.tool("adjust")
+        box = lambda x, y: [{"plan": p} for p in ([x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1])]
+        self.tool("draw", who="chief", things=[{"name": "Near", "does": "closed", "points": box(1, 1)}, {"name": "Far", "does": "closed", "points": box(14, 14)}])
+        self.tool("zones", who="chief", set=[{"who": "trees", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
+        return lambda who, name, x, y: self.tool("draw", who=who, things=[{"name": name, "does": "closed", "points": box(x, y)}])
+
+    def test_a_thing_given_by_name_is_of_that_ai_wherever_it_stands(self):
+        put = self.shared()
+        give = lambda who, to, *names: self.tool("zones", who=who, set=[{"who": to, "things": list(names)}])
+        self.assertIn("not yours to give", give("trees", "pots", "Far")[1])
+        self.assertIn("nothing drawn is called", give("chief", "pots", "None such")[1])
+        self.assertEqual(give("trees", "pots", "Near")["things_given"], {"pots": ["Near"]})
+        self.assertIn("things", put("pots", "Near", 2, 2))
+        self.assertIn("things", self.tool("raise", who="pots", things=[{"thing": "Near", "height_m": 1}]))
+        for who, name, x, y, said in (("pots", "Near", 12, 12, "outside the zone"), ("pots", "New", 3, 3, "outside the zone"), ("pots", "Far", 14, 15, "outside the zone"), ("trees", "Near", 1, 1, "is the thing of pots")):  # no more than its giver had
+            self.assertIn(said, put(who, name, x, y)[1], (who, name))
+        self.assertIsInstance(self.tool("erase", who="trees", name="Near"), tuple)
+        near = self.tool("status", who="trees", about=["Near"])["about"][0]
+        self.assertEqual(near["of"], ["pots"])
+        self.assertIn(", of pots", json.dumps(self.tool("status", who="chief", list=["drawn"])))
+        checks = json.loads(self.call("GET", "/api/live")[1])["checked"]["zones"]
+        self.assertEqual((checks["pots"]["drawn"], checks["trees"]["drawn"]), (1, 0))
+        self.assertEqual(give("pots", "trees", "Near")["things_given"], {"trees": ["Near"]})
+        self.assertIsInstance(put("pots", "Near", 1, 1), tuple)
+        self.assertNotIn("things_given", give("trees", "trees", "Near"))
+        self.assertIn("things", put("trees", "Near", 1, 1))
+        give("chief", "trees", "Far")
+        self.assertIn("things", put("trees", "Far", 15, 15))
+        self.tool("zones", who="chief", remove=["trees"])
+        self.assertNotIn("things_given", self.tool("zones"))
+
+    def test_an_ai_says_what_is_wrong_in_the_thing_of_another_without_changing_it(self):
+        self.shared()
+        photo, was = next(c["name"] for c in photos.load(self.file)), Path(self.file).read_bytes()
+        note = lambda who, name="Near", **n: self.tool("draw", who=who, things=[{"name": name, "note": n}])
+        said = note("critic", **{"is": "wrong"}, why="a third too tall", photo=photo, at=[10, 20])
+        self.assertEqual(said["remarks"], [{"thing": "Near", "n": 1, "goes_to": ["trees"]}])
+        self.assertEqual(Path(self.file).read_bytes(), was)
+        live = json.loads(self.call("GET", "/api/live")[1])["remarks"]
+        self.assertEqual([r["from"] for L in live.values() for r in L], ["critic"])
+        self.assertNotIn("remarks_for_you", self.tool("status", who="chief"))
+        self.assertIn("trial_of", self.tool("trial", who="trees", start=True))  # its next answer, even at work in a copy
+        got = self.tool("status", who="trees")
+        self.assertNotIn("remarks_for_you", got)  # it came with the answer before
+        self.assertEqual([(r["thing"], r["n"], r["why"], r["photo"], r["at"]) for r in got["remarks"]], [("Near", 1, "a third too tall", photo, [10, 20])])
+        for who, n, words in (("trees", {"is": "wrong", "why": "x"}, "is yours"), ("critic", {"is": "wrong"}, "say what is wrong"), ("critic", {"is": "wrong", "why": "x", "at": [1, 1]}, "with `photo`"), ("critic", {"is": "supposed", "why": "x", "photo": photo}, "go with a note"),
+                              ("other", {"is": "settled", "why": "x", "photo": photo}, "not yours"), ("trees", {"is": "settled", "why": "lower now"}, "the photo you checked it in"), ("trees", {"is": "settled", "n": 7}, "which one")):
+            self.assertIn(words, note(who, **n)[1], (who, n))
+        self.assertIn("goes alone", self.tool("draw", who="critic", things=[{"name": "Near", "colour": "#102030", "note": {"is": "wrong", "why": "x"}}])[1])
+        for n in range(4):
+            note("critic", **{"is": "wrong"}, why=f"more {n}")
+        self.assertIn("5 remarks wait", note("critic", **{"is": "wrong"}, why="too many")[1])
+        self.assertEqual([r["n"] for r in note("trees", **{"is": "settled"}, n=1, why="lower now", photo=photo)["remarks_for_you"]], [2, 3, 4, 5])
+        self.assertEqual([(r["n"], r["who"], r["why"]) for r in self.tool("zones", who="critic")["your_remarks_settled"]], [(1, "trees", "lower now")])
+        self.assertNotIn("your_remarks_settled", self.tool("zones", who="critic"))
+        self.assertEqual(note("critic", **{"is": "settled"}, n=2)["remarks"], [{"thing": "Near", "settled": 2}])  # taken back
+        self.assertEqual(Path(self.file).read_bytes(), was)
+
     def test_who_makes_objects_draws_nothing_and_takes_the_place_of_nobody(self):
         self.scene()
         self.tool("adjust")
@@ -1026,6 +1087,35 @@ class AiTest(unittest.TestCase):
         self.assertIn("Pool", self.tool("beside", who="trees", plan="summer", photo=photo)["shows"])
         self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])  # that was not the plan itself
         self.assertIn("there is summer", self.tool("beside", who="trees", plan="winter", photo=photo)[1])
+
+    def test_the_parts_of_photos_nobody_compared_closely_are_told(self):
+        self.scene()
+        self.tool("adjust")
+        ask = lambda **k: self.tool("status", list=["never_compared"], **k)["never_compared"]
+        share = lambda r, n: int(r["photos"].get(n, "0 %").split()[0])
+        self.tool("draw", things=[{"name": "Box", "does": "closed", "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9], [8, 9])]}])
+        r = ask()
+        q = r["largest"][0]
+        self.assertEqual(share(r, q["photo"]), 100)
+        self.tool("beside", photo=q["photo"])  # the whole photo: from too far
+        self.assertEqual(ask(), r)
+        self.tool("beside", **q)
+        after = ask()
+        self.assertLess(share(after, q["photo"]), 100)
+        self.assertNotIn(q, after["largest"])
+        q = next(p for p in after["largest"] if p["photo"] == q["photo"])
+        self.tool("beside", **q, off_subject=True)
+        less = ask()
+        self.assertIn(q["photo"], less["off_subject"])
+        self.assertNotIn(q, less["largest"])
+        self.assertIn("goes with photo, centre", self.tool("beside", photo=q["photo"], off_subject=True)[1])
+        P = photos.load(self.file)
+        photos.save(self.file, [{**c, "x": c["x"] + (.1 if c["name"] == q["photo"] else 0)} for c in P])  # an adjustment moves it a little
+        self.assertEqual(share(ask(), q["photo"]), share(less, q["photo"]))
+        photos.save(self.file, [{**c, "x": c["x"] + (1 if c["name"] == q["photo"] else 0)} for c in P])
+        self.assertEqual(share(ask(), q["photo"]), 100)
+        self.tool("zones", who="chief", set=[{"who": "corner", "zone": [[0, 0], [2, 0], [2, 2], [0, 2]]}])
+        self.assertLess(ask(who="corner")["parts"], ask(who="chief")["parts"])
 
     def test_a_change_is_shown_beside_its_photo_in_the_same_answer(self):
         self.scene()

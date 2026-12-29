@@ -400,6 +400,25 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(now(), ("flat", None, {"top": 2}))
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
+    def test_the_3d_is_measured_against_what_is_read_in_the_photo(self):
+        self.lay([("pot", [[11, 8], [12, 8], [12, 9], [11, 9]], 1.5, {}), ("wall", [[11.5, 12], [14, 12], [14, 12.1], [11.5, 12.1]], 1, {})], {"name": "front", "x": 11.5, "y": 20})
+        c = next(c for c in photos.load(self.file) if c["name"] == "front")
+        L = [photos.eye(c).project(x, y, z) for x in (11, 12) for y in (8, 9) for z in (0, 1.5)]
+        left, top, right, low = (f(p[i] for p in L) for f in (min, max) for i in (0, 1))
+        middle, ask = [(left + right) / 2, (top + low) / 2], lambda **q: self.tool("beside", photo="front", centre=middle, wide=(right - left) * q.pop("times", 3), outline=[{"thing": "pot", **q}])
+        r = ask(box=[left, top, right - left, low - top])["outline"][0]
+        self.assertEqual(set(r["the_3d_is"].values()), {"the same"})
+        for a, b in zip(r["3d_box"], (left, top, right - left, low - top)):
+            self.assertAlmostEqual(a, b, delta=r["told_to_px"])
+        self.assertIn("behind something else", r["hidden"])
+        r = ask(box=[left, top, (right - left) * .8, low - top])["outline"][0]["the_3d_is"]
+        self.assertRegex(r["width"], r"px wider \(\+2\d %\), about (19|20|21|22) cm")
+        self.assertEqual((r["left_side"], "too far right" in r["right_side"]), ("the same", True))
+        self.assertIn("goes out", ask(box=[left, top, 50, 50], times=.5)["outline"][0]["the_3d_is"]["width"])
+        self.assertNotIn("the_3d_is", ask()["outline"][0])
+        self.assertIn("goes with photo", str(self.tool("beside", things=["pot"], outline=[{"thing": "pot"}])))
+
+    @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_a_thing_found_behind_another_does_not_leave_the_count_again(self):
         self.lay([("wall", [[11, 8], [12, 8], [12, 9], [11, 9]], 1.5, {}), ("pane", [[10, 18], [13, 18], [13, 18.1], [10, 18.1]], 3, {})], {"name": "front", "x": 11.5, "y": 20})
         self.assertEqual(self.tool("beside", things=["wall"])["in_no_photo"], ["wall"])

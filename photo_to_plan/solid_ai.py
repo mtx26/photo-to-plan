@@ -14,13 +14,13 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import beside, materials, model, photos, shapes, share, solid, things
+from . import beside, compared, materials, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, number, of_zone, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, four, number, of_zone, text, texts, two, yes
 from .walk import inside, near, outline
 
 if Image:
-    from PIL import ImageDraw
+    from PIL import ImageChops, ImageDraw, ImageFilter
 
 FAINT = (190, 120, 160)  # what is behind
 SHOWN = 6  # things shown at once
@@ -719,8 +719,9 @@ def _state(h):
 
 def checked(h, zones):
     """How much is drawn and checked, in all and in each zone. Asked every second, worked out when a file changes."""
+    from . import ai
     p = Path(photos.folder(h.path_of_site), "alike.json")
-    now = h.version(), p.stat().st_mtime_ns if p.exists() else 0, json.dumps(zones)
+    now = h.version(), p.stat().st_mtime_ns if p.exists() else 0, json.dumps([zones, ai._beside_plan(h, "lent.json")])
     if _told.get(h.path_of_site, (None,))[0] != now:
         alike, none = _state(h)
         s = _site(h)
@@ -844,6 +845,33 @@ def _colours(photo, drawn, part, box):
             "beware": "the colour of the 3D already has its light or shade in it, that of the photo the light of that day: neither is to be copied as it is into `colour`; compare several places, in the sun and in the shade"}
 
 
+def _outlined(both, size, data, box, k):
+    """The 3D of one thing alone, traced on the photo: the part of the photo it takes, [left, top, right, bottom] in pixels of the picture made, and how many it has."""
+    apart = ImageChops.difference(Image.frombytes("RGB", size, data), Image.new("RGB", size, beside.SKY)).split()
+    mask = ImageChops.lighter(ImageChops.lighter(*apart[:2]), apart[2]).point(lambda v: 255 * (v > 0))
+    if there := mask.getbbox():
+        line = ImageChops.difference(mask, mask.filter(ImageFilter.MinFilter(3))).resize((k, both.height), Image.BOX).point(lambda v: 255 * (v > 0))
+        both.paste((255, 0, 255), (0, 0), line)
+    return there, mask.histogram()[255]
+
+
+def _gaps(there, read, box, size, m_px):
+    """How far the 3D of a thing is from what was read of it in the photo, side by side, in words. `m_px`: metres for a pixel of the photo, where it stands."""
+    k = box[2] / size[0]
+    left, top, right, low = (box[i % 2] + v * k for i, v in enumerate(there))
+    l, t, w, high = read
+    cut = {n for n, v, edge, more in (("left", there[0], 0, box[0] > 1), ("top", there[1], 0, box[1] > 1), ("right", there[2], size[0], True), ("bottom", there[3], size[1], True)) if v == edge and more}
+
+    def said(d, more, less, of=None):
+        if abs(d) < 2 * k:
+            return "the same"
+        return f"{abs(d):.0f} px {more if d > 0 else less}" + (f" ({100 * d / of:+.0f} %)" if of else "") + f", about {100 * abs(d) * m_px:.0f} cm"
+    return {"the_3d_is": {n: f"goes out of this picture: take `wide` larger" if of & cut else v for n, of, v in (
+                ("width", {"left", "right"}, said(right - left - w, "wider", "narrower", w)), ("height", {"top", "bottom"}, said(low - top - high, "taller", "shorter", high)),
+                ("left_side", {"left"}, said(left - l, "too far right", "too far left")), ("right_side", {"right"}, said(right - l - w, "too far right", "too far left")),
+                ("top", {"top"}, said(top - t, "too low", "too high")), ("bottom", {"bottom"}, said(low - t - high, "too low", "too high")))}, "told_to_px": math.ceil(2 * k)}
+
+
 def _beside(h, b):
     from . import ai
     if Image is None:
@@ -856,6 +884,10 @@ def _beside(h, b):
         raise ValueError("seen_from goes with around: the thing to look at")
     if {"colour_of", "view"} & set(b):
         b = _swatch(h, b)
+    if "off_subject" in b and (b.get("plan") or not {"photo", "centre", "wide"} <= set(b)):
+        raise ValueError("off_subject goes with photo, centre and wide: the part of the photo it is said of")
+    if b.get("outline") and not b.get("photo"):
+        raise ValueError("outline goes with photo: the one in which the thing is traced, and in which its box was read")
     if plan := b.get("plan", ""):
         if plan not in (others := solid.plans(h.path_of_site)):
             raise ValueError(f"no other plan is called {plan}: there is {', '.join(others) or 'none'}")
@@ -899,6 +931,8 @@ def _beside(h, b):
         unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
         solid_there = {o["told"].get("id") for o in parts if o["ends"]} - left_out
 
+        looked = []  # each photo shown, and the part of it
+
         def drawn(name, uv, w, out, only=None):
             """The 3D from where a photo was taken, asked for: without the things `out`."""
             c = ai._find(P, name, "photo")
@@ -909,7 +943,7 @@ def _beside(h, b):
             box = max(0, min(W - w, u - w / 2)), max(0, min(H - w * H / W, v - w * H / W / 2)), w, w * H / W
             return c, box, out, beside.painter(_key(h.path_of_site, plan), parts, h.workers, set(out))(c, box, only)
 
-        def show(c, box, without, wait, of=None, part=None):
+        def show(c, box, without, wait, of=None, part=None, traced=()):
             """A photo beside the 3D. Nothing when the thing it is made for is hidden there."""
             name, (size, data, count) = c["name"], wait()
             shows = [i for i, n in sorted(count.items(), key=lambda q: -q[1]) if n >= PLAIN and i in prints]
@@ -922,6 +956,18 @@ def _beside(h, b):
             if part:
                 for left, y, w, hi in [(q[0] + side, *q[1:]) for one in part for q in [[(v - o) * k / box[2] for v, o in zip(one, (*box[:2], 0, 0))]] for side in (0, k)]:
                     ImageDraw.Draw(both).rectangle((left, y, left + w, y + hi), outline=(255, 255, 0), width=2)
+            gaps = []
+            for e, read, alone in traced:
+                there, many = _outlined(both, size, alone()[1], box, k)
+                ends = [p for o in parts if o["told"].get("id") == e["id"] for p in o["ends"]]
+                eye = photos.eye(c)
+                m_px = max(0, eye._ahead(*(sum(v) / len(v) for v in zip(*ends)))[0]) / eye.focal
+                behind = 1 - count.get(e["id"], 0) / max(1, many)
+                gaps.append({"thing": e["name"], **({"3d": "not in this part of the photo"} if not there else {
+                    "3d_box": [round(box[0] + there[0] * box[2] / size[0]), round(box[1] + there[1] * box[2] / size[0]), round((there[2] - there[0]) * box[2] / size[0]), round((there[3] - there[1]) * box[2] / size[0])],
+                    **({"hidden": f"{100 * behind:.0f} % of it is behind something else in the 3D: the line goes round all of it, judge the sides that the photo shows"} if behind > .1 else {}), **(_gaps(there, read, box, size, m_px) if read else {})})})
+                if read and there:
+                    ImageDraw.Draw(both).rectangle([(v - o) * k / box[2] for v, o in zip((read[0], read[1], read[0] + read[2], read[1] + read[3]), (*box[:2], *box[:2]))], outline=(255, 255, 0))
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
@@ -932,8 +978,9 @@ def _beside(h, b):
                 if "unseen" in was.get(i, {}):
                     keep.setdefault(i, {"in": [name, [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(without)]})
             h.looked(c, "/api/photo/" + c["id"], box[:3])
+            looked.append((c, box))
             paler = [E[i]["name"] for i in shows if i in unsure]
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": L[0] if len(L := [_colours(photo, there, one, box) for one in part]) == 1 else L} if part else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": L[0] if len(L := [_colours(photo, there, one, box) for one in part]) == 1 else L} if part else {}), **({"outline": gaps, "beware": "several things off by the same shift: it is the place of the photo, not theirs"} if gaps else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
 
         def shown_by(e, sides, got):
@@ -969,7 +1016,19 @@ def _beside(h, b):
                 keep[e["id"]] = {"unseen": _laid(h)}
         if b.get("photo"):
             c = ai._find(P, b["photo"], "photo")
-            show(*drawn(c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0]), left_out), part=b.get("colour_of"))
+            at, every, traced = (c["name"], b.get("centre") or [v / 2 for v in c["image"]], float(b.get("wide") or c["image"][0])), {o["told"].get("id") for o in parts}, []
+            for q in b.get("outline", []):
+                e = _which(s, q["thing"])
+                if e["id"] not in solid_there:
+                    raise ValueError(f"{e['name']}: nothing of it is drawn in 3D")
+                if q.get("box") and min(q["box"][2:]) <= 0:
+                    raise ValueError(f"{e['name']}: box is [left, top, width, height], in pixels of the full photo")
+                traced.append((e, q.get("box"), drawn(*at, every - {e["id"]})[3]))
+            show(*drawn(*at, left_out), part=b.get("colour_of"), traced=traced)
+            if "off_subject" in b:
+                compared.keep(h, looked[-1:], b["off_subject"])
+        if not plan:
+            compared.keep(h, looked)
     if saw:
         with h.lock:
             kept = _shown(h)
