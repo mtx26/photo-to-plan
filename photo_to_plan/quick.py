@@ -1,5 +1,5 @@
-"""`quick.c` and `adjust.c`, when they were built: what `beside.seen` works out, and the heavy sums of an adjustment (net.py), many times sooner and the
-same to the last bit.
+"""`quick.c`, `adjust.c` and `faces.c`, when they were built: what `beside.seen` works out, the heavy sums of an adjustment (net.py), and what a thing
+is drawn with (model.py), many times sooner and the same to the last bit.
 Without it, or with PHOTO_TO_PLAN_QUICK=0, Python does it all."""
 import array
 import ctypes
@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSION = 4  # of what is passed: the same as in quick.c
+VERSION = 5  # of what is passed: the same as in quick.c
 
 
 def _built():
@@ -28,8 +28,9 @@ def _built():
     lib.quick_coloured.restype, lib.quick_coloured.argtypes = n, [p, i, i, p, p, p, ctypes.c_int32, p, p, ctypes.c_int32, p, p, p]
     lib.quick_hypot.restype, lib.quick_hypot.argtypes = ctypes.c_double, [ctypes.c_double] * 2
     d = ctypes.c_double
-    for f, takes in ((lib.quick_table, [n, p, p, n, p, n, n, p, p, p, p, p, n, d, d, p, p, p]), (lib.quick_step, [n, p, p, n, d, p]), (lib.quick_spread, [n, p, p, n, p]), (lib.quick_left_out, [n, p, n, p, p, p, p, p, n, p, p])):
+    for f, takes in ((lib.quick_table, [n, p, p, n, p, n, n, p, p, p, p, p, n, d, d, p, p, p]), (lib.quick_step, [n, p, p, n, d, p]), (lib.quick_spread, [n, p, p, n, p]), (lib.quick_left_out, [n, p, n, p, p, p, p, p, n, p, p]), (lib.quick_soft, [n, p, n, p, d, p])):
         f.restype, f.argtypes = i, takes
+    lib.quick_faces.restype, lib.quick_faces.argtypes = n, [n, p, p, n, p, p, p]
     lib.quick_sums(sys.version_info >= (3, 12))
     return lib
 
@@ -185,3 +186,33 @@ def left_out(R, C, pose):
     n, gaps, weights, (starts, cols, vals) = len(C), array.array("d", [e for e, *_ in R]), array.array("d", [w for *_, w in R]), _cells([d for _, d, _ in R])
     moved, own = array.array("d", bytes(8 * n)), array.array("d", bytes(8 * len(R)))
     return ([moved[k] for k in pose], list(own)) if not LIB.quick_left_out(n, _at(C.whole), len(R), _at(gaps), _at(weights), _at(starts), _at(cols), _at(vals), len(cols), _at(moved), _at(own)) else None  # Python tells what is wrong
+
+
+def _corners(F):
+    """The corners of these faces, one after the other, how many each has, and their numbers; None when they are not all places in space."""
+    P = [p for f in F for p in f]
+    return (P, array.array("i", map(len, F)), array.array("d", itertools.chain.from_iterable(P))) if P and set(map(len, P)) == {3} else None
+
+
+def faces(L, cut=True):
+    """The triangles of these faces [(kind, ring)], as `model.triangles` tells them but by the numbers of the corners of all the faces, one after the
+    other, and the lines of `model.edges`; None when Python is to do it. `cut`: whether the triangles are asked for."""
+    if not LIB or not (told := _corners([f for _, f in L])):
+        return None
+    P, sizes, at = told
+    curve = array.array("B", [k == "curve" for k, _ in L])
+    T, lines = array.array("i", bytes(12 * max(0, len(P) - 2 * len(L)))) if cut else None, array.array("i", bytes(8 * len(P)))
+    n = LIB.quick_faces(len(L), _at(sizes), _at(curve), len(P), _at(at), _at(T) if cut else None, _at(lines))
+    return None if n < 0 else (list(zip(*[iter(T or ())] * 3)), [(P[a], P[b]) for a, b in zip(*[iter(lines[:2 * n])] * 2)])
+
+
+def soft(F, sharp):
+    """`model._softened`, or None."""
+    if not LIB or not (told := _corners(F)):
+        return None
+    _, sizes, at = told
+    out = array.array("d", bytes(8 * len(at)))
+    if LIB.quick_soft(len(F), _at(sizes), len(at) // 3, _at(at), sharp, _at(out)):
+        return None
+    N = zip(*[iter(out)] * 3)
+    return [list(itertools.islice(N, n)) for n in sizes]

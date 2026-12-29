@@ -10,7 +10,7 @@ import struct
 from functools import lru_cache
 from pathlib import Path
 
-from . import materials, things
+from . import materials, quick, things
 from .site import NEAREST, PIECES
 from .solid import _high
 from .shapes import THIN, _area, dressed, hooped, normal, stones, within
@@ -182,6 +182,8 @@ def triangles(P):
 
 def edges(faces):
     """The lines to draw: where two faces meet at an angle, or where one ends. Not where a face was only cut in two, nor along what is round or a ribbon."""
+    if told := quick.faces(faces, cut=False):
+        return told[1]
     at, seen = lambda p: tuple(round(v, 3) for v in p), {}
     for kind, F in faces:
         n = normal(F)
@@ -189,6 +191,17 @@ def edges(faces):
             if at(a) != at(b):
                 seen.setdefault(frozenset((at(a), at(b))), []).append((kind, n, a, b))
     return [(L[0][2], L[0][3]) for L in seen.values() if not all(k == "curve" for k, *_ in L) and (len(L) == 1 or abs(sum(u * v for u, v in zip(L[0][1], L[1][1]))) < .97)]
+
+
+def _cut(L):
+    """The triangles of these faces [(kind, ring)], by the numbers of their corners, those of all the faces one after the other, and the lines to draw."""
+    if told := quick.faces(L):
+        return told
+    T, at = [], 0
+    for _, f in L:
+        T += [tuple(at + k for k in t) for t in triangles(f)]
+        at += len(f)
+    return T, edges(L)
 
 
 @lru_cache(maxsize=64)  # the plan is drawn again after each change, and few of them are of a pond
@@ -278,6 +291,8 @@ def _mixed(L, lift=(1, 1, 1)):
 def _softened(F):
     """Which way each corner of these faces looks, for the light alone: as all that meet there and are less than `SHARP` from each other,
     the wider their corner there the more."""
+    if told := quick.soft(F, SHARP):
+        return told
     at, met, N = lambda p: tuple(round(v, 4) for v in p), {}, [normal(f) for f in F]
     for f, n in zip(F, N):
         for a, p, b in zip(f[-1:] + f[:-1], f, f[1:] + f[:1]):
@@ -301,11 +316,13 @@ def painting(F, t={}):
     cut = lambda k, l: k == "curve" and ("bark" if l[:4] == "wood" else "concrete" if rock and l[:5] == "stone" else "")
     for look, raw, even in dict.fromkeys((l, cut(k, l), not s) for (k, _, l), s in zip(F, soft)):
         L, S = zip(*[(("curve" if s else k, f), s) for (k, f, l), s in zip(F, soft) if (l, cut(k, l), not s) == (look, raw, even)])
+        T, lines = _cut(L)
+        P, N = [p for _, f in L for p in f], () if even else [n for s in S for n in s]
         made, fill, edge = paint(look)
         bricks = _bricks(t, fill) if made == "brick" else None
         if bricks:  # from afar, all of them together: a joint is a sixth of a wall
             _, fill, edge = paint(_mixed([_mixed(bricks[:-1])] * 5 + bricks[-1:]))
-        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), **({"layers": look} if materials.read(look) else {}), **({"strokes": [t.get("panels_joint") or "#bfd9f2", t.get("panels_joint_m") or .024]} if made == "panel" and (t.get("panels_joint") or t.get("panels_joint_m")) else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [tuple(f[k] for k in tri) for _, f in L for tri in triangles(f)], **({} if even else {"soft": [tuple(s[k] for k in tri) for (_, f), s in zip(L, S) for tri in triangles(f)]}), "lines": edges(L)})
+        painted.append({"look": raw or made, "fill": fill, "edge": edge, **({"bricks": bricks} if bricks else {}), **({"layers": look} if materials.read(look) else {}), **({"strokes": [t.get("panels_joint") or "#bfd9f2", t.get("panels_joint_m") or .024]} if made == "panel" and (t.get("panels_joint") or t.get("panels_joint_m")) else {}), "thin": THIN.get(made, 1), **({"sheet": True} if t.get("openings") and made not in ("frame", "timber", "slats", "pane") else {}), "triangles": [(P[a], P[b], P[c]) for a, b, c in T], **({} if even else {"soft": [(N[a], N[b], N[c]) for a, b, c in T]}), "lines": lines})
     return painted
 
 

@@ -1,6 +1,7 @@
-"""What beside.py and net.py work out in Python, and quick.c and adjust.c, are the same to the last bit."""
+"""What beside.py, net.py and model.py work out in Python, and quick.c, adjust.c and faces.c, are the same to the last bit."""
 import array
 import inspect
+import itertools
 import math
 import random
 import re
@@ -8,7 +9,7 @@ import struct
 import unittest
 import unittest.mock
 
-from photo_to_plan import beside, materials, net, photos, quick
+from photo_to_plan import beside, materials, model, net, photos, quick
 from photo_to_plan import site as sitefile
 
 LENSES = ({}, {"distortion": -.12}, {"distortion": .05}, {"lens": "cylinder"}, {"lens": "fisheye", "distortion": -.03})
@@ -205,6 +206,64 @@ class Adjust(unittest.TestCase):
         self.assertRaises(ValueError, quick.spread, array.array("d", bytes(8 * len(A))), n.flat, n.rank)
         self.assertIsNone(quick.left_out([(1, {len(n.x): 1}, 1)], quick.Rows(A), [0]))
         self.assertIsNone(quick.left_out([(1, {0: math.nan}, 1)], quick.Rows(A), [0]))
+
+
+@unittest.skipUnless(quick.LIB, "faces.c is not built")
+class Faces(unittest.TestCase):
+    def both(self, work):
+        with unittest.mock.patch.object(quick, "LIB", None):
+            slow = work()
+        with unittest.mock.patch.object(model, "normal", None):  # nothing is left to Python
+            fast = work()
+        self.assertEqual(repr(fast), repr(slow))
+        return fast
+
+    def solids(self, r):
+        """Outlines raised, turned any way: convex or not, crossing themselves, with corners in a line, twice in one place or in the middle of two roundings."""
+        out = []
+        for n in range(30):
+            k, cross = r.choice((3, 4, 5, 8, 13, 24)), r.random() < .15
+            ring = [(r.uniform(.2, 2) * math.cos(a), r.uniform(.2, 2) * math.sin(a)) for a in (r.uniform(0, 6.283) if cross else 2 * math.pi * i / k for i in range(k))]
+            if r.random() < .3:
+                ring = [tuple(round(v * 2000) / 2000 for v in p) for p in ring]
+            if r.random() < .3:
+                ring.insert(1, r.choice((ring[0], tuple((a + b) / 2 for a, b in zip(ring[0], ring[1])))))
+            t, z, x = (0, 0, 0) if r.random() < .4 else (r.uniform(0, 6), r.uniform(-1, 3), r.uniform(-50, 50))
+            put = lambda p, h: [p[0] * math.cos(t) - h * math.sin(t) + x, p[1], p[0] * math.sin(t) + h * math.cos(t) + z]
+            low, high, kind = [put(p, 0) for p in ring], [put(p, .5) for p in ring], r.choice(("curve", "wall"))
+            out += [("top", high), ("low", low[::-1]), *((kind, [a, b, c, d]) for a, b, c, d in zip(low, low[1:] + low[:1], high[1:] + high[:1], high))]
+        return out
+
+    def test_the_triangles_and_the_lines_of_faces_are_the_same(self):
+        r, lines = random.Random(10), 0
+        for _ in range(12):
+            F = self.solids(r)
+            lines += len(self.both(lambda: model._cut(F))[1])
+            self.both(lambda: model.edges(F))
+        self.assertGreater(lines, 3000)
+
+    def test_the_light_of_smooth_faces_is_the_same(self):
+        r = random.Random(11)
+        for _ in range(12):
+            F = [f for _, f in self.solids(r)]
+            self.assertEqual([len(f) for f in F], [len(s) for s in self.both(lambda: model._softened(F))])
+        self.assertEqual(self.both(lambda: model._softened([[(0, 0, 0)] * 3])), [[(0.0, 0.0, 0.0)] * 3])
+
+    def test_a_number_is_rounded_as_python_does(self):
+        r = random.Random(12)
+        for _ in range(400):
+            P = [[r.choice((r.uniform(-9, 9), r.randrange(-9999, 9999) / 2000, r.randrange(-9999, 9999) / 20000, r.uniform(-1, 1) * 10 ** r.randrange(12), -1e-5)) for _ in range(3)] for _ in range(4)]
+            Q = [[math.nextafter(v, r.choice((-math.inf, math.inf))) for v in p] for p in P]
+            self.both(lambda: model.edges([("top", P), ("top", Q), ("wall", P[::-1])]))
+
+    def test_what_a_thing_is_drawn_with_is_the_same_and_what_does_not_hold_together_is_left_to_python(self):
+        F = [(k + s, f, look) for (k, f), s, look in zip(self.solids(random.Random(13)), itertools.cycle(("", model.things.SOFT, "")), itertools.cycle(("wood", "stone", "stone")))]
+        with unittest.mock.patch.object(quick, "LIB", None):
+            slow = model.painting(F)
+        self.assertEqual(repr(model.painting(F)), repr(slow))
+        for bad in ([], [("top", [])], [("top", [(0, 0, 0), (1, 0, 0)])], [("top", [(0, 0), (1, 0), (1, 1)])], [("top", [(0, 0, 0), (1, 0, 0), (1, math.nan, 0)])], [("top", [(0, 0, 0), (1, 0, 0), (1, math.inf, 0)])]):
+            self.assertIsNone(quick.faces(bad))
+            self.assertIsNone(quick.soft([f for _, f in bad], .5))
 
 
 if __name__ == "__main__":

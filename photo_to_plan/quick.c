@@ -2,7 +2,7 @@
    that picture bent to the lens of the photo, the pixels of each thing counted, the wires and the lines, then the colours. It is the Python there, sum for sum and in the same
    order, so that a picture is the same to the byte: change both together (tests/test_quick.py draws with both). quick.py calls it.
 
-   cc -O2 -ffp-contract=off -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c -o photo_to_plan/_quick.so -lm
+   cc -O2 -ffp-contract=off -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c photo_to_plan/faces.c -o photo_to_plan/_quick.so -lm
 
    `-ffp-contract=off`: a product and a sum made in one go are rounded once, not twice as in Python.
    What Python would refuse (a number that is not finite) or what does not hold together gives a negative answer: Python then draws. */
@@ -11,12 +11,13 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "quick.h"
 
 #if FLT_EVAL_METHOD != 0
 #error "sums are not made in 64 bits here: they would not be those of Python"
 #endif
 
-#define VERSION 4 /* of what is passed between quick.py and here: a part built from an older file is not used */
+#define VERSION 5 /* of what is passed between quick.py and here: a part built from an older file is not used */
 #define LEAST .05 /* metres before the lens, under which `on` gives no place */
 
 typedef struct { /* in the order of quick.py */
@@ -63,17 +64,20 @@ static int grow(void *at, int64_t *room, int64_t need, size_t each) { /* `at`: t
 }
 
 /* `math.hypot` of Python, which is not that of the C library: the last bit differs now and then. After vector_norm in
-   Modules/mathmodule.c of CPython (3.11 and later), for two finite numbers. */
-double quick_hypot(double x, double y) {
-    x = fabs(x), y = fabs(y);
-    double most = x > y ? x : y, sum = 1, one = 0, two = 0, v[2] = {x, y}, hi, lo, t, h;
+   Modules/mathmodule.c of CPython (3.11 and later), for up to three finite numbers. */
+double quick_norm(const double *v, int n) {
+    double most = 0, sum = 1, one = 0, two = 0, w[3], hi, lo, t, h;
     int e;
+    for (int i = 0; i < n; i++) most = fabs(v[i]) > most ? fabs(v[i]) : most;
     if (most == 0 || isinf(most)) return most;
     frexp(most, &e);
-    if (e < -1023) return DBL_MIN * quick_hypot(x / DBL_MIN, y / DBL_MIN);
+    if (e < -1023) {
+        for (int i = 0; i < n; i++) w[i] = v[i] / DBL_MIN;
+        return DBL_MIN * quick_norm(w, n);
+    }
     double scale = ldexp(1, -e);
-    for (int i = 0; i < 2; i++) {
-        t = v[i] * scale;
+    for (int i = 0; i < n; i++) {
+        t = fabs(v[i]) * scale;
         hi = t * t, lo = fma(t, t, -hi);
         t = sum + hi, two += (sum - t) + hi, sum = t, one += lo;
     }
@@ -84,6 +88,7 @@ double quick_hypot(double x, double y) {
     h += t / (2 * h);
     return h / scale;
 }
+double quick_hypot(double x, double y) { return quick_norm((double[2]){x, y}, 2); }
 
 static int on(const view *v, const double *p, spot *s) {
     double dx = p[0] - v->x, dy = p[1] - v->y, dz = p[2] - v->up;

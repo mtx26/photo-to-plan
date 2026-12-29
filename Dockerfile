@@ -3,11 +3,11 @@
 # Made to run with a read-only root file system: it writes only beside the site file it is given.
 FROM python:3.13-slim-bookworm@sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72 AS base
 
-# the pictures of `beside` and the adjustments sooner: the compiler stays in this stage
+# the pictures of `beside`, the adjustments and the 3D sooner: the compiler stays in this stage
 FROM base AS quick
 RUN apt-get update -q && apt-get install -yq --no-install-recommends gcc libc6-dev
-COPY photo_to_plan/*.c /
-RUN gcc -O2 -ffp-contract=off -shared -fPIC /quick.c /adjust.c -o /_quick.so -lm
+COPY photo_to_plan/*.c photo_to_plan/*.h /
+RUN gcc -O2 -ffp-contract=off -shared -fPIC /quick.c /adjust.c /faces.c -o /_quick.so -lm
 
 FROM base
 RUN useradd --system --uid 10005 --no-create-home --shell /usr/sbin/nologin plan
