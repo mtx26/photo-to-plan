@@ -57,6 +57,13 @@ class TrialTest(unittest.TestCase):
             r = self.tool("zones", who="chief")
             self.assertEqual((r["free"], r["seconds_since_last_call"]["paint"] < 60), ([], True))
 
+    def test_who_works_where_is_told_and_shared_in_the_plan_from_a_trial_too(self):
+        self.scene()
+        self.box("chief", "bench", 2)
+        self.tool("trial", who="chief", start=True)
+        self.assertEqual(self.tool("zones", who="chief", set=[{"who": "paint", "objects": True}])["zones"], {"chief": "the whole plan", "paint": "makes objects, draws nothing"})
+        self.assertEqual(self.get("/api/live?acted=0")["zones"], {"chief": None, "paint": []})
+
     def test_a_copy_is_brought_up_to_date(self):
         self.scene()
         self.box("chief", "bench", 2)

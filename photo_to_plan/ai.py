@@ -270,7 +270,7 @@ def answer(h, b):
         try:
             asked = _asked(p["name"], p.get("arguments") or {})
             h.who = " ".join(str(asked.pop("who", "")).split())[:24]
-            if p["name"] != "trial" and (n := _trial_of(h, h.who)):  # all it does goes into its copy
+            if p["name"] not in ("trial", "zones") and (n := _trial_of(h, h.who)):  # all it does goes into its copy; who works where is of the plan
                 h.enter(n)
             out = h.timely(p["name"], {**asked, "who": h.who}, lambda: _noted(h, p["name"], asked))
             if out[0].get("type") != "image" and (said := _remarks_for(h)):
