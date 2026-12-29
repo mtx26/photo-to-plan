@@ -1,5 +1,6 @@
 import base64
 import io
+import itertools
 import json
 import math
 import os
@@ -961,6 +962,35 @@ class AiTest(unittest.TestCase):
         self.assertAlmostEqual(r["level_m"], 1, delta=.05)
         self.assertIn("one side only", self.tool("measure", a={"clicks": [top[0], top[0]]})[1])
         self.assertIn("doubtful", self.tool("measure", a={"clicks": [{**top[0], "image": [top[0]["image"][0] + 150, top[0]["image"][1]]}, *top[1:]]}))
+
+    def test_a_line_in_the_air_is_followed_in_two_photos(self):
+        self.scene()
+        self.tool("adjust")
+        P = [c for c in photos.load(self.file) if photos.laid(c)]
+        trunk = lambda t: (10 + .8 * t * t, 10 + .3 * math.sin(3 * t), .1 + 2 * t)  # it leans more and more, and winds
+        seen = lambda c, T: (lambda L: L if all(uv and 0 < uv[0] < c["image"][0] and 0 < uv[1] < c["image"][1] for uv in L) else None)([photos.eye(c).project(*trunk(t)) for t in T])
+        two = [(c, T) for c in P for T in ([k / 9 for k in range(10)],) if seen(c, T)]
+        self.assertGreater(len(two), 1)
+        done = 0
+        for (c, T), (d, _) in itertools.combinations(two, 2):
+            other = [k / 7 for k in range(8)]  # not the same clicks, and from the other end
+            r = self.tool("measure", line=[{"photo": c["name"], "points": seen(c, T)}, {"photo": d["name"], "points": seen(d, other)[::-1]}])
+            if isinstance(r, tuple):
+                self.assertIn("does not come together", r[1])
+                continue
+            if "doubtful" in r:
+                continue
+            done += 1
+            self.assertGreater(len(r["line"]), 9)
+            self.assertEqual(r["from_its_low_end"][0], [0, 0, 0])
+            for q in r["line"]:
+                t = (q["above_ground_m"] - .1) / 2
+                self.assertLess(math.dist(q["at"], trunk(t)[:2]), .06)
+        self.assertGreater(done, 0)
+        c, T = two[0]
+        self.assertIn("same side", self.tool("measure", line=[{"photo": c["name"], "points": seen(c, T)}] * 2)[1])
+        self.assertIn("goes alone", self.tool("measure", a={"plan": [1, 1]}, line=[])[1])
+        self.assertIn("a is missing", self.tool("measure")[1])
 
     def test_a_tool_that_fails_halfway_leaves_all_as_it_was(self):
         self.scene()
