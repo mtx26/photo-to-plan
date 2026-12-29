@@ -920,12 +920,15 @@ def _beside(h, b):
         raise ValueError("centre and wide are of a photo: give photo too; things frames each thing by itself")
     if "off_subject" in b and (b.get("plan") or not {"photo", "centre", "wide"} <= set(b)):
         raise ValueError("off_subject goes with photo, centre and wide: the part of the photo it is said of")
+    if b.get("views") and set(b) - {"views", "without", "alike", "plan", "who"}:
+        raise ValueError("views go alone, or with without, alike and plan: each holds its photo, centre and wide")
+    shots = b.get("views") or ([b] if b.get("photo") else [])
     if b.get("outline") and not b.get("photo"):
         raise ValueError("outline goes with photo: the one in which the thing is traced, and in which its box was read")
     if plan := b.get("plan", ""):
         if plan not in (others := solid.plans(h.path_of_site)):
             raise ValueError(f"no other plan is called {plan}: there is {', '.join(others) or 'none'}")
-        if b.get("alike") or not (b.get("things") or b.get("photo")):
+        if b.get("alike") or not (b.get("things") or shots):
             raise ValueError("another plan is looked at only: give things or photo; alike is said of the plan itself")
         s = sitefile.load(others[plan])
         prints = {e["id"]: "" for e in s["elements"] if e["look"] != "invisible"}
@@ -957,9 +960,9 @@ def _beside(h, b):
     refused = _each(b.get("alike", []), str, like, "nothing was kept")
     out, bare, asked, was, P = [], [], [_which(s, n) for n in b.get("things", [])], {} if plan else _alike(h), photos.load(h.path_of_site)
     done = {*keep}.union(*_state(h))
-    if not asked and not b.get("photo") and not keep:
+    if not asked and not shots and not keep:
         asked = [e for e in s["elements"] if e["id"] in prints and e["id"] not in done and mine(e)][:4]
-    if asked or b.get("photo"):
+    if asked or shots:
         _, parts, hides = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
@@ -1048,9 +1051,9 @@ def _beside(h, b):
                     break
             if not n and not left_out and not plan and e["id"] not in done and e["id"] not in short:  # what was found alike stays so
                 keep[e["id"]] = {"unseen": _laid(h)}
-        if b.get("photo"):
-            c = ai._find(P, b["photo"], "photo")
-            at, every, traced = (c["name"], ai._middle_of(b, c["name"], *c["image"]), float(b.get("wide") or c["image"][0])), {o["told"].get("id") for o in parts}, []
+        ats = [(c["name"], ai._middle_of(q, c["name"], *c["image"]), float(q.get("wide") or c["image"][0])) for q in shots for c in [ai._find(P, q["photo"], "photo")]]
+        for at, wait in [(at, drawn(*at, left_out)) for at in ats]:  # asked for together: all the processes there are work at them
+            every, traced = {o["told"].get("id") for o in parts}, []
             for q in b.get("outline", []):
                 e = _which(s, q["thing"])
                 if e["id"] not in solid_there:
@@ -1058,7 +1061,7 @@ def _beside(h, b):
                 if q.get("box") and min(q["box"][2:]) <= 0:
                     raise ValueError(f"{e['name']}: box is [left, top, width, height], in pixels of the full photo")
                 traced.append((e, q.get("box"), drawn(*at, every - {e["id"]})[3]))
-            show(*drawn(*at, left_out), part=b.get("colour_of"), traced=traced)
+            show(*wait, part=b.get("colour_of"), traced=traced)
             if "off_subject" in b:
                 compared.keep(h, looked[-1:], b["off_subject"])
         if not plan:
@@ -1078,7 +1081,7 @@ def _beside(h, b):
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
     now, none = to_check(h, mine), _state(h)[1]
-    coming = [] if b.get("things") or b.get("photo") else now["left_to_check"][:12]  # who asked for something else need not read it again: status has the whole list
+    coming = [] if b.get("things") or shots else now["left_to_check"][:12]  # who asked for something else need not read it again: status has the whole list
     shared = {i: E[i]["name"] for i in coming if i in E}
     told = {**refused, **({"kept_but_seen_small": small, "then": "small even in the picture made for them: a photo taken nearer would tell more"} if small else {}), **({"kept_seen_in": seen_in, "beware": "a side no photo listed here shows was not checked"} if seen_in else {}),
             "drawn": now["drawn"], "like_their_photo": now["like_their_photo"], "in_no_photo": [e["name"] for e in asked if e["id"] in none], "left_to_check": len(now["left_to_check"]), **({"next": coming} if coming else {}), **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
