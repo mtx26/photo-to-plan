@@ -540,14 +540,14 @@ def _sheet_of(text, n):
 def _swatch_of(look, w, up):
     """A square of a material, `w` metres wide, lying or upright, in PNG."""
     f = io.BytesIO()
-    _seen([("top", [[x * w, 0, y * w] if up else [x * w, y * w, 0] for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))], look)], 400, 0, 0 if up else 89.9).save(f, "PNG")
+    _seen([("top", [[x * w, 0, y * w] if up else [x * w, y * w, 0] for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))], look)], 320, 0, 0 if up else 89.9).save(f, "PNG")
     return f.getvalue()
 
 
 def _swatches(h, name, m, across):
     """A flat piece of a material seen from right above: from close, then four times as much of it, then upright from the side."""
     L = [(said, share.ask(h.workers, _swatch_of, materials.token(name, m), w, up)) for said, w, up in ((f"{across:g} m of it", across, False), (f"{4 * across:g} m of it", 4 * across, False), (f"a wall of it, {across:g} m", across, True))]
-    return _sheet([(said, Image.open(io.BytesIO(wait()))) for said, wait in L], 400, 3)
+    return _sheet([(said, Image.open(io.BytesIO(wait()))) for said, wait in L], 320, 3)
 
 
 def _make_material(h, b):
