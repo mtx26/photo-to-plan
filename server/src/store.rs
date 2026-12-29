@@ -437,7 +437,8 @@ impl Store {
         let quiet = |a: &Apart| QUIET.contains(&&*a.key.kind);
         let mut stay = HashSet::new();
         for a in all.iter().filter(|a| !quiet(a)) {
-            if let Some(why) = held(&from, &(a.key.clone(), a.there.clone())) {
+            // as it is in the trial, and as it would be in the plan: what others did to it since is in there
+            if let Some(why) = held(&from, &(a.key.clone(), a.there.clone())).or_else(|| held(&from, &a.met(Stands::Plan).0)) {
                 out.stays.push((a.key.clone(), why));
                 stay.insert(whose(&a.key));
             }

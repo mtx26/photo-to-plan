@@ -52,7 +52,7 @@ WAYS = {"0.44": {
     "adjust": lambda **_: ("adjust", {}),
     "share": lambda names, **_: ("zones", {"set": [{"who": w, "whole": True} for w in names]}),
 }}
-WAYS["new"] = {**{k: WAYS["0.44"][k] for k in ("compare", "draw")}, **{f"{a} a trial": lambda b=b, **_: ("trial", {"do": b}) for a, b in (("start", "start"), ("update", "update"), ("keep", "back"), ("end", "end"))}}
+WAYS["new"] = WAYS["0.44"]  # the server that holds the plan takes the same calls
 
 
 def work(ai, things, models, rounds, gate):

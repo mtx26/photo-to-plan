@@ -1,5 +1,5 @@
 //! The tools the AIs call: what each is for, what it takes, and the short ones that are not worth a file of their own.
-use crate::{draw::{self, LOOKS}, files::height_of, look::{self, View}, place::{Answer, Place, Told, back, element, metres, said, some}, store::{Edit, Key, MAIN, PAGE, Refused, Version}, zones::{Held, Zone}};
+use crate::{draw::{self, LOOKS}, files::height_of, holes, look::{self, View}, place::{Answer, Place, Told, back, element, metres, said, some}, store::{Edit, Key, MAIN, PAGE, Refused, Version}, zones::{Held, Zone}};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -122,7 +122,7 @@ pub fn steps(place: &Place, branch: &str) -> Result<Value, String> {
 
 /// Whether an AI may change all of the plan, or of its trial.
 fn whole(place: &Place, who: &str) -> bool {
-    who.is_empty() || who == PAGE || place.branch(who) != MAIN || place.bridge().is_none() || place.store.now(MAIN).and_then(|v| Held::of(&v, who)).is_some_and(|h| matches!(h.zone, Zone::Whole))
+    who.is_empty() || who == PAGE || place.branch(who) != MAIN || place.store.now(MAIN).and_then(|v| Held::of(&v, who)).map_or(place.bridge().is_none(), |h| matches!(h.zone, Zone::Whole))
 }
 
 /// Takes back all the changes of an AI from a step on, or those of everyone.
@@ -441,6 +441,7 @@ fn native(place: &Place, name: &str, asked: &Value) -> Result<Option<Vec<Told>>,
         "beside" => read(asked, other)?.map(|q| look::look(place, q)).transpose(),
         "draw" if other && asked["things"].as_array().into_iter().flatten().any(|t| t["note"]["is"] == "wrong" || t["note"]["is"] == "settled") => Ok(None), // said of the thing of another
         "draw" => better(read(asked, other)?.map(|q| draw::draw(place, q)).transpose()),
+        "holes" => read(asked, other)?.map(|q| holes::holes(place, q)).transpose(),
         "erase" => better(match read(asked, other)? { Some(q) => erase(place, q), None => Ok(None) }),
         "trial" => read(asked, false)?.map(|q| trial(place, q)).transpose(),
         _ if other => Ok(None),

@@ -4,6 +4,7 @@ use std::{collections::VecDeque, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 
 const OPENED: usize = 12; // photos kept as pixels: some 8 MB each, and 30 ms to read again
 const QUALITY: u8 = 90;
+const ACROSS: f64 = 65535.; // pixels: no picture is larger
 
 #[derive(Clone)]
 pub struct Image {
@@ -72,6 +73,28 @@ impl Image {
             let at = 3 * (y as usize * self.wide + x as usize);
             self.pixels[at..at + 3].copy_from_slice(&colour);
         }
+    }
+
+    pub fn line(&mut self, a: [f64; 2], b: [f64; 2], colour: [u8; 3]) {
+        // only what is over the picture: a line may go very far
+        let (mut from, mut to) = (0f64, 1f64);
+        for (k, size) in [(0, self.wide as f64), (1, self.high as f64)] {
+            if a[k] != b[k] {
+                let (p, q) = ((-1. - a[k]) / (b[k] - a[k]), (size + 1. - a[k]) / (b[k] - a[k]));
+                (from, to) = (from.max(p.min(q)), to.min(p.max(q)));
+            }
+        }
+        let n = ((to - from) * (b[0] - a[0]).abs().max((b[1] - a[1]).abs())).ceil().max(1.);
+        for i in 0..=if from <= to { n as i64 } else { -1 } {
+            let [x, y] = [0, 1].map(|k| (a[k] + (from + (to - from) * i as f64 / n) * (b[k] - a[k])).round() as i64);
+            self.dot(x, y, colour);
+        }
+    }
+
+    /// A rectangle, by two of its corners: one point of it at least.
+    pub fn fill(&mut self, a: [f64; 2], b: [f64; 2], colour: [u8; 3]) {
+        let [x, y] = [0, 1].map(|k| a[k].max(0.) as i64..=b[k].min(ACROSS) as i64);
+        y.for_each(|j| x.clone().for_each(|i| self.dot(i, j, colour)));
     }
 
     /// Words, white with a dark edge: to be read on any photo.

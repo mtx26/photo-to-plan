@@ -8,6 +8,7 @@ pub mod drawing;
 pub mod faces;
 pub mod files;
 pub mod glb;
+pub mod holes;
 pub mod images;
 pub mod kept;
 pub mod land;

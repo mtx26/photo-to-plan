@@ -23,7 +23,7 @@ fn flat(p: Place) -> Point {
 }
 
 /// What each corner of a triangle counts for at a place; all positive inside it.
-fn shares([a, b, c]: &Triangle, [x, y]: Point) -> Place {
+pub fn shares([a, b, c]: &Triangle, [x, y]: Point) -> Place {
     let d = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     let d = if d == 0. { 1e-12 } else { d };
     let v = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / d;
@@ -31,7 +31,7 @@ fn shares([a, b, c]: &Triangle, [x, y]: Point) -> Place {
     [1. - v - w, v, w]
 }
 
-fn on(t: &Triangle, p: Point) -> f64 {
+pub fn on(t: &Triangle, p: Point) -> f64 {
     let s = shares(t, p);
     s[0] * t[0][2] + s[1] * t[1][2] + s[2] * t[2][2]
 }

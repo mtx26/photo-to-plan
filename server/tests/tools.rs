@@ -1,5 +1,5 @@
 //! What an AI does with the tools, on the invented plan: draw, look at what is told, take back, try apart.
-use plan::{files, place::{Place, Told}, store::{MAIN, Refused, Store}, tools::call};
+use plan::{files, place::{Place, Told}, store::{Key, MAIN, Refused, Store}, tools::call};
 use serde_json::{Value, json};
 use std::{fs, path::{Path, PathBuf}};
 
@@ -69,4 +69,21 @@ fn a_trial_stays_apart_until_it_is_brought_back() {
     assert_eq!(told(&p, "trial", json!({"who": "a", "update": true}))["plan_stands"], json!(["Shared"]));
     told(&p, "trial", json!({"who": "a", "end": "a"}));
     assert_eq!((many("b"), told(&p, "status", json!({"about": ["Shared"]}))[0]["colour"].as_str()), (2, Some("#222222")));
+}
+
+#[test]
+fn nothing_comes_out_of_a_trial_beyond_the_zone_of_an_ai() {
+    let p = place("zone");
+    told(&p, "draw", json!({"who": "b", "things": [post("Shared", 3.)]}));
+    let zone = json!([[0, 0], [12, 0], [0, 12]]);
+    p.store.change(MAIN, "", "zones", |_| Ok::<_, Refused>((vec![(Key::new("", "zones", "a"), Some((1., zone.clone()))), (Key::new("", "zones", "b"), Some((2., Value::Null)))], ()))).unwrap();
+    assert!(refused(&p, "erase", json!({"who": "a", "back_to": 1, "everyone": true})).contains("whole plan"));
+    // each move stays in the zone, both of them do not
+    told(&p, "trial", json!({"who": "a", "start": true}));
+    told(&p, "draw", json!({"who": "a", "things": [{"name": "Shared", "middle": {"plan": [8., 3.]}, "size_m": [0.4, 0.2]}]}));
+    told(&p, "draw", json!({"who": "b", "things": [{"name": "Shared", "middle": {"plan": [3., 8.]}, "size_m": [0.4, 0.2]}]}));
+    let before = told(&p, "status", json!({"about": ["Shared"]}))[0]["shape"].clone();
+    let got = told(&p, "trial", json!({"who": "a", "back": true}));
+    assert!(got["stays_in_the_trial"].is_object(), "{got}");
+    assert_eq!(told(&p, "status", json!({"about": ["Shared"]}))[0]["shape"], before);
 }

@@ -22,6 +22,7 @@ pub struct Element {
     pub does: Does,
     pub look: String,
     pub shape: Shape,
+    pub crown: Option<Shape>, // the leaves over a trunk
     pub thing: Option<String>,
     pub material: Option<String>,
     pub colour: Option<String>,

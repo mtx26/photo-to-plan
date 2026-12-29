@@ -287,9 +287,13 @@ class Bridge(Handler):
         return {}
 
     def did(self, b):
-        """What the server did by itself, for who follows: a tool, the parts of photos looked at, the pictures given."""
+        """What the server did by itself, for who follows: a tool, the parts of photos looked at, the pictures given, the holes found."""
         self.of(b)
-        self.who, act = b["who"], b["act"]
+        self.who, act = b["who"], b.get("act")
+        if "holes" in b:  # those found before stay, but where they were looked for again
+            with self.lock:
+                self.holes[:] = b["holes"] + [o for o in self.holes if b["zone"] and not ai.inside(b["zone"], *o["place"])]
+            return {}
         for c in b.get("looks", []):
             self.looked({"id": c["id"]}, "/api/photo/" + c["id"], c["box"], tool=act["tool"])
         with contextlib.suppress(OSError, ValueError):

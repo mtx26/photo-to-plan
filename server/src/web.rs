@@ -243,7 +243,7 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
             None => {
                 let (done, job) = watch::channel(None);
                 let place = on.place.clone();
-                let turns = if quick { (name == "beside" || !asked["beside"].is_null()).then(|| on.looks.clone()) } else { Some(on.long.clone()) };
+                let turns = if quick { (matches!(&*name, "beside" | "draw") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else { Some(on.long.clone()) };
                 let tool = name.clone();
                 tokio::spawn(async move {
                     // held until the work is done, even if who asked has left
