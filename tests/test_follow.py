@@ -2,6 +2,8 @@ import gzip
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -215,3 +217,14 @@ class FollowTest(unittest.TestCase):
         self.assertNotIn("/* DRAWING */", page())
         for k in ("corners", "planSvg", "marksSvg"):
             self.assertEqual(len(re.findall(rf"^function {k}\(", page(), re.M)), 1)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_code_of_the_editor_finds_all_it_needs_here(self):
+        his = re.search(r"^const snap = .*?(?=^const KIND)", page(), re.M | re.S)[0]
+        run = """const FR = false, say = (en, fr) => en, esc = String, document = {}; URL.createObjectURL = () => "blob:1"; URL.revokeObjectURL = () => {};
+""" + his + """
+site = """ + json.dumps(sitefile.load("examples/site.json")) + """;
+console.log(planSvg(.1, false) + marksSvg(.1, false))"""
+        r = subprocess.run(["node", "-"], input=run, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-600:])
+        self.assertIn('href="blob:1"', r.stdout)
