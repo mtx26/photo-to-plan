@@ -2,10 +2,44 @@
 import multiprocessing
 import os
 import threading
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 _pools, _lock = {}, threading.Lock()
+
+
+class Turns:
+    """Calls that work at the same time, `most` of them. A quarter of the places is kept for quick ones, and a free place goes to who holds
+    the fewest: one AI that asks for many long ones does not keep the others waiting."""
+    def __init__(self, most):
+        self.most, self.lock, self.waiting, self.at_work = most, threading.Lock(), [], []
+
+    def submit(self, who, quick, work):
+        o = Future(), who, quick, work
+        with self.lock:
+            self.waiting.append(o)
+            self._start()
+        return o[0]
+
+    def _start(self):
+        while len(self.at_work) < self.most:
+            room = sum(not quick for _, _, quick, _ in self.at_work) < self.most - self.most // 4
+            if not (L := [o for o in self.waiting if room or o[2]]):
+                return
+            o = min(L, key=lambda o: sum(a[1] == o[1] for a in self.at_work))  # the first come of them
+            self.waiting.remove(o)
+            self.at_work.append(o)
+            threading.Thread(target=self._do, args=(o,), daemon=True).start()
+
+    def _do(self, o):
+        try:
+            o[0].set_result(o[3]())
+        except BaseException as e:  # told to who waits for it
+            o[0].set_exception(e)
+        finally:
+            with self.lock:
+                self.at_work.remove(o)
+                self._start()
 
 
 def _ready():

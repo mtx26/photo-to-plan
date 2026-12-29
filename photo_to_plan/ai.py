@@ -44,6 +44,7 @@ HOLES = 40  # told at once, the largest first
 GIVEN = 40  # pictures given to an AI that are kept, the latest, for who follows to see the same
 STEPS = 100  # changes that can be taken back, the latest
 STARTED = time.time()  # nobody is taken for gone just because the program was started again
+QUICK = ("models", "status", "look", "click", "measure", "known", "erase", "zones", "trial")  # done in seconds: they do not wait behind the long ones
 READS = ("models", "status", "look", "above", "compare", "measure", "next", "export", "heights", "beside", "holes", "trial")  # these change nothing of the plan
 BRIEF = ("known", "click", "draw", "raise", "erase", "make_model", "zones", "trial")  # done at once: one after the other when several AIs ask together
 CAMERA = ("height_m", "yaw_deg", "pitch_deg", "roll_deg", "focal_px")
