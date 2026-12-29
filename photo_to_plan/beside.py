@@ -115,7 +115,7 @@ def _ready(o):
 
 
 # What each thing is made of is hinted by the strokes of the page: FACES in editor.html, where each has the same name and numbers, and `made` in
-# quick.c. The three are changed together. `px` is the size of a pixel there, in metres: what is smaller fades out.
+# quick/src/colour.rs. The three are changed together. `px` is the size of a pixel there, in metres: what is smaller fades out.
 SUN = tuple(v / math.hypot(-.09, .6, .795) for v in (-.09, .6, .795))
 
 
@@ -475,7 +475,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
         k_ = min(k, 2 * W / (right_ - left_), 2 * H / (low_ - top_))
         W_, H_ = math.ceil((right_ - left_) * k_) + 1, math.ceil((low_ - top_) * k_) + 1
     limit = max((eye._ahead(*p)[0] for o in parts if o["told"].get("id") == only for p in _ready(o)[1]), default=0) if only else math.inf  # what is farther does not hide it
-    if quick.LIB and not W % 16:  # the same as what follows, in C: change both
+    if quick.LIB and not W % 16:  # the same as what follows, in Rust: change both
         [_ready(o) for o in parts]
         grid = lens and [v for y in range(H) for x in range(W // 16 + 1) for v in here(left + (16 * x + .5) / k, top + (y + .5) / k)]
         got = quick.draw(parts, eye, (left_, top_, k_, W_, H_), (left, top, k), (W, H), CLOSE, limit, grid or None, only)

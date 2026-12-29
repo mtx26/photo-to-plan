@@ -732,7 +732,7 @@ impl Under<'_> {
         low.retain(|r| r.lost.is_none());
         under.retain(|r| r.lost.is_none());
         let pitched = matches!(form, Form::Gable | Form::Hip);
-        if low.is_empty() && !(pitched && !high.is_empty()) {
+        if low.is_empty() && (!pitched || high.is_empty()) {
             return vec![Thing { why: Some(lost.first().and_then(|r| r.lost).unwrap_or("its height was read in no photo").into()), reads: lost, ..base }];
         }
         // a fence follows the ground, a wall may be level: what the readings agree on best, when they are apart enough to tell
@@ -891,9 +891,8 @@ impl Under<'_> {
                 apart + 3. * (steep.1 - steep.0).max(0.)
             };
             let (mut now, mut best) = (choice.clone(), odd(&choice));
-            loop {
+            while let Some(k) = (0..now.len()).rev().find(|&k| now[k] + 1 < ways[k].len()) {
                 // the last one turns first
-                let Some(k) = (0..now.len()).rev().find(|&k| now[k] + 1 < ways[k].len()) else { break };
                 now[k] += 1;
                 now[k + 1..].fill(0);
                 let v = odd(&now);

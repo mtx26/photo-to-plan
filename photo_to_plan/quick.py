@@ -1,4 +1,4 @@
-"""`quick.c`, `adjust.c`, `faces.c` and `places.c`, when they were built: what `beside.seen` works out, the heavy sums of an adjustment (net.py), what a thing
+"""The part in Rust (`quick/`), when it was built: what `beside.seen` works out, the heavy sums of an adjustment (net.py), what a thing
 is drawn with (model.py), and where it stands (walk.py, solid.py, things.py), many times sooner and the same to the last bit.
 Without it, or with PHOTO_TO_PLAN_QUICK=0, Python does it all."""
 import array
@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSION = 7  # of what is passed: the same as in quick.c
+VERSION = 8  # of what is passed: the same as in quick/src/lib.rs
 
 
 def _built():
@@ -41,7 +41,7 @@ _at = lambda a: a.buffer_info()[0]
 
 
 def flat(corners, faces, ends):
-    """A piece of `beside._ready` as C reads it (`opened`): how many corners, groups of faces, triangles and lines it has; the ends of its
+    """A piece of `beside._ready` as Rust reads it (`opened`): how many corners, groups of faces, triangles and lines it has; the ends of its
     box, its corners, the colour of the wires of each group; then each group (its layer, whether it may hold wires and whether its lines are
     doubtful, how many triangles and lines), and the triangles and the lines, by the numbers of their corners."""
     faces = list(faces)
@@ -58,7 +58,7 @@ def draw(parts, eye, frame, part, size, close, limit, grid, only):
     """What `seen` has before the colours: what is seen in each pixel (what is plain, then what is clear, then what is cloudy: the inverse of
     how far, and the number of a face; the three one after the other), those faces, what puts the wires over the picture, and how many pixels each thing has; that alone with
     `only`. None when Python is to draw. `frame`: the picture of the perfect lens, its corner, its scale and its size; `part`: the corner and the
-    scale of that of the photo. `grid`: see quick.c."""
+    scale of that of the photo. `grid`: see `Dots` of quick/src/draw.rs."""
     pieces = [(flat, o["told"].get("id")) for o in parts for flat in o.get("flat", (None,))]
     if not LIB or not all(b for b, _ in pieces):
         return None
@@ -89,11 +89,11 @@ def draw(parts, eye, frame, part, size, close, limit, grid, only):
 
 
 LOOKS = {n: i for i, L in enumerate(("frame", "grass", ("gravel", "gravel_dark"), "wood", "bark", "leaves", "water", "earth", "crops", "paving", "concrete", "setts", ("stone", "steps"), "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "asphalt",
-                                     "paper", "pane", "brick", "slats", "frosted", "timber", "=layers", "=panel", "=pieces", "=brick")) for n in ([L] if isinstance(L, str) else L)}  # as in quick.c; "=": told by its own numbers
+                                     "paper", "pane", "brick", "slats", "frosted", "timber", "=layers", "=panel", "=pieces", "=brick")) for n in ([L] if isinstance(L, str) else L)}  # as in colour.rs; "=": told by its own numbers
 
 
 def _look(paint, pale):
-    """A material as C reads it (`made`): what it is, its colour, how much it hides, how much paler it is, whether it is land, its way, then the numbers of its own."""
+    """A material as Rust reads it (`made`): what it is, its colour, how much it hides, how much paler it is, whether it is land, its way, then the numbers of its own."""
     look, c, thin, kind, way = paint
     what, own = LOOKS.get(look, 0) if isinstance(look, str) else LOOKS.get("=" + look[0], LOOKS["=pieces"]), ()
     if what == LOOKS["=layers"]:
@@ -139,14 +139,14 @@ class Rows(list):
 
 
 def _held(answer):
-    """Whether C answered; 1 is what Python raises in the same case."""
+    """Whether Rust answered; 1 is what Python raises in the same case."""
     if answer == 1:
         raise ValueError("these clicks do not hold the photos")
     return not answer
 
 
 def _cells(D):
-    """Rows of {column: number}, as C reads them: where each starts, the columns, the numbers, how many."""
+    """Rows of {column: number}, as Rust reads them: where each starts, the columns, the numbers, how many."""
     starts, cols, vals = array.array("q", [0]), array.array("i"), array.array("d")
     for d in D:
         cols.extend(d)
@@ -228,7 +228,7 @@ def core(P, precision):
 
 
 class Known:
-    """The places where the height of the ground is known, and the walls that may hold it, as C reads them. `but`: the number of a place left out."""
+    """The places where the height of the ground is known, and the walls that may hold it, as Rust reads them. `but`: the number of a place left out."""
 
     def __init__(self, points, walls):
         self.points, self.walls = array.array("d", [v for p in points for v in p[:3]]), array.array("d", [v for w in walls for p in w for v in p[:2]])
@@ -246,7 +246,7 @@ class Known:
 
 
 def hides(told, tall, hung, over):
-    """Where something stands in the way of a sight, or False. `told`: see `sight` in places.c. `over`: whether what hangs over a cell is in the way, by the
+    """Where something stands in the way of a sight, or False. `told`: see `Sight` in shape.rs. `over`: whether what hangs over a cell is in the way, by the
     cell and the height of the sight there and just before."""
     s, out, q, was = _Sight(*told), (ctypes.c_double * 6)(), told[10], told[8]
     while r := LIB.quick_hides(ctypes.addressof(s), _at(tall), hung and _at(hung), q, was, ctypes.addressof(out)):
@@ -262,7 +262,7 @@ class _Sight(ctypes.Structure):
 
 
 def stand(P, ring, *told):
-    """The places of a model on the plan, [x, y, z], z not a number where the ground tells it; None when Python is to do it. `told`: see `stand` in places.c."""
+    """The places of a model on the plan, [x, y, z], z not a number where the ground tells it; None when Python is to do it. `told`: see `Stand` in shape.rs."""
     if not LIB:
         return None
     at, ring, told = array.array("d", itertools.chain.from_iterable(P)), array.array("d", [v for p in ring for v in p[:2]]), array.array("d", told)

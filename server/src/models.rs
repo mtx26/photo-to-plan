@@ -252,7 +252,7 @@ impl Part {
             Repeats::Each(r) => r,
         };
         let copies: usize = each.iter().map(|r| match r { Repeat::Places { places } => places.len(), Repeat::Steps { n, .. } => *n }).product();
-        shaped(self).0.iter().map(|f| f.len() - 2).sum::<usize>() * copies << self.mirror.len()
+        (shaped(self).0.iter().map(|f| f.len() - 2).sum::<usize>() * copies) << self.mirror.len()
     }
 
     fn rings(&self) -> (Rings, Kind) {

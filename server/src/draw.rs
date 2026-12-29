@@ -375,15 +375,15 @@ impl Work<'_> {
     fn made_of(&self, t: &Drawn, does: Does, body: &mut Map<String, Value>) -> Result<(), String> {
         let site = &self.s.plan.site;
         let told = |v: &Option<String>| v.clone().filter(|v| v != "none");
-        if let Some(l) = &t.look {
-            if !LOOKS.contains(&&**l) {
-                return Err(format!("no look is called {l}: {}", LOOKS.join(", ")));
-            }
+        if let Some(l) = &t.look
+            && !LOOKS.contains(&&**l)
+        {
+            return Err(format!("no look is called {l}: {}", LOOKS.join(", ")));
         }
-        if let Some(n) = told(&t.thing) {
-            if !site.things.contains_key(&n) {
-                return Err(format!("no model is called {n}; {}. None that fits: leave thing out, it stays a plain shape", nearest(&n, site.things.keys().map(|k| &**k))));
-            }
+        if let Some(n) = told(&t.thing)
+            && !site.things.contains_key(&n)
+        {
+            return Err(format!("no model is called {n}; {}. None that fits: leave thing out, it stays a plain shape", nearest(&n, site.things.keys().map(|k| &**k))));
         }
         let stands = matches!(does, Does::Closed | Does::GoAround);
         if told(&t.thing).is_some() && !stands {
@@ -522,10 +522,8 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
     let things: Result<Vec<std::sync::Arc<Element>>, String> = v.all(&q.plan, "element").iter().map(|r| r.read()).collect();
     let wrong = problems::of(&things.unwrap_or_default(), &b.scene.plan.site.settings, &ids.iter().cloned().collect());
     let mut o = json!({"things": told, "problems": wrong.iter().take(PROBLEMS).collect::<Vec<_>>(), "undo": back(v.n)});
-    if !wrong.is_empty() {
-        if wrong.len() > PROBLEMS {
-            o["and_more"] = json!(wrong.len() - PROBLEMS);
-        }
+    if wrong.len() > PROBLEMS {
+        o["and_more"] = json!(wrong.len() - PROBLEMS);
     }
     let e = &b.scene.plan.site.extent;
     let drawn: Vec<(&String, &Value)> = ids.iter().filter_map(|i| Some((i, &v.get(&Key::new(&q.plan, "element", i))?.body))).collect();

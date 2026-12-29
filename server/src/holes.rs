@@ -479,9 +479,7 @@ fn floating(all: &[Piece], cells: &Squares, zone: Option<&[Point]>) -> Vec<Off> 
         for (.., b) in &all[n].all {
             for (m, i) in cells.near(b, u32::MAX) {
                 if *m as usize != n && known[*m as usize] != n as u32 && meet(b, &all[*m as usize].all[*i as usize].2, REST) {
-                    if hang[*m as usize].is_none() {
-                        return None;
-                    }
+                    hang[*m as usize].as_ref()?;
                     known[*m as usize] = n as u32;
                     got.push(*m);
                 }

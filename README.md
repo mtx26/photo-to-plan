@@ -92,7 +92,7 @@ The film is drawn again from what was done, without the idle time: the photos lo
 
 ```sh
 pip install "pillow>=10.1"
-cc -O2 -ffp-contract=off -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c photo_to_plan/faces.c photo_to_plan/places.c -o photo_to_plan/_quick.so -lm   # optional: pictures, adjustments and 3D sooner
+cargo build --release --manifest-path quick/Cargo.toml && cp quick/target/release/libquick.so photo_to_plan/_quick.so   # optional: pictures, adjustments and 3D sooner
 python -m unittest                      # or, on several cores: pip install pytest-xdist && python -m pytest -n auto
 ```
 

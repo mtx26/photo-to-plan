@@ -45,7 +45,7 @@ def plan(r):
     return [*out, {"told": {"id": "nothing"}, "painted": []}]
 
 
-@unittest.skipUnless(quick.LIB, "quick.c is not built")
+@unittest.skipUnless(quick.LIB, "the part in Rust is not built")
 class Quick(unittest.TestCase):
     def same(self, parts, *a, **k):
         [beside._ready(o) for o in parts]
@@ -149,10 +149,10 @@ def site(r, wrong=math.inf):
     return net.Net(P, marks, ties, {k: [v + r.gauss(0, .3) for v in p] for k, p in true.items()}, {**sitefile.SETTINGS, "heights": None}, wrong)
 
 
-@unittest.skipUnless(quick.LIB, "adjust.c is not built")
+@unittest.skipUnless(quick.LIB, "the part in Rust is not built")
 class Adjust(unittest.TestCase):
     def both(self, work):
-        """What this gives in C, after a check that Python gives the same and that nothing was left to it."""
+        """What this gives in Rust, after a check that Python gives the same and that nothing was left to it."""
         with unittest.mock.patch.object(quick, "LIB", None):
             slow = work()
         with unittest.mock.patch.multiple(net, _factor=None, _inverse=None), unittest.mock.patch.object(net.Net, "_table", None):
@@ -209,7 +209,7 @@ class Adjust(unittest.TestCase):
         self.assertIsNone(quick.left_out([(1, {0: math.nan}, 1)], quick.Rows(A), [0]))
 
 
-@unittest.skipUnless(quick.LIB, "faces.c is not built")
+@unittest.skipUnless(quick.LIB, "the part in Rust is not built")
 class Faces(unittest.TestCase):
     def both(self, work):
         with unittest.mock.patch.object(quick, "LIB", None):
@@ -267,10 +267,10 @@ class Faces(unittest.TestCase):
             self.assertIsNone(quick.soft([f for _, f in bad], .5))
 
 
-@unittest.skipUnless(quick.LIB, "places.c is not built")
+@unittest.skipUnless(quick.LIB, "the part in Rust is not built")
 class Places(unittest.TestCase):
     def both(self, work, **left):
-        """The same with and without C. `left`: {function of Python: its module}, not to be called with it."""
+        """The same with and without Rust. `left`: {function of Python: its module}, not to be called with it."""
         with unittest.mock.patch.object(quick, "LIB", None):
             slow = work()
         with contextlib.ExitStack() as stack:

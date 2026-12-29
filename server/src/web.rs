@@ -100,7 +100,7 @@ async fn solid(on: Arc<Served>, asked: HashMap<String, String>, small: bool) -> 
         let (plan, who) = (of("plan"), of("zone"));
         let branch = branch_of(&on.place, &asked).ok_or("this trial is over")?;
         let b = on.place.built(&branch, &plan)?;
-        let held = on.place.store.now("").and_then(|v| Held::of(&*v, &who));
+        let held = on.place.store.now("").and_then(|v| Held::of(&v, &who));
         let zone = held.as_ref().and_then(|h| if let Zone::Within(z) = &h.zone { Some(&**z) } else { None });
         let key: Solid = (branch, b.version.n, plan, zone.map(|z| format!("{z:?}")).unwrap_or_default(), small);
         if let Some((_, had)) = on.solids.lock().unwrap().iter().find(|s| s.0 == key) {

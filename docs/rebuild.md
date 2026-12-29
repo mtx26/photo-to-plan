@@ -39,13 +39,37 @@ The whole round took 40 s for one AI and 113 s for twelve at once; most memory 1
 - The pictures are those of 0.44.1: of 43 at 480 pixels across (39 of the real plan, 4 of the invented one), 32 are the same to the pixel, and 27 pixels of 129,600 differ in the worst.
 - Not measured: hours of work, a plan three times bigger, a weak tablet, an old computer.
 
+## All the capabilities
+
+Every tool of 0.44.1 and its page are served. What the AIs ask all the time (`beside`, `draw`, `erase`, `trial`, `holes`, `make_model`) is worked out by the server itself; the rest, by one Python process that the server starts, keeps and asks (`photo_to_plan/bridge.py`), on files that mirror the plan (`FOLDER/work`). What that process changes is taken in as one change, or not at all. What it refuses says why; so does what the server refuses, which is asked of it for the words. The heavy sums of that Python are in Rust too (`quick/`).
+
+Same private copy, bench and limits as above, 29 December 2026, one round each:
+
+| Seconds as an AI waits, median (nine in ten) | 0.44.1, twelve without a pause | new, twelve without a pause | new, twelve that think 5 s between two calls |
+|---|---|---|---|
+| compare | 9.11 (12.13) | 2.23 (3.50) | 0.18 (0.40) |
+| draw | 11.27 (12.10) | 1.58 (2.31) | 0.07 (0.11) |
+| make a model | 5.75 (7.96) | 1.67 (2.96) | 0.02 (0.04) |
+| holes around a thing | 11.72 (20.61) | 2.44 (6.21) | 0.13 (0.30) |
+| holes everywhere | 8.46 (11.38) | 6.24 (7.31) | 0.65 (1.06) |
+| the whole round | 113 s | 57.6 s | |
+| most memory | 1,326 MB | 875 MB | 872 MB |
+
+The load was 5, against 8.3 for 0.44.1, so part of the gain is the machine's. One AI alone, with `--workers=4`: `adjust` 4.3 to 4.8 s, `next` 2.5 to 3.0 s, `status` 0.2 to 0.6 s, but 5 to 7 s when it is the first thing asked after a start.
+
+Known differences:
+
+- `draw` no longer tells the problems it finds elsewhere nor what is out of date; `beside` does not count what is left to check.
+- The steps told by `status` are not put together when they are alike.
+- A plan of a version that kept no models of its own is not completed when it is taken in: open it and save it once with 0.44.1 before.
+
 ## Where the time goes today
 
 The problem is small: 42 photos, 804 clicks, 270 marks, 3.3 MB of plan. What is slow is around the sums, not in them.
 
 | | Measured |
 |---|---|
-| One picture of `beside`, all of it | 221 ms of processor, of which 47 ms in C (faces 6, colours 40, cover 1.5) |
+| One picture of `beside`, all of it | 221 ms of processor, of which 47 ms in the part then in C (faces 6, colours 40, cover 1.5) |
 | Reading, checking, copying and writing the whole plan again for one change | 0.6 to 0.9 s of processor for a model |
 | All AIs through one Python process | busy 95 % of the time (0.44.0) |
 | Bare ground in `holes` | 0.23 s; the rest of `holes` is what floats, is buried or crosses, and waiting |
@@ -71,7 +95,7 @@ So the aim is not only quick answers: fewer calls for the same result, less text
 | Part | Choice | Measured in a trial program |
 |---|---|---|
 | Picture from a photo's place | Own rasteriser, faces first, colours after for what is seen | depth and thing of 1000 x 750: 31 ms on one thread; 12 at once in 180 ms on four. Colours not included |
-| Placing the photos | Own least squares, marks eliminated first (Schur) | invented case of the same size: 55 ms; each photo and support left out: 0.8 s on four threads |
+| Placing the photos | Own least squares, marks eliminated first (Schur). In the end the adjustment of today was kept, its sums in Rust: same results to the bit, and quick enough | invented case of the same size: 55 ms; each photo and support left out: 0.8 s on four threads |
 | Bare ground | Exact outlines ([i_overlay](https://github.com/iShape-Rust/iOverlay)) instead of a painted grid | 19 to 23 ms; same area as today within 0.5 % on two plans with grounds taken out, nothing found where there is nothing |
 | What floats, what crosses | Same rules as `holes.py`, on threads that share the plan | whole plan, nothing kept from before, four threads: 0.36 s and 0.09 s, on the 3D of an earlier copy (783 things, 31,346 pieces). What is found was not compared with the current version yet |
 | Keeping | [SQLite](https://www.sqlite.org/wal.html), one line for each thing, one for each change, on the disk before the answer | 0.6 ms a change, 5.6 at worst; the whole file written again: 14 ms |
@@ -93,6 +117,5 @@ So the aim is not only quick answers: fewer calls for the same result, less text
 
 ## Not known yet
 
-- What floats or crosses: that the same things are found as today. What is buried: not tried.
-- The real plan placed by the new adjustment, to the same accuracy: the trial above is invented.
+- Hours of work, and a plan three times bigger.
 - An old computer without WebGL 2, and a weak tablet: nothing measured on the real ones.

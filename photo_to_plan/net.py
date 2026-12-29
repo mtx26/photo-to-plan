@@ -181,7 +181,7 @@ class Net:
         size = {k: e - self.where[k] for k, e in zip(keys, [*list(self.where.values())[1:], len(self.x)])}
         order = _order(size, self._tied())
         self.steps = _steps(order, size)
-        self.flat = array.array("i", [v for i, end, J in self.steps for v in (i, end, len(J), *J)])  # the same as C reads them
+        self.flat = array.array("i", [v for i, end, J in self.steps for v in (i, end, len(J), *J)])  # the same as Rust reads them
         order = [i for k, _ in order for i in range(self.where[k], self.where[k] + size[k])]
         self.rank = array.array("i", sorted(range(len(order)), key=order.__getitem__))  # the row of each unknown in the table
 
@@ -407,7 +407,7 @@ class Net:
         return 2 * cut * far - cut * cut
 
     def _told(self):
-        """The photos as adjust.c reads them (`photos` there), None without it: whole numbers, then the others."""
+        """The photos as clicks.rs reads them (`read` there), None without it: whole numbers, then the others."""
         if not quick.LIB:
             return None
         ints, nums = array.array("i"), array.array("d")
@@ -425,7 +425,7 @@ class Net:
         return ints, nums
 
     def _normal(self, x, cut, told):
-        """The normal equations of all that is known: from adjust.c, in one piece, or as `_table` gives them."""
+        """The normal equations of all that is known: from quick/src/net.rs, in one piece, or as `_table` gives them."""
         known = self.known(x)
         return told and quick.table(x, told, known, cut, self.wrong, self.rank) or self._table(self.clicks(x) + known, cut)
 

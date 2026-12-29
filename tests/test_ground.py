@@ -28,10 +28,10 @@ class GroundTest(unittest.TestCase):
         for k in range(0, len(G.c), 97):
             self.assertEqual((quick.standable(k), quick.hides(c, *G.xy(k))), (G.standable(k), G.hides(c, *G.xy(k))))
 
-    @unittest.skipUnless(ground.quick.LIB, "places.c is not built")
-    def test_what_hides_a_place_is_the_same_worked_out_in_c(self):
+    @unittest.skipUnless(ground.quick.LIB, "the part in Rust is not built")
+    def test_what_hides_a_place_is_the_same_worked_out_in_rust(self):
         g, r, met = Ground(SITE, views=False), random.Random(4), set()
-        g.over = {k: [(r.uniform(0, 3), 4, r.choice("ab"))] for k in r.sample(range(len(g.c)), len(g.c) // 50)}  # roofs here and there: C leaves these to Python
+        g.over = {k: [(r.uniform(0, 3), 4, r.choice("ab"))] for k in r.sample(range(len(g.c)), len(g.c) // 50)}  # roofs here and there: Rust leaves these to Python
         for n in range(3000):
             c = {**r.choice(SITE["cameras"]), **({"x": r.uniform(-2, 45), "y": r.uniform(-2, 35), "yaw_deg": r.uniform(0, 360), "height_m": r.uniform(.5, 6)} if n % 3 else {})}
             to = r.uniform(-3, 50), r.uniform(-3, 40), r.choice((0, r.uniform(0, 5)))

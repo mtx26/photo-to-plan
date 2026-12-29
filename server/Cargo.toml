@@ -23,3 +23,12 @@ jpeg-encoder = { version = "0.7", features = ["simd"] }
 font8x8 = "0.3"
 sha1 = "0.10"
 flate2 = "1"
+
+[lints.clippy]
+approx_constant = "allow" # the numbers of the page and of the Python, as they are written there
+manual_clamp = "allow" # not the same for what is not a number
+large_enum_variant = "allow" # one for each face seen, made once
+needless_range_loop = "allow" # the same places of several rows at once
+neg_cmp_op_on_partial_ord = "allow" # `!(a < b)` holds for what is not a number, `a >= b` does not
+too_many_arguments = "allow"
+type_complexity = "allow"
