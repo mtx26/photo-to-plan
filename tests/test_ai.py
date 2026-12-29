@@ -1642,6 +1642,23 @@ class RemoteTest(unittest.TestCase):
             self.assertIn("yard.jpg", json.loads(self.tool("status")[1])["files"])
             self.assertFalse(self.tool("add_photos", files=["yard.jpg"])[0])
 
+    def test_the_same_work_asked_at_the_same_time_is_done_once(self):
+        done, both = [], threading.Barrier(3)
+
+        @share.once(2)
+        def work(n):
+            done.append(n)
+            time.sleep(.05)
+            return [n]
+        got = []
+        for _ in range(3):
+            threading.Thread(target=lambda: (both.wait(), got.append(work(1)))).start()
+        until = time.time() + 5
+        while len(got) < 3 and time.time() < until:
+            time.sleep(.01)
+        self.assertEqual((done, got), ([1], [[1]] * 3))
+        self.assertIs(work(1), got[0])
+
     def test_the_places_are_shared_between_the_ais(self):
         turns, free, order = share.Turns(4), threading.Event(), []
         slow = lambda n: lambda: (order.append(n), free.wait(20))

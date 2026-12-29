@@ -1,4 +1,5 @@
 """Long calculations shared between processes: Python runs one thread at a time, so that several AIs would otherwise wait for one processor."""
+import functools
 import multiprocessing
 import os
 import threading
@@ -77,6 +78,26 @@ def ask(workers, work, *args, here=None, apart=False):
         _drop(pool)
         return here
     return wait
+
+
+def once(most):
+    """`lru_cache`, where those who ask for the same thing at the same time wait for the first of them: after each change of a plan, ten AIs
+    would otherwise have the same long work done ten times."""
+    def of(work):
+        kept, lock, busy = functools.lru_cache(most)(work), threading.Lock(), {}
+
+        def asked(*args):
+            with lock:
+                turn = busy.setdefault(args, threading.Lock())
+            with turn:
+                try:
+                    return kept(*args)
+                finally:
+                    with lock:
+                        busy.pop(args, None)
+        asked.cache_clear, asked.cache_info = kept.cache_clear, kept.cache_info
+        return functools.wraps(work)(asked)
+    return of
 
 
 def run(workers, work, *args, apart=False):

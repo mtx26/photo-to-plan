@@ -145,7 +145,7 @@ def _check(site):
     return check(json.loads(site))
 
 
-@functools.lru_cache(maxsize=2)
+@share.once(2)
 def _checked(site, workers):
     return share.run(workers, _check, site)
 

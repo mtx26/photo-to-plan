@@ -4,6 +4,7 @@ A photo taken on foot is held by points known on the plan, by straight things (t
 ones (the bend, and how it was tilted). A view from above only has to be turned, scaled and moved. They are kept
 beside the site file, in a folder of their own: the engine never reads them, and laying one never changes the plan.
 """
+import functools
 import itertools
 import json
 import math
@@ -260,9 +261,13 @@ def locate(c, settings=None):
 
 
 def relief(marks):
+    return _relief(tuple((m["x"], m["y"], m["z"]) for m in marks if "z" in m and not m.get("raised")))
+
+
+@functools.lru_cache(maxsize=4)  # with the places it was asked for: each look at a photo asks for the same thousands
+def _relief(P):
     """The height of the ground at any place, read from the marks that stand on it: ground that slopes by a hand moves what
     a photo taken on foot shows ten metres away by more than a metre. Level when there is none."""
-    P = [(m["x"], m["y"], m["z"]) for m in marks if "z" in m and not m.get("raised")]
     if not P:
         return lambda x, y: 0
     known = {}
