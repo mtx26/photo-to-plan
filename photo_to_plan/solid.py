@@ -336,15 +336,16 @@ class Scene:
                 self.on[e["id"]] = under, self.slabs[under]["plane"]
             S, o = self.under(e["id"]), self.kept_of(e["id"])
             reads = [S._read(r, S._sides(e, o)) for r in o["reads"] if r["what"] == "top"]
+            reads = (each := [r for r in reads if "metres" in r and "at" in r]) or reads  # heights told place by place hold before all that was read
             ground, L = statistics.median(S.ground(*p) for p in P), [r for r in reads if "lost" not in r]
             if not L:
                 self.on.pop(e["id"], None)
                 self.slabs[e["id"]] = {"plane": None, "why": reads[0]["lost"]}
                 continue
-            L = [{**r, "z": ground + r["above"] if r["z"] is None else r["z"]} for r in L]
+            L = [{**r, "z": S.ground(*r["at"]) + r["above"], "place": r["at"]} if each else {**r, "z": ground + r["above"] if r["z"] is None else r["z"]} for r in L]
             z, margin, worst = self._together(L, "z")
             plane, tilt = (0, 0, z), _plane([(*r["place"], r["z"]) for r in L if "place" in r]) if worst else None
-            if tilt and max(r["z"] for r in L) - min(r["z"] for r in L) > 2 * math.hypot(*sorted(r["margin_m"] for r in L)[-2:]):  # its clicks tell a slope, more than they may be off
+            if tilt and (each or max(r["z"] for r in L) - min(r["z"] for r in L) > 2 * math.hypot(*sorted(r["margin_m"] for r in L)[-2:])):  # its clicks tell a slope, more than they may be off
                 plane, margin = tilt, max(min(r["margin_m"] for r in L), *(abs(_high(tilt, *r["place"]) - r["z"]) for r in L if "place" in r))
             steps = [_high(plane, *p) - S.ground(*p) for p in P]
             single = len({r.get("photo") for r in L}) < 2 and "photo" in L[0]

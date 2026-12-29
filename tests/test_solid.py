@@ -978,6 +978,19 @@ class ToolsTest(unittest.TestCase):
         between = {o["name"] for o in P if o["name"].endswith("(edge)") for T in o["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T)}
         self.assertEqual((between, holes.slits(site, P)), ({"step (edge)"}, []))
 
+    def test_a_slab_told_a_height_at_each_corner_has_one_slope_and_no_edge_where_it_is_level_with_the_ground(self):
+        at = lambda *P: [{"what": "top", "metres": z, "at": [x, y]} for x, y, z in P]
+        site, S = self.slab(at((3, 3, .09), (3, 8, .09), (9, 3, 0), (9, 8, 0)))
+        P = model.parts(S)
+        edge, = (o for o in P if o["name"] == "slab (edge)")
+        for x, high in ((3, .09), (9, 0)):
+            self.assertAlmostEqual(solid._high(S.slabs["slab"]["plane"], x, 5), high, places=6)
+        self.assertFalse([T for T in edge["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T)])
+        self.assertEqual(holes.slits(site, P), [])
+        twisted = self.slab(at((3, 3, .09), (3, 8, .09), (9, 3, 0), (9, 8, .4)))[1].slabs["slab"]  # no slope holds these four: as near as can be, and how far off is told
+        self.assertAlmostEqual(solid._high(twisted["plane"], 9, 8), .3, places=6)
+        self.assertAlmostEqual(twisted["margin_m"], .1, places=6)
+
     def test_a_slab_whose_clicks_are_lost_lies_as_the_ground_and_carries_nothing(self):
         step = {**thing([[4, 4], [6, 4], [6, 6], [4, 6]], "ground", "stone"), "id": "step", "name": "step"}
         site, S = self.slab(({"what": "top", "photo": "gone", "image": [1, 1]},), [step])
@@ -1206,6 +1219,10 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("post", str(r))
         self.assertEqual(self.tool("status", about=["post"])["about"][0]["on_the_slab"], "deck")
         self.assertIn("is a ground", str(self.tool("raise", things=[{"thing": "deck", "form": "gable", "height_m": 1}])))
+        for bad in ([[0, 0, .1], [10, 0, .1], [20, 0, 0]], [[0, 0, .1], [10, 0, .1], [90, 90, 0]]):
+            self.assertIn("nothing was kept", str(self.tool("raise", things=[{"thing": "deck", "heights_at": bad}])))
+        self.assertIn("slope of 0.5 %", str(self.tool("raise", things=[{"thing": "deck", "heights_at": [[0, 0, .1], [20, 0, 0], [20, 20, 0], [0, 20, .1]]}])))
+        self.assertIn("is of a ground", str(self.tool("raise", things=[{"thing": "post", "heights_at": [[0, 0, .1], [20, 0, 0], [20, 20, 0]]}])))
         self.tool("raise", things=[{"thing": "deck", "flat": True}])
         self.assertNotIn("slab", self.tool("status", about=["deck"])["about"][0])
         self.tool("draw", things=[{"name": "pool", "does": "ground", "look": "water", "points": [{"plan": p} for p in ([1, 1], [2, 1], [2, 2])]}])
