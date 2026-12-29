@@ -1608,6 +1608,7 @@ class AiTest(unittest.TestCase):
         self.assertEqual(drawn()["roof"]["over"]["x"], 13.1)
 
     def test_what_was_read_is_read_again_once_it_is_written(self):
+        self.scene()
         h = unittest.mock.Mock(path_of_site=str(self.file))
         said = lambda: json.loads(ai.kept_now(h)[0])["elements"]
         self.assertIs(ai.kept_now(h)[0], ai.kept_now(h)[0])  # once for all who ask
