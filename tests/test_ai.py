@@ -5,6 +5,7 @@ import json
 import math
 import os
 import shutil
+import socket
 import threading
 import time
 import unittest
@@ -206,10 +207,28 @@ class AiTest(unittest.TestCase):
         self.assertEqual((code, len(told["pictures"]), told["told"][0]["photo"]), (200, 1, "south"))
         self.assertEqual(Image.open(io.BytesIO(base64.b64decode(told["pictures"][0].split(",")[1]))).width, ai.WIDE)
         self.assertEqual(json.loads(self.call("GET", "/api/live?after=0&given=0&acted=0")[1]), before)
-        for tool, b in (("click", {"photo": "south", "clicks": []}), ("erase", {"name": "c1"}), ("look", {"files": ["/etc/passwd"]}), ("nothing", {}), ("look", {"photo": "nowhere"})):
+        for tool, b in (("click", {"photo": "south", "clicks": []}), ("erase", {"name": "c1"}), ("look", {"files": ["/etc/passwd"]}), ("beside", {}), ("holes", {}), ("nothing", {}), ("look", {"photo": "nowhere"})):
             code, r = see(tool, **b)
             self.assertEqual((code, bool(json.loads(r)["errors"])), (400, True), tool)
         self.assertEqual(json.loads(self.call("GET", "/api/live?after=0&given=0&acted=0")[1]), before)
+
+    @unittest.skipUnless(Image, "pictures need Pillow")
+    def test_what_the_page_asks_to_see_writes_no_file(self):
+        self.scene()
+        self.tool("adjust")
+        self.tool("draw", things=[{"name": "shed", "does": "enclosed", "points": [{"plan": p} for p in ([8, 8], [11, 8], [11, 10])]}])
+        files = lambda: {p: p.read_bytes() for p in Path(self.file).parent.rglob("*") if p.is_file()}
+        before, asks = files(), {"models": {}, "look": {"photo": "south"}, "above": {"at": {"plan": [10, 10]}, "wide_m": 6}, "compare": {"photo": "south", "mark": "p1"}, "measure": {"a": {"plan": [1, 1]}, "b": {"plan": [2, 2]}}, "heights": {"things": ["shed"]}}
+        self.assertEqual(asks.keys(), set(ai.SHOWS))
+        for tool, b in asks.items():
+            code, r = self.call("GET", "/api/see?" + urllib.parse.urlencode({"tool": tool, "with": json.dumps(b)}))
+            self.assertEqual(code, 200, (tool, r[:200]))
+            self.assertEqual(files(), before, tool)
+
+    def test_an_address_that_a_proxy_would_read_otherwise_is_refused(self):
+        with socket.create_connection(("127.0.0.1", self.srv.server_port)) as s:
+            s.sendall(b"GET ?trial=5&/api/live HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+            self.assertIn(b" 400 ", s.recv(100).split(b"\r\n")[0])
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_stored_photo_that_says_how_it_was_held_is_seen_upright(self):

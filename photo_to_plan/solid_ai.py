@@ -796,7 +796,7 @@ def _beside(h, b):
                 if got[i][3]()[2].get(e["id"], 0) >= PLAIN / 2:
                     n += 1
                     yield o
-        late, short = time.monotonic() + 40, set()
+        late, short = time.monotonic() + .8 * getattr(h, "within", 50), set()  # the rest is for the pictures
         enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, s, plan=plan), h.workers).g if asked else None
         for e in asked:
             if e["id"] not in solid_there:

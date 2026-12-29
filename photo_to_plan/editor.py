@@ -764,6 +764,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local():
             return
+        if not self.path.startswith("/"):  # without its `trial`, it would be another address than the one a proxy let through
+            return self.reply(400, {"errors": ["an address starts with /"]})
         if m := re.search(r"[?&]trial=(\d{1,9})(?=&|$)", self.path):  # after the path: a proxy that closes one closes it for the copies too
             if self.path.startswith("/api/") and m[1] not in self.trials:
                 return self.reply(404, {"errors": ["this trial is over"], "gone": True})

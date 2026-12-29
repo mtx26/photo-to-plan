@@ -7,7 +7,7 @@
                                                   --mcp gives the tools of an AI, and nothing else, to a caller on
                                                   another machine that holds the token of a FILE (one --token for each
                                                   caller); it reads only the files of FOLDER; a calculation longer than
-                                                  SECONDS (60) goes on, and its answer is given at the next call;
+                                                  SECONDS (50) goes on, and its answer is given at the next call;
                                                   N tools work at the same time (8), the next ones wait;
                                                   it sees no image of the cameras of Frigate, but those taken as
                                                   photos, unless --mcp-cameras is said
