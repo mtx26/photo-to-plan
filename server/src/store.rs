@@ -391,6 +391,20 @@ impl Store {
         Ok(())
     }
 
+    /// A change made with another program: its number, when it was kept by it, and its hour.
+    pub fn take_change(&self, branch: &str, of: (Option<i64>, i64), who: &str, what: &str, work: impl FnOnce(&Version) -> Vec<Edit>) -> Done<()> {
+        let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        let from = self.now(branch).ok_or_else(|| Refused::Unknown(branch.into()))?;
+        let edits: Vec<Edit> = work(&from).into_iter().filter(|e| from.edit(&e.0) != *e).collect();
+        if !edits.is_empty() {
+            let t = file.transaction()?;
+            let n = write_as(&t, of, branch, &from, who, what, &edits)?;
+            t.commit()?;
+            self.set(branch, &from, n, &edits);
+        }
+        Ok(())
+    }
+
     /// Nothing is left beside the file.
     pub fn close(self) -> Done<()> {
         self.file.into_inner().unwrap_or_else(|e| e.into_inner()).close().map_err(|e| e.1.into())
@@ -577,7 +591,11 @@ fn now() -> i64 {
 
 /// One change, and what each thing it touches was before.
 fn write(t: &Transaction, branch: &str, from: &Version, who: &str, what: &str, edits: &[Edit]) -> Done<i64> {
-    t.execute("INSERT INTO change (branch, at, who, what) VALUES (?1, ?2, ?3, ?4)", params![branch, now(), who, what])?;
+    write_as(t, (None, now()), branch, from, who, what, edits)
+}
+/// The same, with the number and the hour it had elsewhere.
+fn write_as(t: &Transaction, (n, at): (Option<i64>, i64), branch: &str, from: &Version, who: &str, what: &str, edits: &[Edit]) -> Done<i64> {
+    t.execute("INSERT INTO change (n, branch, at, who, what) VALUES (?1, ?2, ?3, ?4, ?5)", params![n, branch, at, who, what])?;
     let n = t.last_insert_rowid();
     let mut was = t.prepare_cached("INSERT INTO was VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
     let mut put = t.prepare_cached("INSERT INTO row (branch, plan, kind, id, place, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO UPDATE SET place = excluded.place, body = excluded.body")?;

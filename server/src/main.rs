@@ -5,7 +5,7 @@
 //! FOLDER holds one place: `plan.db` and `photos/`; `work/` is made anew at each start.
 use plan::{bridge::{Bridge, Started}, files, images::Photos, place::{Place, said}, store::{Edit, Key, MAIN, QUIET, Refused, Store}, tools, web};
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::ExitCode, sync::Arc, time::Duration};
+use std::{collections::HashMap, fs, os::unix::fs::MetadataExt, path::Path, process::ExitCode, sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
 const HOW: &str = "photo-to-plan import SITE.json FOLDER
@@ -43,22 +43,71 @@ fn main() -> ExitCode {
     }
 }
 
+/// The images taken in, by the file of the disk: the steps and the trials have the same under other names.
+type Seen = HashMap<(u64, u64), String>;
+
 /// The lines of a plan and of its images, these taken in.
-fn lines(site: &Path, photos: &Photos) -> Result<(Vec<Edit>, usize), String> {
+fn lines(site: &Path, photos: &Photos, seen: &mut Seen) -> Result<Vec<Edit>, String> {
     let mut edits = files::read(site)?;
     let images = files::images(site);
     // a plan comes from anywhere: none of its names may lead to another folder
     if let Some((k, _)) = edits.iter().find(|e| e.0.kind == "photo" && photos.path(&e.0.id).is_none()) {
-        return Err(format!("{:?} is not the identifier of a photo: nothing was imported", k.id));
+        return Err(format!("{:?} is not the identifier of a photo", k.id));
     }
     if let Some((k, _)) = edits.iter().find(|e| e.0.kind == "photo" && !images.iter().any(|i| i.0 == e.0.id)) {
-        return Err(format!("the image of {} is not there: nothing was imported", k.id));
+        return Err(format!("the image of {} is not there", k.id));
     }
-    let many = images.len();
     for (i, (id, from)) in images.into_iter().enumerate() {
-        edits.push((Key::new("", "image", &id), Some((i as f64, json!({"file": photos.keep(&from)?})))));
+        let on = fs::metadata(&from).map(|m| (m.dev(), m.ino())).map_err(|e| format!("{}: {e}", from.display()))?;
+        let file = match seen.get(&on) {
+            Some(f) => f.clone(),
+            None => seen.entry(on).or_insert(photos.keep(&from)?).clone(),
+        };
+        edits.push((Key::new("", "image", &id), Some((i as f64, json!({"file": file})))));
     }
-    Ok((edits, many))
+    Ok(edits)
+}
+
+/// Takes in one after the other the states of a plan that its steps kept, then the plan as it is, so that each step can be taken back here as it
+/// could there. `base`: what a trial began from. Tells how many steps were taken in.
+/// shortcut: what two AIs did at the same instant goes to the one that ended last; the older program told them apart file by file, if it is ever needed
+fn steps(store: &Store, branch: &str, site: &Path, photos: &Photos, seen: &mut Seen, base: Option<Vec<Edit>>) -> Result<usize, String> {
+    let last = lines(site, photos, seen).map_err(|e| format!("{e}: nothing was imported"))?;
+    let beside = |e: &Edit| QUIET.contains(&&*e.0.kind) || !e.0.plan.is_empty() && e.0.kind != "height"; // no step keeps these
+    let aside: Vec<Edit> = last.iter().filter(|e| beside(e)).cloned().collect();
+    let mut all = vec![];
+    for d in fs::read_dir(site.with_extension("photos").join("steps")).into_iter().flatten().flatten() {
+        let n = d.file_name().to_string_lossy().parse::<i64>();
+        // one without it was stopped while it was made
+        if let (Ok(n), Ok(told)) = (n, fs::read(d.path().join("about.json"))) {
+            all.push((n, d.path(), serde_json::from_slice::<Value>(&told).unwrap_or_default()));
+        }
+    }
+    all.sort_by_key(|s| s.0);
+    let main = branch == MAIN;
+    let mut change = (all.first().filter(|_| main).map(|s| s.0 - 1), 0, String::new(), if main { "" } else { "import" }.to_string());
+    let (mut was, mut many) = (base, 0);
+    let mut take = |change: &(Option<i64>, i64, String, String), now: Vec<Edit>| {
+        // what is of the place, and the other plans, were not in the base of a trial: those of the plan stand
+        let leave = |k: &Key| !main && QUIET.contains(&&*k.kind) && k.kind != "alike";
+        let old = was.replace(now.clone()).unwrap_or_default();
+        store.take_change(branch, (change.0, change.1), &change.2, &change.3, |v| files::brought(v, &old, now, leave)).map_err(|e| said(&e))
+    };
+    for (n, folder, told) in all {
+        match lines(&folder.join("site.json"), photos, seen) {
+            Ok(mut now) => {
+                now.retain(|e| !beside(e));
+                now.extend(aside.iter().cloned());
+                take(&change, now)?;
+                many += 1;
+                let text = |k: &str| told[k].as_str().unwrap_or("").to_string();
+                change = (main.then_some(n), told["ended"].as_f64().or(told["when"].as_f64()).unwrap_or(0.) as i64, text("who"), if text("before").is_empty() { "a change".into() } else { text("before") });
+            }
+            Err(e) => eprintln!("step {n} cannot be read, what it did goes with the one before: {e}"),
+        }
+    }
+    take(&change, last)?;
+    Ok(many)
 }
 
 fn import(site: &Path, folder: &Path) -> Result<(), String> {
@@ -69,35 +118,32 @@ fn import(site: &Path, folder: &Path) -> Result<(), String> {
     if !site.exists() {
         return Err(format!("{} is not there", site.display()));
     }
-    let photos = Photos::new(folder.join("photos"));
+    let (photos, mut seen) = (Photos::new(folder.join("photos")), Seen::new());
     fs::create_dir_all(folder.join("photos")).map_err(say)?;
-    let (edits, images) = lines(site, &photos)?;
     let mut tries = vec![];
     for d in fs::read_dir(site.with_extension("photos").join("trials")).into_iter().flatten().flatten() {
         let Ok(told) = fs::read(d.path().join("trial.json")) else { continue }; // stopped while it was made
         let told: Value = serde_json::from_slice(&told).map_err(|e| format!("{}: {e}", d.path().display()))?;
-        tries.push((d.file_name().to_string_lossy().parse::<i64>().unwrap_or(0), told, lines(&d.path().join("base/site.json"), &photos)?.0, lines(&d.path().join("site.json"), &photos)?.0));
+        tries.push((d.file_name().to_string_lossy().parse::<i64>().unwrap_or(0), told, d.path()));
     }
     tries.sort_by_key(|t| t.0);
-    let many = edits.len();
     // under another name until all is there: stopped halfway, it is done again from the start
     let (new, to) = (folder.join("plan.db.new"), folder.join("plan.db"));
     for f in ["plan.db.new", "plan.db.new-wal", "plan.db.new-shm"] {
         let _ = fs::remove_file(folder.join(f));
     }
     let store = Store::open(&new).map_err(|e| said(&e))?;
-    store.change(MAIN, "", "", |_| Ok::<_, Refused>((edits, ()))).map_err(|e| said(&e))?;
-    for (n, told, was, own) in &tries {
+    let mut many = steps(&store, MAIN, site, &photos, &mut seen, None)?;
+    for (n, told, d) in &tries {
         let who = told["who"].as_str().ok_or_else(|| format!("trial {n}: whose is it?"))?;
+        let base = lines(&d.join("base/site.json"), &photos, &mut seen).map_err(|e| format!("trial {n}: {e}: nothing was imported"))?;
         store.take_trial(who, *n, told["began"].as_f64().unwrap_or(0.) as i64, told["report"].as_str()).map_err(|e| said(&e))?;
-        // what is of the place, and the other plans, were not in the base: those of the plan stand
-        let leave = |k: &Key| QUIET.contains(&&*k.kind) && k.kind != "alike";
-        store.change(who, who, "import", |v| Ok::<_, Refused>((files::brought(v, was, own.clone(), leave), ()))).map_err(|e| said(&e))?;
+        many += steps(&store, who, &d.join("site.json"), &photos, &mut seen, Some(base))?;
     }
+    let v = store.now(MAIN).ok_or("no plan")?;
+    println!("{} lines, {} images, {many} steps and {} trials taken in", v.kinds().map(|(p, k)| v.all(p, k).len()).sum::<usize>(), v.all("", "image").len(), tries.len());
     store.close().map_err(|e| said(&e))?;
-    fs::rename(new, to).map_err(say)?;
-    println!("{many} lines, {images} images and {} trials taken in", tries.len());
-    Ok(())
+    fs::rename(new, to).map_err(say)
 }
 
 fn export(folder: &Path, site: &Path, branch: &str) -> Result<(), String> {
@@ -149,6 +195,9 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     if tokens.is_empty() {
         return Err(HOW.into());
     }
+    // held before any other process of this program asks for a free port
+    let bind = |at: &str| std::net::TcpListener::bind(at).and_then(|l| l.set_nonblocking(true).map(|()| l)).map_err(|e| format!("{at}: {e}"));
+    let (on, own) = (bind(listen)?, edits.map(bind).transpose()?);
     let new = !folder.join("plan.db").exists();
     fs::create_dir_all(folder.join("photos")).map_err(|e| format!("{}: {e}", folder.display()))?;
     let place = Arc::new(Place::open(folder)?);
@@ -173,10 +222,10 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     }
     let run = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
     let done = run.block_on(async {
-        let bind = async |at: &str| tokio::net::TcpListener::bind(at).await.map_err(|e| format!("{at}: {e}"));
-        let on = bind(listen).await?;
-        if let Some(at) = edits {
-            let (own, served) = (bind(at).await?, served.clone());
+        let held = |l| tokio::net::TcpListener::from_std(l).map_err(|e| e.to_string());
+        let on = held(on)?;
+        if let Some(own) = own {
+            let (own, served) = (held(own)?, served.clone());
             tokio::spawn(async move { axum::serve(own, web::router(served, true)).await });
         }
         println!("ready on {listen}");

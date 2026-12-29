@@ -39,7 +39,7 @@ jobs:
           - name: On the server in Rust  # its own tests, then what the AIs and the page do, asked of it
             run: |
               cd server && cargo clippy --release --locked --all-targets -- -D warnings && cargo test --release --locked && cargo build --release --locked && cd ..
-              PLAN_SERVER=$PWD/server/target/release/photo-to-plan python -m pytest -q -n auto --durations=10 tests/test_ai.py tests/test_solid.py tests/test_trial.py tests/test_editor.py
+              PLAN_SERVER=$PWD/server/target/release/photo-to-plan python -m pytest -q -n auto --durations=10 tests/test_ai.py tests/test_solid.py tests/test_trial.py tests/test_editor.py tests/test_import.py
     runs-on: ubuntu-latest
     timeout-minutes: 15  # some three minutes: a step that hangs is not waited for
     steps:
