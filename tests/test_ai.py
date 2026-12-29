@@ -873,6 +873,9 @@ class AiTest(unittest.TestCase):
         self.assertEqual(set(r["holes"][1]["beside"][:2]) & {"lawn"}, {"lawn"})
         self.assertEqual((len(r["holes"]), len(self.pictures)), (2, 1))
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)
+        r = self.tool("holes", who="a", about=["lawn"])  # half a metre from it, and no further
+        self.assertEqual((r["in"], len(r["holes"]), "lawn" in r["holes"][0]["beside"]), ("around lawn", 1, True))
+        self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)
         self.tool("zones", who="a", set=[{"who": "a", "zone": [[1, 1], [9, 1], [9, 9], [1, 9]]}])
         self.assertIn("no hole", self.tool("holes", who="a")["then"])
         self.tool("zones", who="a", set=[{"who": "a", "zone": [[-5, -5], [9, -5], [9, 9], [-5, 9]]}])  # beyond the edge there is no plan
