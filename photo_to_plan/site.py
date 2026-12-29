@@ -273,11 +273,10 @@ SHARED = ("table", "chair", "armchair", "bench", "swing_seat", "barbecue", "hot_
 
 def export(site):
     """The site for a program that reads the plan: the same format, without the settings that only serve to make it nor what tells only how a
-    thing looks here: it is then drawn by its material."""
+    thing looks here, its own colour and joints with it: footprint-map refuses them."""
     if e := errors(site):
         raise ValueError("; ".join(e))
-    stuffs = {k: materials.afar(materials.token(k, m)) for k, m in site.get("materials", {}).items()}
-    plain = lambda e: {**({"colour": stuffs[e["material"]]} if "material" in e else {}), **{k: v for k, v in e.items() if k not in ("front_deg", "note", "laps", "material") and (k != "thing" or v in SHARED)}}
+    plain = lambda e: {k: v for k, v in e.items() if k not in ("front_deg", "note", "laps", "material", "colour", "pieces") and (k != "thing" or v in SHARED)}
     site = {k: [plain(e) for e in v] if k == "elements" else v for k, v in site.items() if k not in ("things", "materials")}
     return {**site, "settings": {k: v for k, v in site.get("settings", {}).items() if k not in OWN}}
 

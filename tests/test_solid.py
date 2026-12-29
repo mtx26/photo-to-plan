@@ -365,7 +365,7 @@ class ToolsTest(unittest.TestCase):
         s, afar = sitefile.load(self.file), materials.afar
         drawn = {o["name"]: o for o in model.parts(solid.Scene(s, [], [], solid.load(self.file)))}["yard"]
         self.assertEqual((drawn["look"], drawn["fill"], "layers" in drawn), ("gravel", r["colour_from_afar"], True))
-        self.assertEqual(sitefile.export(s)["elements"][0].get("colour"), r["colour_from_afar"])
+        self.assertTrue({"colour", "material", "pieces"}.isdisjoint(sitefile.export(s)["elements"][0]))  # footprint-map refuses a key it does not know
         self.assertNotIn("materials", sitefile.export(s))
         self.assertIn("gravel #", things.views(s)["heap"]["seen"][0][0])
         with open(self.file, encoding="utf-8") as f:  # on the disk, a plan that a version without materials opens; what it changes stays as it left it
