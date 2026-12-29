@@ -13,7 +13,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from photo_to_plan import ai, beside, editor, holes, model, net, photos, shapes, share, solid, things
+from photo_to_plan import ai, beside, editor, holes, model, net, photos, shapes, share, solid, things, walk
 from photo_to_plan import site as sitefile
 from photo_to_plan.__main__ import main
 from photo_to_plan.camera import Camera
@@ -438,12 +438,30 @@ class ToolsTest(unittest.TestCase):
     def test_a_window_is_on_the_wall_it_was_clicked_on_at_its_size(self):
         S, F = self.opened("window", ((8, 11, 1), (9.5, 11, 2.2)))
         (pane,), low = [f for _, f, k in F if k == "pane"], S.things[0]["low_m"]
-        for k, (a, b) in enumerate(((8, 9.5), (11, 11.05), (1, 2.2))):
+        for k, (a, b) in enumerate(((8, 9.5), (10.935, 10.935), (1, 2.2))):
             self.assertAlmostEqual(min(p[k] for p in pane), a, delta=.04)
             self.assertAlmostEqual(max(p[k] for p in pane), b, delta=.04)
         self.assertAlmostEqual(low, 3, delta=.02)  # it says nothing of the height of the wall
         _, F = self.opened("door", ((8, 11, .3), (9, 11, 2)))
         self.assertAlmostEqual(min(p[2] for _, f, k in F if k == "timber" for p in f), 0, delta=.01)  # a door stands on the ground
+
+    def test_a_window_is_set_back_into_a_hole_of_its_wall(self):
+        S, F = self.opened("window", ((8, 11, 1), (9.5, 11, 2.2)))
+        wall = sum(shapes._area([(p[0], p[2]) for p in f]) for k, f, look in F if look == "building" and all(abs(p[1] - 11) < .01 for p in f))
+        self.assertAlmostEqual(wall, 6 * 3 - 1.5 * 1.2, delta=.15)
+        self.assertAlmostEqual(next(f for _, f, k in F if k == "pane")[0][1], 11 - S.set["window_inset_m"], delta=.02)
+        S.things[0]["openings"].append({"what": "window", "photo": "south", "image": [seen("south", 10.5, 11, .6), seen("south", 12, 11, 1.7)]})
+        for a, b in model.edges([(k, f) for k, f, look in shapes.dressed(S, S.things[0]) if look == "building"]):  # none is drawn where the wall was only cut
+            if abs(a[1] - 11) < .01 and abs(b[1] - 11) < .01:
+                x, z = (a[0] + b[0]) / 2, (a[2] + b[2]) / 2
+                self.assertTrue(any(walk.near([(l, d), (r, d), (r, u), (l, u), (l, d)], x, z) < .05 for l, d, r, u in ((7, 0, 13, 3), (8, 1, 9.5, 2.2), (10.5, .6, 12, 1.7))), (a, b))
+        S.things[0]["openings"][1:] = [{"what": w, "photo": "south", "image": [seen("south", 10.5 + k, 11, k), seen("south", 11.5 - k, 11, 2 - k)]} for w, k in (("window", .2), ("door", 0))]
+        F = [(f, look) for _, f, look in shapes.dressed(S, S.things[0]) if all(10.4 < p[0] < 11.6 for p in f) and all(abs(p[1] - 10.92) < .03 for p in f)]
+        door, pane = (next(f[0][1] for f, look in F if look == k) for k in ("timber", "pane"))
+        self.assertTrue(10.9 < door < pane < 10.95, (door, pane))  # the pane of a door goes back with it, and stays in front
+        S.things[0]["openings"][1:] = []
+        S.set = {**S.set, "window_inset_m": 0}
+        self.assertEqual(sum(look == "building" for *_, look in shapes.dressed(S, S.things[0])), 5)  # four walls and the roof
 
     def test_a_skylight_lies_on_the_slope_it_was_clicked_on(self):
         clicks = [("low", "south", 7, 11, 2), ("low", "south", 13, 11, 2), ("high", "west", 7, 9, 3), ("high", "east", 13, 9, 3)]
