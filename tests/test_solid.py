@@ -970,6 +970,8 @@ class ToolsTest(unittest.TestCase):
             self.assertNotIn("box", [o["id"] for o in told_(*holes.pieces_of(P))])
         self.assertNotIn("painted", edge)
         self.assertEqual([o["look"] for o in model.parts(self.slab(looks={"look": "brick"})[1]) if o["name"] == "slab (edge)"], ["brick"])
+        for looks, seen_ in (({"look": "gravel_dark"}, ("concrete", model.LOOK["gravel_dark"][0])), ({"look": "stone", "edge_colour": "#4a4a48"}, ("stone", "#4a4a48")), ({"edge_colour": "#4a4a48"}, ("concrete", "#4a4a48"))):
+            self.assertEqual([(o["look"], o["fill"]) for o in model.parts(self.slab(looks=looks)[1]) if o["name"] == "slab (edge)"], [seen_])
 
     def test_what_goes_beyond_a_slab_stands_on_it_when_told_so(self):
         tub = {**thing([[2.8, 5], [3.8, 5], [3.8, 6], [2.8, 6]], "closed", "wood", height_m=.5), "id": "tub", "name": "tub"}
@@ -1264,7 +1266,8 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "deck", "height_m": .2}])  # still so with another height
         self.assertIn("tub", about()["on_it"])
         self.assertNotIn("only_partly_on_it", about())
-        self.tool("raise", things=[{"thing": "deck", "carries": []}])
+        self.tool("raise", things=[{"thing": "deck", "carries": [], "edge_colour": "#4a4a48"}])
+        self.assertEqual([o["edge_colour"] for o in solid.load(self.file) if "carries" in o], ["#4a4a48"])
         self.assertEqual(about()["only_partly_on_it"], ["tub"])
         had = solid.load(self.file)
         solid.save(self.file, [{**o, "reads": [{"what": "top", "photo": "gone", "image": [1, 1]}]} if o["id"] != "p" and "carries" in o else o for o in had])

@@ -17,6 +17,7 @@ from .walk import core, crosses, inside, near, outline, touches
 LOOK = {k: (fill, edge) for k, fill, edge in re.findall(r'(\w+): \["(#\w{6})", "(#\w{6})"\]', next(l for l in (Path(__file__).parent / "editor.html").read_text(encoding="utf-8").splitlines() if l.startswith("const LOOK =")))}
 # what the plan does not draw: solar panels, the panes and the frame of a window, a cloudy pane, bricks, horizontal slats, the grain of a post, bark
 LOOK |= {"bark": ("#7b6a58", "#4a3f34"), "panel": ("#5d6f82", "#33414f"), "pane": ("#8fa9b8", "#4c5a63"), "frame": ("#f0f0ec", "#8b8b85"), "frosted": ("#dde4e0", "#98a39d"), "brick": ("#c0937c", "#7a5a4a"), "slats": ("#7d858c", "#454b50"), "timber": LOOK["wood"]}
+LYING = ("grass", "gravel", "gravel_dark", "earth", "crops", "asphalt")  # drawn from above: on an upright face their grains would be stripes from top to bottom
 PAPER, CONTOUR = "#fbfcfa", "#e3e8df"
 RANK = ("ground", "movable", "go_around", "covered", "closed", "enclosed", "line")  # what is drawn over what, as on the plan
 CLEAR = .7  # water over its bed: how much of its colour stays, in tenths, as for what is `THIN`
@@ -411,7 +412,9 @@ def parts(S, zone=None):
         del sheets[made]
     for i, L in sides.items():  # the upright edges of a slab, from its top down to the ground beside it, or up to it
         (said, q), F, over = (S.kept_of(i), E[i]), [], next(_lift(n) for o, *_, n in laid if o["id"] == i)
-        look, fill, edge = paint(own if (own := said.get("look")) else " ".join([q["look"], *([q["colour"]] if "colour" in q else [])]))
+        own = said.get("look")
+        look, fill, edge = paint(" ".join([own or q["look"], *([c] if (c := said.get("edge_colour") or not own and q.get("colour")) else [])]))
+        look = "concrete" if look in LYING else look
         for u, v, b, a, past_it in L:
             a, b = beside_it(i, a, b, past_it)
             u, v = ((*c[:2], c[2] + over) for c in (u, v))
