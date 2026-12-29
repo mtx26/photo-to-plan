@@ -139,7 +139,7 @@ impl Ready3D {
         let slot = self.slot(branch, season);
         let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
         let version = self.store.now(branch).ok_or_else(|| format!("no trial is called {branch}"))?;
-        if let Some(b) = slot.as_ref().filter(|b| Arc::ptr_eq(&b.version, &version)) {
+        if let Some(b) = slot.as_ref().filter(|b| b.version.as_drawn(&version)) {
             return Ok(b.clone());
         }
         // a trial begins as the plan is

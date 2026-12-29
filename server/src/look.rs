@@ -105,7 +105,7 @@ fn best<'a>(b: &'a Built, id: &str, without: &HashSet<String>, most: usize) -> V
 
 /// A photo beside the 3D: what the 3D shows there, and the picture.
 fn beside(place: &Place, b: &Built, shot: &Shot, without: &HashSet<String>, names: &str) -> Result<(Value, Vec<u8>), String> {
-    let (photo, drawn) = rayon::join(|| place.photos.open(&shot.photo.id), || seen(&b.ready, shot.eye, shot.part, HALF, without, None));
+    let (photo, drawn) = rayon::join(|| place.image(&b.version, &shot.photo.id), || seen(&b.ready, shot.eye, shot.part, HALF, without, None));
     let (photo, mut count, high) = (photo?, drawn.seen, drawn.high);
     let mut both = Image::new(2 * HALF, high);
     both.paste(&photo.part([shot.part.left, shot.part.top, shot.part.wide, shot.part.high], HALF, high), 0, 0);

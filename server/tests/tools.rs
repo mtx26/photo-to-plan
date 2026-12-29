@@ -14,11 +14,14 @@ fn place(name: &str) -> Place {
 fn told(p: &Place, name: &str, asked: Value) -> Value {
     match call(p, name, asked).unwrap_or_else(|e| panic!("{name}: {e}")).remove(0) {
         Told::Json(v) => v,
-        Told::Picture(_) => panic!("a picture first"),
+        _ => panic!("a picture first"),
     }
 }
 fn refused(p: &Place, name: &str, asked: Value) -> String {
     call(p, name, asked).err().expect("this is refused")
+}
+fn step(v: &Value) -> i64 {
+    v["undo"].as_str().unwrap().rsplit(' ').next().unwrap().parse().unwrap()
 }
 fn post(name: &str, x: f64) -> Value {
     json!({"name": name, "does": "closed", "look": "wood", "middle": {"plan": [x, 3.]}, "size_m": [0.4, 0.2], "tall_m": 1.5})
@@ -38,11 +41,11 @@ fn drawn_changed_and_taken_back() {
     assert_eq!(now["shape"]["length_m"], json!(0.4));
     let steps = told(&p, "erase", json!({"who": "a", "steps": true}));
     assert_eq!((&steps["steps"][0]["changed"], &steps["steps"][2]["changed"]), (&json!(["Stake"]), &json!(["Stake"]))); // not Bad, refused
-    told(&p, "erase", json!({"who": "a", "back_to": two["step"]}));
+    told(&p, "erase", json!({"who": "a", "back_to": step(&two)}));
     assert_eq!(told(&p, "status", json!({"about": ["Stake"]}))[0]["colour"], Value::Null);
-    told(&p, "erase", json!({"who": "a", "back_to": one["step"]}));
+    told(&p, "erase", json!({"who": "a", "back_to": step(&one)}));
     assert_eq!(told(&p, "status", json!({}))["things"].as_u64(), Some(first + 1)); // that of b stays
-    assert!(refused(&p, "erase", json!({"who": "a", "back_to": 1})).contains("nothing of yours"));
+    assert!(refused(&p, "erase", json!({"who": "a", "back_to": 1})).contains("of yours"));
     assert!(refused(&p, "draw", json!({"who": "a", "things": [], "zorg": 1})).contains("zorg"));
     assert!(refused(&p, "draw", json!({"things": [post("Stake", 3.)]})).contains("who"));
     assert!(refused(&p, "draw", json!({"who": "a", "plan": "nowhere", "things": [post("Stake", 3.)]})).contains("nowhere"));
@@ -54,14 +57,17 @@ fn a_trial_stays_apart_until_it_is_brought_back() {
     let first = told(&p, "status", json!({}))["things"].as_u64().unwrap();
     let many = |who: &str| told(&p, "status", json!({"who": who}))["things"].as_u64().unwrap() - first;
     told(&p, "draw", json!({"who": "b", "things": [post("Shared", 3.)]}));
-    told(&p, "trial", json!({"who": "a", "do": "start"}));
+    told(&p, "trial", json!({"who": "a", "start": true}));
     told(&p, "draw", json!({"who": "a", "things": [post("Mine", 5.), {"name": "Shared", "colour": "#111111"}]}));
     assert_eq!((many("a"), many("b")), (2, 1));
     told(&p, "draw", json!({"who": "b", "things": [{"name": "Shared", "colour": "#222222"}]}));
-    assert!(refused(&p, "trial", json!({"who": "a", "do": "back"})).contains("Shared"));
-    assert!(refused(&p, "trial", json!({"who": "a", "do": "end"})).contains("Mine"));
-    assert_eq!(told(&p, "trial", json!({"who": "a", "do": "update"}))["changed_by_others_too"], "Shared");
-    told(&p, "trial", json!({"who": "a", "do": "back", "anyway": true}));
-    told(&p, "trial", json!({"who": "a", "do": "end"}));
+    assert!(refused(&p, "trial", json!({"who": "a", "end": "a"})).contains("Mine"));
+    let got = told(&p, "trial", json!({"who": "a", "back": true}));
+    assert_eq!((&got["now_in_the_plan"], &got["yours_only_in_your_copy"]), (&json!("Mine"), &json!("Shared")));
+    assert!(refused(&p, "trial", json!({"who": "a", "end": "a"})).contains("Shared"));
+    assert_eq!(told(&p, "trial", json!({"who": "a"}))["trials"][0]["back_would_leave"]["Shared"], "changed in the plan too");
+    assert_eq!(told(&p, "trial", json!({"who": "a", "update": true}))["changed_in_the_plan_too"], "Shared");
+    told(&p, "trial", json!({"who": "a", "back": true, "anyway": true}));
+    told(&p, "trial", json!({"who": "a", "end": "a"}));
     assert_eq!((many("b"), told(&p, "status", json!({"about": ["Shared"]}))[0]["colour"].as_str()), (2, Some("#111111")));
 }

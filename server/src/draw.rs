@@ -1,5 +1,5 @@
 //! `draw`: things put on the plan, or changed there. Only what is told of a thing drawn already changes.
-use crate::{built::Built, files::height_of, look::{self, View}, models::{Model, frame}, place::{Answer, Place, Spot, Told, element, metres, nearest, said, some}, plane::{Point, area, dist, onto, round, sides}, scene::Scene, site::{Does, Element}, store::{Edit, Key, Refused, Version}};
+use crate::{built::Built, files::height_of, look::{self, View}, models::{Model, frame}, place::{Answer, Place, Spot, Told, back, element, metres, nearest, said, some}, plane::{Point, area, dist, onto, round, sides}, scene::Scene, site::{Does, Element}, store::{Edit, Key, MAIN, Refused, Version}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -187,6 +187,7 @@ fn carried(body: &mut Map<String, Value>, by: Point) {
 }
 
 struct Work<'a> {
+    tag: &'a str, // before the identifiers given in a trial: the plan goes on giving its own
     s: &'a Scene,
     v: &'a Version,
     season: &'a str,
@@ -236,7 +237,7 @@ impl Work<'_> {
             Some((id, place, body)) => (id.clone(), *place, body.as_object().cloned().unwrap_or_default()),
             None => {
                 let kind = said_does.as_str().unwrap().replace('_', "-");
-                let id = (1..).map(|n| format!("{kind}-{n}")).find(|i| !self.ids.contains(i)).unwrap();
+                let id = (1..).map(|n| format!("{}{kind}-{n}", self.tag)).find(|i| !self.ids.contains(i)).unwrap();
                 (id, self.last, Map::from_iter([("name".into(), json!(t.name.trim()))]))
             }
         };
@@ -430,6 +431,8 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
     }
     let branch = place.branch(&q.who);
     let b: std::sync::Arc<Built> = place.built(&q.who, &q.plan)?;
+    let zone = place.zone(&q.who, "draw")?;
+    let tag = if branch == MAIN { String::new() } else { format!("t{}-", place.store.number(&branch).map_err(|e| said(&e))?) };
     enum No {
         Refused(Refused),
         Said(String),
@@ -449,10 +452,11 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
             ids.extend(v.all(plan, "height").iter().filter_map(|r| r.body["id"].as_str().map(String::from)));
         }
         // shortcut: marks and the ground are those of the version just read; `adjust` in the same second is not seen by a point told by its mark
-        let mut w = Work { s: &b.scene, v, season: &q.plan, bodies: HashMap::new(), ids, last: v.last(&q.plan, "element") };
+        let mut w = Work { tag: &tag, s: &b.scene, v, season: &q.plan, bodies: HashMap::new(), ids, last: v.last(&q.plan, "element") };
         let (mut told, mut refused, mut edits) = (vec![], vec![], HashMap::new());
         for t in &q.things {
             match w.one(t) {
+                Ok((_, e)) if zone.as_ref().is_some_and(|z| !z.outside(v, &e).is_empty()) => refused.push(json!({"name": t.name, "why": format!("outside the zone of {}: ask an AI whose zone holds it, or whose thing it is", q.who)})),
                 Ok((o, e)) => {
                     told.push(o);
                     edits.extend(e);
@@ -471,7 +475,7 @@ pub fn draw(place: &Place, q: Asked) -> Answer {
     })?;
     let what = format!("draw {}", some(told.iter().map(|o| o["drawn"].as_str().unwrap_or(""))));
     place.tell(json!({"changed": v.n, "trial": branch, "plan": q.plan, "who": q.who, "what": what, "things": ids}));
-    let mut o = json!({"things": told, "step": v.n});
+    let mut o = json!({"things": told, "undo": back(v.n)});
     if !refused.is_empty() {
         o["refused"] = json!(refused);
         o["then"] = json!("the rest is done: send again only these, set right");

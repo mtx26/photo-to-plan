@@ -1,5 +1,6 @@
 //! The photos, and the pictures made for who looks: a part of a photo, words on it, two side by side.
-use std::{collections::VecDeque, path::PathBuf, sync::{Arc, Mutex}};
+use sha1::{Digest, Sha1};
+use std::{collections::VecDeque, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 
 const OPENED: usize = 12; // photos kept as pixels: some 8 MB each, and 30 ms to read again
 const QUALITY: u8 = 90;
@@ -101,7 +102,8 @@ impl Image {
     }
 }
 
-/// The photos of a place, in their folder, each under its identifier.
+/// The images of a place, in their folder, each under what tells its content (`keep`): an image is never replaced, and the plan says which one it is
+/// now. What is taken back, or tried apart, so has its own.
 pub struct Photos {
     folder: PathBuf,
     opened: Mutex<VecDeque<(String, Arc<Image>)>>,
@@ -112,7 +114,20 @@ impl Photos {
         Photos { folder, opened: Mutex::default() }
     }
 
-    /// The file of a photo; an identifier is never a way to another folder.
+    /// Takes in an image, and tells its name.
+    pub fn keep(&self, from: &Path) -> Result<String, String> {
+        let said = |e: std::io::Error| format!("{}: {e}", from.display());
+        let data = std::fs::read(from).map_err(said)?;
+        let name: String = Sha1::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+        let to = self.folder.join(&name);
+        if !to.exists() {
+            let new = self.folder.join(format!("{name}.{:?}.new", std::thread::current().id()));
+            std::fs::write(&new, &data).and_then(|()| std::fs::File::open(&new)?.sync_all()).and_then(|()| std::fs::rename(&new, &to)).map_err(said)?;
+        }
+        Ok(name)
+    }
+
+    /// The file of an image; a name is never a way to another folder.
     pub fn path(&self, id: &str) -> Option<PathBuf> {
         (!id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\', '\0'])).then(|| self.folder.join(id))
     }

@@ -1,20 +1,70 @@
 //! A place at work: what is kept of it, its 3D, its photos, and what goes on, for who follows.
-use crate::{built::{Built, Ready3D}, images::Photos, plane::{Point, dist}, scene::Scene, site::{Element, Photo}, store::{MAIN, Refused, Store, Version}};
+use crate::{bridge::Bridge, built::{Built, Ready3D}, images::{Image, Photos}, plane::{Point, dist}, scene::Scene, site::{Element, Photo}, store::{Key, MAIN, Refused, Store, Version}, zones::Held};
 use serde_json::{Value, json};
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::{Arc, OnceLock, mpsc::{SyncSender, sync_channel}}};
 use tokio::sync::broadcast;
 
 pub struct Place {
     pub store: Arc<Store>,
     pub ready: Ready3D,
-    pub photos: Photos,
+    pub photos: Arc<Photos>,
     pub live: broadcast::Sender<Arc<str>>, // what goes on, as JSON
+    beside: OnceLock<(Arc<Bridge>, SyncSender<(String, Value)>)>, // the tools seldom called, and what is told to who follows there
 }
+
+const TOLD: usize = 64; // things done that wait to be told: more are not
 
 impl Place {
     pub fn open(folder: &Path) -> Result<Self, String> {
         let store = Arc::new(Store::open(&folder.join("plan.db")).map_err(|e| said(&e))?);
-        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Photos::new(folder.join("photos")), live: broadcast::channel(256).0 })
+        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Arc::new(Photos::new(folder.join("photos"))), live: broadcast::channel(256).0, beside: OnceLock::new() })
+    }
+
+    /// The other program goes with this place from now on.
+    pub fn with(&self, bridge: Bridge) {
+        let (send, all) = sync_channel::<(String, Value)>(TOLD);
+        let bridge = Arc::new(bridge);
+        let to = bridge.clone();
+        std::thread::spawn(move || for (branch, what) in all {
+            if let Err(e) = to.did(&branch, what) {
+                eprintln!("not told to who follows: {e}");
+            }
+        });
+        let _ = self.beside.set((bridge, send));
+    }
+    pub fn bridge(&self) -> Option<&Arc<Bridge>> {
+        self.beside.get().map(|b| &b.0)
+    }
+    /// A tool done here, told to who follows on the page. Nobody waits for it.
+    pub fn did(&self, branch: &str, what: Value) {
+        if let Some((_, to)) = self.beside.get() {
+            let _ = to.try_send((branch.into(), what));
+        }
+    }
+
+    /// The image of a photo, as a version of the plan has it.
+    pub fn image(&self, v: &Version, id: &str) -> Result<Arc<Image>, String> {
+        let row = v.get(&Key::new("", "image", id)).ok_or_else(|| format!("no image is kept of {id}"))?;
+        self.photos.open(row.body["file"].as_str().unwrap_or(""))
+    }
+
+    /// What an AI may change with this tool: nothing told, all of it. One that begins is given its zone.
+    pub fn zone(&self, who: &str, name: &str) -> Result<Option<Held>, String> {
+        if self.branch(who) != MAIN {
+            return Ok(None); // alone in its trial
+        }
+        let of = || Held::of(&*self.store.now(MAIN)?, who);
+        let held = match (of(), self.bridge()) {
+            (None, Some(b)) => {
+                b.place(who, name)?;
+                of()
+            }
+            (held, _) => held,
+        };
+        if held.as_ref().is_some_and(|h| !h.draws()) {
+            return Err(format!("{who} makes objects and draws nothing ({name}): ask the AI whose zone holds the place; nothing was changed"));
+        }
+        Ok(held)
     }
 
     /// The plan an AI works on: its trial when it has one.
@@ -40,6 +90,11 @@ impl Place {
     pub fn tell(&self, what: Value) {
         let _ = self.live.send(what.to_string().into()); // nobody follows: nothing to do
     }
+}
+
+/// How to take back a change, for its answer.
+pub fn back(step: i64) -> String {
+    format!("erase, back_to {step}")
 }
 
 /// What a change that was refused says to who asked for it.
@@ -156,6 +211,8 @@ impl Spot {
 pub enum Told {
     Json(Value),
     Picture(Vec<u8>), // JPEG
+    /// A picture of the other program, as it is sent.
+    Sent(Value),
 }
 pub type Answer = Result<Vec<Told>, String>;
 

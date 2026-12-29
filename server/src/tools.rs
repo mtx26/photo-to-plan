@@ -1,9 +1,11 @@
 //! The tools the AIs call: what each is for, what it takes, and the short ones that are not worth a file of their own.
-use crate::{draw::{self, LOOKS}, files::height_of, look, place::{Answer, Place, Told, element, metres, said, some}, store::{Key, MAIN, Version}};
+use crate::{draw::{self, LOOKS}, files::height_of, look::{self, View}, place::{Answer, Place, Told, back, element, metres, said, some}, store::{Edit, Key, MAIN, Refused, Version}, zones::{Held, Zone}};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 const NAMED: usize = 12; // things told for each step
+const STEPS: usize = 40; // changes listed, the latest
+const LOOKS_AFTER: [&str; 3] = ["draw", "raise", "make_model"]; // the change and the view of it in one answer
 const LONGEST: usize = 24; // letters of the name an AI gives itself
 
 /// What an AI is told once, before the tools.
@@ -38,8 +40,8 @@ pub fn list() -> Value {
         tool("status", "Where the plan is at, in a few lines. about: all that is told of these things, their place, look and height.", json!({"about": names, "plan": plan}), true, json!([])),
         tool("beside", "Photos beside the 3D seen from the same place. things: up to 4, each in the photos that show it best; or photo (centre and wide in its pixels to see closely), or views. without: things left out because they hide what is behind.", json!({"things": names, "photo": text, "centre": xy, "wide": number, "views": {"type": "array", "items": view, "maxItems": 4}, "without": names, "plan": plan}), true, json!([])),
         tool("draw", "Draws things or changes them, many at once. A thing is told by its points, or by its middle with a size or a model. beside: true answers with the best photos beside the 3D as it is now, or a view {photo, centre, wide}.", json!({"things": {"type": "array", "items": thing, "minItems": 1}, "beside": {"anyOf": [yes, view]}, "plan": plan}), false, json!(["who", "things"])),
-        tool("erase", "names: takes these things off. steps: lists the last changes. back_to: takes back all YOUR changes from this step on; those of the others stay, and are told.", json!({"names": names, "steps": yes, "back_to": {"type": "integer"}, "plan": plan}), false, json!(["who"])),
-        tool("trial", "A version of the plan of your own, to try something: from start on, all you do with your `who` goes there. update: takes in what the others did since. back: puts it in the plan. end: forgets it. anyway: go on although it says that something would be lost. Without anything: lists the trials.", json!({"do": {"enum": ["start", "update", "back", "end"]}, "anyway": yes}), false, json!([])),
+        tool("erase", "names: takes these things off. steps: lists the last changes. back_to: takes back all YOUR changes from this step on; those of the others stay, and are told.", json!({"names": names, "steps": yes, "back_to": {"type": "integer"}, "everyone": yes, "plan": plan}), false, json!(["who"])),
+tool("trial", "A version of the plan of your own, to try something: from start on, all you do with your `who` goes there. update: takes in what the others did since. back: puts it in the plan. report: what it showed. end: the `who` whose trial is forgotten. anyway: go on although it says that something would be lost. Without anything: lists the trials.", json!({"start": yes, "update": yes, "back": yes, "report": text, "end": text, "anyway": yes}), false, json!([])),
     ])
 }
 
@@ -86,84 +88,100 @@ fn status(place: &Place, q: Status) -> Answer {
 #[serde(default, deny_unknown_fields)]
 struct Erase {
     who: String,
+    name: Option<String>,
     names: Vec<String>,
     steps: bool,
     back_to: Option<i64>,
+    everyone: bool,
     plan: String,
 }
 
-fn erase(place: &Place, q: Erase) -> Answer {
-    let branch = place.branch(&q.who);
+pub fn steps(place: &Place, branch: &str) -> Result<Value, String> {
+    let all = place.store.changes(branch, None, STEPS).map_err(|e| said(&e))?;
+    let v = place.store.now(branch).ok_or("no such trial")?;
+    all.iter().map(|c| {
+        let (many, first) = place.store.touched(c.n, NAMED).map_err(|e| said(&e))?;
+        let mut names: Vec<_> = first.iter().map(|(k, was)| name(&v, k, was.as_ref())).collect();
+        names.dedup();
+        let more = many.saturating_sub(first.len());
+        let mut o = json!({"step": c.n, "who": c.who, "did": c.what, "changed": names, "when": when(c.at)});
+        if more > 0 {
+            o["and_more"] = json!(more);
+        }
+        if c.undone {
+            o["undone"] = json!(true);
+        }
+        Ok(o)
+    }).collect()
+}
+
+/// Whether an AI may change all of the plan, or of its trial.
+fn whole(place: &Place, who: &str) -> bool {
+    place.branch(who) != MAIN || place.store.now(MAIN).and_then(|v| Held::of(&v, who)).is_none_or(|h| matches!(h.zone, Zone::Whole))
+}
+
+/// Takes back all the changes of an AI from a step on, or those of everyone.
+pub fn take_back(place: &Place, who: &str, from: i64, everyone: bool) -> Result<Value, String> {
+    if everyone && !whole(place, who) {
+        return Err("everyone takes back what others did too: ask an AI whose zone is the whole plan".into());
+    }
+    let branch = place.branch(who);
+    let those: Vec<i64> = place.store.changes(&branch, (!everyone).then_some(who), i64::MAX as usize).map_err(|e| said(&e))?.iter().filter(|c| c.n >= from).map(|c| c.n).collect();
+    if those.is_empty() {
+        return Err(format!("nothing of yours to take back from step {from} on: steps lists the changes"));
+    }
+    let what = format!("back to {from}");
+    let (v, stays) = place.store.undo(&branch, who, &what, &those).map_err(|e| format!("{}; nothing was taken back", said(&e)))?;
+    let mut told = json!({"back_to": from, "undo": back(v.n)});
+    if !stays.is_empty() {
+        told["not_undone"] = json!(called(&v, &stays));
+        told["why"] = json!("changed by someone else since");
+    }
+    place.tell(json!({"changed": v.n, "trial": branch, "who": who, "what": what}));
+    Ok(told)
+}
+
+/// Things drawn are taken off here; None: what is told is something else, a photo or a mark.
+fn erase(place: &Place, mut q: Erase) -> Result<Option<Vec<Told>>, String> {
+    q.names.extend(q.name.take());
     if [q.steps, q.back_to.is_some(), !q.names.is_empty()].iter().filter(|v| **v).count() != 1 {
         return Err("one of names, steps or back_to".into());
     }
+    let branch = place.branch(&q.who);
     if q.steps {
-        let all = place.store.changes(&branch, None, 40).map_err(|e| said(&e))?;
-        let v = place.store.now(&branch).ok_or("no such trial")?;
-        let steps = all.iter().map(|c| {
-            let (many, first) = place.store.touched(c.n, NAMED).map_err(|e| said(&e))?;
-            let mut names: Vec<_> = first.iter().map(|(k, was)| name(&v, k, was.as_ref())).collect();
-            names.dedup();
-            let more = many.saturating_sub(first.len());
-            let mut o = json!({"step": c.n, "who": c.who, "did": c.what, "changed": names});
-            if more > 0 {
-                o["and_more"] = json!(more);
-            }
-            if c.undone {
-                o["undone"] = json!(true);
-            }
-            Ok(o)
-        }).collect::<Result<Vec<_>, String>>()?;
-        return Ok(vec![Told::Json(json!({"steps": steps}))]);
+        return Ok(Some(vec![Told::Json(json!({"steps": steps(place, &branch)?}))]));
     }
-    let what;
-    let mut told;
-    let n = if let Some(from) = q.back_to {
-        let those: Vec<i64> = place.store.changes(&branch, Some(&q.who), i64::MAX as usize).map_err(|e| said(&e))?.iter().filter(|c| c.n >= from && !c.undone).map(|c| c.n).collect();
-        if those.is_empty() {
-            return Err(format!("nothing of yours to take back from step {from} on: steps lists the changes"));
-        }
-        let (v, stays) = place.store.undo(&branch, &q.who, &those).map_err(|e| format!("{}; nothing was taken back", said(&e)))?;
-        what = format!("back to {from}");
-        told = json!({"taken_back": those.len()});
-        if !stays.is_empty() {
-            told["not_taken_back"] = json!(called(&v, &stays));
-            told["why"] = json!("changed by someone else since");
-        }
-        v.n
-    } else {
-        let b = place.built(&q.who, &q.plan)?;
-        what = format!("erase {}", some(&q.names));
-        let mut keys = vec![];
-        for n in &q.names {
-            let e = element(&b.scene, n).map_err(|e| format!("{e}; nothing was erased"))?;
-            keys.push(Key::new(&q.plan, "element", &e.id));
-        }
-        let gone = keys.len();
-        let (v, ()) = place.store.change(&branch, &q.who, &what, |_| Ok((keys.into_iter().map(|k| (k, None)).collect(), ()))).map_err(|e: crate::store::Refused| said(&e))?;
-        told = json!({"erased": gone});
-        v.n
+    if let Some(from) = q.back_to {
+        return take_back(place, &q.who, from, q.everyone).map(|o| Some(vec![Told::Json(o)]));
+    }
+    let b = place.built(&q.who, &q.plan)?;
+    let found: Result<Vec<Key>, String> = q.names.iter().map(|n| element(&b.scene, n).map(|e| Key::new(&q.plan, "element", &e.id))).collect();
+    let mut keys = match found {
+        Ok(keys) => keys,
+        Err(_) if place.bridge().is_some() && q.plan.is_empty() => return Ok(None),
+        Err(e) => return Err(format!("{e}; nothing was erased")),
     };
-    place.tell(json!({"changed": n, "trial": branch, "plan": q.plan, "who": q.who, "what": what}));
-    told["step"] = json!(n);
-    Ok(vec![Told::Json(told)])
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Do {
-    Start,
-    Update,
-    Back,
-    End,
+    keys.sort();
+    keys.dedup();
+    let edits: Vec<_> = keys.into_iter().map(|k| (k, None)).collect();
+    if let Some(far) = place.zone(&q.who, "erase")?.map(|z| z.outside(&b.version, &edits)).filter(|f| !f.is_empty()) {
+        return Err(format!("outside the zone of {}: {}. Nothing was erased; ask an AI whose zone holds it, or whose thing it is", q.who, some(far)));
+    }
+    let (what, gone) = (format!("erase {}", some(&q.names)), edits.len());
+    let (v, ()) = place.store.change(&branch, &q.who, &what, |_| Ok((edits, ()))).map_err(|e: Refused| said(&e))?;
+    place.tell(json!({"changed": v.n, "trial": branch, "plan": q.plan, "who": q.who, "what": what}));
+    Ok(Some(vec![Told::Json(json!({"erased": gone, "undo": back(v.n)}))]))
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Trial {
     who: String,
-    #[serde(rename = "do")]
-    what: Option<Do>,
+    start: bool,
+    update: bool,
+    back: bool,
+    report: Option<String>,
+    end: Option<String>,
     anyway: bool,
 }
 
@@ -176,80 +194,255 @@ fn name(v: &Version, k: &Key, was: Option<&Value>) -> String {
 }
 fn called(v: &Version, keys: &[Key]) -> String {
     let mut all: Vec<_> = keys.iter().map(|k| name(v, k, None)).collect();
+    all.sort();
     all.dedup();
     some(all)
 }
 
-fn trial(place: &Place, q: Trial) -> Answer {
-    let (store, who) = (&place.store, &*q.who);
-    let Some(what) = q.what else {
-        return Ok(vec![Told::Json(json!({"trials": store.trials()}))]);
-    };
-    if who.is_empty() {
-        return Err("give `who`, your short name: it tells which trial is yours".into());
+/// Why what a trial changed does not go into the plan, when it does not.
+fn stays(from: &Version, there: &Version, zone: Option<&Held>, e: &Edit) -> Option<String> {
+    let k = &e.0;
+    if matches!(&*k.kind, "photo" | "image" | "mark" | "tie" | "camera" | "head" | "file") {
+        return Some("photos, clicks, marks and what is of the whole plan do not come: do those in the plan".into());
     }
-    let there = store.now(who);
-    if matches!(what, Do::Start) {
-        if there.is_some() {
-            return Err("you have a trial already: update brings it up to date, end forgets it".into());
-        }
-        store.start(who).map_err(|e| said(&e))?;
-        place.tell(json!({"trial": who, "began": true}));
-        return Ok(vec![Told::Json(json!({"trial_of": who, "then": "all you do now goes there; back puts it in the plan"}))]);
+    let unknown = |r: &Value| r["photo"].as_str().is_some_and(|p| from.get(&Key::new("", "photo", p)).is_none());
+    if k.kind == "height" && e.1.as_ref().is_some_and(|v| v.1["reads"].as_array().into_iter().flatten().any(unknown)) {
+        return Some("its height was clicked in a photo that only the trial has: add that photo to the plan, or give its height".into());
     }
-    let v = there.ok_or("you have no trial: start one first")?;
-    let told = match what {
-        Do::Start => unreachable!(),
-        Do::Update => {
-            let (now, both) = store.update(who).map_err(|e| said(&e))?;
-            let mut o = json!({"up_to_date": now.n});
-            if !both.is_empty() {
-                o["changed_by_others_too"] = json!(called(&now, &both));
-                o["then"] = json!("yours is what your trial has: look at the one of the plan before back");
-            }
-            o
-        }
-        Do::Back => {
-            let (own, both) = store.own(who).map_err(|e| said(&e))?;
-            if !both.is_empty() && !q.anyway {
-                return Err(format!("others changed these in the plan since: {}. update, look, then back; or back with anyway to put yours over theirs. Nothing was changed", called(&v, &both)));
-            }
-            let to = store.bring(who, who, &format!("trial: {}", called(&v, &own)), q.anyway).map_err(|e| said(&e))?;
-            place.tell(json!({"changed": to.n, "trial": MAIN, "who": who, "what": "trial put in the plan"}));
-            json!({"now_in_the_plan": called(&v, &own), "step": to.n})
-        }
-        Do::End => {
-            let (own, _) = store.own(who).map_err(|e| said(&e))?;
-            if !own.is_empty() && !q.anyway {
-                return Err(format!("only in this trial, and lost with it: {}. back puts it in the plan; end with anyway forgets it. Nothing was changed", called(&v, &own)));
-            }
-            store.end(who).map_err(|e| said(&e))?;
-            place.ready.forget(who);
-            place.tell(json!({"trial": who, "ended": true}));
-            json!({"ended": who})
-        }
-    };
-    Ok(vec![Told::Json(told)])
+    // a height goes with its thing, drawn in the trial perhaps
+    let thing = Key::new(&k.plan, "element", k.id.split('/').next().unwrap_or(""));
+    let with: Vec<Edit> = if k.kind == "height" { vec![e.clone(), there.edit(&thing)] } else { vec![e.clone()] };
+    zone.filter(|z| !z.outside(from, &with).is_empty()).map(|_| "out of your zone of the plan".into())
 }
 
-/// One call of a tool, by its name.
-pub fn call(place: &Place, name: &str, asked: Value) -> Answer {
-    fn read<T: DeserializeOwned>(v: Value) -> Result<T, String> {
-        serde_json::from_value(v).map_err(|e| format!("{e}; nothing was changed"))
+fn trial(place: &Place, q: Trial) -> Answer {
+    let (store, who) = (&place.store, &*q.who);
+    let fail = |e: Refused| said(&e);
+    if [q.start, q.update, q.back, q.report.is_some(), q.end.is_some()].iter().filter(|v| **v).count() > 1 {
+        return Err("one at a time: start, update, back, report or end; nothing was changed".into());
     }
-    let who = asked["who"].as_str().unwrap_or("");
-    if who.chars().count() > LONGEST || who.trim() != who || who.chars().any(char::is_control) {
+    if q.start {
+        if store.now(who).is_some() {
+            return Err(format!("{who} has a trial already: update brings it up to date, end erases it"));
+        }
+        store.start(who).map_err(fail)?;
+        place.tell(json!({"trial": who, "began": true}));
+        return Ok(vec![Told::Json(json!({"trial_of": who, "then": "all you do with this `who` now goes into your copy. When done: trial with report"}))]);
+    }
+    if let Some(end) = &q.end {
+        let end = end.trim();
+        let v = store.now(end).filter(|_| !end.is_empty()).ok_or_else(|| format!("no trial of {end}: call trial without anything, it lists them"))?;
+        let own_zone = store.now(MAIN).and_then(|v| Held::of(&v, who));
+        if end != who && !own_zone.is_some_and(|h| matches!(h.zone, Zone::Whole)) {
+            return Err(format!("this trial is not yours: {end} ends it, or an AI whose zone is the whole plan; nothing was changed"));
+        }
+        let (own, _) = store.own(end).map_err(fail)?;
+        if !own.is_empty() && !q.anyway {
+            return Err(format!("only in this trial, not in the plan: {}. Ending it erases them for good. Bring them with back, or ask the AI whose zone it is; to erase them all the same, call end again with anyway. Nothing was changed", called(&v, &own)));
+        }
+        store.end(end).map_err(fail)?;
+        place.ready.forget(end);
+        place.tell(json!({"trial": end, "ended": true}));
+        return Ok(vec![Told::Json(json!({"ended": end}))]);
+    }
+    let there = store.now(who).filter(|_| !who.is_empty());
+    let zone = store.now(MAIN).and_then(|v| Held::of(&v, who));
+    if !q.update && !q.back && q.report.is_none() {
+        let mut all = vec![];
+        for t in store.trials() {
+            let (at, report) = store.about(&t).map_err(fail)?;
+            let mut o = json!({"who": t, "began": when(at)});
+            if let Some(r) = report {
+                o["report"] = json!(r);
+            }
+            if let Some(v) = there.as_ref().filter(|_| t == who) {
+                let (own, both) = store.own(who).map_err(fail)?;
+                let main = store.now(MAIN).ok_or("no plan")?;
+                o["changed"] = json!(called(v, &own));
+                let left: serde_json::Map<String, Value> = own.iter().filter_map(|k| Some((name(v, k, None), json!(if both.contains(k) { "changed in the plan too".into() } else { stays(&main, v, zone.as_ref(), &v.edit(k))? })))).take(NAMED).collect();
+                if !left.is_empty() {
+                    o["back_would_leave"] = Value::Object(left);
+                }
+            }
+            all.push(o);
+        }
+        return Ok(vec![Told::Json(json!({"trials": all}))]);
+    }
+    let v = there.ok_or_else(|| format!("{who} has no trial: call trial with start first"))?;
+    if let Some(said) = &q.report {
+        store.report(who, &said.chars().take(4000).collect::<String>()).map_err(fail)?;
+        return Ok(vec![Told::Json(json!({"kept": true, "then": "tell the AI that asked for this trial: it reads the report with trial, then ends it"}))]);
+    }
+    if q.update {
+        let (now, both) = store.update(who).map_err(fail)?;
+        let mut o = json!({"up_to_date": who, "still_changed": called(&now, &store.own(who).map_err(fail)?.0)});
+        if !both.is_empty() {
+            o["changed_in_the_plan_too"] = json!(called(&now, &both));
+            o["then"] = json!("your copy keeps yours: look at the one of the plan before back, which puts yours over it");
+        }
+        return Ok(vec![Told::Json(o)]);
+    }
+    let got = store.bring(who, who, "trial back", q.anyway, |from, e| stays(from, &v, zone.as_ref(), e)).map_err(fail)?;
+    let mut o = json!({"now_in_the_plan": if got.came.is_empty() { "nothing".into() } else { called(&v, &got.came) }});
+    if !got.came.is_empty() {
+        o["undo"] = json!(format!("end the trial, then {}", back(got.version.n)));
+        place.tell(json!({"changed": got.version.n, "trial": MAIN, "who": who, "what": "trial put in the plan"}));
+    }
+    if !got.stays.is_empty() {
+        o["stays_in_the_trial"] = got.stays.iter().take(NAMED).map(|(k, why)| (name(&v, k, None), json!(why))).collect::<serde_json::Map<_, _>>().into();
+    }
+    if !got.both.is_empty() {
+        o["yours_only_in_your_copy"] = json!(called(&v, &got.both));
+        o["why"] = json!("changed in the plan too since: look at the one of the plan, then back with anyway puts yours over it, or update tells it no more");
+    }
+    Ok(vec![Told::Json(o)])
+}
+
+/// The tools the page may call for the person, and those of an AI, by name. What is told that is not known here goes to the other program.
+pub fn call(place: &Place, name: &str, mut asked: Value) -> Answer {
+    let Some(o) = asked.as_object_mut() else { return Err("the arguments of a tool are an object".into()) };
+    o.retain(|_, v| !v.is_null());
+    let who = asked["who"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+    if who.chars().count() > LONGEST || who.chars().any(char::is_control) {
         return Err(format!("who is a short name, {LONGEST} letters at most"));
     }
-    if who.is_empty() && matches!(name, "draw" | "erase") {
+    asked["who"] = json!(who);
+    if who.is_empty() && matches!(name, "draw" | "erase" | "raise" | "make_model" | "make_material") && asked["steps"] != true {
         return Err("give `who`, your short name: going back takes back your own changes only".into());
     }
+    if who.is_empty() && name == "trial" && asked.as_object().is_some_and(|o| o.len() > 1) {
+        return Err("give `who`, your short name: it tells which copy is yours".into());
+    }
+    let began = std::time::Instant::now();
+    let branch = place.branch(&who);
+    let out = native(place, name, &asked);
+    let Some(mut out) = out.transpose() else { return beyond(place, &branch, &who, name, asked) };
+    if let Some(b) = place.bridge() {
+        tell_beside(place, &branch, &who, name, &asked, began.elapsed().as_secs_f64(), &out);
+        if let Ok(all) = &mut out && remarked(place, &who) && let Some(Told::Json(Value::Object(first))) = all.first_mut() {
+            first.extend(b.remarks(&who)?);
+        }
+    }
+    out
+}
+
+/// What is done here; None: not known here, all of it or something told.
+fn native(place: &Place, name: &str, asked: &Value) -> Result<Option<Vec<Told>>, String> {
+    let other = place.bridge().is_some();
+    fn read<T: DeserializeOwned>(v: &Value, other: bool) -> Result<Option<T>, String> {
+        match T::deserialize(v) {
+            Ok(q) => Ok(Some(q)),
+            Err(_) if other => Ok(None), // it says better what is wrong, or knows more
+            Err(e) => Err(format!("{e}; nothing was changed")),
+        }
+    }
     match name {
-        "status" => status(place, read(asked)?),
-        "beside" => look::look(place, read(asked)?),
-        "draw" => draw::draw(place, read(asked)?),
-        "erase" => erase(place, read(asked)?),
-        "trial" => trial(place, read(asked)?),
+        "status" if !other => read(asked, other)?.map(|q| status(place, q)).transpose(),
+        "beside" => read(asked, other)?.map(|q| look::look(place, q)).transpose(),
+        "draw" if other && asked["things"].as_array().into_iter().flatten().any(|t| t["note"]["is"] == "wrong" || t["note"]["is"] == "settled") => Ok(None), // said of the thing of another
+        "draw" => read(asked, other)?.map(|q| draw::draw(place, q)).transpose(),
+        "erase" => match read(asked, other)? { Some(q) => erase(place, q), None => Ok(None) },
+        "trial" => read(asked, false)?.map(|q| trial(place, q)).transpose(),
+        _ if other => Ok(None),
         _ => Err(format!("no tool is called {name}")),
+    }
+}
+
+/// A tool of the other program. The view asked for with a change is made here.
+fn beyond(place: &Place, branch: &str, who: &str, name: &str, mut asked: Value) -> Answer {
+    let bridge = place.bridge().ok_or("no such tool")?;
+    let after = if LOOKS_AFTER.contains(&name) { asked.as_object_mut().and_then(|o| o.remove("beside")) } else { None };
+    if asked["plan"] == "" {
+        asked.as_object_mut().map(|o| o.remove("plan"));
+    }
+    let season = asked["plan"].as_str().unwrap_or("").to_string();
+    let (all, step) = bridge.call(branch, who, name, &asked)?;
+    let mut out: Vec<Told> = all.into_iter().map(|o| if o["type"] == "image" { Told::Sent(o) } else { Told::Json(o) }).collect();
+    if let Some(Told::Json(Value::Object(first))) = out.first_mut() {
+        if let Some(n) = step {
+            first.insert("undo".into(), json!(back(n)));
+        }
+        if after.is_some() {
+            first.remove("next_time");
+        }
+    }
+    if let Some(n) = step {
+        place.tell(json!({"changed": n, "trial": branch, "who": who, "what": name}));
+    }
+    if let Some(v) = after {
+        let seen = if v == true { Err("tell the photo".to_string()) } else { View::deserialize(&v).map_err(|e| e.to_string()) }.and_then(|v| look::after(place, who, &season, vec![], Some(v)));
+        match seen {
+            Ok(more) => out.extend(more),
+            Err(e) => out.push(Told::Json(json!({"beside": format!("what you gave is kept, only this view failed: {e}")}))),
+        }
+    }
+    Ok(out)
+}
+
+/// Whether somebody said something of the things of this AI, or settled what it said, that it was not told.
+fn remarked(place: &Place, who: &str) -> bool {
+    let told = |r: &Value| r["told"].as_array().is_some_and(|t| t.iter().any(|w| w == who));
+    !who.is_empty() && place.store.now(MAIN).is_some_and(|v| v.all("", "remarks").iter().any(|r| r.body.as_array().into_iter().flatten().any(|r| !told(r) && r.get("settled").is_some() == (r["who"] == who))))
+}
+
+/// What was done here, for who follows on the page.
+fn tell_beside(place: &Place, branch: &str, who: &str, name: &str, asked: &Value, took: f64, out: &Answer) {
+    let mut about: Vec<&str> = vec![];
+    for o in std::iter::once(asked).chain(["views", "things"].iter().flat_map(|k| asked[*k].as_array().into_iter().flatten())) {
+        about.extend(["photo", "name"].iter().filter_map(|k| o[*k].as_str()));
+    }
+    about.extend(["things", "names"].iter().flat_map(|k| asked[*k].as_array().into_iter().flatten()).filter_map(Value::as_str));
+    let mut act = json!({"tool": name, "took_s": (took * 10.).round() / 10., "about": about});
+    let (mut looks, mut pictures) = (vec![], vec![]);
+    match out {
+        Err(e) => act["error"] = json!(e),
+        Ok(all) => for t in all {
+            match t {
+                Told::Json(o) if o["wide"].is_number() && o["photo"].is_string() => looks.push(json!({"photo": o["photo"], "centre": o["centre"], "wide": o["wide"]})),
+                Told::Picture(p) => pictures.push(crate::web::base64(p)),
+                _ => {}
+            }
+        }
+    }
+    // a part of a photo is told by its corner there
+    let looks: Vec<Value> = place.store.now(branch).map(|v| looks.into_iter().filter_map(|l| {
+        let c = v.all("", "photo").iter().find(|r| r.body["name"] == l["photo"])?;
+        let ([w, h], wide) = (<[f64; 2]>::deserialize(&c.body["image"]).ok()?, l["wide"].as_f64()?);
+        let at = <[f64; 2]>::deserialize(&l["centre"]).ok()?;
+        Some(json!({"id": c.id, "box": [(at[0] - wide / 2.).max(0.), (at[1] - wide * h / w / 2.).max(0.), wide]}))
+    }).collect()).unwrap_or_default();
+    place.did(branch, json!({"who": who, "act": act, "looks": looks, "pictures": pictures}));
+}
+
+/// The tools as the AIs are told of them: those of the other program, and what is done here besides.
+pub fn all(place: &Place) -> Result<(String, Value), String> {
+    let Some(b) = place.bridge() else { return Ok((FIRST.into(), list())) };
+    let mut t = b.tools()?;
+    for o in t["tools"].as_array_mut().into_iter().flatten() {
+        let name = o["name"].as_str().unwrap_or("").to_string();
+        let has = &mut o["inputSchema"]["properties"];
+        let season = json!({"type": "string", "description": "Another season of the same place; without it, the main plan"});
+        if matches!(&*name, "draw" | "erase" | "beside") && has["plan"].is_null() {
+            has["plan"] = season;
+        }
+        if name == "trial" {
+            has["anyway"] = json!({"type": "boolean", "description": "With back: yours goes over what others changed meanwhile. With end: what is only in the trial is lost"});
+        }
+        if LOOKS_AFTER.contains(&&*name) {
+            let view = has["beside"].take();
+            has["beside"] = if name == "draw" { json!({"description": "To see the place right after this change, without another call: true, the photos that show it best beside the 3D; or one photo, as the tool `beside` shows it", "anyOf": [{"type": "boolean"}, view]}) } else { view };
+        }
+    }
+    let first = t["first"].as_str().unwrap_or("").to_string();
+    Ok((first, t["tools"].take()))
+}
+
+fn when(at: i64) -> String {
+    let ago = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64 - at);
+    match ago {
+        ..90 => format!("{ago} s ago"),
+        90..5400 => format!("{} min ago", ago / 60),
+        5400..172_800 => format!("{} h ago", ago / 3600),
+        _ => format!("{} days ago", ago / 86400),
     }
 }
