@@ -37,7 +37,8 @@ TOOLS = {
                         look=_with(text, f"What it is mostly made of: {', '.join(sitefile.MADE)}"),
                         parts=_with({"type": "array", "items": {"type": "object"}, "maxItems": 64}, "All its parts, in place of those it had. Each holds one of: " + "; ".join(f"{k}: {v}" for k, v in things.SHAPES.items()) + ". And can hold: at [x, y, z], the middle of its foot; turn [around x, around y, around z] in degrees; look, a material (those of make_material too), a colour as #c04040, or both, leaves #2f3b2c: its texture in that colour; sides, of what is round; repeat {n, step [x, y, z], turn, about [x, y], size}, or {places: [[x, y, z, turn, size], ...]}, each copy where you say, turned and sized its own way (stones along a curve); mirror x, y or xy, the same on the other side; above false, left out of the plan seen from above; smooth true, for what is worn or supple (a pot, a boulder, a tarp, ivy): the light passes softly from a face to the next and no line is drawn between them, except at an edge as sharp as that of a box"),
                         change=_list("Some of its parts only: what is given replaces what the part held, null takes it off", ["part", "to"], part={"type": "integer", "minimum": 1}, to={"type": "object"}), add={"type": "array", "items": {"type": "object"}, "description": "Parts to add at the end"}, drop={"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Numbers of the parts to take off, as they were before this call"},
-                        photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it out of the catalogue of this plan")),
+                        photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it out of the catalogue of this plan"),
+                        more={"type": "array", "items": {"type": "object"}, "maxItems": 5, "description": "Other models in this same call, each told as this one: [{name, parts, photo...}, ...]. What is wrong in one is refused alone"}),
     "make_material": _tool("Makes a material for this plan, as a photo shows it, when none the tool has looks like it: a gravel, dead leaves, a hedge, calm water, stones, tiles. You choose everything: a colour, then up to four layers of plain shapes laid over it, their size, how close they are, their colours, how much at random. Then draw takes its name as `material`, and make_model as the `look` of a part; what is already drawn with it changes too. Answers with the material seen from close and from farther, beside its photo when you say where it is seen: compare, and call again until it looks like it. Look closely first: measure one stone or one leaf in the photo, and read its colours with colour_of.", ["name"],
                            name=_with(text, "One word, letters, digits and _: white_gravel. One this plan has is changed: only what is given again replaces what it had"), like=_with(text, "Starts from a copy of this material of the plan"), about=_with(text, "What it is and where it is seen, for the other AIs"),
                            near=_with({"type": "string", "enum": list(sitefile.LOOKS[:-1])}, "What it is most like: how the flat plan draws it, in its colour from afar, and what a thing drawn with it is taken for (one near water is seen through, one near leaves makes a tree or a hedge)"),
@@ -654,9 +655,26 @@ def _make_material(h, b):
     return [out, _swatches(h, name, m, across), *photo]
 
 
+def _several_models(h, b):
+    from . import ai
+    said, seen = [], []
+
+    def one(q):
+        if wrong := {"more", "beside", "who"} & set(q):
+            raise ValueError(f"{', '.join(sorted(wrong))}: given once, for the whole call")
+        o, *pictures = _make_model(h, ai._asked("make_model", q))
+        said.append({k: v for k, v in o.items() if k != "then"})
+        seen.extend(pictures)
+    refused = ai._each([{k: v for k, v in b.items() if k not in ("more", "beside", "who")}, *b["more"]], lambda q: q.get("name"), one, "nothing was kept")
+    return [{"models": said, "then": "compare each with its photo, then make_model again with change, add or drop; then draw with their names as thing", **refused}, *seen]
+
+
 def _make_model(h, b):
     from . import ai
+    if b.get("more"):
+        return _several_models(h, b)
     name = b["name"].strip()
+    beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") and Image and not b.get("remove") else []  # first: with a wrong photo or place, nothing is kept
     with h.lock:
         s = json.loads(json.dumps(_site(h)))
         own = s.setdefault("things", {})
@@ -683,6 +701,8 @@ def _make_model(h, b):
             old = {k: v for k, v in parts[c["part"] - 1].items() if not kind or kind in parts[c["part"] - 1] or k in things.COMMON}
             parts[c["part"] - 1] = {k: v for k, v in {**old, **c["to"]}.items() if v is not None}
         parts = [p for i, p in enumerate(parts, 1) if i not in b.get("drop", [])] + b.get("add", [])
+        for p in filter(lambda p: isinstance(p, dict), parts):  # true and false come as text from some programs
+            p.update({k: p[k] == "true" for k in ("smooth", "above") if p.get(k) in ("true", "false")})
         m = {"en": name.replace("_", " ").capitalize(), "fr": name.replace("_", " ").capitalize(), **{k: v for k, v in was.items() if k != "size" and (not b.get("like") or k == "look")}, **{k: b[k] for k in ("en", "fr", "about", "look") if k in b}, "parts": parts}
         if stuff := s.get("materials", {}).get(m.get("look")):  # an older version, and the plan as it is put back, know no such look
             raise ValueError(f"look says what the model is of as a whole, for the flat plan: {m['look']}, a material of this plan, goes on its parts. Give look, {stuff['near']} for example; nothing was kept")
@@ -698,7 +718,6 @@ def _make_model(h, b):
            "then": "compare with the photo, then make_model again with change, add or drop; once it looks like it, draw with thing " + name}
     if Image is None:
         return [{**out, "pictures": PILLOW}]
-    beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") else []
     stood, over = placed(h, [e["id"] for e in users][:3])
     return [{**out, **{k: v for k, v in stood.items() if k != "then"}}, _sides(h, s, name), *beside, *over]
 
