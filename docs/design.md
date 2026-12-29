@@ -393,7 +393,7 @@ A script can use the same requests as the page, on this machine only:
 | `POST /api/best` | The images proposed for a `camera`, numbered; with `choice`, takes that one as a photo, or in the place of the image of `photo` |
 | `GET /api/best/CAMERA/N` | Image N of those just proposed |
 | `POST /api/camera` | Places the `camera` (its name) from a placed `photo`, for an `image` size, a `part` of it, a `range_m`. Writes nothing, unless `keep`. `undo`: puts it back where it was |
-| `POST /api/do` | A tool of the AI used by the person: `tool` (`raise`, `erase`), `with` its arguments. Answers as `/api/see`, with the part of each photo a picture shows (`tiles`). Sent nothing, it changes nothing: the page asks so whether a proxy lets it write, and says it only shows when it is refused (403) |
+| `POST /api/do` | A tool of the AI used by the person: `tool` (`raise`, `erase`), `with` its arguments. Answers as `/api/see`, with the part of each photo a picture shows (`tiles`). Sent nothing, it changes nothing: once someone opens the menu, a camera or the tools to edit by hand, the page asks so whether a proxy lets it write, and says it only shows when it is refused (403) |
 | `POST /api/sharper` | The corner or the edge close to a pixel (`image`) of a `photo`, or null |
 | `GET /api/thing/ID` | What the 3D knows of a thing (`high_m`, `margin_m`, `state`), and whether it was `checked` beside a photo: `alike`, `left` or `no_photo` |
 | `GET /api/solid.glb` | The plan in 3D, as it was last saved; with `?plan=NAME`, another plan of the same place; with `?zone=WHO`, only what has a part in the zone of that AI |

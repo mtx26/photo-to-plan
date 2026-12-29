@@ -147,6 +147,41 @@ class EditorTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/thing/nowhere")[0], 400)
 
     @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    def test_the_page_waits_for_the_plan_and_writes_nothing_unasked(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        H, asked, come = self.srv.RequestHandlerClass, [], threading.Event()
+        get, post = H.do_GET, H.do_POST
+        self.addCleanup(come.set)
+
+        class Slow(H):
+            def do_GET(self):
+                if self.path.startswith("/api/site") and asked:
+                    come.wait(20)
+                get(self)
+
+            def do_POST(self):
+                asked.append(self.path)
+                self.reply(403, {"errors": ["a proxy that lets nothing be written"]}) if no else post(self)
+        self.srv.RequestHandlerClass, no = Slow, True
+        with self.page(hand=False) as (b, until):
+            self.assertEqual(asked, [])  # nor at its opening
+            asked.append("slow from here")
+            b.ask("Page.addScriptToEvaluateOnNewDocument", source="window.wrong = []; addEventListener('error', e => wrong.push(e.message))")
+            b.run("fresh = false; location.reload()")
+            until("!fresh && $('wait3').checkVisibility() && /plan/.test($('wait3').textContent)")
+            for kind in ("mousePressed", "mouseReleased"):
+                b.ask("Input.dispatchMouseEvent", type=kind, x=300, y=300, button="left", clickCount=1)
+            b.run("$('more').click()")  # done once the plan is there
+            come.set()
+            until("fresh && !$('wait3').checkVisibility() && !$('menu').hidden")
+            self.assertEqual((b.run("wrong.join()"), b.run("!!document.querySelector('[data-go=hand]')"), asked[1:]), ("", False, ["/api/do"]))
+            no = False
+            b.run("fresh = false; location.reload()")
+            until("fresh && !document.querySelector('main').inert")
+            b.run("$('more').click()")
+            until("innerWidth > 800 && document.querySelector('[data-go=hand]')")
+
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
     def test_the_3d_shows_while_the_plan_keeps_changing_and_says_why_when_it_does_not_come(self):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
         with self.page(hand=False) as (b, until):
@@ -258,7 +293,7 @@ class EditorTest(unittest.TestCase):
             until("TRIAL && only == null && mode === 'plan' && !$('toplan').hidden")
             b.run(chip % "paint" + ".click(); document.querySelector('[data-m=solid]').click(); $('toplan').click()")
             until(f"!TRIAL && !{bench} && only == null && !!$('allplan') && $('toplan').hidden && mode === 'plan' && view.w > site.extent.width_m")  # all of the plan itself
-            self.assertEqual(b.run("[button0 === " + chip % "chief" + ", location.search, lookOnly].join()"), "true,,false")
+            self.assertEqual(b.run("[button0 === " + chip % "chief" + ", location.search, !!TRIAL].join()"), "true,,false")
             until("given.length")
             self.srv.RequestHandlerClass.given.clear()  # as when the program starts again
             b.run("given = [{ ...given[0], tool: 'look' }]; " + chip % "chief" + ".click(); $('direct')?.click()")
