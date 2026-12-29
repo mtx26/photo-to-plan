@@ -1084,7 +1084,8 @@ class Remote(Handler):
 
     def timely(self, name, asked, work):
         """A long calculation goes on when its answer would come too late: the same call, made again
-        by the same caller, gives it, and says so when the files changed since."""
+        by the same caller, gives it, and says so when the files changed since. That of `trial` is given up once the same AI
+        has changed something else: `back` asked again then is for what it did since, and an old answer would hide that nothing came."""
         def run():
             before, was = self.version(), ai.kept_now(self)
             out = work()
@@ -1096,6 +1097,9 @@ class Remote(Handler):
             return [{**out[0], "out_of_date": f"changed since this was worked out: {', '.join(ai._some(since))}. Call {name} again only if that counts for you"}, *out[1:]] if since else out
         key = self.caller, self.trial, name, json.dumps(asked, sort_keys=True)
         with self.counting:
+            if name not in ai.READS or name == "trial" and set(asked) - {"who"}:
+                for k in [k for k in self.jobs if k[0] == self.caller and k[2] == "trial" and k != key and json.loads(k[3]).get("who") == asked.get("who")]:
+                    del self.jobs[k]
             if not (job := self.jobs.get(key)):
                 mine = [k for k in self.jobs if k[0] == self.caller]
                 if sum(not self.jobs[k].done() for k in mine) >= self.waiting:

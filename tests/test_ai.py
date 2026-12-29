@@ -1924,6 +1924,31 @@ class RemoteTest(unittest.TestCase):
             self.assertIn("a.", json.loads(self.tool("status")[1])["out_of_date"])
         self.assertNotIn("out_of_date", self.tool("status")[1])
 
+    def test_an_old_answer_of_a_trial_is_not_given_for_what_was_done_since(self):
+        self.serve(.05)
+        os.makedirs(photos.folder(self.file), exist_ok=True)
+        Path(photos.folder(self.file), "zones.json").write_text('{"a": null, "b": null}')
+        done = []
+
+        def slow(h, b):
+            time.sleep(.3)
+            done.append(b)
+            return [{"n": len(done)}]
+        back = lambda who: self.tool("trial", back=True, who=who)[1]
+        with unittest.mock.patch.object(ai, "_trial", slow), unittest.mock.patch.object(ai, "_draw", lambda h, b: [{"drawn": 1}]):
+            for who in ("a", "b"):
+                self.assertIn("running", back(who))
+            time.sleep(1)
+            self.tool("status", who="a")  # it only looked: this is the answer it comes back for
+            self.assertIn('"n": ', back("a"))
+            self.assertIn("running", back("a"))
+            time.sleep(.6)
+            self.tool("draw", things=[{"name": "slab"}], who="a")
+            self.assertIn("running", back("a"))  # asked anew, not answered with the last one
+            self.assertIn('"n": ', back("b"))  # what another AI did changes nothing to its own
+            time.sleep(.6)
+        self.assertEqual(len(done), 4)
+
     def test_what_changed_far_from_a_zone_is_not_told(self):
         self.serve()
         h, slab = type("H", (), {"path_of_site": self.file, "who": "a"}), lambda n, x, **k: {"id": n, "name": n, "does": "ground", "look": "earth", "shape": {"form": "points", "points": [[x, 0], [x + 1, 0], [x, 1]]}, **k}
