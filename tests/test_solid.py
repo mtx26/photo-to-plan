@@ -538,6 +538,22 @@ class ToolsTest(unittest.TestCase):
             self.assertLess(n.get("battens", 0), 30, bend)
             self.assertGreater(n["boards"], 60000)
 
+    def test_a_slab_on_the_grass_is_whole_through_a_lens_that_bends(self):
+        eye = photos.eye({"id": "c", "name": "c", "image": [1920, 1080], "x": 0, "y": 0, "height_m": 2.5, "yaw_deg": 0, "pitch_deg": 17, "roll_deg": 0, "focal_px": 1340, "distortion": 0, "lens": "cylinder"})
+        flat = lambda id, fill, P, z, **more: {"told": {"id": id}, "look": "frame", "fill": fill, "triangles": [[(*P[0], z), (*P[i], z), (*P[i + 1], z)] for i in range(1, len(P) - 1)], **more}
+        grass = flat("grass", "#60a040", [(-30, 5), (30, 5), (30, -40), (-30, -40)], 0)
+        for x, y in ((-2, -5), (0, -7), (2, -9)):
+            P = [(x + .25 * math.cos(t), y + .25 * math.sin(t)) for t in [k * math.pi / 6 for k in range(12)]]
+            alone, both = (beside.seen(L, eye, (0, 0, 1920, 1080))[2]["slab"] for S in [flat("slab", "#c0c0c0", P, .004)] for L in ([S], [grass, S]))
+            self.assertEqual(both, alone, (x, y))
+        # a wire moves nothing of what is drawn after it, in a part of the photo
+        wire = {"told": {"id": "wire"}, "look": "frame", "fill": "#000000", "triangles": [[(2, -9, 0), (2.004, -9, 0), (2, -9, 1.5)]]}
+        board = flat("board", "#a08060", [(-3, -8), (1, -8), (1, -7), (-3, -7)], .5, edge="#000000", lines=[((-3, -7, .5), (1, -7, .5))])
+        (W, H), bare, _ = beside.seen([board], eye, (500, 200, 960, 540))
+        (_, d, n) = beside.seen([wire, board], eye, (500, 200, 960, 540))
+        self.assertGreater(n["wire"], 0)
+        self.assertLess(sum(bare[i:i + 3] != d[i:i + 3] for i in range(0, len(d), 3)), 2 * H)
+
     def test_a_wire_far_away_is_as_faint_as_it_is_thin(self):
         eye = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 1500})
         def dark(far, w=.004):  # a square bar of 8 mm, and its edges
