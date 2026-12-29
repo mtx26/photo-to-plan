@@ -5,7 +5,7 @@ import math
 from . import things
 from .walk import inside, near, outline
 
-THIN = {"mesh": .3, "glass": .5}  # seen through: how much of its colour stays, in tenths
+THIN = {"mesh": .3, "glass": .2}  # seen through: how much of its colour stays, in tenths
 BARK = "#8a837a"  # of a trunk under its crown
 COVER = {"slate": "gravel_dark", "shingle": "gravel_dark", "glass": "glass", "sheet": "metal", "tarp": "tarp"}  # of a roof, in the colours of the plan
 RIM_M = {"go_around": .35, "closed": .08}  # what holds the water of a pond, of a pool
