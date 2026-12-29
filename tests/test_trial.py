@@ -108,6 +108,7 @@ class TrialTest(unittest.TestCase):
         self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
         grit = lambda colour, **b: self.tool("make_material", who="paint", name="grit", near="gravel", colour=colour, layers=[{"shape": "round", "size_m": [.03, .02], "every_m": [.03, .03], "colours": ["#d0d4d6"]}], **b)
         self.tool("trial", who="paint", start=True)
+        self.assertIn("goes on its parts", str((grit("#444a50"), self.tool("make_model", who="paint", name="step", look="grit", parts=[{"box": [1, 1, 1], "look": "grit"}]))[1]))
         r = grit("#444a50", **({"photo": "south", "centre": [900, 700], "wide": 400} if ai.Image else {}))
         self.assertEqual(r["material"], "grit", r)
         self.box("paint", "path", 2, material="grit")
@@ -177,6 +178,10 @@ class TrialTest(unittest.TestCase):
         self.assertEqual((before["elements"][0]["material"], sorted(before["materials"])), ("slab", ["grit", "slab", "tile"]))
         self.assertNotIn("plan_stands", self.tool("trial", who="paint", update=True))
         self.assertEqual(there(), before)
+        for who, name in (("chief", "shore"), ("paint", "rock")):  # the first smooth part on each side
+            self.tool("make_model", who=who, name=name, change=[{"part": 2, "to": {"smooth": True}}])
+        self.assertNotIn("plan_stands", self.tool("trial", who="paint", update=True))
+        self.assertEqual([there()["things"][n]["parts"][1].get("smooth") for n in ("rock", "shore", "post")], [True, True, None])
         self.tool("zones", who="chief", set=[{"who": "paint", "whole": True}])
         self.tool("make_model", who="chief", name="rock", change=[{"part": 2, "to": {"look": "tile"}}])
         r = self.tool("trial", who="paint", back=True)

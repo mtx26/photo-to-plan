@@ -1274,6 +1274,7 @@ def _unseen(h, placed, x, y, do, far=math.inf, up=.05):
     z = photos.relief(net.load(h.path_of_site)["marks"])(x, y)
     near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["id"], c) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
     g, s = _ground(h, _site(h)), _site(h)
+    read = {o["id"]: L for o in solid_ai.solid.load(h.path_of_site) if (L := [r["metres"] for r in o.get("reads", []) if "metres" in r])}
 
     def wrong(c, d):
         if d >= far or not (p := g.hides(c, x, y, up)):
@@ -1281,8 +1282,12 @@ def _unseen(h, placed, x, y, do, far=math.inf, up=.05):
 
         def off(e):
             P, line = outline(e["shape"]), e["does"] == "line"
-            return 0 if not line and inside(P, *p) else near(P if line else [*P, P[0]], *p)
-        who = min((e for e in s["elements"] if e["does"] in solid_ai.solid.STANDS), key=off, default=None)
+            return 0 if not line and inside(P, *p) else max(0, near(P if line else [*P, P[0]], *p) - g.step)
+
+        def tall(e):
+            low = g.made.get(e["id"], {}).get("see_through")
+            return max(read[e["id"]]) if e["id"] in read else e.get("height_m", g.set.get(f"height_{e['does']}_m", 0) if low else math.inf)
+        who = min((e for e in s["elements"] if e["does"] in solid_ai.solid.STANDS), key=lambda e: (off(e), -tall(e)), default=None)  # of those that touch there, the tallest
         return f"{who['name'] if who else 'something drawn'} stands before it"
     why = "in " + ", in ".join(f"{c['name']}, {d:.0f} m away, {wrong(c, d)}" for d, _, c in near_by[:3]) if near_by else f"it is out of the picture in all {len(placed)} of them"
     return f"no placed photo shows this place: {why}; or {do}"
@@ -2498,7 +2503,8 @@ def _copy(t):
 def _changed_there(t):
     """What a trial changed since the plan was last copied, by name."""
     nowhere = [[1e9, 1e9], [1e9 + 1, 1e9], [1e9, 1e9 + 1]]  # all that changed is outside it
-    return _outside_zone(Path(t["state"]["path_of_site"]).parent / "base", _files(_copy(t)), nowhere)
+    with t["state"]["lock"]:  # update writes its base again
+        return _outside_zone(Path(t["state"]["path_of_site"]).parent / "base", _files(_copy(t)), nowhere)
 
 
 def _erase(h, b):

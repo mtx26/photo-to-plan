@@ -1595,7 +1595,7 @@ class AiTest(unittest.TestCase):
         self.assertAlmostEqual(math.dist(a, z) / r["pixels_per_metre"], 1, delta=.1)  # one metre across the view
         self.assertAlmostEqual(r["shown"]["wide"] / r["pixels_per_metre"], 1.5, delta=.05)
         self.assertIn("no placed photo", self.tool("look", at={"plan": [900, 900]})[1])
-        self.tool("draw", things=[{"name": "House", "does": "enclosed", "tall_m": 5, "points": [{"plan": p} for p in ([10, 10], [14, 10], [14, 14], [10, 14])]}])
+        self.tool("draw", things=[{"name": name, "does": does, "tall_m": tall, "points": [{"plan": p} for p in ([10, 10], [14, 10], [14, 14], [10, 14])]} for name, does, tall in (("Mat", "closed", .1), ("House", "enclosed", 5))])
         self.assertIn("House stands before it", self.tool("look", at={"plan": [12, 12]}, wide_m=.5)[1])
         self.assertIn("0.05 to 50", self.tool("look", at={"plan": [12, 12]}, wide_m=0.001)[1])
 
