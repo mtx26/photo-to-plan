@@ -59,7 +59,7 @@ at = {"type": "string", "enum": ["foot", "top", "side", "high"], "description": 
 place = {"description": 'One of: {"mark": name}; {"plan": [x, y]} in metres, y down; {"photo": name, "image": [x, y]}, a point ON THE GROUND in a placed photo, or {"view": number, "image": [x, y]}, in pixels of that picture of look. A point that is not on the ground, but at a height you know (the edge of a roof, the top of a wall): give `up_m` too', "type": "object",
          "properties": {"mark": text, "plan": two, "photo": text, "image": two, "up_m": {"type": "number", "minimum": -20, "maximum": 100, "description": "Height above the ground there, in metres; the nearer to that of the photo, the less sure"}, "view": {"type": "integer"}}}
 airy = {**place, "description": place["description"] + '; {"clicks": [{"photo": name, "image": [x, y]}, {"view": number, "image": [x, y]}, ...]}, a point in the air', "properties": {**place["properties"], "clicks": {"type": "array", "items": {"type": "object", "properties": {"photo": text, "view": {"type": "integer"}, "image": two}, "required": ["image"]}, "minItems": 2}}}
-colour_of = {**four, "description": "[left, top, width, height] of a part of the photo, in pixels of the full photo, or of the picture `view` of look: its mean colour is told, and the picture is framed on it, whatever `centre` and `wide` say"}
+colour_of = {"type": "array", "items": {}, "minItems": 1, "description": "[left, top, width, height] of a part of the photo, in pixels of the full photo, or of the picture `view` of look: its mean colour is told, and the picture is framed on it, whatever `centre` and `wide` say. Or up to ten such parts of one photo, [[...], [...]]: a colour for each"}
 of_view = {"type": "integer", "description": "With colour_of, instead of photo: the `view` number of a picture given by look"}
 AT = {"foot": None, "high": None}  # how a click on the point itself is kept, on the ground or above it
 START = """Photos in, an exact plan out. You recognise things; the program does the geometry and says how sure each place is.
@@ -736,13 +736,19 @@ def _swatch(h, b):
         raise ValueError(f"colour_of goes with photo or view, without {', '.join(sorted(more))}")
     if not {"photo", "view"} & set(b):
         raise ValueError("colour_of: in which photo? photo, or view")
-    x, y, w, hi = b["colour_of"]
-    q = _in_photo(h, {"mark": "colour_of", "corners": [[x, y], [x + w, y + hi]], **{k: b[k] for k in ("photo", "view") if k in b}})
-    c, ((x, y), (r, s)) = _find(photos.load(h.path_of_site), q["photo"], "photo"), q["corners"]
-    W, H = c["image"]
-    if not (0 <= x < r <= W and 0 <= y < s <= H):
-        raise ValueError(f"colour_of is [left, top, width, height], inside the photo: {W} x {H} pixels")
-    return {**{k: v for k, v in b.items() if k != "view"}, "photo": c["name"], "colour_of": [x, y, r - x, s - y], "centre": [(x + r) / 2, (y + s) / 2], "wide": max(40, 4 * max(r - x, (s - y) * W / H))}
+    asked, parts = b["colour_of"], []
+    asked = asked if isinstance(asked[0], list) else [asked]
+    if len(asked) > 10 or not all(isinstance(o, list) and len(o) == 4 and all(type(v) in (int, float) and math.isfinite(v) for v in o) for o in asked):
+        raise ValueError("colour_of is [left, top, width, height], or up to ten of them")
+    for x, y, w, hi in asked:
+        q = _in_photo(h, {"mark": "colour_of", "corners": [[x, y], [x + w, y + hi]], **{k: b[k] for k in ("photo", "view") if k in b}})
+        c, ((x, y), (r, s)) = _find(photos.load(h.path_of_site), q["photo"], "photo"), q["corners"]
+        W, H = c["image"]
+        if not (0 <= x < r <= W and 0 <= y < s <= H):
+            raise ValueError(f"colour_of is [left, top, width, height], inside the photo: {W} x {H} pixels")
+        parts.append([x, y, r - x, s - y])
+    x, y, r, s = min(o[0] for o in parts), min(o[1] for o in parts), max(o[0] + o[2] for o in parts), max(o[1] + o[3] for o in parts)
+    return {**{k: v for k, v in b.items() if k != "view"}, "photo": c["name"], "colour_of": parts, "centre": [(x + r) / 2, (y + s) / 2], "wide": max(40, 4 * max(r - x, (s - y) * W / H))}
 
 
 def _mean(im, part):
@@ -1199,9 +1205,10 @@ def _look(h, b):
     d, on = ImageDraw.Draw(im), lambda p: ((p[0] - x) * k, (p[1] - y) * k)
     out = {"photo": c["name"], "view": view, "shown": {"left": round(x, 1), "top": round(y, 1), "wide": round(w, 1), "enlarged": round(k, 2)}, "placed": photos.laid(c)}
     if part := b.get("colour_of"):
-        mean, mixed = _mean(whole, part)
-        out["colour"] = {"of": [round(v, 1) for v in part], "photo": _hex(mean), **({"mixed": VERY_MIXED} if mixed else {})}
-        d.rectangle((*on(part), *on((part[0] + part[2], part[1] + part[3]))), outline=(255, 255, 0), width=2)
+        L = [{"of": [round(v, 1) for v in o], "photo": _hex(mean), **({"mixed": VERY_MIXED} if mixed else {})} for o in part for mean, mixed in [_mean(whole, o)]]
+        out["colour"] = L[0] if len(L) == 1 else L
+        for o in part:
+            d.rectangle((*on(o), *on((o[0] + o[2], o[1] + o[3]))), outline=(255, 255, 0), width=2)
     if not b.get("bare"):
         for p in laid_over(s, c, photos.relief(kept))["plan"]:
             d.line([on(q) for q in p["points"]], fill=BLUE, width=2)

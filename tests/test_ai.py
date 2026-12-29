@@ -1120,6 +1120,10 @@ class AiTest(unittest.TestCase):
         self.assertEqual(E()["Ell"]["pieces"], {"size_m": [.15, .14], "joint": "#222222", "joint_m": .01})
         put({"name": "Ell", "look": "grass"})  # another material has no such pieces
         self.assertNotIn("pieces", E()["Ell"])
+        self.tool("make_model", name="grid", en="Grid", fr="Grille", parts=[{"box": [1, .1, 1], "look": "wood"}, {"box": [.1, .1, 1], "at": [.3, 0, 0], "look": "metal"}])
+        made = put({"name": "Fence", "thing": "grid", "middle": {"plan": [16, 12]}, "tall_m": 1, "colour": "#204020"})
+        self.assertEqual(made["colour"], {"Fence": {"given_to": ["wood"], "as_in_the_model": ["metal"]}})
+        put({"name": "Fence", "colour": "none"})
         put({"name": "Shop", "does": "enclosed", "points": [{"plan": q} for q in ([15, 1], [18, 1], [18, 4], [15, 4])]})
         self.assertIn("panes", self.tool("raise", things=[{"thing": "Shop", "height_m": 3, "bars": [[16, 4]]}])[1])  # it has no wall of glass
         self.assertEqual((r["angles_deg"], "nothing" in r["ground_there"]["from"]), ([90, 90, 90, 270, 90, 90], True))
