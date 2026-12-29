@@ -1,12 +1,14 @@
 """What beside.py draws in Python and what quick.c draws are the same to the byte."""
 import array
+import inspect
 import math
 import random
+import re
 import struct
 import unittest
 import unittest.mock
 
-from photo_to_plan import beside, photos, quick
+from photo_to_plan import beside, materials, photos, quick
 
 LENSES = ({}, {"distortion": -.12}, {"distortion": .05}, {"lens": "cylinder"}, {"lens": "fisheye", "distortion": -.03})
 
@@ -47,7 +49,10 @@ class Quick(unittest.TestCase):
         with unittest.mock.patch.object(quick, "LIB", None):
             slow = beside.seen(parts, *a, **k)
         with unittest.mock.patch.object(quick, "draw", side_effect=quick.draw) as drew:
-            fast = beside.seen(parts, *a, **k)
+            colour, coloured = quick.coloured, []
+            with unittest.mock.patch.object(quick, "coloured", side_effect=lambda *a: coloured.append(colour(*a)) or coloured[-1]):
+                fast = beside.seen(parts, *a, **k)
+        self.assertNotIn(None, coloured)  # none was left to Python
         self.assertEqual(repr(fast), repr(slow))  # the order of what is counted too
         return drew.call_count, fast
 
@@ -70,6 +75,37 @@ class Quick(unittest.TestCase):
             self.assertGreater(len(set(zip(*[iter(out)] * 3))), 200)
             wires += sum(k.startswith("wire") for k in count)
         self.assertGreater(wires, 5)
+
+    def test_every_material_has_the_same_colours(self):
+        r, layer = random.Random(5), lambda shape, **more: {"shape": shape, "size_m": [.3, .1], "colours": ["#8a7a5c", "#302010", "#c0c8d0"], **({} if shape == "cloud" else {"every_m": [.35, .2]}), **more}
+        own = [[layer("round", any_way=True, jitter=.6, vary=.3, rim=.5), layer("line", bend_m=.1, share=.8, turn_deg=30)], [layer("cloud", colours=["#406080"], strength=.6), layer("chip", share=.7, shift=.5)],
+               [layer("leaf", any_way=True, jitter=1, turn_deg=-70), layer("box", shift=.5, rim=1)], [layer("box", size_m=[.02, .01], every_m=[.02, .01], colours=["#ffffff", "#000000"])]]
+        made = [{"look": n} for n in (*(n for n in quick.LOOKS if n[0] != "="), "unheard of")]
+        made += [{"look": "own", "layers": materials.token("own", {"near": "stone", "colour": "#6b6255", "layers": L})} for L in own]
+        made += [{"look": "brick", "bricks": ["#a04030", "#803020", "#c06050", "#d0d0c0"]}, {"look": "panel", "strokes": ["#203040", .05]}, *({"look": n, "pieces": [.4, .2, .02, "#908070", "#404040"]} for n in ("setts", "paving"))]
+        self.assertLessEqual(set(re.findall(r'"([a-z_]+)"', " ".join(re.findall(r"look (?:==|in) .*", inspect.getsource(beside._made))))), set(quick.LOOKS))  # a new one would be drawn plain
+        for q in made:
+            parts = []
+            for x, y, smooth in ((-2.2, 0, False), (.2, 0, True)):
+                T, L = box(x, y, 0, 2, 2, 1.5)
+                soft = {"soft": [tuple((math.cos(k + i), math.sin(k + i), .5) for i in range(3)) for k in range(len(T))]} if smooth else {}
+                parts.append({"told": {"id": f"thing {x}", "does": r.choice(("land", None)), "state": r.choice((None, "missing", "doubtful"))}, "painted": [{**q, "fill": "#90a060", "turn_deg": 25, "thin": r.choice((1, .4, .7)), "triangles": T, "lines": L, **soft}]})
+            for far in (1.5, 4, 30):
+                e = photos.eye({"id": "c", "name": "c", "image": [2000, 1500], "x": r.uniform(-1, 1), "y": 2 + far, "height_m": 1.5 + far / 2, "yaw_deg": r.uniform(-10, 10), "pitch_deg": 28, "roll_deg": 3, "focal_px": 1400 * max(1, far / 6), **r.choice(LENSES)})
+                with self.subTest(q=q, far=far):
+                    self.assertGreater(sum(self.same(parts, e, (0, 0, 2000, 1500), across=128)[1][2].values()), 400)
+
+    def test_colours_that_do_not_hold_together_are_left_to_python(self):
+        corners, view = [(-9, -9, 0), (9, -9, 0), (0, 9, 0)], lambda x: photos.eye({"id": "c", "name": "c", "image": [16, 1], "x": x, "y": 0, "height_m": 2, "yaw_deg": 0, "pitch_deg": 90, "roll_deg": 0, "focal_px": 20})
+
+        def draw(paint=("grass", (90, 120, 60), 1, None, 0), at=1, z=.5, way=(0, 0, -1), size=(16, 1), x=0):
+            return quick.coloured(view(x), beside.SUN, 20, [*way] * 2, size, [(None, None, beside.SKY, None, 0), ("a", paint, corners, (0, 1, 2), 0)], beside._facing, beside.PALE, (array.array("d", [z] * 48), array.array("i", [at] * 16 + [0] * 32)))
+        layers = lambda **more: ("layers", (1, 2, 3), (tuple({**dict(enumerate(materials.packed(materials.token("a", {"near": "stone", "colour": "#6b6255", "layers": [{"shape": "round", "size_m": [.1, .1], "every_m": [.2, .2], "colours": ["#000000"]}]}))[1][0])), **{int(k[1:]): v for k, v in more.items()}}.values()),))
+        paint = lambda look: (look, (90, 120, 60), 1, None, 0)
+        self.assertEqual([len(draw()), len(draw(paint(layers()))), draw(at=0)], [48, 48, bytes(beside.SKY) * 16])
+        for bad in ({"at": 2}, {"at": -1}, {"z": 0}, {"z": math.nan}, {"z": 1e-320}, {"x": 1e18}, {"way": (0, 0, math.nan)}, {"way": (0, 0, 0)}, {"way": (1e200, 0, -1)}, {"size": (15, 1)}, {"size": (0, 1)}, {"paint": ("grass", (math.inf, 0, 0), 1, None, 0)}, {"paint": ("frame", (-300, 0, 0), 1, None, 0)},
+                    *({"paint": paint(look)} for look in (("setts", 0, .1, .01, (1, 2, 3), (4, 5, 6)), ("brick", (1, 2, 3)), ("panel", (1, 2, 3, 4), .1), layers(_0=6), layers(_3=0), layers(_4=-1), layers(_9=1e9), layers(_15=4), layers(_15=0), layers(_28=1)))):
+            self.assertIsNone(draw(**bad), bad)
 
     def test_the_root_of_two_squares_is_that_of_python(self):
         r = random.Random(4)

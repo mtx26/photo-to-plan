@@ -114,8 +114,8 @@ def _ready(o):
     return o["ready"]
 
 
-# What each thing is made of is hinted by the strokes of the page: FACES in editor.html, where each has the same name and numbers. The two
-# are changed together. `px` is the size of a pixel there, in metres: what is smaller fades out.
+# What each thing is made of is hinted by the strokes of the page: FACES in editor.html, where each has the same name and numbers, and `made` in
+# quick.c. The three are changed together. `px` is the size of a pixel there, in metres: what is smaller fades out.
 SUN = tuple(v / math.hypot(-.09, .6, .795) for v in (-.09, .6, .795))
 
 
@@ -371,6 +371,24 @@ def _light(n, side, thin, kind):
     return tuple(v + (1 - v) * .35 for v in L) if kind == "land" else L
 
 
+PALE = {"missing": .55, "doubtful": .22}  # when its height is not known, or not sure
+
+
+def _facing(corners, t):
+    """Which way a face looks, how long that is told, and for a smooth one its first corner, then which way it looks there and how much that
+    changes along each axis: as its corners turn, the other way round when it is seen from behind."""
+    a, b, c = (corners[i] for i in t[:3])
+    (p, q, r), (l, m, o) = ([j - i for i, j in zip(a, e)] for e in (b, c))
+    n, soft = (q * o - r * m, r * l - p * o, p * m - q * l), None
+    if len(t) > 3:
+        q_, r_ = (l, m, o), (p, q, r)
+        pp, pq, qq = sum(v * v for v in r_), sum(v * w for v, w in zip(r_, q_)), sum(v * v for v in q_)
+        det = pp * qq - pq * pq or 1
+        U, V = [(qq * v - pq * w) / det for v, w in zip(r_, q_)], [(pp * w - pq * v) / det for v, w in zip(r_, q_)]
+        soft = a, [(i, *(u * (j - i) + v * (k - i) for u, v in zip(U, V))) for i, j, k in zip(*t[3:])]
+    return n, math.hypot(*n) or 1, soft
+
+
 def _coloured(eye, box, shown, plain, veils, W):
     """The pixels: each thing seen in one is worked out there once, not at each of the places tested in it."""
     left, top, wide, high = box
@@ -380,23 +398,13 @@ def _coloured(eye, box, shown, plain, veils, W):
     def turned(f, ray):
         """What is the same all over a face: made of, turned to, lit."""
         _, (look, c, thin, kind, way), corners, t, _ = shown[f]
-        a, b, c3 = (corners[i] for i in t[:3])
-        (p, q, r), (l, m, o) = ([j - i for i, j in zip(a, e)] for e in (b, c3))
-        n = q * o - r * m, r * l - p * o, p * m - q * l
-        size = math.hypot(*n) or 1
+        n, size, soft = _facing(corners, t)
         if n[0] * ray[0] + n[1] * ray[1] + n[2] * ray[2] > 0:  # a face has no back
             size = -size
-        soft = None
-        if len(t) > 3:  # which way it looks at a place: at its first corner, then how much that changes along each axis
-            q_, r_ = (l, m, o), (p, q, r)
-            pp, pq, qq = sum(v * v for v in r_), sum(v * w for v, w in zip(r_, q_)), sum(v * v for v in q_)
-            det = pp * qq - pq * pq or 1
-            U, V = [(qq * v - pq * w) / det for v, w in zip(r_, q_)], [(pp * w - pq * v) / det for v, w in zip(r_, q_)]
-            back = -1 if size < 0 else 1
-            soft = a, [(back * i, *(back * (u * (j - i) + v * (k - i)) for u, v in zip(U, V))) for i, j, k in zip(*t[3:])]
+            soft = soft and (soft[0], [[-v for v in L] for L in soft[1]])
         n = n[0] / size, n[1] / size, n[2] / size
         flat = math.hypot(n[0], n[1]) or 1
-        faces[f] = got = look, c, thin, {"missing": .55, "doubtful": .22}.get(kind, 0), n, (math.cos(way), math.sin(way)) if n[2] > .97 else (-n[1] / flat, n[0] / flat, 1 / max(.2, flat)), _light(n, n, thin, kind), soft  # paler when its height is not known, or not sure
+        faces[f] = got = look, c, thin, PALE.get(kind, 0), n, (math.cos(way), math.sin(way)) if n[2] > .97 else (-n[1] / flat, n[0] / flat, 1 / max(.2, flat)), _light(n, n, thin, kind), soft
         return got
 
     def shade(f, ray, z):
@@ -474,15 +482,19 @@ def seen(parts, eye, box, only=None, across=WIDE):
         if got is not None and only:
             return None, None, {only: int(got.get(only, 0)) * ROUGH ** 2}
         if got is not None:
-            (plain, *veils), faces, cover, count = got
+            places, faces, cover, count = got
             pieces, opened, shown = [(o, data) for o in parts for data, _ in _ready(o)[0]], {}, [(None, None, SKY, None, 0)]
             for n, group, t in faces:  # only the pieces that are seen are opened
                 o, data = pieces[n]
                 corners, F = opened.get(n) or opened.setdefault(n, marshal.loads(data))
                 paint, T, edge, *_ = F[group]
                 shown.append((o["told"].get("id"), paint, corners, T[t], 0) if t >= 0 else (None, None, edge, None, 0))
-            size, out = _coloured(eye, box, shown, plain, veils, W)
-            return size, cover(out), {k: math.ceil(n) for k, n in count.items()}
+            ways = [v / eye.focal for y in range(H) for x in range(W // 16 + 1) for v in eye._sight(left + wide / W * (16 * x + .5), top + wide / W * (y + .5))]
+            out = quick.coloured(eye, SUN, eye.focal * W / wide, ways, (W, H), shown, _facing, PALE, places)
+            if out is None:
+                plain, *veils = ([a[i:i + W * H] for a in places] for i in range(0, 3 * W * H, W * H))
+                out = _coloured(eye, box, shown, plain, veils, W)[1]
+            return (W, H), cover(out), {k: math.ceil(n) for k, n in count.items()}
     # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
     # end, for what is left to see. What is seen through is kept apart: the nearest clear pane, and the nearest
     # of what is cloudy (water, frosted glass), which shows behind a clear one. shortcut: one of each, two alike one behind the other show as one.
