@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 from . import beside, compared, materials, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, four, number, of_zone, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _nearest, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, four, number, of_zone, text, texts, two, yes
 from .walk import inside, near, outline
 
 if Image:
@@ -516,7 +516,7 @@ def _models(h, b):
     s = _site(h)
     L = {**things.THINGS, **s.get("things", {})}
     if wrong := [n for n in b.get("names", []) if n not in L]:
-        raise ValueError(f"no model is called {', '.join(wrong)}; there is {', '.join(L)}")
+        raise ValueError(f"no model is called {'; '.join(f'{n}, {_nearest(n, L)}' for n in wrong)}. models without names lists them all")
     names = b.get("names") or list(L)
     if len(names) > 12 and b.get("names"):
         raise ValueError("twelve names at most in one call, or none for the list of the catalogue")
@@ -629,7 +629,7 @@ def _make_model(h, b):
             return [{"removed": name, "models_of_this_plan": list(own)}]
         known = {**things.THINGS, **own}
         if b.get("like") and b["like"] not in known:
-            raise ValueError(f"no model is called {b['like']}; there is {', '.join(known)}")
+            raise ValueError(f"no model is called {b['like']}; {_nearest(b['like'], known)}")
         was = known.get(b.get("like") or name) or {}
         if "parts" not in b and "parts" not in was:
             raise ValueError(f"{b.get('like') or name}: " + ("it is drawn by the program and has no parts to start from" if was else "a new model needs its parts, or `like`, a model to start from") + "; nothing was kept")

@@ -793,12 +793,19 @@ def _same_name(L, name):
     return next((o for o in L if o["id"] == name), None) or next((o for o in L if o["name"].strip().lower() == name.lower()), None) or (alike[0] if len(alike) == 1 else None)
 
 
+def _nearest(name, names):
+    """What a name nobody has may be meant for, each once: several things may have the same name."""
+    by = {n.lower(): n for n in names}
+    near = difflib.get_close_matches(name.strip().lower(), by, 5, .5)
+    return f"the closest: {', '.join(by[k] for k in near)}" if near else f"there are: {', '.join(_some(list(by.values()), 20)) or 'none'}"
+
+
 def _find(L, name, what):
     name, found = str(name).strip(), _same_name(L, name)
     if not found and what in ("photo", "placed photo") and len(name) > 5 and len(part := [o for o in L if name.lower() in o["name"].lower()]) == 1:
         found = part[0]  # the names of photos are those of long files
     if not found:
-        raise ValueError(f"no {what} {name}; " + (f"the closest: {', '.join(near)}" if (near := difflib.get_close_matches(name, [o["name"] for o in L], 5, .5)) else f"there are: {', '.join(_some([o['name'] for o in L], 20)) or 'none'}"))
+        raise ValueError(f"no {what} {name}; {_nearest(name, [o['name'] for o in L])}")
     return found
 
 
@@ -2171,7 +2178,7 @@ def _draw(h, b):
                 known = _drawn(s, t["name"], ("elements",))
                 t = {**t, "does": known["does"] if known else "closed" if "thing" in t else ""}
             if not t["does"]:
-                raise ValueError(f"{t['name']} is not drawn yet: say what it does, and its points; nothing was drawn")
+                raise ValueError(f"{t['name']} is not drawn yet: say what it does, and its points" + (f"; or is it another name? {_nearest(t['name'], [e['name'] for e in s['elements']])}" if s["elements"] else "") + "; nothing was drawn")
             part = "openings" if t["does"] == "opening" else "elements"
             old = _drawn(s, t["name"], (part,))
             if not old and not t["name"].strip():
@@ -2240,7 +2247,7 @@ def _draw(h, b):
                 fix = {k: v for k, v in {**new.pop("fix", {}), **{k: t[k] for k in ("walk", "see_through") if k in t}}.items() if v != "none"}
                 new.update({"fix": fix} if fix else {})
                 if (what := new.get("thing")) and what not in (known := (*sitefile.THINGS, *s.get("things", {}))):
-                    raise ValueError(f"{t['name']}: no model is called {what}; there is {', '.join(known)} (models shows them). None that fits: leave thing out, it stays a plain shape; nothing was drawn")
+                    raise ValueError(f"{t['name']}: no model is called {what}; {_nearest(what, known)} (models shows them). None that fits: leave thing out, it stays a plain shape; nothing was drawn")
                 if what and t["does"] not in ("closed", "go_around"):
                     raise ValueError(f"{t['name']}: a model goes on something closed or to go around, not on {t['does']}; nothing was drawn")
                 if "roof_to" in t or "roof" in t:
@@ -2263,7 +2270,7 @@ def _draw(h, b):
                     raise ValueError(f"{t['name']}: tall_m is in metres, above 0 and {solid_ai.solid.TALLEST} at most; nothing was drawn")
                 under = _drawn(s, t["on"], ("elements",)) if "on" in t else None
                 if "on" in t and (not under or under["id"] == new["id"]):
-                    raise ValueError(f"{t['name']}: nothing drawn is called {t['on']}, for it to stand on; nothing was drawn")
+                    raise ValueError(f"{t['name']}: nothing drawn is called {t['on']}, for it to stand on; {_nearest(t['on'], [e['name'] for e in s['elements']])}; nothing was drawn")
             now = {**s, part: [new if o is old else o for o in s[part]] if old else [*s[part], new]}
             if e := sitefile.errors(now):  # by the name it was given: its identifier says nothing yet
                 raise ValueError("; ".join([*(m.replace(f" {new['id']}: ", f" {new['name']}: ") for m in e), "nothing was drawn"]))
@@ -2543,6 +2550,10 @@ def _changed_there(t):
         return [*_outside_zone(base, copy, nowhere), *made]
 
 
+def _erasable(s, P, marks, name):
+    return _drawn(s, name) or next((c for c in P if c["name"].lower() == name.lower()), None) or _same_name(marks, name) or _find([*s["elements"], *s["openings"], *P, *marks], name, "mark, photo or thing drawn named")
+
+
 def _erase(h, b):
     if not {"name", "names", "back_to", "steps"} & set(b):
         raise ValueError("erase what? name, names, back_to or steps")
@@ -2555,16 +2566,16 @@ def _erase(h, b):
             s, marks, P = _site(h), net.load(h.path_of_site)["marks"], photos.load(h.path_of_site)
             found = {}  # all of them are there, each once whatever it is called, before any goes
             for name in [*([b["name"]] if "name" in b else []), *b["names"]]:
-                o = _drawn(s, name) or next((c for c in P if c["name"].lower() == name.lower()), None) or _find(marks, name, "mark, photo or thing drawn named")
+                o = _erasable(s, P, marks, name)
                 found.setdefault(o["id"], name)
             return [{"erased": [_erase(h, {"name": name})[0] for name in found.values()]}]
     with h.lock:
         s, kept, P = _site(h), net.load(h.path_of_site), photos.load(h.path_of_site)
-        if o := _drawn(s, b["name"]):
+        o = _erasable(s, P, kept["marks"], b["name"])
+        if any(e is o for part in ("elements", "openings") for e in s[part]):
             sitefile.save(h.path_of_site, {**s, **{part: [e for e in s[part] if e is not o] for part in ("elements", "openings")}})
             also = [what for what, L in (("a photo", P), ("a mark", kept["marks"])) if any(e["name"].lower() == b["name"].lower() for e in L)]
             return [{"erased": o["name"], "from": "the plan", **({"still_there": f"{' and '.join(also)} of this name: call again to erase it too"} if also else {})}]
-        o = next((c for c in P if c["name"].lower() == b["name"].lower()), None) or _find(kept["marks"], b["name"], "mark, photo or thing drawn named")
         name = {m["id"]: m["name"] for m in kept["marks"]}
         lost = [{**{k: v for k, v in t.items() if k != "photo"}, "marks": [name[i] for i in t["marks"]]} for t in kept["ties"] if not _shrunk(t, {o["id"]})]
         lost = {"sizes_gone_with_it": lost} if lost else {}

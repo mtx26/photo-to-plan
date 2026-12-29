@@ -1754,6 +1754,24 @@ class AiTest(unittest.TestCase):
         self.assertIn("no part leaves of it was told; it has crown", told(part="leaves", remove=True)[1])
         self.assertNotIsInstance(told(part="crown", remove=True), tuple)
 
+    def test_a_name_nobody_has_is_answered_with_the_closest_each_once(self):
+        self.scene()
+        new = lambda name, x: self.tool("draw", things=[{"name": name, "does": "closed", "middle": {"plan": [x, 5]}, "size_m": [1, 1]}])
+        for n in range(3):
+            new(f"Post {n}", 2 + 2 * n)
+            self.tool("draw", things=[{"name": f"Post {n}", "rename": "Post"}])
+        new("Grey pot", 10)
+        self.assertIn("the closest: Post;", self.tool("status", about=["Poste"])[1])
+        self.assertIn("the closest: Grey pot", self.tool("draw", things=[{"name": "Gray pot", "colour": "#334455"}])[1])
+        self.assertIn("the closest: Grey pot", self.tool("draw", things=[{"name": "closed-1", "on": "Gray pot"}])[1])
+        self.assertIn("the closest: Grey pot", self.tool("erase", name="Gray pot")[1])
+        self.assertIn("the closest: Grey pot", self.tool("erase", names=["closed-1", "Gray pot"])[1])
+        r = self.tool("erase", name="grey-pot")
+        self.assertEqual((r["erased"], r["from"]), ("Grey pot", "the plan"))
+        self.assertNotIn("Grey pot", self.tool("status")["drawn"])
+        self.tool("make_model", name="stone_pot", parts=[{"box": [1, 1, 1]}])
+        self.assertIn("the closest: stone_pot", self.tool("models", names=["Stone pot"])[1])
+
     def test_nobody_s_work_is_overwritten(self):
         self.scene()
         version = json.loads(self.call("GET", "/api/live")[1])["version"]
