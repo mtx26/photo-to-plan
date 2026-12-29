@@ -65,7 +65,7 @@ SETTINGS = {
     "steps_kept": 300,          # changes of the AIs that can be taken back, the latest: some 2 MB each for a plan of 700 things
     "ai_away_min": 10,          # an AI that has not called for this long has left: its zone is free
     "zone_over_m": 1.6,         # an AI may draw a thing of its zone that goes beyond its edge by this much, as a branch or the end of a fence; 0: none
-    "models_most": 600,         # models of objects a plan can have of its own: the page and the 3D stay quick with this many
+    "models_most": 1500,        # models of objects a plan can have of its own: the page and the 3D stay quick with this many
     "mark_sure_m": 0.15,        # a mark is sure when it is within this of its place among the others, 19 times out of 20,
     "mark_sure_views": 3,       # and when it is held by this many: photos, or its place on the plan
     "click_checked_share": 0.1, # photos adjusted together: a click of which the others check less than this share is said to be checked by nothing

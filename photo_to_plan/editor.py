@@ -172,7 +172,7 @@ def _all_above(models, workers=1):
     for lot, wait in [(lot, share.ask(workers, _above, lot) if len(new) > 8 else functools.partial(_above, lot)) for lot in lots]:
         ABOVE.update(zip(lot, wait()))
     out = [ABOVE[q] for q in models]
-    for q in list(ABOVE)[:-2048]:
+    for q in list(ABOVE)[:-4096]:
         ABOVE.pop(q, None)
     return out
 
@@ -254,7 +254,7 @@ def _light(path, tag, wide):  # `tag`: made again when the photo changes
     return f.getvalue()
 
 
-@functools.lru_cache(maxsize=1000)  # more than a plan has objects: some 20 KB each
+@functools.lru_cache(maxsize=2000)  # more than a plan has objects: some 20 KB each
 def _pictured(workers, text, name):
     return share.run(workers, ai.solid_ai.pictured, text, name)
 
