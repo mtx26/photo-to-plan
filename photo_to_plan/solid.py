@@ -272,17 +272,18 @@ class Scene:
             known += [[r["place"][0] + (eye.x - r["place"][0]) * .15 / d, r["place"][1] + (eye.y - r["place"][1]) * .15 / d, r["z"]] for r, eye in feet if r.get("z") is not None for d in [math.dist(r["place"], (eye.x, eye.y)) or 1]]
             self.ground, self.ground_m, self.known = ground(known, self.walls), ground_margin(known, self.walls), known
         self.rests_on = survey or self.ground  # the same one from a scene to the next as long as the ground is
-        water = [(outline(e["shape"]), o["deep_m"], e["name"]) for e in site["elements"] if e["look"] == "water" for o in kept if o["id"] == e["id"] and not o.get("part") and o.get("flat") and "deep_m" in o]
+        self.lies = {o["id"]: o for o in kept if not o.get("part") and o.get("flat")}
+        water = [(outline(e["shape"]), self.lies[e["id"]]["deep_m"], e) for e in site["elements"] if e["look"] == "water" and "deep_m" in self.lies.get(e["id"], {})]
         self.afloat, self.water = {}, {}  # how far below the bank what lies whole on a water is; and in words, for what also only goes over one
-        for e, (P, d, name) in itertools.product(site["elements"], water):
-            if e["does"] == "line" or e["look"] == "water" and "thing" not in e:  # a water is not on itself, but a sheet of water may be laid on one
+        for e, (P, d, on_it) in itertools.product(site["elements"], water):
+            if e is on_it or e["does"] == "line" or e["look"] == "water" and "thing" not in e:  # two waters side by side are not one on the other, but a sheet of water may be laid on one
                 continue
             on = [inside(P, *p) for p in outline(e["shape"])]
             if all(on):
                 self.afloat[e["id"]] = d
-                self.water[e["id"]] = f"on the water of {name}, {d:g} m below the bank"
+                self.water[e["id"]] = f"on the water of {on_it['name']}, {d:g} m below the bank"
             elif any(on) and e["id"] not in self.afloat and "thing" in e:
-                self.water[e["id"]] = f"goes beyond the water of {name} ({on.count(False)} of its {len(on)} points): it stands on the bank, not {d:g} m lower on the water"
+                self.water[e["id"]] = f"goes beyond the water of {on_it['name']} ({on.count(False)} of its {len(on)} points): it stands on the bank, not {d:g} m lower on the water"
         work = lambda: [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]
         self.things = work()
         k, least = self._agreement(), self.set["plan_error_m"]
