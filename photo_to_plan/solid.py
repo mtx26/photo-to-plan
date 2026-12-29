@@ -257,6 +257,7 @@ class Scene:
         self.eyes = {k: photos.eye(c) for k, c in self.photos.items()}
         self.loose = {k: self._loose(c) for k, c in self.photos.items()}
         self.walls = [s for e in site["elements"] if e["does"] == "line" and e["look"] in ("stone", "building") for P in [outline(e["shape"])] for s in zip(P, P[1:])]  # they may hold the ground
+        self.survey = survey
         self.kept, self.ground, self.ground_m = kept, (lambda x, y: net.height_at(survey, x, y)), (lambda x, y: 0)
         if not survey:
             known, drawn = [[m["x"], m["y"], m["z"]] for m in marks if "z" in m and not m.get("raised")], {e["id"]: e for e in site["elements"]}
@@ -265,6 +266,7 @@ class Scene:
             # a foot is on the side it is seen from
             known += [[r["place"][0] + (eye.x - r["place"][0]) * .15 / d, r["place"][1] + (eye.y - r["place"][1]) * .15 / d, r["z"]] for r, eye in feet if r.get("z") is not None for d in [math.dist(r["place"], (eye.x, eye.y)) or 1]]
             self.ground, self.ground_m = ground(known, self.walls), ground_margin(known, self.walls)
+        self.rests_on = survey or self.ground  # the same one from a scene to the next as long as the ground is
         water = [(outline(e["shape"]), o["deep_m"]) for e in site["elements"] if e["look"] == "water" for o in kept if o["id"] == e["id"] and not o.get("part") and o.get("flat") and "deep_m" in o]
         self.afloat = {e["id"]: d for e in site["elements"] if e["does"] != "line" and e["look"] != "water" for P, d in water if all(inside(P, *p) for p in outline(e["shape"]))}
         work = lambda: [t for e in site["elements"] if e["does"] in STANDS and e["look"] != "invisible" for t in self._thing(e)]

@@ -803,6 +803,22 @@ class ToolsTest(unittest.TestCase):
         self.assertAlmostEqual(t["low_m"], S.things[0]["low_m"], places=2)
         self.assertAlmostEqual(t["ground_m"], -.6, places=2)
 
+    def test_what_did_not_change_is_kept_and_what_did_is_made_again(self):
+        box = lambda i, x, y, l, does="closed", look="wood", **more: {**thing([[x, y], [x + l, y], [x + l, y + l], [x, y + l]], does, look, **more), "id": i, "name": i}
+        E = [box("lawn", 1, 1, 12, "ground", "grass"), box("path", 2, 2, 3, "ground", "stone"), box("pond", 8, 2, 3, "go_around", "water"), box("shed", 5, 8, 2, height_m=2), box("post", 9, 9, .1, height_m=2), box("roof", 8.9, 8.9, 3, "covered", height_m=2.4)]
+        kept = [{"id": "pond", "flat": True, "deep_m": .3}]
+        made = lambda E, kept=kept, marks=(): model.parts(solid.Scene({**sitefile.EMPTY, "extent": {"width_m": 20, "height_m": 20}, "elements": E}, [], [*marks], kept))
+        change = lambda i, **more: [{**e, **more} if e["id"] == i else e for e in E]
+        level = [{"id": str(k), "name": str(k), "x": x, "y": y, "z": z} for k, (x, y, z) in enumerate(((0, 0, 0), (20, 0, 1), (0, 20, 0), (20, 20, 1)))]
+        for args in ((change("shed", height_m=3),), (change("lawn", look="gravel"),), (change("path", colour="#808080"),), ([e for e in E if e["id"] != "pond"],), (E, [{**kept[0], "deep_m": .5}]), (E, kept, level)):
+            before = made(E)
+            self.assertTrue(all(o["painted"] is p["painted"] for o, p in zip(before, made(E)) if "painted" in o))
+            after = made(*args)
+            self.assertNotEqual(before, after)
+            model._painted.clear()
+            model._lands.clear()
+            self.assertEqual(after, made(*args))
+
     def test_nothing_stands_that_nobody_drew(self):
         for look in ("water", "earth", "crops", "stone"):
             self.assertEqual([o["name"] for o in model.parts(told([], e=thing(BOX, "go_around", look))) if "painted" in o], [])

@@ -14,6 +14,7 @@ import re
 import statistics
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from functools import lru_cache
 
 from . import photos
 from . import site as sitefile
@@ -1650,10 +1651,16 @@ def stands(eye, uv, m, s):
 
 def heights(site_path):
     try:
-        with open(os.path.join(photos.folder(site_path), "heights.json"), encoding="utf-8") as f:
-            return json.load(f)
+        p = os.path.join(photos.folder(site_path), "heights.json")
+        return _heights(p, os.stat(p).st_mtime_ns)
     except FileNotFoundError:
         return None
+
+
+@lru_cache(maxsize=4)  # the same one as long as its file is: what was worked out on it holds
+def _heights(path, written):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def errors(kept, P=()):
