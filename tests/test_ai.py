@@ -334,6 +334,40 @@ class AiTest(unittest.TestCase):
         self.assertEqual(r["no_photo_shows"]["marks"], ["supposed"])
         self.assertNotIn("no_photo_shows", self.tool("known", marks=[{"mark": "supposed", "remove": True}]))
 
+    def test_what_comes_as_text_is_read_as_what_the_tool_expects(self):  # an open session does not know the options added since: it sends them as text
+        def some(s):
+            kind = s.get("type")
+            if kind == "object":
+                return {k: some(o) for k, o in s.get("properties", {}).items()} or {"x": 1}
+            if kind == "array":
+                return [some(s["items"])] * max(1, s.get("minItems", 1))
+            return s["enum"][0] if "enum" in s else {"string": "12", "boolean": True, "integer": max(1, s.get("minimum", 1)), "number": min(1.5, s.get("maximum", 9)), None: 1.5}[kind]
+
+        def deep(v, s):  # text at every level
+            if s.get("type") in (None, "string"):
+                return v
+            if isinstance(v, dict):
+                v = {k: deep(o, s.get("properties", {}).get(k, {})) for k, o in v.items()}
+            return json.dumps([deep(o, s["items"]) for o in v] if isinstance(v, list) else v)
+        n = 0
+        for name, tool in ai.TOOLS.items():
+            for k, s in tool["inputSchema"].get("properties", {}).items():
+                need = {q: some(o) for q, o in tool["inputSchema"]["properties"].items() if q in tool["inputSchema"].get("required", ())}
+                told = ai._asked(name, {**need, k: some(s)})
+                if s.get("type") != "string":
+                    n += 1
+                    self.assertEqual((ai._asked(name, {**need, k: json.dumps(some(s))}), ai._asked(name, {**need, k: deep(some(s), s)})), (told, told), f"{name} {k}")
+                else:  # a name stays a name
+                    self.assertEqual(ai._asked(name, {**need, k: some(s)})[k], some(s))
+        self.assertGreater(n, 80)
+        self.assertEqual(ai._asked("beside", {"things": "[12]"})["things"], ["[12]"])
+        for wrong in ("yes", "[1", "null", "12", '{"photo": 3}', "[" * 5000):
+            with self.assertRaises(ValueError):
+                ai._asked("make_model", {"name": "pot", "beside": wrong})
+        for wrong in ("NaN", "1e999", "true", "two"):
+            with self.assertRaises(ValueError):
+                ai._asked("beside", {"things": "pot", "wide": wrong})
+
     def test_what_is_known_is_listed_and_taken_back(self):
         self.scene()
         r = self.tool("known")
