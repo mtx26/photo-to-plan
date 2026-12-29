@@ -1,6 +1,8 @@
 """The site file: the plan of one site, drawn with the editor, and the only file to change. The walking model is computed from it (walk.py)."""
+import functools
 import hashlib
 import json
+import marshal
 import os
 import shutil
 import threading
@@ -193,6 +195,18 @@ def _camera(c):
     return out
 
 
+def _wrong(part, o, own=(), stuffs=()):
+    unknown = set(o) - {"id", "name", *_FIELDS[part], *_OPTIONAL[part], *_EXTRA[part]}
+    return ([f"unknown {', '.join(sorted(map(str, unknown)))}"] if unknown else []) + _numbers(o, _FIELDS[part], _OPTIONAL[part]) + (_element(o, own, stuffs) if part == "elements" else _camera(o) if part == "cameras" else [])
+
+
+@functools.lru_cache(1 << 13)
+def _sound(data, own, stuffs):
+    """Whether nothing is wrong with a thing drawn, told by its bytes, and the model and the material it names if the plan has them: hundreds are
+    looked at again at each call, and one or two have changed."""
+    return not _wrong("elements", marshal.loads(data), own, stuffs)
+
+
 def errors(site):
     """What stops the engine from reading this site, in words a person can act on. Empty when it is readable.
 
@@ -226,7 +240,7 @@ def errors(site):
         own = {}
     out += [f"model {k}: {m}" for k, v in own.items() for m in _model(v, (*MADE, *materials.used(site, v))) and _model(v, (*MADE, *stuffs))]  # those it names first: a model is then looked at once, whatever other materials are made
     seen = set()
-    for part, fields in _FIELDS.items():
+    for part in _FIELDS:
         if not isinstance(site.get(part), list):
             out.append(f"{part} must be a list")
             continue
@@ -238,12 +252,11 @@ def errors(site):
             if o["id"] in seen:
                 out.append(f"{w}: this id is used twice")
             seen.add(o["id"])
+            if part == "elements" and _sound(marshal.dumps(o, 2), *(tuple(k for k in (o.get(p),) if isinstance(k, str) and k in has) for p, has in (("thing", own), ("material", stuffs)))):
+                continue
             if part == "spaces" and o.get("away", True) is not True:
                 out.append(f"{part} {o.get('id')}: away can only be true, for a space beyond the grounds: who goes there is no longer followed")
-            if unknown := set(o) - {"id", "name", *fields, *_OPTIONAL[part], *_EXTRA[part]}:
-                out.append(f"{w}: unknown {', '.join(sorted(map(str, unknown)))}")
-            wrong = _numbers(o, fields, _OPTIONAL[part]) + (_element(o, own, stuffs) if part == "elements" else _camera(o) if part == "cameras" else [])
-            out += [f"{w}: {m}" for m in wrong]
+            out += [f"{w}: {m}" for m in _wrong(part, o, own, stuffs)]
     return out
 
 

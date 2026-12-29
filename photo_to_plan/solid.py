@@ -7,6 +7,7 @@ heights are worked out again from the photos as they are placed now. The plan it
 import copy
 import itertools
 import json
+import marshal
 import math
 import os
 import statistics
@@ -43,25 +44,29 @@ def path(site_path):
 
 
 def errors(L):
-    num, point, out = sitefile._num, sitefile._point, []
     if not isinstance(L, list) or not all(isinstance(o, dict) for o in L):
         return ["the heights are not a list"]
-    for o in L:
-        w = f"height of {o.get('id')}"
-        if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "plan", "form", "ridge", "flat", *FLAGS, *LOOKS, "shape", "reads"}:
-            out.append(f"{w}: needs an id; can hold part, plan, form, ridge, flat, {', '.join((*FLAGS, *LOOKS))}, shape and reads")
-            continue
-        if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or any(o.get(k, True) is not True for k in ("flat", *FLAGS)):
-            out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat, {', '.join(FLAGS)} can only be true")
-        if o.get("look", "wood") not in OWN or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not num(o.get("deep_m", 1)) or not 0 < o.get("deep_m", 1) <= TALLEST or not num(o.get("bed_m", 1)) or not 0 < o.get("bed_m", 1) <= TALLEST or not num(o.get("panels_joint_m", .01)) or not .002 <= o.get("panels_joint_m", .01) <= .2 or not isinstance(o.get("plan", ""), str) or not isinstance(o.get("bars", []), list) or not all(map(point, o.get("bars", []))) or not isinstance(o.get("bricks", []), list) or len(o.get("bricks", [])) > 3 or not all(map(sitefile.own_colour, [*o.get("bricks", []), *(o.get(k, "#000000") for k in ("joint", "cover_colour", "panels_colour", "panels_joint", "frames_colour", "bed_colour", "edge_colour"))])) or o.get("bed_look", "earth") not in BEDS or not isinstance(o.get("carries", []), list) or not all(isinstance(i, str) for i in o.get("carries", [])):
-            out.append(f"{w}: look is {', '.join(OWN)}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; deep_m and bed_m above 0; bars places [x, y]; bricks up to 3 colours as #a0563c, joint, cover_colour, panels_colour, panels_joint, frames_colour, bed_colour and edge_colour one; bed_look {', '.join(BEDS)}; carries identifiers; panels_joint_m 0.002 to 0.2; plan a name")
-        if "shape" in o:
-            out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
-        for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
-            if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px", "panes", "inset_m", "colour", "frame_colour"} or not (
-                    num(r.get("metres")) and 0 <= r["metres"] <= TALLEST if "metres" in r else isinstance(r.get("photo"), str) and (point(r.get("image")) if r["what"] not in PAIRS else isinstance(r.get("image"), list) and len(r["image"]) == 2 and all(map(point, r["image"])))
-            ) or r["what"] in OPENINGS and "metres" in r or {"colour", "frame_colour"} & set(r) and not (r["what"] in OPENINGS and all(sitefile.own_colour(r[k]) for k in ("colour", "frame_colour") if k in r)) or "panes" in r and not (r["what"] in OPENINGS and isinstance(r["panes"], list) and len(r["panes"]) == 2 and all(type(v) is int and 1 <= v <= 12 for v in r["panes"])) or "inset_m" in r and not (r["what"] in OPENINGS and r["what"] != "skylight" and num(r["inset_m"]) and 0 <= r["inset_m"] <= 1) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
-                out.append(f"{w}: a reading needs what ({', '.join(WHAT)}) and a photo with the pixel clicked, or metres above the ground (0 to {TALLEST}); inset_m, 0 to 1, is of a window, a door or a gate")
+    return [m for o in L for m in _wrong(marshal.dumps(o, 2))]
+
+
+@lru_cache(1 << 12)
+def _wrong(data):  # of one height, told by its bytes: all are looked at again at each call, and one or two have changed
+    num, point, out, o = sitefile._num, sitefile._point, [], marshal.loads(data)
+    w = f"height of {o.get('id')}"
+    if not isinstance(o.get("id"), str) or not isinstance(o.get("part", ""), str) or set(o) - {"id", "part", "plan", "form", "ridge", "flat", *FLAGS, *LOOKS, "shape", "reads"}:
+        out.append(f"{w}: needs an id; can hold part, plan, form, ridge, flat, {', '.join((*FLAGS, *LOOKS))}, shape and reads")
+        return out
+    if o.get("form", "flat") not in FORMS or o.get("ridge", "long") not in ("long", "short") or any(o.get(k, True) is not True for k in ("flat", *FLAGS)):
+        out.append(f"{w}: form is {', '.join(FORMS)}; ridge long or short; flat, {', '.join(FLAGS)} can only be true")
+    if o.get("look", "wood") not in OWN or o.get("cover", "tarp") not in sitefile.COVERS or not num(o.get("back_deg", 0)) or o.get("stack", 2) not in range(2, 21) or not num(o.get("deep_m", 1)) or not 0 < o.get("deep_m", 1) <= TALLEST or not num(o.get("bed_m", 1)) or not 0 < o.get("bed_m", 1) <= TALLEST or not num(o.get("panels_joint_m", .01)) or not .002 <= o.get("panels_joint_m", .01) <= .2 or not isinstance(o.get("plan", ""), str) or not isinstance(o.get("bars", []), list) or not all(map(point, o.get("bars", []))) or not isinstance(o.get("bricks", []), list) or len(o.get("bricks", [])) > 3 or not all(map(sitefile.own_colour, [*o.get("bricks", []), *(o.get(k, "#000000") for k in ("joint", "cover_colour", "panels_colour", "panels_joint", "frames_colour", "bed_colour", "edge_colour"))])) or o.get("bed_look", "earth") not in BEDS or not isinstance(o.get("carries", []), list) or not all(isinstance(i, str) for i in o.get("carries", [])):
+        out.append(f"{w}: look is {', '.join(OWN)}; cover {', '.join(sitefile.COVERS)}; back_deg an angle; stack 2 to 20; deep_m and bed_m above 0; bars places [x, y]; bricks up to 3 colours as #a0563c, joint, cover_colour, panels_colour, panels_joint, frames_colour, bed_colour and edge_colour one; bed_look {', '.join(BEDS)}; carries identifiers; panels_joint_m 0.002 to 0.2; plan a name")
+    if "shape" in o:
+        out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
+    for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
+        if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px", "panes", "inset_m", "colour", "frame_colour"} or not (
+                num(r.get("metres")) and 0 <= r["metres"] <= TALLEST if "metres" in r else isinstance(r.get("photo"), str) and (point(r.get("image")) if r["what"] not in PAIRS else isinstance(r.get("image"), list) and len(r["image"]) == 2 and all(map(point, r["image"])))
+        ) or r["what"] in OPENINGS and "metres" in r or {"colour", "frame_colour"} & set(r) and not (r["what"] in OPENINGS and all(sitefile.own_colour(r[k]) for k in ("colour", "frame_colour") if k in r)) or "panes" in r and not (r["what"] in OPENINGS and isinstance(r["panes"], list) and len(r["panes"]) == 2 and all(type(v) is int and 1 <= v <= 12 for v in r["panes"])) or "inset_m" in r and not (r["what"] in OPENINGS and r["what"] != "skylight" and num(r["inset_m"]) and 0 <= r["inset_m"] <= 1) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
+            out.append(f"{w}: a reading needs what ({', '.join(WHAT)}) and a photo with the pixel clicked, or metres above the ground (0 to {TALLEST}); inset_m, 0 to 1, is of a window, a door or a gate")
     return out
 
 
