@@ -1060,9 +1060,9 @@ def _beside(h, b):
             if of and of not in shows:
                 return False
             both, k = Image.new("RGB", (WIDE, round(WIDE / 2 * size[1] / size[0]))), WIDE // 2
-            photo, there = _open(h, c), Image.frombytes("RGB", size, data)
+            photo, in_3d = _open(h, c), Image.frombytes("RGB", size, data)
             both.paste(_part(photo, box, k)[0].resize((k, both.height)), (0, 0))
-            both.paste(there.resize((k, both.height)), (k, 0))
+            both.paste(in_3d.resize((k, both.height)), (k, 0))
             if part:
                 for left, y, w, hi in [(q[0] + side, *q[1:]) for one in part for q in [[(v - o) * k / box[2] for v, o in zip(one, (*box[:2], 0, 0))]] for side in (0, k)]:
                     ImageDraw.Draw(both).rectangle((left, y, left + w, y + hi), outline=(255, 255, 0), width=2)
@@ -1090,7 +1090,7 @@ def _beside(h, b):
             h.looked(c, "/api/photo/" + c["id"], box[:3])
             looked.append((c, box))
             paler = [E[i]["name"] for i in shows if i in unsure]
-            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": L[0] if len(L := [_colours(photo, there, one, box) for one in part]) == 1 else L} if part else {}), **({"outline": gaps, "beware": "several things off by the same shift: it is the place of the photo, not theirs"} if gaps else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
+            out.extend([{"photo": name, "shows": [E[i]["name"] for i in shows], **({"only_small_here": small} if (small := [E[i]["name"] for i in shows if count[i] < LARGE]) else {}), **({"colour": L[0] if len(L := [_colours(photo, in_3d, one, box) for one in part]) == 1 else L} if part else {}), **({"outline": gaps, "beware": "several things off by the same shift: it is the place of the photo, not theirs"} if gaps else {}), **({"paler_in_the_page": paler, "why": "their height is not sure: settle it with heights and raise, and leave their colour as it is"} if paler else {}), **({"without": [E[i]["name"] for i in sorted(without) if i in E]} if without else {})}, _picture(both)])
             return True
 
         def shown_by(e, sides, got):
