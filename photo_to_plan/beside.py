@@ -8,6 +8,7 @@ import threading
 from collections import Counter
 
 from . import photos, share
+from .camera import bent, unbent
 
 SKY, WIDE = (214, 228, 238), 480  # the colour of what has none, and pixels across
 CLOSE = .1  # metres before the lens, where faces are cut
@@ -67,14 +68,6 @@ def _cut(P, far, least=0):
             k = (least - a) / (b - a)
             out.append(tuple(i + (j - i) * k for i, j in zip(p, q)))
     return out
-
-
-def _sides(eye, box):
-    """What tells how far inside each of the four sides of this part of the photo a place is."""
-    left, top, wide, high = box
-    D = [eye._ahead(*(o + d for o, d in zip((eye.x, eye.y, eye.height), eye._sight(left + wide * a, top + high * b)))) for k in range(9) for a, b in ((k / 8, 0), (k / 8, 1), (0, k / 8), (1, k / 8))]
-    ends = [(i, f([d[i] / d[0] for d in D if d[0] > 1e-6]), s) for i in (1, 2) for f, s in ((min, 1), (max, -1))]
-    return [lambda p, i=i, m=m, s=s: (lambda q: s * (q[i] - m * q[0]))(eye._ahead(*p)) for i, m, s in ends]
 
 
 TILE = 3  # metres: a ground or a long wall is told apart by squares of this size, since a photo shows few of them
@@ -346,36 +339,46 @@ def seen(parts, eye, box, only=None, across=WIDE):
     `across`: how many pixels, a multiple of 16."""
     left, top, wide, high = box
     W, H = (n := across // (ROUGH if only else 1), max(1, round(n * high / wide)))
-    k = W / wide
+    k, lens = W / wide, bool(eye.bend or eye.tube)
+    # The faces are drawn as a perfect lens would show them: there what is straight stays so, and how far it is goes evenly. That picture is
+    # bent into the photo after that. `W_`, `H_`: its size, `left_`, `top_`: its corner from the middle of the image, `k_`: its scale.
+    here = lambda u, v: unbent(u - eye.cu, v - eye.cv, eye.bend, eye.W, eye.tube)
+    left_, top_, k_, W_, H_ = left - eye.cu, top - eye.cv, k, W, H
+    if lens:
+        rim = [here(left + wide * a, top + high * b) for i in range(17) for a, b in ((i / 16, 0), (i / 16, 1), (0, i / 16), (1, i / 16))]
+        (left_, right_), (top_, low_) = ((min(q[i] for q in rim), max(q[i] for q in rim)) for i in (0, 1))
+        k_ = min(k, 2 * W / (right_ - left_), 2 * H / (low_ - top_))
+        W_, H_ = math.ceil((right_ - left_) * k_) + 1, math.ceil((low_ - top_) * k_) + 1
     # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
     # end, for what is left to see. What is seen through is kept apart, the nearest of it.
-    plain, glass = (([0.0] * (W * H), [0] * (W * H)) for _ in range(2))
-    shown, strokes, veil, sides, ceil = [(None, None, SKY, None, 0)], [], {}, _sides(eye, box), math.ceil
+    plain, glass = (([0.0] * (W_ * H_), [0] * (W_ * H_)) for _ in range(2))
+    shown, strokes, veil, ceil = [(None, None, SKY, None, 0)], [], {}, math.ceil
 
-    def on(p):  # its place in the picture, the inverse of how far it is, which goes evenly across a face, and how far
-        far = eye._ahead(*p)[0]
-        uv = eye.project(*p)
-        return ((uv[0] - left) * k, (uv[1] - top) * k, 1 / far, far) if uv else (None, None, None, far)
+    def on(p):  # its place in that picture, the inverse of how far it is, and how far
+        far, r, w = eye._ahead(*p)
+        if far < .05:
+            return None, None, None, far
+        u, v = eye.focal * r / far, eye.focal * w / far
+        return (u * eye.cos - v * eye.sin - left_) * k_, (u * eye.sin + v * eye.cos - top_) * k_, 1 / far, far
 
-    def cut(P, Q):  # what is before the lens, and that it can show
-        P = _cut(P, [q[3] for q in Q], CLOSE)
-        if any(on(p)[0] is None for p in P):  # a corner that the lens cannot show, as of a roof overhead: only what is in the photo is kept
-            for inside in sides:
-                P = _cut(P, [inside(p) for p in P])
-        Q = [on(p) for p in P]
-        return [] if any(q[0] is None for q in Q) else Q
+    def cut(P, Q):  # what is before the lens
+        return [on(p) for p in _cut(P, [q[3] for q in Q], CLOSE)]
+
+    def bend(q):  # from that picture to the photo
+        if not lens:
+            return q[:3]
+        uv = bent(q[0] / k_ + left_, q[1] / k_ + top_, eye.bend, eye.W, eye.tube)
+        return uv and ((uv[0] + eye.cu - left) * k, (uv[1] + eye.cv - top) * k, q[2])
     limit = max((on(p)[3] for o in parts if o["told"].get("id") == only for p in _ready(o)[1]), default=0) if only else math.inf  # what is farther does not hide it
-    spare = .1 if only else 1  # what is left out wrongly there makes one picture more, never one less
     for o, (corners, faces, ends) in ((o, piece) for o in parts for piece in _ready(o)[0]):
         B = [on(p) for p in ends]
         if all(p[3] < CLOSE for p in B) or min(p[3] for p in B) > limit:
             continue
-        # surely out of this part of the photo, as most things are: with a frame to spare on each side, for a lens bends what is straight
-        if all(p[0] is not None for p in B) and (max(p[0] for p in B) < -spare * W or min(p[0] for p in B) > (1 + spare) * W or max(p[1] for p in B) < -spare * H or min(p[1] for p in B) > (1 + spare) * H):
+        # out of this part of the photo, as most things are
+        if all(p[0] is not None for p in B) and (max(p[0] for p in B) < 0 or min(p[0] for p in B) > W_ or max(p[1] for p in B) < 0 or min(p[1] for p in B) > H_):
             continue
         id, C = o["told"].get("id"), [on(p) for p in corners]
         whole = all(q[0] is not None and q[3] >= CLOSE for q in C)
-        out = functools.lru_cache(None)(lambda i: sum(1 << n for n, inside in enumerate(sides) if inside(corners[i]) < 0))  # past which sides
         for paint, T, edge, lines in faces:
             depth, whose = glass if paint[2] < 1 else plain
             fine = Counter()  # the sides of faces thinner than a pixel
@@ -383,7 +386,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 a, b, c = C[t[0]], C[t[1]], C[t[2]]
                 fan = ((a, b, c),)
                 if not whole and (a[0] is None or b[0] is None or c[0] is None or a[3] < CLOSE or b[3] < CLOSE or c[3] < CLOSE):
-                    if max(a[3], b[3], c[3]) < CLOSE or out(t[0]) & out(t[1]) & out(t[2]):
+                    if max(a[3], b[3], c[3]) < CLOSE:
                         continue
                     Q = cut([corners[i] for i in t], (a, b, c))
                     fan = [(Q[0], Q[i], Q[i + 1]) for i in range(1, len(Q) - 1)]
@@ -395,7 +398,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                         if a[1] > b[1]:
                             a, b = b, a
                     (ax, ay, az, _), (bx, by, bz, _), (cx, cy, cz, _) = a, b, c
-                    if cy < 0 or ay > H:
+                    if cy < 0 or ay > H_:
                         continue
                     if not only and paint[2] == 1 and paint[3] not in ("land", "flat"):  # thinner than a pixel, as a wire or a twig: it would be on the middle of a few only, and is drawn as a line, as faint as it is thin
                         p, q = max(((a, c), (a, b), (b, c)), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
@@ -406,7 +409,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                             strokes.append((tuple(v * .85 for v in paint[1]), None, (), (p, q), True, twice / size / 4, id))
                             continue
                     y0, y1 = ceil(ay - .5), ceil(cy - .5)
-                    if y0 == y1 or ax < 0 and bx < 0 and cx < 0 or ax > W and bx > W and cx > W:  # outside, or so small that it is on the middle of no pixel
+                    if y0 == y1 or ax < 0 and bx < 0 and cx < 0 or ax > W_ and bx > W_ and cx > W_:  # outside, or so small that it is on the middle of no pixel
                         continue
                     area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
                     if -1e-9 < area < 1e-9:
@@ -415,20 +418,20 @@ def seen(parts, eye, box, only=None, across=WIDE):
                     down = ((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) / area
                     long, first, last = (cx - ax) / (cy - ay), (bx - ax) / (by - ay) if by > ay else 0, (cx - bx) / (cy - by) if cy > by else 0
                     f = 0
-                    for y in range(y0 if y0 > 0 else 0, y1 if y1 < H else H):
+                    for y in range(y0 if y0 > 0 else 0, y1 if y1 < H_ else H_):
                         at = y + .5
                         l, r = ax + (at - ay) * long, ax + (at - ay) * first if at < by else bx + (at - by) * last
                         x0, x1 = (ceil(l - .5), ceil(r - .5)) if l < r else (ceil(r - .5), ceil(l - .5))
                         if x0 < 0:
                             x0 = 0
-                        if x1 > W:
-                            x1 = W
+                        if x1 > W_:
+                            x1 = W_
                         if x0 >= x1:
                             continue
                         if not f:
                             f = len(shown)
                             shown.append((id, paint, corners, t, abs(across) + abs(down)))
-                        near, i, j = az + across * (x0 + .5 - ax) + down * (at - ay), y * W + x0, y * W + x1
+                        near, i, j = az + across * (x0 + .5 - ax) + down * (at - ay), y * W_ + x0, y * W_ + x1
                         if j - i > 12:  # a long row is all before or all behind what is there, nearly always
                             end = near + across * (j - i - 1)
                             there = depth[i:j]
@@ -443,6 +446,14 @@ def seen(parts, eye, box, only=None, across=WIDE):
                                 depth[i], whose[i] = near, f
                             near += across
             strokes += [] if only else [(edge, paint[3], [corners[i] for i in l], [C[i] for i in l], whole, 1, None) for l in lines if fine[frozenset(l)] < 2]
+    if lens:  # each pixel of the photo takes what is there in the picture of the perfect lens
+        take = []
+        for y in range(H):
+            K = [here(left + (16 * x + .5) / k, top + (y + .5) / k) for x in range(W // 16 + 1)]
+            for (a, b), (c, d) in zip(K, K[1:]):
+                x_, y_, along, down = (a - left_) * k_, (b - top_) * k_, (c - a) * k_ / 16, (d - b) * k_ / 16
+                take += [min(H_ - 1, max(0, int(y_ + down * n))) * W_ + min(W_ - 1, max(0, int(x_ + along * n))) for n in range(16)]
+        plain, glass = (tuple([L[i] for i in take] for L in q) for q in (plain, glass))
     (far, whose), (near, over) = plain, glass
     for i, f in enumerate(over):
         if f and near[i] <= far[i]:
@@ -454,11 +465,24 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 count[shown[f][0]] += n
     if only:
         return None, None, {only: count[only] * ROUGH ** 2}
-    for edge, kind, P, Q, whole, much, id in strokes:
-        if not whole and any(q[0] is None or q[3] < CLOSE for q in Q):
-            if max(q[3] for q in Q) < CLOSE or len(Q := cut(P, Q)) < 2:
+    for edge, kind, P, Q, whole, much, id in strokes:  # a long one that the lens bends is cut, and its halves go to the end of the list
+        if not whole and any(q[3] < CLOSE for q in Q):
+            if max(q[3] for q in Q) < CLOSE:
                 continue
-        (ax, ay, az, _), (bx, by, bz, _) = Q[:2]
+            Q = cut(P, Q)
+        a, b = Q[:2]
+        if max(a[0], b[0]) < 0 or min(a[0], b[0]) > W_ or max(a[1], b[1]) < 0 or min(a[1], b[1]) > H_:
+            continue
+        long_ = math.hypot(a[0] - b[0], a[1] - b[1])
+        if lens and long_ > 32:
+            m = tuple((v + w) / 2 for v, w in zip(a, b))
+            strokes += [(edge, kind, P, pair, True, much, id) for pair in ((a, m), (m, b))]
+            continue
+        if not (a := bend(a)) or not (b := bend(b)):
+            continue
+        (ax, ay, az), (bx, by, bz) = a, b
+        if much < 1:
+            much = min(.99, much * math.hypot(ax - bx, ay - by) / (long_ or 1))  # as wide as it is in the photo
         flat = abs(bx - ax) > abs(by - ay)
         if not flat:
             ax, ay, bx, by = ay, ax, by, bx
@@ -481,15 +505,15 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 # a line is on the faces it ends: they are held back by how much they go away in a pixel, or they would hide it
                 if z + shown[whose[i]][4] >= far[i]:
                     if much < 1:
-                        *was, left = veil.get(i, (0, 0, 0, 1))
-                        veil[i] = *(v * (1 - much) + e * much for v, e in zip(was, edge)), left * (1 - much)
+                        *was, bare = veil.get(i, (0, 0, 0, 1))
+                        veil[i] = *(v * (1 - much) + e * much for v, e in zip(was, edge)), bare * (1 - much)
                         count[id] += much
                     else:
                         far[i], whose[i] = max(z, far[i]), f
     size, out = _coloured(eye, box, shown, plain, glass, W)
     if veil:
         out = bytearray(out)
-        for i, (*c, left) in veil.items():
-            out[3 * i:3 * i + 3] = bytes(int(v + w * left) for v, w in zip(c, out[3 * i:3 * i + 3]))
+        for i, (*c, bare) in veil.items():
+            out[3 * i:3 * i + 3] = bytes(int(v + w * bare) for v, w in zip(c, out[3 * i:3 * i + 3]))
     count.pop(None, None)
     return size, bytes(out), {k: math.ceil(n) for k, n in count.items()}
