@@ -1,6 +1,7 @@
 """The 3D as a photo should show it: the same place, the same lens, the same frame, to be put beside that photo. Each pixel tells which
 thing it is of, so that what an AI says it has checked is what it had before its eyes."""
 import functools
+import hashlib
 import itertools
 import math
 import pickle
@@ -30,7 +31,7 @@ def unpacked(data, old=()):
     """The parts of a plan, each from its bytes. Those that are as they were in `old` are the very same, with what was worked out on them: a
     large plan weighs 100 MB, a copy where something is tried is nearly the same, and calls that began before a change still hold the one they were given."""
     known = {o["packed"]: o for o in old}
-    return [known.get(b) or {**pickle.loads(b), "packed": b} for b in data]
+    return [known.get(k) or {**pickle.loads(b), "packed": k} for b in data for k in [hashlib.sha1(b).digest()]]  # the bytes themselves are not needed any more
 
 
 def _seen(path, mark, data, without, c, box, only=None):

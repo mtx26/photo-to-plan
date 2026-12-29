@@ -817,9 +817,20 @@ def _first(h, *only):
     return {"first": {"do": FIRST[s["do"]], **({"photos": [c["name"] for c in P if c["id"] in s["photos"]]} if s["photos"] else {})}} if s and (not only or s["do"] in only) else {}
 
 
+_lately = {}  # the plan read last
+
+
 @share.once(beside.PLANS)  # the plan, and the copies where something is tried
 def _read(path, was):
-    return sitefile.load(path)
+    global _lately
+    s = sitefile.load(path)
+    known = lambda part: {o["id"]: o for o in _lately.get(part, [])}
+    alike = lambda o, had: had if had == o else o  # a copy of the plan is nearly the same: kept once
+    s["elements"] = [alike(e, had.get(e["id"])) for had in [known("elements")] for e in s["elements"]]
+    if "things" in s:
+        s["things"] = {n: alike(m, _lately.get("things", {}).get(n)) for n, m in s["things"].items()}
+    _lately = s
+    return s
 
 
 def _site(h):
