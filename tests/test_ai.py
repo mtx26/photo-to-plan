@@ -1178,6 +1178,21 @@ class AiTest(unittest.TestCase):
         self.assertIn("is kept, only this view failed", out["content"][-1]["text"])
         self.assertIn("photo missing", str(self.tool("draw", things=[thing], beside={"wide": 200})))
 
+    def test_several_photos_are_shown_beside_the_3d_in_one_call(self):
+        self.scene()
+        self.tool("adjust")
+        self.tool("draw", things=[{"name": "Box", "does": "closed", "tall_m": 1, "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9], [8, 9])]}])
+        names = [c["name"] for c in photos.load(self.file) if photos.laid(c)][:2]
+        alone = []
+        for n in names:
+            self.tool("beside", photo=n)
+            alone += [im.tobytes() for im in self.pictures]
+        r = self.tool("beside", views=[{"photo": n} for n in names])
+        self.assertEqual([im.tobytes() for im in self.pictures], alone)
+        self.assertEqual(r["photo"], names[0])
+        self.assertIn("no photo none such", self.tool("beside", views=[{"photo": names[0]}, {"photo": "none such"}])[1])
+        self.assertIn("views go alone", self.tool("beside", views=[{"photo": names[0]}], photo=names[1])[1])
+
     def test_a_thing_no_photo_shows_is_told_until_one_more_is_placed(self):
         self.scene()
         self.tool("adjust")
