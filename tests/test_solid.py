@@ -324,7 +324,7 @@ class ToolsTest(unittest.TestCase):
         self.assertTrue(any("layers" in q for q in (materials.read(f[2]) or {} for f in solid_ai.catalogued(json.loads(solid_ai.in_full(sitefile.load(self.file), "stone")), "stone"))))
         self.tool("make_model", name="stone", remove=True)
         self.assertIn("wall: under_m is counted from the ground", str(self.tool("raise", things=[{"thing": "wall", "under_m": -.1}])))
-        s = sitefile.load(self.file)
+        s, afar = sitefile.load(self.file), materials.afar
         drawn = {o["name"]: o for o in model.parts(solid.Scene(s, [], [], solid.load(self.file)))}["yard"]
         self.assertEqual((drawn["look"], drawn["fill"], "layers" in drawn), ("gravel", r["colour_from_afar"], True))
         self.assertEqual(sitefile.export(s)["elements"][0].get("colour"), r["colour_from_afar"])
@@ -334,6 +334,17 @@ class ToolsTest(unittest.TestCase):
             old = json.load(f)
         self.assertNotIn("grit", json.dumps(old))
         self.assertEqual((old["elements"][0]["look"], old["elements"][0]["colour"]), ("gravel", r["colour_from_afar"]))
+        folder = Path(photos.folder(self.file), "materials.json")
+        kept = json.loads(folder.read_text(encoding="utf-8"))
+        # written by a version that worked out the colour from afar its own way: by this one, which keeps it, and by those before 0.40.1
+        for far, before in ((60, kept), (9, {"materials": kept["materials"], "elements": [{k: v for k, v in o.items() if k != "left"} for o in kept["elements"]], "things": kept["things"]})):
+            with unittest.mock.patch.object(materials, "afar", lambda look: "#" + "".join(f"{(int(afar(look)[i:i + 2], 16) + d) % 256:02x}" for i, d in ((1, far), (3, -4), (5, 7)))):
+                afar_there = materials.apart(s)
+            sitefile.write(self.file, sitefile.text(afar_there[0]))
+            sitefile.write(folder, json.dumps(afar_there[1] if "left" in before else before))
+            self.assertEqual(sitefile.load(self.file), s)
+            sitefile.save(self.file, sitefile.load(self.file))  # and written again: nothing is lost
+            self.assertEqual(sitefile.load(self.file), s)
         old["elements"][0]["name"], old["things"]["heap"]["parts"][0]["look"] = "court", "stone"
         sitefile.write(self.file, sitefile.text(old))
         again = sitefile.load(self.file)
