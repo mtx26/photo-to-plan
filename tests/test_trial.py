@@ -104,7 +104,10 @@ class TrialTest(unittest.TestCase):
         self.box("paint", "tree", 14)  # out of its zone
         self.tool("erase", who="paint", name="bench")
         self.box("chief", "table", 4.5)
+        ahead = self.tool("trial", who="paint")
+        self.assertEqual(self.names(), ["bench", "table", "tree"])  # told only
         r = self.tool("trial", who="paint", back=True)
+        self.assertEqual(ahead["back_would_leave"], r["stays_in_the_trial"])
         self.assertNotIsInstance(r, tuple, r)
         self.assertEqual((sorted(r["now_in_the_plan"]), list(r["stays_in_the_trial"]), r["plan_stands"]), (["bench", "model seat", "red seat"], ["tree"], ["table"]))
         self.assertRegex(r["stays_in_the_trial"]["tree"], r"outside the zone of paint: .* by \d.*chief can do it")
@@ -117,7 +120,9 @@ class TrialTest(unittest.TestCase):
         self.assertEqual((r2["now_in_the_plan"], r2["plan_stands"], at("table")), ([], ["table"], 4.5))
         self.tool("trial", who="maker", start=True)  # who makes objects brings its models, and nothing else
         self.tool("make_model", who="maker", name="stool", change=[{"part": 1, "to": {"box": [1, 1, .5]}}])
+        self.assertNotIn("back_would_leave", self.tool("trial", who="maker"))
         self.box("maker", "mine", 3)
+        self.assertEqual(list(self.tool("trial", who="maker")["back_would_leave"]), ["mine"])
         r2 = self.tool("trial", who="maker", back=True)
         self.assertEqual((r2["now_in_the_plan"], list(r2["stays_in_the_trial"])), (["model stool"], ["mine"]))
         self.assertIn("not in the plan: table, tree", self.tool("trial", who="paint", end="paint")[1])  # told once, before it is lost
