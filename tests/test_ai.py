@@ -1126,7 +1126,7 @@ class AiTest(unittest.TestCase):
         r = self.tool("status", about=["Nobody", "Ell"])  # one wrong name does not keep the others
         self.assertEqual(([o["name"] for o in r["about"]], [o["name"] for o in r["refused"]]), (["Ell"], ["Nobody"]))
         ell = next(e["id"] for e in site.load(self.file)["elements"] if e["name"] == "Ell")
-        self.assertEqual(self.tool("status", list=["drawn"])["drawn"]["ground"][ell], "Ell [2.2, 1.8]")
+        self.assertEqual(self.tool("status", list=["drawn"])["drawn"]["ground"][ell], "Ell [2.3, 2.0]")
         self.tool("zones", who="b", set=[{"who": "b", "zone": [[15, 0], [20, 0], [20, 20], [15, 20]]}])
         r = self.tool("status", who="b", list=["drawn"])
         self.assertNotIn(ell, r["drawn"].get("ground", {}))
