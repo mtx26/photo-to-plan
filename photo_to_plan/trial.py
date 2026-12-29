@@ -17,7 +17,7 @@ from . import site as sitefile
 
 def state(path):
     """What the program keeps in memory of a plan while it is worked on: one for the plan, one for each copy."""
-    return {"path_of_site": path, "lock": threading.RLock(), "looks": [], "model": {}, "making": threading.Lock(), "giving": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}, "holes": []}
+    return {"path_of_site": path, "lock": threading.RLock(), "looks": [], "model": {}, "making": threading.Lock(), "giving": threading.Lock(), "given": [], "acts": [], "doing": [], "busy": [], "proposed": {}, "holes": [], "ended": {}}
 
 
 def _folder(path):
@@ -207,6 +207,7 @@ def update(t, plan, copy, same, stands=0):
     for k, p in plan.items():
         same(p, d / "base" / k)
     put(str(d / "base" / "site.json"), began)
+    t["state"]["ended"].clear()
     shutil.rmtree(folder / "steps", ignore_errors=True)  # going back past this would undo what came from the plan
     t.update(_tell(d, updated=time.time()))
     return lost
