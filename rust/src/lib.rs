@@ -5,6 +5,7 @@
 mod colour;
 mod draw;
 pub mod maths;
+pub mod net;
 pub mod paint;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -94,5 +95,89 @@ pub unsafe extern "C" fn quick_coloured(
             colour::coloured(&*eye, &told, many_mut(out, 3 * w * h))?;
         }
         Some((w * h) as i64)
+    })
+}
+
+/// The rows of `net.Rows`, as fast.py passes them.
+///
+/// # Safety
+/// `starts` holds `rows + 1` numbers, the last being how many `cols` and `vals` hold.
+unsafe fn rows_of<'a>(rows: i64, starts: *const i64, cols: *const i32, vals: *const f64) -> net::Rows<'a> {
+    unsafe {
+        let starts = many(starts, rows as usize + 1);
+        let n = starts[rows as usize] as usize;
+        net::Rows { starts, cols: many(cols, n), vals: many(vals, n) }
+    }
+}
+
+/// `Net._table`, in `a` (n x n) and `g` (n), both full of zeros.
+///
+/// # Safety
+/// Called by fast.py, which makes arrays of these sizes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_table(
+    n: i64, rows: i64, gaps: *const f64, plain: *const u8, starts: *const i64, cols: *const i32, vals: *const f64, cut: f64, wrong: f64, rank: *const i32, a: *mut f64, g: *mut f64,
+) -> i64 {
+    told(|| {
+        let (n, m) = (n as usize, rows as usize);
+        // SAFETY: the sizes of the arrays fast.py makes
+        unsafe { net::table(&rows_of(rows, starts, cols, vals), many(gaps, m), many(plain, m), &net::Pull { cut, wrong }, many(rank, n), many_mut(a, n * n), many_mut(g, n)) };
+        Some(0)
+    })
+}
+
+/// A step of `Net.run`: its table, `damp` more on its diagonal, solved for `y`, which comes as the right side.
+///
+/// # Safety
+/// As `quick_table`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_step(n: i64, a: *const f64, steps: *const i32, many_steps: i64, damp: f64, y: *mut f64) -> i64 {
+    told(|| {
+        let n = n as usize;
+        // SAFETY: the sizes of the arrays fast.py makes
+        let (a, steps, y) = unsafe { (many(a, n * n), many(steps, many_steps as usize), many_mut(y, n)) };
+        let mut a = a.to_vec();
+        for i in 0..n {
+            a[i * n + i] = a[i * n + i] * (1. + damp) + 1e-9;
+        }
+        net::factor(&mut a, n, steps)?.solve(y);
+        Some(0)
+    })
+}
+
+/// `Net.spread` of this table, which becomes it.
+///
+/// # Safety
+/// As `quick_table`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_spread(n: i64, a: *mut f64, steps: *const i32, many_steps: i64, rank: *const i32) -> i64 {
+    told(|| {
+        let n = n as usize;
+        // SAFETY: the sizes of the arrays fast.py makes
+        let (a, steps, rank) = unsafe { (many_mut(a, n * n), many(steps, many_steps as usize), many(rank, n)) };
+        let z = net::factor(a, n, steps)?.inverse();
+        for (row, &i) in a.chunks_exact_mut(n).zip(rank) {
+            for (v, &j) in row.iter_mut().zip(rank) {
+                *v = z[i as usize * n + j as usize];
+            }
+        }
+        Some(0)
+    })
+}
+
+/// `left_out`, for all the unknowns.
+///
+/// # Safety
+/// As `quick_table`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quick_left_out(n: i64, c: *const f64, rows: i64, gaps: *const f64, weights: *const f64, starts: *const i64, cols: *const i32, vals: *const f64, out: *mut f64) -> i64 {
+    told(|| {
+        let (n, m) = (n as usize, rows as usize);
+        // SAFETY: the sizes of the arrays fast.py makes
+        unsafe {
+            let moved = net::left_out(&rows_of(rows, starts, cols, vals), many(gaps, m), many(weights, m), many(c, n * n), n)?;
+            many_mut(out, n).copy_from_slice(&moved);
+        }
+        Some(0)
     })
 }
