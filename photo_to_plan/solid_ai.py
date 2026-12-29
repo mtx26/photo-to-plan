@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
 from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, number, of_zone, text, texts, two, yes
-from .walk import near, outline
+from .walk import inside, near, outline
 
 if Image:
     from PIL import ImageDraw
@@ -38,7 +38,7 @@ TOOLS = {
                         photo=_with(text, "The photo that shows the object, to have it beside"), centre=_with(two, "Its middle there, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), remove=_with(yes, "Takes it out of the catalogue of this plan")),
     "heights": _tool("For the plan in 3D, once it is drawn: which things have a height, which are doubtful and why, which have none, and pictures of the most useful ones to do now: each thing in the two placed photos that tell its height best, already framed, in one picture with a `view` number. Orange: its outline on the ground, and a gauge in metres. Then click with raise in these pictures. With `things`, shows those, with the 3D found drawn over the photos (pink).", (),
                      things=_with(texts, "Names of things drawn; without it, the most useful to do"), photos=_with(texts, "With things: the photos to look in, instead of the best two")),
-    "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
+    "raise": _tool("Says how tall things are, by clicks in placed photos; all things in one call. Click two photos when two are shown: one checks the other. A ground (terrace, slab, path) higher than what is beside it takes a level of its own the same way, by `height_m` or clicks on its top (what top): its top is then even, its edge upright (`look`: what the edge is made of), and what is drawn whole on it goes up with it; the ground beside it does not move. The answer gives each height above the ground (the middle of the ground at its corners) with its margin, and draws the 3D over the photos: look whether the pink lines lie on the thing, and give the wrong ones again (what you give for a thing replaces what it had). Never guess: a height that cannot be seen stays unknown.", ["things"],
                    things=_list("", ["thing"], thing=text, part=_with(text, "Only for something carried by the thing drawn: crown, the leaves of a tree drawn by its trunk (form round; look wood when it is bare); or a word of yours for something else, such as the hoops from a post to the next, with its points"),
                                 wide_m=_with(number, "With part: how wide it is, round the middle of the thing, when measured rather than clicked by its sides"), points=_with({"type": "array", "items": two, "minItems": 3, "maxItems": 60}, "With part: its outline on the plan, [x, y] in metres in turn, when it is not that of the thing"),
                                 form={"type": "string", "enum": list(solid.FORMS), "description": "Of its top. flat (default): wall, fence, hedge, box, flat roof. lean: one slope. gable: two slopes, a triangle of wall at each end. hip: four slopes. round: a crown. A house that is not a rectangle is split into wings by itself"},
@@ -47,7 +47,7 @@ TOOLS = {
                                              at=_with(two, "[x, y] on the plan of the point clicked, only when it is not on the side turned to the photo"), px=_with(number, "How many pixels of the photo it may be off, when not sharp"), panes=_with({"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 12}, "minItems": 2, "maxItems": 2}, "Of a window, a door or a roof window with bars across its glass: how many panes they make, [across, up], as [3, 2]"), colour=_with(text, "Of a window, a door, a gate or a roof window: the colour of its panel or glass, as #6f7f8c"), frame_colour=_with(text, "The colour of its frame alone; without it, `frames_colour` of the building")),
                                 height_m=_with(number, "Its height above the ground, when measured or told on site"), under_m=_with(number, "The same for its underside"), sure_m=_with(number, "How far off these two may be (0.05)"),
                                 ridge={"type": "string", "enum": ["long", "short"], "description": "Along which side of the building the ridge goes, when the answer asks"},
-                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), bars=_with({"type": "array", "items": two, "maxItems": 60}, "Of a building with walls of glass only (for a window, `panes` of its clicks): where the upright bars of its walls stand, [x, y] on the plan. A wall that is told none has them spread, a metre apart; [] spreads them all again. None crosses an opening"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, bricks=_with({**texts, "maxItems": 3}, "Of a wall of bricks: the two or three colours they have, as #a0563c, seen in the photos where the light is even. They are mixed along the wall, in the page and in beside"), joint=_with(text, "The colour of what joins its bricks, as #cbbfae"), cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, cover_colour=_with(text, "Of a building or something covered: the colour of its roof alone, as #5a5048; `colour` of draw is that of its walls. none: that of what covers it"), panels_colour=_with(text, "The same for the solar panels on its roof; most are nearly black"), frames_colour=_with(text, "The same for the frames of its windows, doors and roof windows, and the bars of its walls of glass"), back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), bed_look={"type": "string", "enum": list(solid.BEDS), "description": "With flat, of a stream or a pond: what its banks and its bed are made of (earth, when not told)"}, bed_colour=_with(text, "The same: their colour, as #2f2a22; look at the bank in a photo"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path)"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
+                                posts=_with(yes, "Only for something covered: a post is seen at each of its corners. Without it none is drawn: the roof of a shed that goes beyond its walls has none"), glass=_with(yes, "Its walls are of glass: what is behind is seen (veranda, greenhouse)"), bars=_with({"type": "array", "items": two, "maxItems": 60}, "Of a building with walls of glass only (for a window, `panes` of its clicks): where the upright bars of its walls stand, [x, y] on the plan. A wall that is told none has them spread, a metre apart; [] spreads them all again. None crosses an opening"), round_top=_with(yes, "Its top is round over its length: tunnel, hoop house"), open=_with(yes, "Only its frame is there: the beams of a pergola without a roof, the hoops of an arch (with round_top)"), braces=_with(yes, "Slanting braces go from the posts under this roof up to it"), look={"type": "string", "enum": [*sitefile.LOOKS, *solid.SEEN], "description": "What it is made of as seen from the side, when it is not what the plan says"}, bricks=_with({**texts, "maxItems": 3}, "Of a wall of bricks: the two or three colours they have, as #a0563c, seen in the photos where the light is even. They are mixed along the wall, in the page and in beside"), joint=_with(text, "The colour of what joins its bricks, as #cbbfae"), cover={"type": "string", "enum": list(sitefile.COVERS), "description": "Of its roof, when the plan does not say it"}, cover_colour=_with(text, "Of a building or something covered: the colour of its roof alone, as #5a5048; `colour` of draw is that of its walls. none: that of what covers it"), panels_colour=_with(text, "The same for the solar panels on its roof; most are nearly black"), frames_colour=_with(text, "The same for the frames of its windows, doors and roof windows, and the bars of its walls of glass"), back_deg=_with(number, "Of a chair: which way its back is on the plan, 0 to the right, 90 down"), stack=_with({"type": "integer"}, "How many chairs are stacked there"), deep_m=_with(number, "With flat, of a stream or a pond: how far its water lies below the ground around it, when measured. What is drawn whole on it then floats on it, and counts its heights from there; what stands across its edge is on the bank"), bed_m=_with(number, "With flat, of a stream or a pond: how deep its water is, when known (the setting `water_bed_m`, 0.5, when not told). Its bed goes down from the edge and is seen through the water"), bed_look={"type": "string", "enum": list(solid.BEDS), "description": "With flat, of a stream or a pond: what its banks and its bed are made of (earth, when not told)"}, bed_colour=_with(text, "The same: their colour, as #2f2a22; look at the bank in a photo"), plan=_with(text, "Only for that other plan of the place (another season), when it differs there"), flat=_with(yes, "It lies flat on the ground (a pond, a pool level with the ground, a path); a slab lies as the ground does again"), add=_with(yes, "Adds these clicks to those it has, instead of replacing them"), only=_with(yes, "What is given here is all there is: its openings, its materials and what else it had are forgotten when not given again"), remove=_with(yes, "Forgets what raise was told of it. A height the plan itself gives stays, and the answer says which one holds (`told_by`)"))),
 }
 
 
@@ -176,10 +176,11 @@ def _wires(d, S, eye, L, on):
                 d.line([on(p), on(q)], fill=FAINT if hidden else PINK, width=1 if hidden else 2)
 
 
-def _tiles(h, S, L):
+def _tiles(h, whole, L):
     """One picture of a thing in several photos, side by side: [(things, photo, place)]. A click in it is brought back by `_clicked`."""
     size, number, done = WIDE // 2, None, []
     for i, (things, k, at, tall) in enumerate(L):
+        S = whole.under(things[0]["id"])
         c, eye, (x, y, w, high) = S.photos[k], S.eyes[k], _frame(S, things, k, at, tall)
         part, z = _part(_open(h, c), (x, y, w, high), size - 4)
         d, on = ImageDraw.Draw(part), lambda p: ((p[0] - x) * z, (p[1] - y) * z)
@@ -257,6 +258,20 @@ def _said(S, t):
     return {"thing": f"{t['name']} {t['part']}".strip(), "form": t["form"], "above_the_ground": ", ".join(parts).replace("low", "top") if t["form"] in ("flat", "round") else ", ".join(parts), "state": t["state"], **({"told_by": ", ".join(told_by)} if told_by else {}), **({"posts": "none drawn: say posts if one is seen at each corner"} if t["does"] == "covered" and not t["posts"] else {}), **({"why": t["why"]} if "why" in t else {}), **({"reads": reads} if len(reads) > 1 else {})}
 
 
+def _level(s, S, i):
+    """The level of a slab, and what follows it; nothing for a ground that has none."""
+    if not (q := S.slabs.get(i)):
+        return None
+    e = next(e for e in s["elements"] if e["id"] == i)
+    if not q["plane"]:
+        return {"thing": e["name"], "state": "missing", "why": q["why"]}
+    on = next((o["name"] for o in s["elements"] if o["id"] == S.on.get(i, ("",))[0]), None)
+    P, (low, high), slope = solid.outline(e["shape"]), q["step_m"], math.hypot(*q["plane"][:2])
+    part = [o["name"] for o in s["elements"] if o["id"] != i and o["does"] in solid.STANDS and S.on.get(o["id"], ("",))[0] != i and 0 < sum(near([*P, P[0]], *p) > solid.EDGE and inside(P, *p) for p in solid.outline(o["shape"]))]
+    return {"thing": e["name"], "level": f"its top is {low:.2f} to {high:.2f} m above {on or 'the ground'} at its corners, +-{q['margin_m']:.2f}" + (f", with a slope of {100 * slope:.1f} %" if slope else ", level"), "state": "doubtful" if "why" in q else "done", **({"why": q["why"]} if "why" in q else {}),
+            "on_it": _some([o["name"] for o in s["elements"] if S.on.get(o["id"], ("",))[0] == i], 30), **({"only_partly_on_it": _some(part, 15), "these": "count their heights from the ground beside it, and their foot goes into it: what stands on it alone is to be drawn whole on it"} if part else {})}
+
+
 def record(h, names):
     """All that is kept about these things, and what is around each."""
     s, S, kept, out = _site(h), _scene(h), solid.load(h.path_of_site), []
@@ -265,7 +280,7 @@ def record(h, names):
         e = _which(s, n)
         P = outline(e["shape"])
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
-        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}),
+        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "ground_there": S.ground_at(*(sum(v) / len(P) for v in zip(*P))), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]], **({"water": S.water[e["id"]]} if e["id"] in S.water else {}), **({"slab": q} if (q := _level(s, S, e["id"])) else {}), **({"on_the_slab": next(o["name"] for o in s["elements"] if o["id"] == S.on[e["id"]][0])} if e["id"] in S.on else {}),
                     **({"said_alike": {"by": a.get("who"), "largest_in": dict(zip(("photo", "centre", "wide", "points"), a["seen"]))}} if (a := alike.get(e["id"], {})).get("print") == prints.get(e["id"], 0) and "seen" in a else {}),
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]], **({"openings": holes, "to_change_one": "give them all again as clicks of raise: those given replace all it had"} if (holes := [{**r, "photo": photo.get(r["photo"], r["photo"])} for o in kept if o["id"] == e["id"] for r in o.get("reads", []) if r["what"] in solid.OPENINGS]) else {}),
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
@@ -781,7 +796,7 @@ def _beside(h, b):
                 if got[i][3]()[2].get(e["id"], 0) >= PLAIN / 2:
                     n += 1
                     yield o
-        late, short = time.monotonic() + 40, set()
+        late, short = time.monotonic() + .8 * getattr(h, "within", 50), set()  # the rest is for the pictures
         enough, L, g = 3 if len(asked) < 2 else 2, [], _Best(s, solid.scene(h.path_of_site, s, plan=plan), h.workers).g if asked else None
         for e in asked:
             if e["id"] not in solid_there:
@@ -872,8 +887,12 @@ def _raise(h, b):
         def put(q):
             nonlocal kept
             e = _which(s, q["thing"])
-            if e["does"] not in solid.STANDS:
-                raise ValueError(f"{e['name']} is a ground: it lies as the ground does; nothing was kept")
+            slab = e["does"] not in solid.STANDS
+            told_ = {*q, *(c.get("what") for c in q.get("clicks", []))} - {"thing", "plan", "flat", "only", "remove"}
+            if slab and e["look"] in solid.NO_SLAB and (e["look"] != "water" or told_ - {"deep_m", "bed_m", "bed_look", "bed_colour"}):
+                raise ValueError(f"{e['name']} is a ground of {e['look']}: it lies as the ground does and takes no level of its own; nothing was kept")
+            if slab and e["look"] != "water" and (more := told_ - {"clicks", "top", "height_m", "sure_m", "look", "add"}):
+                raise ValueError(f"{e['name']} is a ground: it takes clicks on its top or height_m, look for its edge, flat to lie as the ground does again, not {', '.join(sorted(more))}; nothing was kept")
             if far := _past(h, zone, e):
                 raise ValueError(f"{e['name']}: {far}; nothing was kept")
             who, part, plan = e["name"], q.get("part", ""), q.get("plan")
@@ -881,7 +900,7 @@ def _raise(h, b):
             kept = [o for o in kept if o is not old]
             told.append((e["id"], part))
             if q.get("remove"):
-                if not part and _scene(h, []).of_marks(e):  # or else what its marks tell would come back
+                if not part and not slab and _scene(h, []).of_marks(e):  # or else what its marks tell would come back
                     kept.append({"id": e["id"], "form": "flat", "reads": []})
                 return
             if {"bricks", "joint"} & set(q):
@@ -903,7 +922,7 @@ def _raise(h, b):
             if not reads and not q.get("flat") and not (was and {"ridge", "form", "wide_m", "points", *solid.FLAGS, *solid.LOOKS} & set(q)):
                 raise ValueError(f"{who}: clicks, height_m, flat or remove is needed; nothing was kept")
             if q.get("add"):  # what its marks already told counts as read
-                reads = (old.get("reads", []) if old else [] if part else _scene(h, []).of_marks(e)) + reads
+                reads = (old.get("reads", []) if old else [] if part or slab else _scene(h, []).of_marks(e)) + reads
             hole = lambda r: r["what"] in solid.OPENINGS
             if was and reads and not q.get("add"):  # openings and heights are told apart: one kind given leaves the other
                 reads = [r for r in old.get("reads", []) if hole(r) != hole(reads[0])] + reads if len({hole(r) for r in reads}) == 1 else reads
@@ -927,7 +946,7 @@ def _raised(h, s, S, told, refused):
     drawn = _over(h, s, S)
     for i in dict.fromkeys(k for k, _ in told):
         same = [t for t in S.things if t["id"] == i]
-        out += [_said(S, t) for t in same]
+        out += [_said(S, t) for t in same] or [q for q in [_level(s, S, i)] if q]
         if Image is None or not any(S.faces(t) for t in same):
             continue
         if len(pictures) >= 10:

@@ -29,7 +29,9 @@ SHARE = .7  # of the places where the ground is known, those that its margin mus
 AGREED = 8  # second readings needed before the photos are believed better, or not, than their marks say
 TALLEST = 50  # metres: a height beyond is a wrong click or a slip, as for the heights of a plan
 ASIDE = .5  # metres: the edge of a roof goes that far beyond the walls drawn; a click farther beside a thing is on something else
+EDGE = .02  # metres: what goes less beyond a slab is on it
 BEDS = tuple(k for k in sitefile.LOOKS if k not in ("invisible", "water"))
+NO_SLAB = ("water", "steps", "invisible")  # grounds that take no level of their own
 STANDS = ("enclosed", "line", "closed", "go_around", "covered", "movable")  # what has a height; the ground is drawn as it lies
 
 
@@ -252,6 +254,29 @@ def _hit(eye, uv, S):
     return list(p), 1, side(p)
 
 
+def _on_one(slabs, P):
+    """The last drawn of these slabs, (element, outline), that holds this outline whole, up to its very edge."""
+    return next((e["id"] for e, Q in reversed(slabs) if all(inside(Q, *p) or near([*Q, Q[0]], *p) < EDGE for p in P)), None)
+
+
+def _high(plane, x, y):
+    return plane[0] * x + plane[1] * y + plane[2]
+
+
+def _plane(P):
+    """The plane, (a, b, c), nearest to these [x, y, z]; None when they are too few, or nearly on one line."""
+    if len(P) < 3:
+        return None
+    x, y, z = (sum(v) / len(P) for v in zip(*P))
+    dot = lambda i, j: sum((p[i] - (x, y, z)[i]) * (p[j] - (x, y, z)[j]) for p in P)
+    xx, xy, yy, xz, yz = dot(0, 0), dot(0, 1), dot(1, 1), dot(0, 2), dot(1, 2)
+    d = xx * yy - xy * xy
+    if d <= .01 * (xx + yy) ** 2:
+        return None
+    a, b = (xz * yy - yz * xy) / d, (yz * xx - xz * xy) / d
+    return a, b, z - a * x - b * y
+
+
 class Scene:
     """The things of a plan with their heights, worked out from what was clicked."""
 
@@ -264,22 +289,28 @@ class Scene:
         self.loose = {k: self._loose(c) for k, c in self.photos.items()}
         self.walls = [s for e in site["elements"] if e["does"] == "line" and e["look"] in ("stone", "building") for P in [outline(e["shape"])] for s in zip(P, P[1:])]  # they may hold the ground
         self.survey = survey
+        raised = {o["id"] for o in kept if not o.get("part") and not o.get("flat") and any(r["what"] == "top" for r in o.get("reads", []))}
+        slabs = [(e, outline(e["shape"])) for e in site["elements"] if e["id"] in raised and e["does"] == "ground" and e["look"] not in NO_SLAB]
         self.kept, self.ground, self.ground_m, self.known = kept, (lambda x, y: net.height_at(survey, x, y)), (lambda x, y: 0), []
         if not survey:
             known, drawn = [[m["x"], m["y"], m["z"]] for m in marks if "z" in m and not m.get("raised")], {e["id"]: e for e in site["elements"]}
             self.ground = ground(known, self.walls)
-            feet = [(self._read(r, self._sides(drawn[o["id"]], o)), self.eyes.get(r.get("photo"))) for o in kept if o["id"] in drawn for r in o.get("reads", []) if r["what"] == "foot"]
+            feet = [(self._read(r, self._sides(drawn[o["id"]], o)), self.eyes.get(r.get("photo"))) for o in kept if o["id"] in drawn and not (slabs and _on_one(slabs, outline(drawn[o["id"]]["shape"]))) for r in o.get("reads", []) if r["what"] == "foot"]  # what stands on a slab tells nothing of the ground
             # a foot is on the side it is seen from
             known += [[r["place"][0] + (eye.x - r["place"][0]) * .15 / d, r["place"][1] + (eye.y - r["place"][1]) * .15 / d, r["z"]] for r, eye in feet if r.get("z") is not None for d in [math.dist(r["place"], (eye.x, eye.y)) or 1]]
             self.ground, self.ground_m, self.known = ground(known, self.walls), ground_margin(known, self.walls), known
+        self.afloat, self.on = {}, {}
         self.rests_on = survey or self.ground  # the same one from a scene to the next as long as the ground is
         self.lies = {o["id"]: o for o in kept if not o.get("part") and o.get("flat")}
+        self._levels(slabs)
         water = [(outline(e["shape"]), self.lies[e["id"]]["deep_m"], e) for e in site["elements"] if e["look"] == "water" and "deep_m" in self.lies.get(e["id"], {})]
-        self.afloat, self.water = {}, {}  # how far below the bank what lies whole on a water is; and in words, for what also only goes over one
+        self.water = {}  # how far below the bank what lies whole on a water is; and in words, for what also only goes over one
         for e, (P, d, on_it) in itertools.product(site["elements"], water):
             if e is on_it or e["does"] == "line" or e["look"] == "water" and "thing" not in e:  # two waters side by side are not one on the other, but a sheet of water may be laid on one
                 continue
             on = [inside(P, *p) for p in outline(e["shape"])]
+            if e["id"] in self.on and on_it["does"] == "ground" and self.on[e["id"]][0] not in self.on.get(on_it["id"], ()):  # a slab over that water carries it
+                continue
             if all(on):
                 self.afloat[e["id"]] = d
                 self.water[e["id"]] = f"on the water of {on_it['name']}, {d:g} m below the bank"
@@ -291,6 +322,37 @@ class Scene:
         if k < 1 and any(v > least for v in self.loose.values()):
             self.loose = {i: min(v, max(least, k * v)) for i, v in self.loose.items()}
             self.things = work()
+
+    def kept_of(self, id):
+        """What was told of the whole of a thing."""
+        return next((o for o in self.kept if o["id"] == id and not o.get("part")), {})
+
+    def _levels(self, slabs):
+        """The grounds that have a level of their own. `slabs`: {id: {"plane", ...}}, its top as (a, b, c), a x + b y + c high; `on`: {id: (slab, plane)}, the
+        slab each other thing lies or stands whole on. A slab may lie on another: its level counts from there."""
+        self.slabs, self.on, order = {}, {}, {e["id"]: i for i, e in enumerate(self.site["elements"])}
+        for e, P in slabs:
+            if (under := _on_one([s for s in slabs if order[s[0]["id"]] < order[e["id"]] and self.slabs[s[0]["id"]]["plane"]], P)):
+                self.on[e["id"]] = under, self.slabs[under]["plane"]
+            S, o = self.under(e["id"]), self.kept_of(e["id"])
+            reads = [S._read(r, S._sides(e, o)) for r in o["reads"] if r["what"] == "top"]
+            ground, L = statistics.median(S.ground(*p) for p in P), [r for r in reads if "lost" not in r]
+            if not L:
+                self.on.pop(e["id"], None)
+                self.slabs[e["id"]] = {"plane": None, "why": reads[0]["lost"]}
+                continue
+            L = [{**r, "z": ground + r["above"] if r["z"] is None else r["z"]} for r in L]
+            z, margin, worst = self._together(L, "z")
+            plane, tilt = (0, 0, z), _plane([(*r["place"], r["z"]) for r in L if "place" in r]) if worst else None
+            if tilt and max(r["z"] for r in L) - min(r["z"] for r in L) > 2 * math.hypot(*sorted(r["margin_m"] for r in L)[-2:]):  # its clicks tell a slope, more than they may be off
+                plane, margin = tilt, max(min(r["margin_m"] for r in L), *(abs(_high(tilt, *r["place"]) - r["z"]) for r in L if "place" in r))
+            steps = [_high(plane, *p) - S.ground(*p) for p in P]
+            single = len({r.get("photo") for r in L}) < 2 and "photo" in L[0]
+            self.slabs[e["id"]] = {"plane": plane, "margin_m": margin, "step_m": (min(steps), max(steps)), "reads": L, **({"why": "read in one photo only: nothing checks it"} if single else {})}
+        good = [s for s in slabs if self.slabs[s[0]["id"]]["plane"]]
+        for e in self.site["elements"] if good else ():
+            if e["id"] not in self.slabs and (i := _on_one([s for s in good if e["does"] != "ground" or order[s[0]["id"]] < order[e["id"]]], outline(e["shape"]))):
+                self.on[e["id"]] = i, self.slabs[i]["plane"]
 
     def ground_at(self, x, y):
         """The height of the ground at a place, and what tells it: how high it is there, how far, how sure along the plan, how much of the height it makes."""
@@ -388,11 +450,12 @@ class Scene:
     # one thing
 
     def under(self, id):
-        """The scene as the thing of this id stands in it: what lies whole on water that is deep has its surface for ground."""
-        if id not in self.afloat:
+        """The scene as the thing of this id stands in it: what lies whole on a slab, or on water that is deep, has its surface for ground."""
+        if id not in self.afloat and id not in self.on:
             return self
-        S, high, deep = copy.copy(self), self.ground, self.afloat[id]
-        S.ground, S.afloat = (lambda x, y: high(x, y) - deep), {}
+        S, deep = copy.copy(self), self.afloat.get(id, 0)
+        high = (lambda x, y: _high(self.on[id][1], x, y)) if id in self.on else self.ground
+        S.ground, S.afloat, S.on = (lambda x, y: high(x, y) - deep), {}, {}
         return S
 
     def _thing(self, e):

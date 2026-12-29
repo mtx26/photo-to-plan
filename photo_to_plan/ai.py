@@ -214,7 +214,7 @@ def _advised(e):
     return "; ".join([said, *(do for words, do in ADVICE.items() if words in said)])
 
 
-SHOWS = ("models", "look", "above", "compare", "measure", "heights", "beside", "holes")  # what the page asks to see what an AI would: they change nothing, and read no file
+SHOWS = ("models", "look", "above", "compare", "measure", "heights")  # what the page asks to see what an AI would: they write nothing, not even what was seen, and read no file
 DOES = ("raise", "erase")  # what the person does on the page with the tool of the AI
 
 

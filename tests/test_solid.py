@@ -933,6 +933,79 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual([(o["look"], o["fill"]) for o in model.parts(S) if o["name"] == "thing (bed)"], [("gravel_dark", "#2f2a22")])  # its banks are of the same piece
         self.assertTrue(solid.errors([{"id": "t", "flat": True, "bed_m": 0}]) and solid.errors([{"id": "t", "flat": True, "bed_look": "water"}]) and solid.errors([{"id": "t", "flat": True, "bed_colour": "dark"}]))
 
+    def slab(self, reads=({"what": "top", "metres": .09},), more=(), rise=lambda x, y: 0, looks={}):
+        known = [{"id": f"{x}-{y}", "name": "m", "x": x, "y": y, "z": rise(x, y), "margin_m": .02} for x in range(0, 13, 3) for y in range(0, 13, 3)]
+        lawn = {**thing([[0, 0], [12, 0], [12, 12], [0, 12]], "ground", "grass"), "id": "lawn", "name": "lawn"}
+        slab = {**thing([[3, 3], [9, 3], [9, 8], [3, 8]], "ground", "concrete"), "id": "slab", "name": "slab"}
+        site = {**sitefile.EMPTY, "extent": {"width_m": 12, "height_m": 12}, "elements": [lawn, slab, *more]}
+        return site, solid.Scene(site, [], known, [{"id": "slab", "form": "flat", "reads": [*reads], **looks}] if reads else [])
+
+    def test_a_slab_with_a_level_of_its_own_is_even_with_an_upright_edge_and_moves_nothing_beside_it(self):
+        high = lambda P, name, x, y: max((model._on(T, x, y) for o in P if o["name"] == name for T in o["triangles"] if shapes._area(T) > 1e-6 and min(model._shares(T, x, y)) >= -1e-9), default=None)
+        post = {**thing([[2.9, 5], [3.4, 5], [3.4, 5.5], [2.9, 5.5]], "closed", "wood", height_m=1), "id": "out", "name": "out"}
+        box = {**thing([[5, 5], [6, 5], [6, 6], [5, 6]], "closed", "wood", height_m=1), "id": "box", "name": "box"}
+        rug = {**thing([[4, 6.5], [8, 6.5], [8, 7.5], [4, 7.5]], "ground", "gravel"), "id": "rug", "name": "rug"}
+        hill = lambda x, y: .02 * x
+        site, S = self.slab(more=[box, rug, post], rise=hill)
+        P, before = model.parts(S), model.parts(self.slab((), [box, rug, post], hill)[1])
+        top = S.ground(6, 5.5) + .09
+        for x, y in ((3.1, 3.1), (6, 4), (8.9, 7.9)):
+            self.assertAlmostEqual(high(P, "slab", x, y), top, delta=.03)
+        self.assertAlmostEqual(high(P, "rug", 5, 7) - high(P, "slab", 5, 7), high(before, "rug", 5, 7) - high(before, "slab", 5, 7), places=6)
+        for x, y in ((2.95, 5), (6, 2.95), (9.05, 5), (6, 8.05), (1, 1)):
+            self.assertAlmostEqual(high(P, "lawn", x, y), high(before, "lawn", x, y), places=6)
+        self.assertIsNone(high(P, "lawn", 6, 4))
+        edge, = (o for o in P if o["name"] == "slab (edge)")
+        self.assertEqual((edge["look"], round(sum(math.dist(*sorted({p[:2] for p in T})[::len({p[:2] for p in T}) - 1]) for T in edge["triangles"]) / 2, 3)), ("concrete", 22))  # all around, once
+        self.assertTrue(all(min(abs(x - 3), abs(x - 9), abs(y - 3), abs(y - 8)) < 1e-6 for T in edge["triangles"] for x, y, _ in T))
+        self.assertEqual(holes.slits(site, P), [])
+        self.assertEqual({k: v[0] for k, v in S.on.items()}, {"box": "slab", "rug": "slab"})  # what goes beyond stands on the ground
+        t = next(t for t in S.things if t["id"] == "box")
+        self.assertAlmostEqual(t["ground_m"], top, delta=.001)
+        self.assertAlmostEqual(t["low_m"] - t["ground_m"], 1, delta=.001)
+        for told_ in (holes.floats, holes.buried):
+            self.assertNotIn("box", [o["id"] for o in told_(*holes.pieces_of(P))])
+        self.assertNotIn("painted", edge)
+        self.assertEqual([o["look"] for o in model.parts(self.slab(looks={"look": "brick"})[1]) if o["name"] == "slab (edge)"], ["brick"])
+
+    def test_a_slab_shows_no_edge_where_the_ground_is_as_high_and_the_higher_of_two_shows_theirs(self):
+        site, S = self.slab(({"what": "top", "metres": 0},))
+        self.assertFalse([o for o in model.parts(S) if o["name"] == "slab (edge)"])
+        step = {**thing([[9, 3], [11, 3], [11, 8], [9, 8]], "ground", "stone"), "id": "step", "name": "step"}
+        site, S = self.slab(more=[step])
+        S = solid.Scene(site, [], [], [*S.kept, {"id": "step", "form": "flat", "reads": [{"what": "top", "metres": .2}]}])
+        P = model.parts(S)
+        between = {o["name"] for o in P if o["name"].endswith("(edge)") for T in o["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T)}
+        self.assertEqual((between, holes.slits(site, P)), ({"step (edge)"}, []))
+
+    def test_a_slab_whose_clicks_are_lost_lies_as_the_ground_and_carries_nothing(self):
+        step = {**thing([[4, 4], [6, 4], [6, 6], [4, 6]], "ground", "stone"), "id": "step", "name": "step"}
+        site, S = self.slab(({"what": "top", "photo": "gone", "image": [1, 1]},), [step])
+        S = solid.Scene(site, [], [], [*S.kept, {"id": "step", "form": "flat", "reads": [{"what": "top", "metres": .2}]}])
+        self.assertIsNone(S.slabs["slab"]["plane"])
+        self.assertAlmostEqual(S.slabs["step"]["plane"][2], .2)
+        self.assertEqual({o["name"] for o in model.parts(S) if o["name"].endswith("(edge)")}, {"step (edge)"})
+
+    def test_a_pool_in_a_slab_is_below_its_top(self):
+        pool = {**thing([[5, 4], [7, 4], [7, 6], [5, 6]], "go_around", "water"), "id": "pool", "name": "pool"}
+        site, S = self.slab(more=[pool])
+        S = solid.Scene(site, [], [], [*S.kept, {"id": "pool", "flat": True, "deep_m": .3}])
+        P = model.parts(S)
+        water, = (o for o in P if o["name"] == "pool")
+        self.assertTrue(all(abs(p[2] + .21) < .05 for T in water["triangles"] if shapes._area(T) > 1e-6 for p in T))
+        self.assertGreater(max(p[2] for o in P if o["name"] == "pool (bed)" for T in o["triangles"] for p in T), .09)  # its banks go up to the top of the slab
+        self.assertEqual(holes.slits(site, P), [])
+
+    def test_the_clicks_on_a_slab_tell_a_level_top_or_one_steady_slope(self):
+        ends = [("top", "south", 7, 11, 1), ("top", "south", 13, 11, 1), ("top", "west", 7, 7, 1), ("top", "north", 13, 7, 1)]
+        S = told(ends, e=thing(does="ground", look="concrete"))
+        self.assertAlmostEqual(S.slabs["t"]["plane"][2], 1, delta=.03)
+        self.assertEqual(S.slabs["t"]["plane"][:2], (0, 0))
+        self.assertAlmostEqual(S.ground(10, 9), 0, delta=.02)
+        S = told([(*c[:4], 1 + (c[2] - 7) * .2) for c in ends], e=thing(does="ground", look="concrete"))
+        self.assertAlmostEqual(S.slabs["t"]["plane"][0], .2, delta=.02)
+        self.assertAlmostEqual(S.slabs["t"]["plane"][1], 0, delta=.02)
+
     def test_no_slit_opens_in_the_ground_around_a_pond(self):
         def slits(L):  # the corners of a triangle that lie on the side of another one, above or below it
             L, out = [T for T in L if shapes._area(T) > 1e-6], 0
@@ -1124,6 +1197,22 @@ class ToolsTest(unittest.TestCase):
         self.tool("raise", things=[{"thing": "post", "flat": True, "deep_m": .4}])
         self.tool("raise", things=[{"thing": "post", "bed_look": "earth", "bed_colour": "#2f2a22"}])  # what lies flat still does when its look alone is told
         self.assertEqual({k: solid.load(self.file)[0].get(k) for k in ("flat", "deep_m", "bed_colour")}, {"flat": True, "deep_m": .4, "bed_colour": "#2f2a22"})
+
+    def test_a_ground_is_told_a_level_and_lies_as_the_ground_again(self):
+        self.plan()
+        self.tool("draw", things=[{"name": "deck", "does": "ground", "look": "wood", "points": [{"plan": p} for p in ([0, 0], [20, 0], [20, 20], [0, 20])]}])
+        r = self.tool("raise", things=[{"thing": "deck", "height_m": .09}])
+        self.assertIn("its top is 0.09 to", str(r))
+        self.assertIn("post", str(r))
+        self.assertEqual(self.tool("status", about=["post"])["about"][0]["on_the_slab"], "deck")
+        self.assertIn("is a ground", str(self.tool("raise", things=[{"thing": "deck", "form": "gable", "height_m": 1}])))
+        self.tool("raise", things=[{"thing": "deck", "flat": True}])
+        self.assertNotIn("slab", self.tool("status", about=["deck"])["about"][0])
+        self.tool("draw", things=[{"name": "pool", "does": "ground", "look": "water", "points": [{"plan": p} for p in ([1, 1], [2, 1], [2, 2])]}])
+        self.assertIn("no level of its own", str(self.tool("raise", things=[{"thing": "pool", "height_m": 1}])))
+        self.tool("raise", things=[{"thing": "pool", "flat": True, "deep_m": .3}])
+        self.tool("raise", things=[{"thing": "pool", "bed_look": "gravel"}])
+        self.assertEqual([(o["flat"], o["deep_m"], o["bed_look"]) for o in solid.load(self.file) if "deep_m" in o], [(True, .3, "gravel")])
 
     def test_the_marks_that_make_the_ground_under_a_thing_are_told(self):
         m, _ = self.plan()
