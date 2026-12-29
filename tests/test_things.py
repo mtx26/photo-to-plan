@@ -144,6 +144,22 @@ class ThingsTest(unittest.TestCase):
             self.assertNotIn("smooth", str(flat))
             self.assertEqual(sitefile.whole(flat, kept), s)
 
+    def test_models_put_back_are_kept_until_what_they_are_made_of_changes(self):
+        stone = {"near": "stone", "colour": "#808080", "layers": [{"shape": "chip", "size_m": [.03, .02], "every_m": [.04, .04], "colours": ["#cccccc"]}]}
+        s = {**sitefile.EMPTY, "materials": {"grit": stone}, "things": {"pot": {"parts": [{"box": [1, 1, 1], "look": "grit"}, {"ball": [1, 1, 1], "smooth": True}]}, "jar": {"parts": [{"box": [1, 1, 1]}]}}}
+        flat, kept = materials.apart(copy.deepcopy(s))
+        first = sitefile.whole(flat, kept)
+        first["things"]["more"] = {}  # who read it adds a model to its own
+        again = sitefile.whole(flat, copy.deepcopy(kept))
+        self.assertEqual(again, s)
+        self.assertIs(again["things"]["pot"], first["things"]["pot"])
+        kept["smooth"] = {}  # in place: what was kept is not what is asked now
+        self.assertNotIn("smooth", str(sitefile.whole(flat, kept)["things"]))
+        kept["materials"]["grit"]["near"] = "nothing drawn"  # a material that cannot be read
+        self.assertEqual(sitefile.whole(flat, kept), flat)
+        thin = {**flat, "things": {**flat["things"], "pot": {"parts": flat["things"]["pot"]["parts"][:1]}}}
+        self.assertEqual(sitefile.whole(thin, materials.apart(s)[1] | {"smooth": {}})["things"]["pot"]["parts"], [{"box": [1, 1, 1], "look": "grit"}])
+
     def test_copies_go_where_they_are_told(self):
         m = {"parts": [{"box": [1, 1, 1], "repeat": {"places": [[0, 0, 0], [5, 1, 0, 90, 2], [9, 3, 1, 45]]}}]}
         self.assertEqual((things.errors(m, sitefile.MADE), things.count(m)), ([], 36))
