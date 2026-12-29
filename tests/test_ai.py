@@ -1238,6 +1238,24 @@ class AiTest(unittest.TestCase):
         self.assertEqual(r["round"], {"x": 6, "y": 7, "length_m": 1.2, "width_m": 1.2, "angle_deg": 0})
         self.assertIn("three for a circle", self.tool("draw", things=[{"name": "Pond", "does": "go_around", "round": "circle", "points": [{"plan": [6, 7]}]}])[1])
 
+    def test_a_ground_follows_the_edge_of_another_and_goes_over_or_under_it(self):
+        self.scene()
+        at = lambda *P: [{"plan": list(p)} if isinstance(p, tuple) else {"along": p} for p in P]
+        put = lambda name, *P, **k: self.tool("draw", things=[{"name": name, "does": "ground", "look": "grass", **({"points": at(*P)} if P else {}), **k}])
+        put("lawn", (2, 2), (10, 2), (10, 6), (6, 7), (2, 6))
+        put("path", (10.1, 6.1), "lawn", (1.9, 6), (2, 9), (10, 9))
+        E = lambda: {e["name"]: e["shape"]["points"] for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]}
+        self.assertEqual(E()["path"], [[10, 6], [6, 7], [2, 6], [2, 9], [10, 9]])
+        self.assertEqual(list(E()), ["lawn", "path"])
+        put("path", under="lawn")
+        self.assertEqual(list(E()), ["path", "lawn"])
+        put("path", under="lawn")
+        put("path", over="lawn")
+        self.assertEqual(list(E()), ["lawn", "path"])
+        self.assertIn("between two grounds", put("path", over="wall")[1])
+        self.assertIn("between two points", put("path", "lawn", "lawn", (2, 9))[1])
+        self.assertIn("called wall", put("path", (1, 1), "wall", (2, 9))[1])
+
     def test_a_colour_that_goes_with_its_material_is_told(self):
         self.scene()
         put = lambda **k: self.tool("draw", things=[{"name": "path", "does": "ground", **k}])["things"][0].get("colour_taken_off", "")
