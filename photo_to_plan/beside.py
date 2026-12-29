@@ -282,10 +282,10 @@ def _light(n, side, thin, kind):
     return tuple(v + (1 - v) * .35 for v in L) if kind == "land" else L
 
 
-def _coloured(eye, box, shown, plain, glass, W):
+def _coloured(eye, box, shown, plain, veils, W):
     """The pixels: each thing seen in one is worked out there once, not at each of the places tested in it."""
     left, top, wide, high = box
-    (far, whose), (near, over) = plain, glass
+    (far, whose), ((near, over), (near2, over2)) = plain, veils
     side, F, faces = wide / W, eye.focal * W / wide, {}
 
     def turned(f, ray):
@@ -324,22 +324,24 @@ def _coloured(eye, box, shown, plain, glass, W):
 
     out, step, even = bytearray(), W // 16, {}  # what has no strokes is of one colour all over a face
     for y in range(len(far) // W):
-        if not any(whose[y * W:y * W + W]) and not any(over[y * W:y * W + W]):
+        if not any(whose[y * W:y * W + W]) and not any(over[y * W:y * W + W]) and not any(over2[y * W:y * W + W]):
             out += bytes(SKY) * W
             continue
         # the way of each pixel, between those of a few: a lens bends little from one to the next
         K = [[v / eye.focal for v in eye._sight(left + side * (16 * x + .5), top + side * (y + .5))] for x in range(step + 1)]
         rays = [(a + (d - a) * k, b + (e - b) * k, c + (f - c) * k) for (a, b, c), (d, e, f) in zip(K, K[1:]) for k in (v / 16 for v in range(16))]
-        for i, (ray, f, g) in enumerate(zip(rays, whose[y * W:y * W + W], over[y * W:y * W + W]), y * W):
-            if not g and f in even:
+        for i, (ray, f, g, m) in enumerate(zip(rays, whose[y * W:y * W + W], over[y * W:y * W + W], over2[y * W:y * W + W]), y * W):
+            if not g and not m and f in even:
                 out += even[f]
                 continue
             C = shade(f, ray, far[i])
-            if g:
-                *G, k = shade(g, ray, near[i])
+            for g_, z in ((g, near[i]), (m, near2[i])) if near2[i] > near[i] else ((m, near2[i]), (g, near[i])):  # the farther first
+                if not g_:
+                    continue
+                *G, k = shade(g_, ray, z)
                 C = [u * k + v * (1 - k) for u, v in zip(G, C)]
             C = bytes((int(C[0]), int(C[1]), int(C[2])))
-            if not g and (not shown[f][1] or shown[f][1][0] == "frame"):
+            if not g and not m and (not shown[f][1] or shown[f][1][0] == "frame"):
                 even[f] = C
             out += C
     return (W, len(out) // 3 // W), bytes(out)
@@ -362,8 +364,9 @@ def seen(parts, eye, box, only=None, across=WIDE):
         k_ = min(k, 2 * W / (right_ - left_), 2 * H / (low_ - top_))
         W_, H_ = math.ceil((right_ - left_) * k_) + 1, math.ceil((low_ - top_) * k_) + 1
     # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
-    # end, for what is left to see. What is seen through is kept apart, the nearest of it.
-    plain, glass = (([0.0] * (W_ * H_), [0] * (W_ * H_)) for _ in range(2))
+    # end, for what is left to see. What is seen through is kept apart: the nearest clear pane, and the nearest
+    # of what is cloudy (water, frosted glass), which shows behind a clear one. shortcut: one of each, two alike one behind the other show as one.
+    plain, glass, cloudy = (([0.0] * (W_ * H_), [0] * (W_ * H_)) for _ in range(3))
     shown, strokes, veil, ceil = [(None, None, SKY, None, 0)], [], {}, math.ceil
 
     def on(p):  # its place in that picture, the inverse of how far it is, and how far
@@ -392,7 +395,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
         id, C = o["told"].get("id"), [on(p) for p in corners]
         whole = all(q[0] is not None and q[3] >= CLOSE for q in C)
         for paint, T, edge, lines in faces:
-            depth, whose = glass if paint[2] < 1 else plain
+            depth, whose = plain if paint[2] == 1 else cloudy if paint[2] > .5 else glass
             fine = Counter()  # the sides of faces thinner than a pixel
             for t in T:
                 a, b, c = C[t[0]], C[t[1]], C[t[2]]
@@ -465,13 +468,14 @@ def seen(parts, eye, box, only=None, across=WIDE):
             for (a, b), (c, d) in zip(K, K[1:]):
                 x_, y_, along, down = (a - left_) * k_, (b - top_) * k_, (c - a) * k_ / 16, (d - b) * k_ / 16
                 take += [min(H_ - 1, max(0, int(y_ + down * n))) * W_ + min(W_ - 1, max(0, int(x_ + along * n))) for n in range(16)]
-        plain, glass = (tuple([L[i] for i in take] for L in q) for q in (plain, glass))
-    (far, whose), (near, over) = plain, glass
-    for i, f in enumerate(over):
-        if f and near[i] <= far[i]:
-            over[i] = 0
+        plain, glass, cloudy = (tuple([L[i] for i in take] for L in q) for q in (plain, glass, cloudy))
+    far, whose = plain
+    for near, over in (glass, cloudy):
+        for i, f in enumerate(over):
+            if f and near[i] <= far[i]:
+                over[i] = 0
     count = Counter()
-    for L in (whose, over):  # before the lines: they are of no thing
+    for L in (whose, glass[1], cloudy[1]):  # before the lines: they are of no thing
         for f, n in Counter(L).items():
             if f and shown[f][0] is not None:
                 count[shown[f][0]] += n
@@ -522,7 +526,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                         count[id] += much
                     else:
                         far[i], whose[i] = max(z, far[i]), f
-    size, out = _coloured(eye, box, shown, plain, glass, W)
+    size, out = _coloured(eye, box, shown, plain, (glass, cloudy), W)
     if veil:
         out = bytearray(out)
         for i, (*c, bare) in veil.items():
