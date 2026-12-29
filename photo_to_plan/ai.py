@@ -514,9 +514,15 @@ def _zones_kept(h, zones):
     _keep_beside(h, "zones.json", zones)
 
 
+def _heard(h):
+    """{an AI: when a tool of it last ended} and those with a tool at work, in the plan or in a copy: who works in a trial has not left."""
+    places = [(type(h).acts, type(h).doing), *((t["state"]["acts"], t["state"]["doing"]) for t in list(h.trials.values()))]
+    return dict(sorted(((a.get("who", ""), a["t"]) for acts, _ in places for a in list(acts)), key=lambda q: q[1])), {a.get("who", "") for _, doing in places for a in list(doing)}
+
+
 def _free(h, zones):
     """The AIs that left, the largest zone first: nothing tells when one is stopped, only that it no longer calls. Then those that are there."""
-    last, busy = {a.get("who", ""): a["t"] for a in h.acts}, {a.get("who", "") for a in h.doing}
+    last, busy = _heard(h)
     limit = 60 * {**sitefile.SETTINGS, **_site(h).get("settings", {})}["ai_away_min"]
     gone = [w for w in zones if w not in busy and time.time() - max(last.get(w, 0), STARTED) > limit]
     size = lambda P: math.inf if P is None else abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1])))
@@ -2453,7 +2459,7 @@ def _zones(h, b):
     for i, o in lent.items():
         if i in names:
             given.setdefault(o["to"], []).append(names[i])
-    return [{**({"things_given": given} if given else {}), "zones": {w: P or ("the whole plan" if P is None else "makes objects, draws nothing") for w, P in zones.items()}, "free": _free(h, zones)[0], "seconds_since_last_call": {a["who"]: round(time.time() - a["t"]) for a in h.acts if a.get("who")}}]
+    return [{**({"things_given": given} if given else {}), "zones": {w: P or ("the whole plan" if P is None else "makes objects, draws nothing") for w, P in zones.items()}, "free": _free(h, zones)[0], "seconds_since_last_call": {w: round(time.time() - t) for w, t in _heard(h)[0].items() if w}}]
 
 
 def _trial_of(h, who):

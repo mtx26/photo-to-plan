@@ -3,6 +3,7 @@ import os
 import re
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from photo_to_plan import ai, editor, photos, trial
@@ -43,6 +44,18 @@ class TrialTest(unittest.TestCase):
         self.assertTrue(Path(photos.folder(self.file), photo).samefile(Path(photos.folder(self.file), "trials", "1", "site.photos", photo)))  # no room taken
         self.tool("erase", who="paint", back_to=1)
         self.assertEqual((self.names(), self.names("?trial=1")), (["bench"], ["bench"]))
+
+    def test_who_works_in_a_trial_has_not_left(self):
+        self.scene()
+        self.box("chief", "bench", 2)
+        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
+        self.tool("trial", who="paint", start=True)
+        for a in self.srv.RequestHandlerClass.acts:
+            a["t"] -= 9e4  # long ago in the plan
+        with unittest.mock.patch.object(ai, "STARTED", 0):
+            self.box("paint", "red bench", 5)
+            r = self.tool("zones", who="chief")
+            self.assertEqual((r["free"], r["seconds_since_last_call"]["paint"] < 60), ([], True))
 
     def test_a_copy_is_brought_up_to_date(self):
         self.scene()
