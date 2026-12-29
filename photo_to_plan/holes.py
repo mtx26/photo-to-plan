@@ -1,5 +1,7 @@
 """The places of a plan where nothing is drawn, so that the bare paper is seen in 3D: a strip between two grounds, a corner nobody drew. The
 slits of the ground itself. And the things that rest on nothing, are under the ground, or go into another. It is told, never filled: only who looks at the photos knows what is there."""
+import bisect
+import functools
 import math
 import pickle
 import re
@@ -171,22 +173,27 @@ def _over(B):
 
 def pieces_of(parts, zone=None):
     """What `floats`, `buried` and `crossing` look at, worked out once: the pieces, (part, triangles), and the triangles over each square of the plan, with the piece they are of."""
-    near_it = [(min(v) - CELL, max(v) + CELL) for v in zip(*zone)] if zone else [(-math.inf, math.inf)] * 2
+    near_it = [(min(v) - CELL, max(v) + CELL) for v in zip(*zone)] if zone else []
     pieces, cells = [], {}
     for o in parts:
         stands, T = "painted" in o, [t for q in o.get("painted", [o]) for t in q["triangles"]]
-        if not any(all(min(p[k] for p in t) <= b and max(p[k] for p in t) >= a for k, (a, b) in enumerate(near_it)) for t in T):
+        if not (any(all(min(p[k] for p in t) <= b and max(p[k] for p in t) >= a for k, (a, b) in enumerate(near_it)) for t in T) if zone else T):
             continue
-        root = {}
+        root, known = {}, {}
 
         def top(p):
             while root.setdefault(p, p) != p:
                 root[p] = p = root[root[p]]
             return p
-        key, G = lambda p: tuple(round(v, 3) for v in p), {}
+
+        def key(p):  # a corner is that of many triangles
+            p = tuple(p)
+            return known.get(p) or known.setdefault(p, (round(p[0], 3), round(p[1], 3), round(p[2], 3)))
+        G = {}
         for t in T if stands else ():
             a, b, c = map(key, t)
-            root[top(b)] = root[top(c)] = top(a)
+            if a not in root or root.get(b) != root[a] or root.get(c) != root[a]:
+                root[top(b)] = root[top(c)] = top(a)
         for t in T:
             G.setdefault(top(key(t[0])) if stands else 0, []).append(t)
         pieces += [(o, L) for L in G.values()]
@@ -201,12 +208,36 @@ def pieces_of(parts, zone=None):
 def floats(pieces, cells, zone=None):
     """[{"thing", "id", "place", "gap_cm", "above"}], the widest gap first: each thing, or piece of its model, with nothing under its foot
     from REST on, and that touches nothing that stands. Two triangles touch when their boxes do, REST apart: what hangs very near something is taken as held."""
-    up = {}
-    for n, (o, L) in enumerate(pieces):
-        P = {p for t in L for p in map(tuple, t)}
-        x, y = (sum(p[k] for p in P) / len(P) for k in (0, 1))
-        if "painted" not in o or zone and not inside(zone, x, y):
+    up, touch, there = {}, {}, {}  # there: {square: {piece: the boxes of its triangles there}}, for the squares that are asked for
+    corners = lambda n: {p for t in pieces[n][1] for p in map(tuple, t)}
+    middle = [[sum(p[k] for p in Q) / len(Q) for k in (0, 1)] for Q in map(corners, range(len(pieces)))]
+    stands = {n for n, (o, _) in enumerate(pieces) if "painted" not in o or zone and not inside(zone, *middle[n])}
+
+    def touched(n):
+        """The pieces this one touches, one that stands last: nothing more is then to be known of it."""
+        got = {n}  # itself, not to be looked at
+        for t in pieces[n][1]:
+            B = _box(t)
+            (x0, x1), (y0, y1), (z0, z1) = ((a - REST, b + REST) for a, b in B)
+            for k in _over(B):
+                if k not in there:
+                    there[k] = by = {}
+                    for m, _, C in cells[k]:
+                        by.setdefault(m, []).append(C)
+                for m, L in there[k].items():
+                    if m not in got and any(X[0] <= x1 and X[1] >= x0 and Y[0] <= y1 and Y[1] >= y0 and Z[0] <= z1 and Z[1] >= z0 for X, Y, Z in L):
+                        got.add(m)
+                        if m in stands:
+                            return got
+        return got - {n}
+    for n, (o, _) in enumerate(pieces):
+        if n in stands:
             continue
+        touch[n] = touched(n)
+        if touch[n] & stands:  # what is under it need not be looked for, which takes the longest
+            stands.add(n)
+            continue
+        P = corners(n)
         low, high = min(p[2] for p in P), max(p[2] for p in P)
         foot = sorted({p[:2] for p in P if p[2] < low + REST})
         foot = [*foot[::max(1, len(foot) // 12)], tuple(sum(v) / len(foot) for v in zip(*foot))]
@@ -216,19 +247,15 @@ def floats(pieces, cells, zone=None):
             for m, t, ((x0, x1), (y0, y1), (z0, _)) in cells.get((math.floor(x_ / CELL), math.floor(y_ / CELL)), ()):
                 if x0 <= x_ <= x1 and y0 <= y_ <= y1 and z0 <= high and m != n and min(_shares(t, *q)) >= -1e-9 and (z := _on(t, *q)) <= high and (gap is None or low - z < gap[0]):
                     gap = low - z, pieces[m][0]["name"]
+            if gap and gap[0] <= REST:
+                break
         if gap and gap[0] > REST:
+            x, y = middle[n]
             up[n] = {"thing": o["name"], "id": o["told"].get("id"), "place": [round(x, 2), round(y, 2)], "gap_cm": round(gap[0] * 100), "above": gap[1]}
-    touch = {}
-    for n in up:
-        touch[n] = got = {n}  # itself, not to be looked at
-        for t in pieces[n][1]:
-            (x0, x1), (y0, y1), (z0, z1) = ((a - REST, b + REST) for a, b in _box(t))
-            for k in _over(_box(t)):
-                for m, _, (X, Y, Z) in cells[k]:
-                    if m not in got and X[0] <= x1 and X[1] >= x0 and Y[0] <= y1 and Y[1] >= y0 and Z[0] <= z1 and Z[1] >= z0:
-                        got.add(m)
-        got.discard(n)
-    while held := [n for n in up if touch[n] - up.keys()]:  # by what stands, then by what that holds
+        else:
+            stands.add(n)
+    while held := [n for n in up if touch[n] & stands]:  # by what stands, then by what that holds
+        stands.update(held)
         for n in held:
             del up[n]
     return sorted(up.values(), key=lambda o: -o["gap_cm"])
@@ -282,20 +309,28 @@ def _inside(L, A, C, u):
 def crossing(pieces, zone=None):
     """[{"thing", "id", "into", "into_id", "place", "deep_cm"}], the deepest first: two things that share more than DEEP of room, each way. Upright lines
     are run through both: what is inside of one and of the other is shared, and `deep_cm` is its smallest side."""
-    S, out = [], {}
+    S, out, of = [], {}, None
     for o, L in pieces:
         if "painted" in o and o["told"].get("does") not in HOLLOW:
-            soft = {id(t) for q in o["painted"] if q["look"] in SOFT for t in q["triangles"]}
-            if L := [(t, _box(t)) for t in L if id(t) not in soft]:
-                S.append((_box([p for t, _ in L for p in t]), o, L))
+            if of is not o:  # its pieces follow one another
+                of, soft = o, {id(t) for q in o["painted"] if q["look"] in SOFT for t in q["triangles"]}
+            if L := [t for t in L if id(t) not in soft]:
+                A = _box([p for t in L for p in t])
+                if min(b - a for a, b in A) > DEEP:  # a board is too thin to share that much with anything
+                    S.append((A, o, L, o["told"].get("id")))
     S.sort(key=lambda s: s[0][0])
-    for n, (A, o, L) in enumerate(S):
-        for B, other, M in S[n + 1:]:
-            if B[0][0] > A[0][1] - DEEP:
-                break
+    boxes = functools.cache(lambda n: [(t, _box(t)) for t in S[n][2]])
+    at = [(*A[0], *A[1], *A[2], i, n) for n, (A, _, _, i) in enumerate(S)]
+    starts = [q[0] for q in at]
+    for n, (A, o, _, id_) in enumerate(S):
+        (x0, x1), (y0, y1), (z0, z1) = A
+        # those far aside, above or below are told at once: that is nearly all of them
+        for m in [m for _, X, y, Y, z, Z, i, m in at[n + 1:bisect.bisect_right(starts, x1 - DEEP)] if y < y1 and Y > y0 and z < z1 and Z > z0 and i != id_]:
+            B, other, *_ = S[m]
             C = [(max(a, c), min(b, d)) for (a, b), (c, d) in zip(A, B)]
-            if other["told"].get("id") == o["told"].get("id") or min(b - a for a, b in C) <= DEEP or zone and not inside(zone, *(sum(v) / 2 for v in C[:2])):
+            if min(b - a for a, b in C) <= DEEP or zone and not inside(zone, *(sum(v) / 2 for v in C[:2])):
                 continue
+            L, M = boxes(n), boxes(m)
             u = max(DEEP / 3, (C[0][1] - C[0][0]) / NET, (C[1][1] - C[1][0]) / NET)
             mine = _inside(L, A, C, u)
             its = _inside(M, B, C, u) if mine else {}

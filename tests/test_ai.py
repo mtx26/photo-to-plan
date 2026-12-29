@@ -1026,6 +1026,10 @@ class AiTest(unittest.TestCase):
         told = [(o["thing"], o["gap_cm"], o["above"]) for o in holes.floats(*holes.pieces_of(parts))]
         self.assertEqual(told, [("pair in the air", 50, "ground"), ("pair in the air", 50, "ground"), ("hangs", 30, "ground"), ("two stones", 8, "ground")])
         self.assertEqual([(o["thing"], o.get("pieces")) for o in holes.by_thing(holes.floats(*holes.pieces_of(parts)))], [("pair in the air", 2), ("hangs", None), ("two stones", None)])
+        arm = [thing("far arm", box(-2.42, .5)), thing("arm", box(-2.21, .5)), thing("post", box(-2, 0, .9))]  # the first is held by the last, through another
+        for L in (arm, arm[::-1]):
+            self.assertEqual([o["thing"] for o in holes.floats(*holes.pieces_of([parts[0], *L]))], [])
+        self.assertEqual([o["thing"] for o in holes.floats(*holes.pieces_of([parts[0], *arm[:2]]))], ["far arm", "arm"])
         zone = [(1.8, -1), (2.5, -1), (2.5, 1), (1.8, 1)]
         self.assertEqual([o["thing"] for o in holes.floats(*holes.pieces_of(parts, zone), zone)], ["hangs"])
 
