@@ -459,6 +459,9 @@ class ToolsTest(unittest.TestCase):
             if abs(a[1] - 11) < .01 and abs(b[1] - 11) < .01:
                 x, z = (a[0] + b[0]) / 2, (a[2] + b[2]) / 2
                 self.assertTrue(any(walk.near([(l, d), (r, d), (r, u), (l, u), (l, d)], x, z) < .05 for l, d, r, u in ((7, 0, 13, 3), (8, 1, 9.5, 2.2), (10.5, .6, 12, 1.7))), (a, b))
+        S.things[0]["openings"][1:] = [{"what": "window", "photo": "south", "image": [seen("south", 10.5, 11, 1), seen("south", 12, 11, 2.203)]}]
+        walls, _ = beside._ready({"told": {"id": "t"}, "painted": model.painting(shapes.dressed(S, S.things[0]), S.things[0])})  # a strip of 3 mm between two tops is a part of the wall, not a wire
+        self.assertEqual({paint[0]: bool(sheet) for _, faces, _ in walls for paint, *_, sheet in faces}, {"building": True, "frame": False, "pane": False})
         S.things[0]["openings"][1:] = [{"what": w, "photo": "south", "image": [seen("south", 10.5 + k, 11, k), seen("south", 11.5 - k, 11, 2 - k)]} for w, k in (("window", .2), ("door", 0))]
         F = [(f, look) for _, f, look in shapes.dressed(S, S.things[0]) if all(10.4 < p[0] < 11.6 for p in f) and all(abs(p[1] - 10.92) < .03 for p in f)]
         door, pane = (next(f[0][1] for f, look in F if look == k) for k in ("timber", "pane"))
