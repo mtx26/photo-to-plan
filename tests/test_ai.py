@@ -1055,9 +1055,16 @@ class AiTest(unittest.TestCase):
         self.assertEqual(r["things"][0]["model_not_as_made"]["times"], [.5, 1])
         was = Path(self.file).read_bytes()
         for t, said in (({"name": "A", "does": "closed", "middle": {"plan": [3, 3]}}, "size_m"), ({"name": "A", "thing": "frog", "middle": {"plan": [3, 3]}, "on": "Bench"}, "no top right under"),
-                        ({"name": "A", "thing": "frog", "middle": {"plan": [3, 3]}, "on": "Nothing"}, "nothing drawn is called"), ({"name": "A", "does": "ground", "middle": {"plan": [3, 3]}}, "middle goes")):
+                        ({"name": "A", "thing": "frog", "middle": {"plan": [3, 3]}, "on": "Nothing"}, "nothing drawn is called"), ({"name": "A", "does": "line", "middle": {"plan": [3, 3]}}, "middle goes")):
             self.assertIn(said, put(t)[1])
         self.assertEqual(Path(self.file).read_bytes(), was)
+        r = put({"name": "Slab", "does": "ground", "middle": {"plan": [6, 6]}, "size_m": [3, 2], "front_deg": 107})["things"][0]
+        self.assertEqual((r["sides_m"], r["angles_deg"]), ([3, 2, 3, 2], [90] * 4))
+        put({"name": "Slab", "colour": "#aabbcc"}, {"name": "Slab", "middle": {"plan": [6, 6]}, "size_m": [4, 2]})  # its turn stays
+        self.assertEqual([E()["Slab"]["shape"][k] for k in ("length_m", "width_m", "angle_deg")], [4, 2, 17])
+        r = put({"name": "Ell", "does": "ground", "points": [{"plan": q} for q in ([1, 1], [1, 3], [2, 3], [2, 2], [4, 2], [4, 1])]})["things"][0]
+        self.assertEqual((r["sides_m"], r["angles_deg"]), ([2, 1, 1, 2, 1, 3], [90, 90, 90, 270, 90, 90]))
+        self.assertEqual(self.tool("status", about=["Ell"])["about"][0]["angles_deg"], r["angles_deg"])
 
     def test_a_line_in_the_air_is_followed_in_two_photos(self):
         self.scene()

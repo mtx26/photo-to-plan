@@ -86,7 +86,7 @@ def _list(told, need, /, **has):
 TOOLS = {
     "status": _tool("The plan as a picture, and the state of the work: how many photos and marks have a place, how sure, the worst of them, what is drawn, and `first`, the step that is missing. Start here.", (),
                     list={"type": "array", "items": {"type": "string", "enum": ["photos", "marks", "drawn", "files", "problems"]}, "description": "Instead: all of these one by one, each mark with its place and margin, each thing drawn with its points, all that is wrong with the plan"},
-                    about=_with({**texts, "maxItems": 6}, "Instead: all that is kept about these things drawn, by name (outline, heights and where they come from, material, colour, model, note), and what is within a metre of each")),
+                    about=_with({**texts, "maxItems": 6}, "Instead: all that is kept about these things drawn, by name (outline with its sides and angles, heights and where they come from, material, colour, model, note), and what is within a metre of each")),
     "add_photos": _tool("Adds photos. Each is set right: upright, the bend of its lens measured on the straight things it shows and taken out. Answers with what is known of each, and all of them on one picture.", ["files"],
                         files=_with(texts, "Paths of JPEG or PNG files, or of folders"), device=_with(text, "What took them, when the file does not say it: photos of one device share one lens"), from_above=_with(yes, "An aerial view, not taken on foot")),
     "camera_image": _tool("First thing to do for each of the `linked_cameras` of status. Looks through the days recorded for the images in which most can be read: nobody on them, little in front, well lit, sharp. Shows them, the best first; up to two minutes. Image 1 may be put together from several moments (`when`). Look at them, then call again with `choice`: it becomes a photo to click in. With `photo` too, it replaces the image of that photo, whose clicks stay, once checked that the camera did not move.", ["camera"],
@@ -130,8 +130,8 @@ TOOLS = {
                   rename=_with(text, "Its new name, when it is drawn already and `name` is the one it has, or its identifier: all the rest is kept, its height too"),
                   thing=_with(text, "What it is, by the name of its model, when one fits (models shows them): " + ", ".join(sitefile.THINGS) + ", or a model of this plan. On closed or go_around only, its outline being the size of the object. none: takes its model off"),
                   note={"type": "object", "required": ["is"], "properties": {"is": {"type": "string", "enum": [*sitefile.NOTES, "none"]}, "why": text}, "description": "A mark on it that the person sees, and status lists. supposed: drawn without being seen well enough; again: to be made again; with `why`, short. none: takes it off, once it is settled"},
-                  middle=_with(place, "Instead of points, for a thing or one drawn already: the middle of it. It takes the size of its model, `size_m` when given, or the size it had, turned to `front_deg`, any angle"),
-                  size_m={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "With middle: [its length across, seen from its front, and its depth], in metres"},
+                  middle=_with(place, "Instead of points, for a thing, a slab, a terrace, a building, or one drawn already: the middle of it. It takes the size of its model, `size_m` when given, or the size it had, turned to `front_deg`, any angle: a true rectangle"),
+                  size_m={"type": "array", "items": number, "minItems": 2, "maxItems": 2, "description": "With middle: [its length across, seen from its front, and its depth], in metres. Without `front_deg`, the length goes along x"},
                   tall_m=_with(number, "How tall it is, from its own foot to its top: raise is not needed then. Read it (measure, raise by clicks), never guess"),
                   on=_with(text, "The name of what it stands on (a table, a low wall, a slab): its foot is put on top of that, right under its middle"),
                   front_deg=_with(number, "Where the front of that model looks: 0 along x, 90 down the plan, 180, 270"),
@@ -155,6 +155,8 @@ TOOLS = {
     "erase": _tool("Takes a thing off the plan, a photo with its clicks, or a mark with all its clicks. Or goes back: all is kept before each change, and `back_to` puts plan, photos and marks as they were then; that can be taken back too.", (),
                    name=text, names=_with(texts, "Several at once, in one step to take back; when one is wrong, none is taken off"), back_to={"type": "integer", "description": "The step that `undo` of an answer gives, or `steps`"}, everyone=_with(yes, "With back_to: undoes what the others changed since then too. Ask the person first"), steps=_with(yes, "Lists the changes that can be taken back, with the state just before each")),
 }
+# A program that calls tools may send those that only read several at once, instead of one after another.
+TOOLS["look"]["annotations"] = {"readOnlyHint": True}
 # What to do about an error told by the rest of the program, by the words it holds.
 ADVICE = {"do not hold the photo": "click more: each photo needs three marks or more, not in line, that have a place or that other photos show too",
           "no photo can be placed": "give the place of three marks of one photo with known, or lay outlines with base, and click them",
@@ -1834,17 +1836,31 @@ def _sized(s, t, old, at):
             return {**shape, **dict(zip("xy", move(at[:2])))}
         (x, y), _ = things.frame(shape, P, True)[:2]
         return {**shape, "points": [move((p[0] + at[0] - x, p[1] + at[1] - y)) for p in shape["points"]]}
-    model = things.of(s, t.get("thing") or (old or {}).get("thing"))
+    model, turned = things.of(s, t.get("thing") or (old or {}).get("thing")), 0
+    if old and "thing" not in t:
+        long = (lambda q: q[0] >= q[1])(things.usual(model)) if model else True
+        _, turned, *had = things.frame(old["shape"], outline(old["shape"]), long, old.get("front_deg"))
+    if "front_deg" in {**(old or {}), **t}:
+        turned = {**(old or {}), **t}["front_deg"] - 90
     if "size_m" in t:
         size = t["size_m"]
     elif old and "thing" not in t:
-        long = (lambda q: q[0] >= q[1])(things.usual(model)) if model else True
-        size = things.frame(old["shape"], outline(old["shape"]), long, old.get("front_deg"))[2:]
+        size = had
     elif model:
         size = things.usual(model)[:2]
     else:
         raise ValueError(f"{t['name']}: with middle, say its size too (size_m), or a thing that has a model; nothing was drawn")
-    return {"form": "rectangle", **dict(zip(("x", "y", "length_m", "width_m"), move((*at[:2], *size)))), "angle_deg": round((t.get("front_deg", (old or {}).get("front_deg", 90)) - 90) % 360, 1)}
+    return {"form": "rectangle", **dict(zip(("x", "y", "length_m", "width_m"), move((*at[:2], *size)))), "angle_deg": round(turned % 360, 1)}
+
+
+def _corners(e):
+    """The sides of an outline of 4 to 8 corners, and its angle at each: read as they are, nothing is set right."""
+    if e.get("does") == "line" or e["shape"]["form"] == "ellipse" or not 4 <= len(P := outline(e["shape"])) <= 8:
+        return {}
+    turn = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(P, P[1:] + P[:1]))
+    way = lambda a, b: math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+    return {"sides_m": [round(math.dist(a, b), 2) for a, b in zip(P, P[1:] + P[:1])],  # the first goes from the first corner to the second
+            "angles_deg": [round((way(b, a) - way(b, c)) * (1 if turn > 0 else -1) % 360, 1) for a, b, c in zip(P[-1:] + P, P, P[1:] + P[:1])]}
 
 
 def _stretched(s, e, tall):
@@ -1956,8 +1972,8 @@ def _draw(h, b):
             else:
                 middle = t.get("round") and len(P) == 1 and "width_m" in t
                 if "middle" in t:
-                    if P or t.get("round") or t["does"] in ("line", "ground"):
-                        raise ValueError(f"{t['name']}: middle goes without points nor round, for something that stands; nothing was drawn")
+                    if P or t.get("round") or t["does"] == "line":
+                        raise ValueError(f"{t['name']}: middle goes without points nor round, and not for a line; nothing was drawn")
                     P = [_spot(h, t["middle"])]
                 same = old and not P  # only what is told changes
                 if len(P) < (least := 2 if t["does"] == "line" else 3) and not t.get("round") and not same and "middle" not in t:
@@ -2024,7 +2040,7 @@ def _draw(h, b):
             tall = t.get("tall_m") or ("middle" in t and "size_m" not in t and not old and new.get("thing") and things.usual(things.of(s, new["thing"]))[2]) or None
             if tall or "on" in t:
                 foot[new["id"]] = tall, under["id"] if "on" in t else None
-            told.append({"drawn": new["name"], **({"colour_taken_off": f"{old['colour']}: it was that of its former material; give colour for the new one"} if old and "colour" in old and "colour" not in new and t.get("colour") != "none" else {}), "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
+            told.append({"drawn": new["name"], **({"colour_taken_off": f"{old['colour']}: it was that of its former material; give colour for the new one"} if old and "colour" in old and "colour" not in new and t.get("colour") != "none" else {}), "points": [{"plan": [round(v, 2) for v in p[:2]], "margin_m": p[2] if p[2] is None else round(p[2], 2)} for p in P], **({"round": {k: round(v, 2) for k, v in shape.items() if k != "form"}} if t.get("round") and P else {}), **({"thing": new["thing"]} if new.get("thing") else {}), **(_corners(new) if part == "elements" and {"points", "middle", "size_m"} & set(t) else {}), **(_stretched(s, new, tall) if part == "elements" and {"points", "middle", "size_m", "thing", "tall_m"} & set(t) else {})})
         refused = _each(b["things"], lambda t: t["name"], one, "nothing was drawn")
         kept = _standing(h, s, solid_ai.solid.load(h.path_of_site), foot) if foot else None
         sitefile.save(h.path_of_site, s)

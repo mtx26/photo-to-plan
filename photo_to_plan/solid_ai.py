@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _cross, _drawn, _each, _find, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, of_zone, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, of_zone, text, texts, two, yes
 from .ground import Ground
 from .walk import near, outline
 
@@ -268,7 +268,7 @@ def record(h, names):
     for e in (_which(s, n) for n in names):
         P = outline(e["shape"])
         beside_it = sorted(((round(max(0, model._gap(P, outline(o["shape"]))), 2), o) for o in s["elements"] if o is not e and o["look"] != "invisible"), key=lambda q: q[0])
-        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]],
+        out.append({**{k: v for k, v in e.items() if k != "shape"}, "outline": e["shape"], **_corners(e), "stands": [_said(S, t) for t in S.things if t["id"] == e["id"]],
                     "told_with_raise": [{k: v for k, v in o.items() if k not in ("id", "reads")} for o in kept if o["id"] == e["id"]],
                     "around": [{"name": o["name"], "id": o["id"], "does": o["does"], "look": o["look"], "boxes_apart_m": d} for d, o in beside_it[:12] if d <= 1]})
     return out
