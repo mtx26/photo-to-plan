@@ -297,14 +297,14 @@ impl Scene {
     pub fn new(plan: Arc<Plan>, season: &str) -> Self {
         let s = &plan.site;
         let own: std::collections::HashSet<(&str, &str)> = plan.heights.iter().filter(|o| !season.is_empty() && o.plan.as_deref() == Some(season)).map(|o| (&*o.id, &*o.part)).collect();
-        let kept: Vec<Arc<Told>> = plan.heights.iter().filter(|o| o.plan.as_deref().unwrap_or(season) == season && (o.plan.is_some() || !own.contains(&(&*o.id, &*o.part)))).cloned().map(Arc::new).collect();
+        let kept: Vec<Arc<Told>> = plan.heights.iter().filter(|o| o.plan.as_deref().unwrap_or(season) == season && (o.plan.is_some() || !own.contains(&(&*o.id, &*o.part)))).cloned().collect();
         let outlines: Vec<_> = s.elements.iter().map(|e| e.shape.outline()).collect();
         let eyes: HashMap<_, _> = plan.photos.iter().filter_map(|c| Some((c.id.clone(), Camera::from(c.pose.as_ref()?)))).collect();
         let walls: Vec<[Point; 2]> = s.elements.iter().zip(&outlines).filter(|(e, _)| e.does == Does::Line && matches!(&*e.look, "stone" | "building")).flat_map(|(_, p)| p.windows(2).map(|w| [w[0], w[1]])).collect();
         let marks = &plan.marks.marks;
         let known: Vec<_> = marks.iter().filter(|m| !m.raised).filter_map(|m| Some([m.x?, m.y?, m.z?])).collect();
         let ground = match &plan.survey {
-            Some(s) => Ground::Survey(Arc::new(s.clone())),
+            Some(s) => Ground::Survey(s.clone()),
             None => Ground::Known(Arc::new(Known::new(known.clone(), walls.clone()))),
         };
         let mut scene = Scene {

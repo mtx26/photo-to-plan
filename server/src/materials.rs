@@ -133,12 +133,12 @@ pub struct Stuff {
 /// The materials of a plan, and those worked out of them.
 #[derive(Debug, Default)]
 pub struct Stuffs {
-    pub made: HashMap<String, Material>,
+    pub made: HashMap<String, Arc<Material>>,
     known: Mutex<HashMap<String, Arc<Stuff>>>,
 }
 
 impl Stuffs {
-    pub fn new(made: HashMap<String, Material>) -> Self {
+    pub fn new(made: HashMap<String, Arc<Material>>) -> Self {
         Stuffs { made, known: Mutex::default() }
     }
 
@@ -160,7 +160,7 @@ impl Stuffs {
         let mut told = token.split(" #");
         let name = told.next()?;
         let (name, roof) = name.strip_prefix('!').map_or((name, false), |n| (n, true));
-        let made = told.fold(self.made.get(name)?.clone(), |m, c| m.tinted(&format!("#{c}")));
+        let made = told.fold(Material::clone(self.made.get(name)?), |m, c| m.tinted(&format!("#{c}")));
         let s = Arc::new(Stuff { name: name.into(), roof, afar: made.afar(), packed: made.packed(), made });
         self.known.lock().unwrap().insert(look.into(), s.clone());
         Some(s)

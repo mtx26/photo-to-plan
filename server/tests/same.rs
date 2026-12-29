@@ -1,6 +1,6 @@
 //! The same plan in both programs. `SAME_AS`: another file made by `reference.py`, and `SAME_PLAN` the plan it is of,
 //! not in this repository.
-use plan::{camera::{Camera, Place, Pose, dot}, faces::{Faces, Kind}, models::Model, plane::{Point, Shape, core}, scene::{Scene, State}, site::Plan};
+use plan::{camera::{Camera, Place, Pose, dot}, drawing::Part, faces::{Faces, Kind}, models::Model, picture::{Frame, Ready, seen}, plane::{Point, Shape, core}, scene::{Scene, State}, site::Plan, files, store::{MAIN, Store}};
 use serde::Deserialize;
 
 type Told = Vec<(String, String, Vec<Place>)>;
@@ -13,6 +13,13 @@ struct Reference {
     outlines: Vec<Outline>,
     scene: Heights,
     parts: Vec<Drawn>,
+    pictures: Vec<Pictured>,
+}
+#[derive(Deserialize)]
+struct Pictured {
+    pose: Pose,
+    size: [usize; 2],
+    seen: Vec<(String, usize)>,
 }
 #[derive(Deserialize)]
 struct Drawn {
@@ -20,8 +27,7 @@ struct Drawn {
     painted: Vec<Coat>,
 }
 /// What one material covers, in few numbers that do not hang on the order of its triangles: the sum of their areas, then of each area times the
-/// middle of its triangle; the same of the
-/// lines, seen from above.
+/// middle of its triangle; the same of the lines, seen from above.
 #[derive(Deserialize, Debug)]
 struct Coat {
     look: String,
@@ -127,7 +133,7 @@ fn weighed<const N: usize>(corners: &[Place], all: &[[u32; N]]) -> [f64; 4] {
     })
 }
 
-fn drawn(s: &Scene, told: &[Drawn]) {
+fn drawn(s: &Scene, told: &[Drawn]) -> Vec<Part> {
     let at = std::time::Instant::now();
     let parts = s.parts(None);
     println!("the 3D in {:?}: {} parts, {} triangles", at.elapsed(), parts.len(), parts.iter().flat_map(|p| p.painted.iter()).map(|p| p.triangles.len()).sum::<usize>());
@@ -168,10 +174,52 @@ fn drawn(s: &Scene, told: &[Drawn]) {
         }
     }
     assert_eq!(off, 0, "of {} parts", told.len());
+    parts
+}
+
+/// The same pictures: a pixel in a thousand may fall on the other side of an edge.
+fn pictured(parts: &[Part], told: &[Pictured], pixels: &[u8]) {
+    let at = std::time::Instant::now();
+    let ready: Vec<_> = parts.iter().map(|p| std::sync::Arc::new(Ready::new(p))).collect();
+    println!("{} pictures, made ready in {:?}", told.len(), at.elapsed());
+    let (mut from, mut wrong) = (0, 0);
+    for p in told {
+        let (eye, [wide, high]) = (Camera::from(&p.pose), p.size);
+        let part = Frame { left: 0., top: 0., wide: eye.size[0], high: eye.size[1] };
+        let at = std::time::Instant::now();
+        let got = seen(&ready, &eye, part, wide, &Default::default(), None);
+        let took = at.elapsed();
+        let want = &pixels[from..from + 3 * wide * high];
+        from += want.len();
+        assert_eq!([got.wide, got.high], p.size);
+        let far = got.pixels.chunks_exact(3).zip(want.chunks_exact(3)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 2)).count();
+        let count: std::collections::HashMap<_, _> = got.seen.iter().cloned().collect();
+        let less = p.seen.iter().map(|(i, n)| count.get(i).unwrap_or(&0).abs_diff(*n)).max().unwrap_or(0);
+        let bad = far * 1000 > wide * high || less > 2 + wide * high / 2000;
+        println!("{wide} x {high} in {took:?}: {far} pixels differ, {} things, not {}, {less} pixels at most{}", got.seen.len(), p.seen.len(), if bad { "   WRONG" } else { "" });
+        wrong += usize::from(bad);
+    }
+    assert_eq!((from, wrong), (pixels.len(), 0));
 }
 
 fn heights(plan: &str, told: &Heights) -> Scene {
-    let plan = std::sync::Arc::new(Plan::read(plan.as_ref()).unwrap());
+    // through the store, as the program does: kept, then opened again
+    let kept = std::env::temp_dir().join(format!("same-{}-{:?}.db", std::process::id(), std::thread::current().id()));
+    let lines = files::read(plan.as_ref()).unwrap();
+    let at = std::time::Instant::now();
+    Store::open(&kept).unwrap().change(MAIN, "", "import", |_| Ok::<_, plan::store::Refused>((lines.clone(), ()))).unwrap();
+    let written = at.elapsed();
+    let at = std::time::Instant::now();
+    let v = Store::open(&kept).unwrap().now(MAIN).unwrap();
+    println!("{} lines written in {written:?}, opened in {:?}", lines.len(), at.elapsed());
+    for (k, to) in &lines {
+        let (got, (place, body)) = (v.get(k).unwrap(), to.as_ref().unwrap());
+        assert!(got.place == *place && got.body == *body, "{k:?}");
+    }
+    for f in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{f}", kept.display()));
+    }
+    let plan = std::sync::Arc::new(Plan::of(&v, "").unwrap());
     let at = std::time::Instant::now();
     let s = Scene::new(plan, "");
     println!("the heights in {:?}", at.elapsed());
@@ -232,7 +280,8 @@ fn hold(file: &str, plan: &str) {
         assert!(ring.iter().zip(&o.outline).all(|(a, b)| close(a, b, 1e-9)));
         assert!((core(&ring, 0.01).1 - o.core.1).abs() <= 0.01, "{:?}: {}, not {}", o.shape, core(&ring, 0.01).1, o.core.1); // as sure as it was asked for; its middle may be any of several
     }
-    drawn(&heights(plan, &r.scene), &r.parts);
+    let parts = drawn(&heights(plan, &r.scene), &r.parts);
+    pictured(&parts, &r.pictures, &std::fs::read(std::path::Path::new(file).with_extension("pixels")).unwrap());
     println!("{file}: {} models, {} stood, {} cameras, {} outlines", r.models.len(), r.stood.len(), r.cameras.len(), r.outlines.len());
 }
 

@@ -1,7 +1,7 @@
-//! What is kept of a plan: the things drawn, the photos laid, the marks, what was clicked of heights. As the files of the current program hold them.
-use crate::{camera::Pose, models::Model, plane::{Point, Shape}};
+//! What is kept of a plan: the things drawn, the photos laid, the marks, what was clicked of heights. As the current program writes it.
+use crate::{camera::Pose, models::Model, plane::{Point, Shape}, store::{Key, Version}};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
@@ -84,11 +84,12 @@ pub struct Site {
     pub extent: Extent,
     #[serde(default)]
     pub settings: Settings,
-    pub elements: Vec<Element>,
+    #[serde(default)]
+    pub elements: Vec<Arc<Element>>,
     #[serde(default)]
     pub things: HashMap<String, Arc<Model>>,
     #[serde(default)]
-    pub materials: HashMap<String, crate::materials::Material>,
+    pub materials: HashMap<String, Arc<crate::materials::Material>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -227,8 +228,8 @@ pub struct Tie {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Marks {
-    pub marks: Vec<Mark>,
-    pub ties: Vec<Tie>,
+    pub marks: Vec<Arc<Mark>>,
+    pub ties: Vec<Arc<Tie>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -291,34 +292,28 @@ impl Survey {
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub site: Site,
-    pub photos: Vec<Photo>,
+    pub photos: Vec<Arc<Photo>>,
     pub marks: Marks,
-    pub heights: Vec<Told>,
-    pub survey: Option<Survey>,
+    pub heights: Vec<Arc<Told>>,
+    pub survey: Option<Arc<Survey>>,
 }
 
 impl Plan {
-    /// Read from the files of the current program, `SITE.json` and `SITE.photos/`: nothing is written.
-    pub fn read(path: &Path) -> Result<Self, String> {
-        fn json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-            match std::fs::read(path) {
-                Ok(data) => serde_json::from_slice(&data).map(Some).map_err(|e| format!("{}: {e}", path.display())),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(format!("{}: {e}", path.display())),
-            }
+    /// A plan of the place: the main one, or that of another season, which has its own things and, for some, its own heights.
+    pub fn of(v: &Version, season: &str) -> Result<Self, String> {
+        fn all<T: serde::de::DeserializeOwned + Send + Sync + 'static>(v: &Version, plan: &str, kind: &str) -> Result<Vec<Arc<T>>, String> {
+            v.all(plan, kind).iter().map(|r| r.read()).collect()
         }
-        let beside = path.with_extension("photos");
-        let site: serde_json::Value = json(path)?.ok_or_else(|| format!("{} is not there", path.display()))?;
-        let apart: Option<serde_json::Value> = json(&beside.join("materials.json"))?;
-        let later: Vec<serde_json::Value> = json(&beside.join("later.json"))?.unwrap_or_default();
-        let heights: Vec<serde_json::Value> = json(&beside.join("solids.json"))?.unwrap_or_default();
-        let bad = |e: serde_json::Error| format!("{}: {e}", path.display());
-        Ok(Plan {
-            site: serde_json::from_value(crate::kept::whole_site(site, apart)).map_err(bad)?,
-            photos: json(&beside.join("photos.json"))?.unwrap_or_default(),
-            marks: json(&beside.join("marks.json"))?.unwrap_or_default(),
-            heights: serde_json::from_value(crate::kept::whole_heights(heights, later)).map_err(bad)?,
-            survey: json(&beside.join("heights.json"))?,
-        })
+        fn named<T: serde::de::DeserializeOwned + Send + Sync + 'static>(v: &Version, plan: &str, kind: &str) -> Result<HashMap<String, Arc<T>>, String> {
+            v.all(plan, kind).iter().map(|r| Ok((r.id.clone(), r.read()?))).collect()
+        }
+        let head = v.get(&Key::new(season, "head", "")).ok_or_else(|| format!("no plan is called {season}"))?;
+        let site = Site { elements: all(v, season, "element")?, things: named(v, season, "model")?, materials: named(v, season, "material")?, ..(*head.read::<Site>()?).clone() };
+        let mut heights = all(v, "", "height")?;
+        if !season.is_empty() {
+            heights.extend(all::<Told>(v, season, "height")?);
+        }
+        let survey = v.get(&Key::new("", "file", "heights")).map(|r| r.read()).transpose()?;
+        Ok(Plan { site, photos: all(v, "", "photo")?, marks: Marks { marks: all(v, "", "mark")?, ties: all(v, "", "tie")? }, heights, survey })
     }
 }

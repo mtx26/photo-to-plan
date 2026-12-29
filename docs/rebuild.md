@@ -2,6 +2,25 @@
 
 Working notes of [#443](https://github.com/mtx26/photo-to-plan/issues/443), on the branch `experiment/refonte` only. Durations were taken on a busy eight-thread laptop processor (Ryzen 3 5400U, load 11 to 14), on a private copy of a real plan (1,047 things, 742 models, 42 photos, 263,685 faces) unless said otherwise: they tell orders of magnitude, not hundredths.
 
+## The version to beat: 0.44.1
+
+Measured with `bench/bench.py` on 29 December 2026, on the private copy, in a container of 3 GB with five processes at low priority, on the server busy with its other services (load 8.66 before the first, 8.28 before the second). One round each: orders of magnitude. No call was refused.
+
+| Seconds as an AI waits | one AI, median | worst | twelve AIs, median | nine in ten | worst |
+|---|---|---|---|---|---|
+| compare | 7.84 | 8.59 | 9.11 | 12.13 | 14.91 |
+| draw | 6.08 | 9.75 | 11.27 | 12.10 | 12.42 |
+| make a model | 0.72 | 0.72 | 5.75 | 7.96 | 8.22 |
+| holes around a thing | 1.16 | 1.16 | 11.72 | 20.61 | 20.93 |
+| start a trial | 0.04 | 0.04 | 0.18 | 6.03 | 6.37 |
+| update a trial | 1.90 | 1.90 | 7.37 | 14.96 | 16.14 |
+| keep a trial | 1.62 | 1.62 | 12.21 | 16.93 | 20.99 |
+| end a trial | 0.22 | 0.22 | 8.81 | 13.03 | 15.79 |
+| holes everywhere | 1.52 | 1.52 | 8.46 | 11.38 | 13.14 |
+| adjust | 4.79 | | | | |
+
+The whole round took 40 s for one AI and 113 s for twelve at once; most memory 1,085 and 1,326 MB, over minutes only.
+
 ## Where the time goes today
 
 The problem is small: 42 photos, 804 clicks, 270 marks, 3.3 MB of plan. What is slow is around the sums, not in them.
@@ -56,7 +75,6 @@ So the aim is not only quick answers: fewer calls for the same result, less text
 
 ## Not known yet
 
-- What the colours of materials cost at 1000 x 750 in the new program (40 ms at 480 pixels across on one thread, in C).
 - What floats or crosses: that the same things are found as today. What is buried: not tried.
 - The real plan placed by the new adjustment, to the same accuracy: the trial above is invented.
 - An old computer without WebGL 2, and a weak tablet: nothing measured on the real ones.

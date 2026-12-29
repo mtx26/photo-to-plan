@@ -1,8 +1,8 @@
 """What the program in Python makes of a plan, for `same.rs` to hold the one in Rust to it.
 
-    python server/tests/reference.py SITE.json OUT.json
+    python server/tests/reference.py SITE.json OUT.json [PIXELS ACROSS A PICTURE]
 
-The photos and the heights are read beside the plan, as the program does. The plan is only read."""
+The photos and the heights are read beside the plan, as the program does. The plan is only read. The pictures go beside OUT.json, as OUT.pixels."""
 import json
 import math
 import random
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from photo_to_plan import materials, model, photos, site as sitefile, solid, things, walk  # noqa: E402
+from photo_to_plan import beside, materials, model, photos, site as sitefile, solid, things, walk  # noqa: E402
 
 
 def models(site):
@@ -70,10 +70,23 @@ def parts(path, site, zone=None):
     return [{"name": o["name"], "painted": told(o.get("painted", [o]))} for o in model.each_part(solid.scene(path, site), zone)]
 
 
-def main(path, to):
+def pictures(path, site, to, across):
+    """What each photo should show: its size and the pixels of each thing, one after the other in a file."""
+    out, L = [], list(model.each_part(solid.scene(path, site), None))
+    with open(to, "wb") as f:
+        for c in photos.load(path):
+            if photos.laid(c) and c.get("view") != "above":
+                (W, H), data, count = beside.seen(L, photos.eye(c), [0, 0, *c["image"]], across=across)
+                f.write(data)
+                out.append({"pose": c, "size": [W, H], "seen": sorted(count.items())})
+    return out
+
+
+def main(path, to, across=480):
     site = sitefile.load(path)
     outlines = [{"shape": e["shape"], "outline": walk.outline(e["shape"]), "core": walk.core(walk.outline(e["shape"]))} for e in site["elements"] if e["does"] != "line"]
-    Path(to).write_text(json.dumps({"models": models(site), "stood": stood(site), "cameras": cameras(photos.load(path)), "outlines": outlines, "scene": scene(path, site), "parts": parts(path, site)}))
+    Path(to).write_text(json.dumps({"models": models(site), "stood": stood(site), "cameras": cameras(photos.load(path)), "outlines": outlines, "scene": scene(path, site), "parts": parts(path, site),
+                                    "pictures": pictures(path, site, Path(to).with_suffix(".pixels"), int(across))}))
 
 
 main(*sys.argv[1:])
