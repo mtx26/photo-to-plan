@@ -210,18 +210,29 @@ def _fit(P, c, Q):
     return least
 
 
-def stood(model, shape, P, low, high, ground, look, front=None):
-    """The model on the plan: [(kind, face, look)], inside the outline, from the ground to its height."""
-    F = built(model, look)
+def _laid(F, shape, P, front):
+    """These faces in an outline: what gives the place of a point, the lowest and the highest corner, and the length, the width and how much smaller."""
     lo, hi = ([f(p[k] for *_, g in F for p in g) for k in range(3)] for f in (min, max))
     c, a, l, w = frame(shape, P, hi[0] - lo[0] >= hi[1] - lo[1], front)
     cos, sin = math.cos(math.radians(a)), math.sin(math.radians(a))
     unit = lambda p: [(p[0] - (lo[0] + hi[0]) / 2) / (hi[0] - lo[0]) * l, (p[1] - (lo[1] + hi[1]) / 2) / (hi[1] - lo[1]) * w]
     turned = lambda x, y: (c[0] + x * cos - y * sin, c[1] + x * sin + y * cos)
     s = _fit(P, c, {turned(*unit(p)) for *_, f in F for p in f})
+    return lambda p: turned(*(v * s for v in unit(p))), lo, hi, (l * s, w * s, s)
+
+
+def fits(model, shape, P, front=None):
+    """The [length, width] a model gets in an outline, and how much smaller it was made to stay inside (1: not at all)."""
+    return _laid(built(model), shape, P, front)[3]
+
+
+def stood(model, shape, P, low, high, ground, look, front=None):
+    """The model on the plan: [(kind, face, look)], inside the outline, from the ground to its height."""
+    F = built(model, look)
+    place, lo, hi, _ = _laid(F, shape, P, front)
 
     def at(p):
-        x, y = turned(*(v * s for v in unit(p)))
+        x, y = place(p)
         z = (p[2] - lo[2]) / (hi[2] - lo[2])
         return [x, y, low + (high - low) * z if z > 1e-6 else ground(x, y)]
     return [(k, [at(p) for p in f], m) for k, m, f in F]

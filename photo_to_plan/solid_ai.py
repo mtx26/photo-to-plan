@@ -435,7 +435,7 @@ def _models(h, b):
     if len(names) > 12 and b.get("names"):
         raise ValueError("twelve names at most in one call, or none for the list of the catalogue")
     told = [{"name": n, "is": L[n].get("about") or L[n].get("en", n), "usual_size_m": things.usual(L[n]), **({"of_this_plan": True, "used_by": [e["name"] for e in s["elements"] if e.get("thing") == n]} if n in s.get("things", {}) else {}), **({"parts": L[n]["parts"]} if b.get("names") and "parts" in L[n] else {})} for n in names]
-    out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around, its outline as large as the object; then raise its height: without one it shows on the plan, not in 3D"}
+    out = {"models": told, "then": "draw with `thing` (one of these names) and `front_deg`, on something closed or go_around: its `middle` (it takes the size of the model, height included, unless `size_m` and `tall_m` tell others), or its outline, as large as the object, and `tall_m`: without a height it shows on the plan, not in 3D"}
     if not b.get("names"):  # hundreds of pictures would be long to make and to look at
         return [{**out, "to_see_them": "models with names, twelve at most"}]
     if Image is None:
@@ -748,6 +748,12 @@ def _beside(h, b):
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
     told = {**refused, "drawn": len(L), "like_their_photo": sum(e["id"] in alike for e in L), "in_no_photo": [e["name"] for e in L if e["id"] in none], "left_to_check": len(left), "next": left[:12], **({"next_of_one_name": shared} if shared else {}), **({"no_height_yet": bare} if bare else {})}
     return [{**told, **(out[0] if out else {})}, *out[1:]]
+
+
+def top_at(S, i, x, y):
+    """How high the top of a thing is right at a place, or None where nothing of it is."""
+    T = [t for thing in S.things if thing["id"] == i for q in model.painting(shapes.dressed(S, thing), thing) for t in q["triangles"]]
+    return max((model._on(t, x, y) for t in T if abs((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])) > 1e-9 and min(model._shares(t, x, y)) >= -1e-9), default=None)
 
 
 def placed(h, ids):
