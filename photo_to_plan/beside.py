@@ -350,7 +350,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
     # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
     # end, for what is left to see. What is seen through is kept apart, the nearest of it.
     plain, glass = (([0.0] * (W * H), [0] * (W * H)) for _ in range(2))
-    shown, strokes, sides, ceil = [(None, None, SKY, None, 0)], [], _sides(eye, box), math.ceil
+    shown, strokes, veil, sides, ceil = [(None, None, SKY, None, 0)], [], {}, _sides(eye, box), math.ceil
 
     def on(p):  # its place in the picture, the inverse of how far it is, which goes evenly across a face, and how far
         far = eye._ahead(*p)[0]
@@ -378,7 +378,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
         out = functools.lru_cache(None)(lambda i: sum(1 << n for n, inside in enumerate(sides) if inside(corners[i]) < 0))  # past which sides
         for paint, T, edge, lines in faces:
             depth, whose = glass if paint[2] < 1 else plain
-            strokes += [] if only else [(edge, paint[3], [corners[i] for i in l], [C[i] for i in l], whole) for l in lines]
+            fine = Counter()  # the sides of faces thinner than a pixel
             for t in T:
                 a, b, c = C[t[0]], C[t[1]], C[t[2]]
                 fan = ((a, b, c),)
@@ -397,11 +397,14 @@ def seen(parts, eye, box, only=None, across=WIDE):
                     (ax, ay, az, _), (bx, by, bz, _), (cx, cy, cz, _) = a, b, c
                     if cy < 0 or ay > H:
                         continue
-                    if not only and paint[2] == 1 and paint[3] not in ("land", "flat"):  # thinner than a pixel, as a wire or a twig: it would be on the middle of a few only, and is drawn as a line too
+                    if not only and paint[2] == 1 and paint[3] not in ("land", "flat"):  # thinner than a pixel, as a wire or a twig: it would be on the middle of a few only, and is drawn as a line, as faint as it is thin
                         p, q = max(((a, c), (a, b), (b, c)), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
-                        size = abs(p[0] - q[0]) + abs(p[1] - q[1])
-                        if size > 2 and abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) < .7 * size:
-                            strokes.append((tuple(v * .85 for v in paint[1]), None, (), (p, q), True))
+                        size, twice = math.hypot(p[0] - q[0], p[1] - q[1]), abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay))
+                        if size > 2 and twice < .7 * size:
+                            fine.update(map(frozenset, ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))))
+                            # half a side of the wire, and the side behind it, which nothing hides here, is drawn as well
+                            strokes.append((tuple(v * .85 for v in paint[1]), None, (), (p, q), True, twice / size / 4, id))
+                            continue
                     y0, y1 = ceil(ay - .5), ceil(cy - .5)
                     if y0 == y1 or ax < 0 and bx < 0 and cx < 0 or ax > W and bx > W and cx > W:  # outside, or so small that it is on the middle of no pixel
                         continue
@@ -439,6 +442,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                             if near > depth[i]:
                                 depth[i], whose[i] = near, f
                             near += across
+            strokes += [] if only else [(edge, paint[3], [corners[i] for i in l], [C[i] for i in l], whole, 1, None) for l in lines if fine[frozenset(l)] < 2]
     (far, whose), (near, over) = plain, glass
     for i, f in enumerate(over):
         if f and near[i] <= far[i]:
@@ -450,7 +454,7 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 count[shown[f][0]] += n
     if only:
         return None, None, {only: count[only] * ROUGH ** 2}
-    for edge, kind, P, Q, whole in strokes:
+    for edge, kind, P, Q, whole, much, id in strokes:
         if not whole and any(q[0] is None or q[3] < CLOSE for q in Q):
             if max(q[3] for q in Q) < CLOSE or len(Q := cut(P, Q)) < 2:
                 continue
@@ -476,5 +480,16 @@ def seen(parts, eye, box, only=None, across=WIDE):
                 i = x * one + y * next
                 # a line is on the faces it ends: they are held back by how much they go away in a pixel, or they would hide it
                 if z + shown[whose[i]][4] >= far[i]:
-                    far[i], whose[i] = max(z, far[i]), f
-    return *_coloured(eye, box, shown, plain, glass, W), dict(count)
+                    if much < 1:
+                        *was, left = veil.get(i, (0, 0, 0, 1))
+                        veil[i] = *(v * (1 - much) + e * much for v, e in zip(was, edge)), left * (1 - much)
+                        count[id] += much
+                    else:
+                        far[i], whose[i] = max(z, far[i]), f
+    size, out = _coloured(eye, box, shown, plain, glass, W)
+    if veil:
+        out = bytearray(out)
+        for i, (*c, left) in veil.items():
+            out[3 * i:3 * i + 3] = bytes(int(v + w * left) for v, w in zip(c, out[3 * i:3 * i + 3]))
+    count.pop(None, None)
+    return size, bytes(out), {k: math.ceil(n) for k, n in count.items()}
