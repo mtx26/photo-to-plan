@@ -565,6 +565,22 @@ class ToolsTest(unittest.TestCase):
         for bad in (said("grass"), said(size_m=[.15]), said(size_m=[.15, 0]), said(size_m=[.1, .1], joint_m=.06), said(joint_m=.18), said(joint="black"), said(wide=1)):
             self.assertTrue(bad)
 
+    def test_frosted_glass_and_water_show_behind_a_clear_pane(self):
+        eye = photos.eye({"id": "c", "name": "c", "image": [400, 300], "x": 0, "y": 0, "height_m": 1, "yaw_deg": 0, "pitch_deg": 0, "roll_deg": 0, "focal_px": 400})
+        def upright(id, look, fill, y, thin=1, r=5):
+            P = [(-r, y, 1 - r), (r, y, 1 - r), (r, y, 1 + r), (-r, y, 1 + r)]
+            return {"told": {"id": id}, "look": look, "fill": fill, "thin": thin, "triangles": [P[:3], [P[0], P[2], P[3]]]}
+        wall, pane, cloudy = upright("wall", "frame", "#101010", -6), lambda y: upright("pane", "glass", "#b8d8e8", y, .2), lambda y: upright("cloudy", "frosted", "#e0e0e0", y, .7)
+        def middle(*parts):
+            (w, h), d, n = beside.seen(parts, eye, (0, 0, 400, 300))
+            return d[3 * (h // 2 * w + w // 2)], n
+        bare, through, before = middle(wall, cloudy(-4)), middle(wall, cloudy(-4), pane(-2)), middle(wall, cloudy(-2), pane(-4))
+        self.assertGreater(through[1].get("cloudy", 0), 100000)
+        self.assertAlmostEqual(through[0], bare[0], delta=30)
+        self.assertGreater(through[0], middle(wall, pane(-2))[0] + 60)  # it hides the wall, behind the pane as well
+        self.assertAlmostEqual(before[0], bare[0], delta=15)
+        self.assertNotIn("cloudy", middle(wall, cloudy(-8), pane(-2))[1])  # behind the wall, it does not show
+
     def test_what_is_behind_a_long_board_stays_hidden_through_a_lens_that_bends(self):
         def box(x0, x1, y0, y1, z0, z1):
             P = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
@@ -707,6 +723,12 @@ class ToolsTest(unittest.TestCase):
         sitefile.save(self.file, s)
         H = self.srv.RequestHandlerClass
         h = H.__new__(H)
+
+        was = ai.solid_ai._prints(h)
+        self.assertIs(ai.solid_ai._prints(h), was)
+        solid.save(self.file, [*solid.load(self.file), {"id": "p2", "form": "flat", "reads": [{"what": "top", "metres": 1}]}])
+        self.assertEqual({k for k, v in ai.solid_ai._prints(h).items() if v != was.get(k)}, {"p2"})  # as soon as either file is written
+        solid.save(self.file, [o for o in solid.load(self.file) if o["id"] != "p2"])
 
         def painted():
             parts = ai.solid_ai.built(h)[1]

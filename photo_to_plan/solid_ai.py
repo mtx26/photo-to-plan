@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, of_zone, text, texts, two, yes
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _version, _with, _write, _zoned, number, of_zone, text, texts, two, yes
 from .walk import near, outline
 
 if Image:
@@ -517,9 +517,14 @@ _made, _told = {}, {}  # by plan, the last one: what its 3D is made of, and what
 
 
 def _prints(h):
-    """What each thing is, in short: another one as soon as anything of it changes."""
-    s, high = _site(h), {}
-    for o in solid.load(h.path_of_site):
+    """What each thing is, in short: another one as soon as anything of it changes. Worked out once for all who ask: never to be changed."""
+    return _printed(h.path_of_site, _version(h.path_of_site), _version(solid.path(h.path_of_site)))
+
+
+@functools.lru_cache(maxsize=3)
+def _printed(path, *was):
+    s, high = _site(SimpleNamespace(path_of_site=path)), {}
+    for o in solid.load(path):
         high.setdefault(o["id"], []).append(o)
     return {e["id"]: hashlib.sha1(json.dumps([{k: v for k, v in e.items() if k != "note"}, high.get(e["id"]), s.get("things", {}).get(e.get("thing"))], sort_keys=True).encode()).hexdigest()[:12] for e in s["elements"] if e["look"] != "invisible"}
 
