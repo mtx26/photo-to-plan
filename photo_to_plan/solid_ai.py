@@ -683,6 +683,14 @@ def _alike(h):
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
+def like_there(h, copy, zone):
+    """What was said alike in a trial, of things now the same in the plan: said of the plan too, for the pictures are the same."""
+    s, prints, had = _site(h), _prints(h), _alike(h)
+    mine = {e["id"] for e in s["elements"] if of_zone(zone, e, s)}
+    if new := {i: o for i, o in _alike(copy).items() if i in mine and prints.get(i) == o["print"] and "unseen" not in o and had.get(i, {}).get("print") != o["print"]}:
+        sitefile.write(os.path.join(photos.folder(h.path_of_site), "alike.json"), json.dumps({**had, **new}))
+
+
 def _shown(h):
     """{name of an AI: {a thing: what it was when pictures of `beside` showed it to that AI, and the one where it is the largest}}: kept in a file, for the program may start again meanwhile."""
     p = Path(photos.folder(h.path_of_site), "shown.json")
@@ -823,13 +831,19 @@ def _framed(P, g, ends):
     return [out[i][2] for i in sorted(range(len(out)), key=lambda i: (out[i][0] < out[0][0] / 4, sides[:i].count(sides[i]), i))]
 
 
+def _less(names):
+    """Written on the picture itself: who is only shown that one would take what is left out for missing."""
+    return f", without {', '.join(n if len(n) < 18 else n[:15] + '...' for n in names[:2])}" + (f" and {len(names) - 2} more" if len(names) > 2 else "") if names else ""
+
+
 def _all_sides(h, b):
     """A thing where it stands on the plan, from all around: what a photo does not show, such as a gap under it, is seen there."""
     e, parts = _which(_site(h), b["around"]), built(h)[1]
     P = [p for o in parts if o["told"].get("id") == e["id"] for p in o["ends"]]
     if not P:
         raise ValueError(f"{e['name']}: nothing of it is drawn in 3D")
-    draw = beside.painter(_key(h.path_of_site, ""), parts, h.workers, {_which(_site(h), n)["id"] for n in b.get("without", [])})
+    out = [_which(_site(h), n) for n in b.get("without", [])]
+    draw = beside.painter(_key(h.path_of_site, ""), parts, h.workers, {e["id"] for e in out})
     ways, size, fills = ON_PLAN, 390, .6
     if q := b.get("seen_from"):
         ways, size = ((f"{q['turn_deg']:g} deg around, {q['up_deg']:g} deg up", q["turn_deg"], q["up_deg"]),), 1000
@@ -840,7 +854,7 @@ def _all_sides(h, b):
     got = [(said, wait()) for said, wait in waits]
     hidden = [said for said, (_, _, count) in got if count.get(e["id"], 0) < PLAIN]
     return [{"around": e["name"], "seen_from": [said for said, _ in got], **({"hidden_from": hidden, "then": "what stands before it can be left out: `without`"} if hidden else {})},
-            _sheet([(said, Image.frombytes("RGB", made, data).resize((size, size), Image.LANCZOS)) for said, (made, data, _) in got], size, 3)]
+            _sheet([(said + _less([e["name"] for e in out]), Image.frombytes("RGB", made, data).resize((size, size), Image.LANCZOS)) for said, (made, data, _) in got], size, 3)]
 
 
 def _colours(photo, drawn, part, box):
@@ -985,7 +999,7 @@ def _beside(h, b):
                 if read and there:
                     ImageDraw.Draw(both).rectangle([(v - o) * k / box[2] for v, o in zip((read[0], read[1], read[0] + read[2], read[1] + read[3]), (*box[:2], *box[:2]))], outline=(255, 255, 0))
             _write(ImageDraw.Draw(both), (6, 4), name, (255, 255, 255), 14)
-            _write(ImageDraw.Draw(both), (k + 6, 4), "3D", (255, 255, 255), 14)
+            _write(ImageDraw.Draw(both), (k + 6, 4), "3D" + _less([E[i]["name"] for i in sorted(without) if i in E]), (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
                 for i in shows:
                     o = {"print": prints[i], "seen": [name, [round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)], round(box[2]), count[i]], **({"close": True} if i == of else {})}

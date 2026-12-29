@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import types
 import unittest
 from pathlib import Path
 
@@ -89,17 +90,44 @@ class TrialTest(unittest.TestCase):
         at = lambda name: next(e for e in self.get("/api/site")["site"]["elements"] if e["name"] == name)["shape"]["points"][0][0]
         self.assertEqual((at("table"), at("tree")), (4.5, 12))
         self.assertEqual([o["reads"][0]["metres"] for o in ai.solid_ai.solid.load(self.file)], [.4])
-        self.assertEqual(self.tool("trial", who="paint")["trials"][0]["changed"], ["tree"])  # the copy goes on from there
-        self.assertEqual(self.tool("trial", who="paint", back=True)["now_in_the_plan"], [])
+        self.assertEqual(self.tool("trial", who="paint")["trials"][0]["changed"], ["table", "tree"])  # the copy goes on from there, with its own of what both changed
+        r2 = self.tool("trial", who="paint", back=True)
+        self.assertEqual((r2["now_in_the_plan"], r2["plan_stands"], at("table")), ([], ["table"], 4.5))
         self.tool("trial", who="maker", start=True)  # who makes objects brings its models, and nothing else
         self.tool("make_model", who="maker", name="stool", change=[{"part": 1, "to": {"box": [1, 1, .5]}}])
         self.box("maker", "mine", 3)
         r2 = self.tool("trial", who="maker", back=True)
         self.assertEqual((r2["now_in_the_plan"], list(r2["stays_in_the_trial"])), (["model stool"], ["mine"]))
-        self.assertIn("not in the plan: tree", self.tool("trial", who="paint", end="paint")[1])  # told once, before it is lost
-        self.assertEqual(self.tool("trial", who="paint", end="paint")["erased_with_it"], ["tree"])
+        self.assertIn("not in the plan: table, tree", self.tool("trial", who="paint", end="paint")[1])  # told once, before it is lost
+        self.assertEqual(self.tool("trial", who="paint", end="paint")["erased_with_it"], ["table", "tree"])
         self.tool("erase", who="paint", back_to=int(r["undo"].split()[-1]))
         self.assertEqual(self.names(), ["bench", "table", "tree"])
+
+    def test_what_stays_in_a_trial_is_not_written_over(self):
+        self.scene()
+        for name, x in (("bench", 2), ("tree", 12)):
+            self.box("chief", name, x)
+        self.tool("make_model", who="chief", name="stool", parts=[{"box": [1, 1, 1]}])
+        self.tool("zones", who="chief", set=[{"who": "paint", "zone": [[0, 0], [10, 0], [10, 10], [0, 10]]}])
+        self.tool("trial", who="paint", start=True)
+        self.box("paint", "bench", 3)
+        self.box("paint", "tree", 14)  # out of its zone
+        self.tool("make_model", who="paint", name="seat", parts=[{"box": [1, 1, .4]}])  # nothing is drawn with it
+        self.box("chief", "tree", 13)
+        self.assertEqual(self.tool("trial", who="chief")["trials"][0].get("changed"), None)  # that of another: its name, its report
+        self.assertEqual(self.tool("trial", who="paint")["trials"][0]["changed"], ["bench", "tree", "model seat"])
+        self.assertIn("model seat", self.tool("trial", who="paint", end="paint")[1])  # told also when back was never asked
+        alike = Path(photos.folder(self.file), "trials", "1", "site.photos", "alike.json")
+        ids = {e["name"]: e["id"] for e in self.get("/api/site?trial=1")["site"]["elements"]}
+        there = types.SimpleNamespace(path_of_site=str(alike.parents[1] / "site.json"))
+        alike.write_text(json.dumps({ids[n]: {"print": ai.solid_ai._prints(there)[ids[n]], "who": "paint"} for n in ("bench", "tree")}), encoding="utf-8")
+        r = self.tool("trial", who="paint", back=True)
+        self.assertEqual((sorted(r["now_in_the_plan"]), list(r["stays_in_the_trial"]), r["yours_only_in_your_copy"]), (["bench", "model seat"], ["tree"], ["tree"]))
+        self.assertEqual(list(ai.solid_ai._alike(types.SimpleNamespace(path_of_site=self.file))), [ids["bench"]])  # it looks the same there
+        at = lambda q="": next(e for e in self.get("/api/site" + q)["site"]["elements"] if e["name"] == "tree")["shape"]["points"][0][0]
+        self.assertEqual((at(), at("?trial=1")), (13, 14))
+        self.assertEqual(self.tool("trial", who="paint", update=True)["plan_stands"], ["tree"])  # asked for, and told
+        self.assertEqual(at("?trial=1"), 13)
 
     def test_a_material_tried_goes_back_with_what_is_made_of_it(self):
         self.scene()
@@ -173,7 +201,7 @@ class TrialTest(unittest.TestCase):
         self.box("chief", "table", 6, tall_m=3)
         there = lambda: ai.sitefile.raw(str(folder / "site.json"))
         r, before = self.tool("trial", who="paint", update=True), there()
-        self.assertEqual((sorted(r["plan_stands"]), r["still_changed"]), (["model post", "table"], ["bench"]))
+        self.assertEqual((sorted(r["plan_stands"]), r["still_changed"]), (["model post", "table"], ["bench", "model rock", "material slab"]))
         self.assertEqual([[p["look"] for p in before["things"][n]["parts"]] for n in ("rock", "shore", "post")], [["slab", "grit #808080", "slab"], ["grit", "grit #808080"], ["tile", "grit #808080"]])
         self.assertEqual((before["elements"][0]["material"], sorted(before["materials"])), ("slab", ["grit", "slab", "tile"]))
         self.assertNotIn("plan_stands", self.tool("trial", who="paint", update=True))
@@ -223,10 +251,11 @@ class TrialTest(unittest.TestCase):
         self.box("paint", "red bench", 5)
         self.tool("trial", who="paint", report="red reads better")
         told = self.tool("trial", who="chief")["trials"]
-        self.assertEqual([(o["who"], o["changed"], o["report"]) for o in told], [("paint", ["red bench"], "red reads better")])
+        self.assertEqual([(o["who"], o["report"]) for o in told], [("paint", "red reads better")])
         again = trial.found(self.file)  # the program started again
         self.assertEqual((list(again), again["1"]["report"]), (["1"], "red reads better"))
         self.assertIn("not yours", self.tool("trial", who="trees", end="paint")[1])
+        self.assertIn("not in the plan: red bench", self.tool("trial", who="chief", end="paint")[1])  # told also after the program started again
         self.tool("trial", who="chief", end="paint")
         self.assertEqual((self.call("GET", "/api/live?trial=1")[0], self.names()), (404, ["bench"]))
         self.assertIn("no zone", self.tool("draw", who="paint", things=[{"name": "x", "does": "closed", "points": [{"plan": p} for p in ([5, 2], [6, 2], [6, 3])]}])[1])  # back on the plan, as anyone else

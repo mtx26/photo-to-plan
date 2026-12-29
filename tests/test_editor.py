@@ -5,9 +5,12 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
@@ -16,7 +19,7 @@ from pathlib import Path
 
 from tests.test_net import ground
 
-from photo_to_plan import ai, editor, photos
+from photo_to_plan import __main__, ai, editor, photos
 from photo_to_plan import site as sitefile
 from photo_to_plan.editor import gaps, server, twins
 from photo_to_plan.film import BROWSERS, Browser
@@ -104,6 +107,21 @@ class EditorTest(unittest.TestCase):
             if hand:
                 b.run("$('hand').click()")
             yield b, until
+
+    def test_asked_to_stop_the_editor_finishes_what_it_writes(self):
+        lock, left = threading.RLock(), threading.Event()
+        h = types.SimpleNamespace(lock=lock, trials={"1": {"state": {"lock": threading.RLock()}}})
+        with lock:
+            threading.Thread(target=__main__.leave, args=(h, lambda code: left.set())).start()
+            self.assertFalse(left.wait(.2))
+        self.assertTrue(left.wait(5))
+        p = subprocess.Popen([sys.executable, "-m", "photo_to_plan", "edit", self.file, "0"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.kill)
+        p.stdout.readline()
+        time.sleep(1)
+        p.terminate()
+        self.assertEqual(p.wait(5), 0)
 
     def test_the_page_has_words_for_every_tool_of_an_ai(self):
         said = re.search(r"const TOOL = \{(.*?)\};", editor.page(), re.S)[1]
