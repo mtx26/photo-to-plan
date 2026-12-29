@@ -413,7 +413,7 @@ def _done(h, name, b):
 
 def _kept(h, name, b):
     began = time.time()
-    steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: p.read_bytes() if n.endswith(".json") else p.stat().st_mtime_ns for n, p in _files(h).items()}
+    steps, stamp = Path(photos.folder(h.path_of_site), "steps"), lambda: {n: p.read_bytes() if n.endswith(".json") else name in BRIEF and name != "erase" or p.stat().st_mtime_ns for n, p in _files(h).items()}  # each look at the disk makes a call wait for all the others at work: none for the images where the tool changes none
     with h.lock:
         old = sorted(steps.glob("[0-9]*"))
         n = int(old[-1].name) + 1 if old else 1
@@ -453,12 +453,12 @@ def _kept(h, name, b):
         full = False
         with h.lock:
             del sitefile.WATCH[threading.get_ident()]
-            if same := not mine and "back_to" not in b or stamp() == before:  # what someone else wrote meanwhile is not a change of this tool
+            if same := not mine and "back_to" not in b or (after := stamp()) == before:  # what someone else wrote meanwhile is not a change of this tool
                 shutil.rmtree(to)
             else:
                 about, files = json.loads((to / "about.json").read_text(encoding="utf-8")), _files(h)
                 try:
-                    (to / "mine.json.gz").write_bytes(gzip.compress(json.dumps(_own_steps(steps, to, began, before, stamp())).encode(), 3))
+                    (to / "mine.json.gz").write_bytes(gzip.compress(_own_steps(h, steps, to, began, before, after), 3))
                     sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
                 except OSError:  # the disk is full: what the tool did is done all the same, and must not be done twice
                     full = True
@@ -660,21 +660,30 @@ def _changes(d):
     return p and {k: L if len(L) == 2 else [was(k), *L] for k, L in json.loads(gzip.decompress(p.read_bytes()) if p.suffix == ".gz" else p.read_bytes()).items()}
 
 
-def _own_steps(steps, to, began, before, after):
-    """What this change made of each file, from and to: without what other tools finished while it was at work. When none did, where it comes from is in the step already."""
-    out, read = {}, lambda d, k: json.loads(d[k]) if k in d else sitefile.ASIDE.get(k)
+def _own_steps(h, steps, to, began, before, after):
+    """What this change made of each file, from and to, as JSON: without what other tools finished while it was at work. When none did, where it comes from is in the step already."""
+    out, others = [], []
+    for d in sorted(steps.glob("[0-9]*")):
+        if d != to and h.ended.get(d.name, math.inf) > began and (d / "about.json").exists():
+            if ended := json.loads((d / "about.json").read_text(encoding="utf-8")).get("ended", 0):
+                h.ended[d.name] = ended  # it no longer changes: hundreds of them are not opened again after each change
+            if ended > began:
+                others.append(_changes(d) or {})
+    none = {k: json.dumps(v).encode() for k, v in sitefile.ASIDE.items()}
     for k in {k for k in {**before, **after} if k.endswith(".json") and before.get(k) != after.get(k)}:
-        was, alone = read(before, k), True
-        for d in sorted(steps.glob("[0-9]*")):
-            if d != to and (d / "about.json").exists() and json.loads((d / "about.json").read_text(encoding="utf-8")).get("ended", 0) > began and (its := (_changes(d) or {}).get(k)):
-                was, alone = sitefile.moved(was, *its, []), False
-        out[k] = [read(after, k)] if alone else [was, read(after, k)]
-    return out
+        now = after.get(k, none.get(k, b"null"))  # as the file has it: to read all of a plan only to write it again takes longer than the change
+        if L := [o[k] for o in others if o.get(k)]:
+            was = json.loads(before.get(k, none.get(k, b"null")))
+            for its in L:
+                was = sitefile.moved(was, *its, [])
+            now = json.dumps(was).encode() + b", " + now
+        out.append(json.dumps(k).encode() + b": [" + now + b"]")
+    return b"{" + b", ".join(out) + b"}"
 
 
-def _state(path):
-    """The work in a few figures, now or as a step kept it."""
-    P, M, s = photos.load(path), net.load(path)["marks"], sitefile.load(path) if os.path.exists(path) else sitefile.EMPTY
+def _state(path, s=None):
+    """The work in a few figures, now or as a step kept it. `s`: the plan, when it is read already."""
+    P, M, s = photos.load(path), net.load(path)["marks"], s or (sitefile.load(path) if os.path.exists(path) else sitefile.EMPTY)
     at = [m for m in M if "x" in m]
     return {"photos": f"{sum(map(photos.laid, P))} of {len(P)} placed", "marks": f"{len(at)} of {len(M)} placed, {sum(m.get('sure', False) for m in at)} sure", "clicks": sum(len(c.get("marks", [])) for c in P),
             **({"median_margin_m": round(statistics.median(m["margin_m"] for m in at if "margin_m" in m), 2)} if any("margin_m" in m for m in at) else {}),
@@ -735,7 +744,7 @@ def _back(h, n, everyone):
         for k in live.keys() - set(kept):
             if k.endswith(".json") or k in named:  # another image was just sent by the page, which has not saved its list yet
                 live[k].unlink()
-    return [{"back_to": n, "now": _state(h.path_of_site), **({"also_undone": f"someone else, on the page perhaps, had changed {', '.join(sorted(others))} since then: that is undone too. Tell the person, or take this back with `undo`"} if others else {})}]
+    return [{"back_to": n, "now": _state(h.path_of_site, _site(h)), **({"also_undone": f"someone else, on the page perhaps, had changed {', '.join(sorted(others))} since then: that is undone too. Tell the person, or take this back with `undo`"} if others else {})}]
 
 
 def _back_alone(h, n, steps, others):
@@ -762,7 +771,7 @@ def _back_alone(h, n, steps, others):
     for i in was:
         for end in ("", ".asis"):
             (folder / (i + end)).unlink(missing_ok=True)
-    return [{"back_to": n, "now": _state(h.path_of_site), "others_kept": f"{', '.join(others)} changed the plan since: that stays", **({"not_undone": lost, "why": "changed by someone else since"} if lost else {})}]
+    return [{"back_to": n, "now": _state(h.path_of_site, _site(h)), "others_kept": f"{', '.join(others)} changed the plan since: that stays", **({"not_undone": lost, "why": "changed by someone else since"} if lost else {})}]
 
 
 # --- what the tools share
@@ -845,7 +854,7 @@ def _read(path, was):
     alike = lambda o, had: had if had == o else o  # a copy of the plan is nearly the same: kept once
     s["elements"] = [alike(e, had.get(e["id"])) for had in [known("elements")] for e in s["elements"]]
     if "things" in s:
-        s["things"] = {n: alike(m, _lately.get("things", {}).get(n)) for n, m in s["things"].items()}
+        s["things"] = things.shared({n: alike(m, _lately.get("things", {}).get(n)) for n, m in s["things"].items()})
     _lately = s
     return s
 
@@ -1012,7 +1021,7 @@ def _amid(o):
 
 def _status(h, b):
     s, P, kept = _site(h), photos.load(h.path_of_site), net.load(h.path_of_site)
-    M, drawn, now = kept["marks"], [*s["elements"], *s["openings"]], _state(h.path_of_site)
+    M, drawn, now = kept["marks"], [*s["elements"], *s["openings"]], _state(h.path_of_site, s)
     if h.files:
         files = sorted(os.path.relpath(os.path.join(d, n), h.files) for d, _, N in os.walk(h.files) for n in N if not n.startswith("."))[:500]
     weak, names = sorted((m for m in M if "x" in m and not m.get("sure")), key=lambda m: -m.get("margin_m", 0)), [o["name"] for o in drawn]
@@ -2178,7 +2187,7 @@ def _ordered(E, new, t):
 def _draw(h, b):
     told, mine, foot = [], set(), {}
     with h.lock:
-        s = json.loads(json.dumps(_site(h)))
+        s = {**_site(h)}  # what is in it is never changed in place: a thing drawn again is another one
         raised = {o["id"] for o in solid_ai.solid.load(h.path_of_site)}.union(*(_beside_plan(_plan(h), n) for n in ("lent.json", "remarks.json")))  # a thing taken off leaves its height there, and what was said of it: a new one must not get them
         zone = _zoned(h).get(h.who)
 
@@ -2362,7 +2371,7 @@ def _open_remarks(h):
 def _remarks_for(h):
     """What others said of the things of this AI, and how what it said was settled: once each, with its next answer."""
     plan, out, answered = _plan(h), [], []
-    if not h.who or not _beside_plan(plan, "remarks.json"):
+    if not h.who or not any(h.who not in r["told"] and ("settled" in r) == (r["who"] == h.who) for R in _beside_plan(plan, "remarks.json").values() for r in R):  # without waiting for who writes the plan
         return {}
     if not plan.lock.acquire(timeout=1):  # the plan is being written: with the next answer. This one may have taken nearly all the time its caller waits
         return {}
@@ -2552,12 +2561,22 @@ def _copy(t):
 
 def _changed_there(t):
     """What a trial changed since the plan was last copied, by name."""
-    nowhere = [[1e9, 1e9], [1e9 + 1, 1e9], [1e9, 1e9 + 1]]  # all that changed is outside it
     with t["state"]["lock"]:  # update writes its base again
         base, copy = Path(t["state"]["path_of_site"]).parent / "base", _files(_copy(t))
-        S = [sitefile.raw(str(p)) if p and p.exists() else {} for p in (base / "site.json", copy.get("site.json"))]
-        made = [f"{said} {n}" for part, said in (("things", "model"), ("materials", "material")) for a, z in [[s.get(part, {}) for s in S]] for n in dict.fromkeys([*a, *z]) if a.get(n) != z.get(n)]  # also those nothing is drawn with
-        return [*_outside_zone(base, copy, nowhere), *made]
+        return [*_differs(base, tuple((k, _version(p), str(p)) for k in sorted({*copy, *BASE}) if k.endswith(".json") for p in (base / k, copy.get(k)) if p))]
+
+
+BASE = ("site.json", *(f"site.photos/{k}.json" for k in ("solids", "marks", "photos", "materials", "later")))
+
+
+@functools.lru_cache(32)
+def _differs(base, files):
+    """The same, worked out again only when one of these `files` changes: (its name, its version, where it is)."""
+    nowhere = [[1e9, 1e9], [1e9 + 1, 1e9], [1e9, 1e9 + 1]]  # all that changed is outside it
+    copy = {k: Path(p) for k, _, p in files if Path(p) != base / k}
+    S = [sitefile.raw(str(p)) if p and p.exists() else {} for p in (base / "site.json", copy.get("site.json"))]
+    made = [f"{said} {n}" for part, said in (("things", "model"), ("materials", "material")) for a, z in [[s.get(part, {}) for s in S]] for n in dict.fromkeys([*a, *z]) if a.get(n) != z.get(n)]  # also those nothing is drawn with
+    return tuple([*_outside_zone(base, copy, nowhere), *made])
 
 
 def _erasable(s, P, marks, name):

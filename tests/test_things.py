@@ -219,6 +219,25 @@ class ThingsTest(unittest.TestCase):
         self.assertEqual(lines({"bar": [[0, 0, 0], [0, .1, .3], [0, .3, .4]], "r": .02, "sides": 2}), [])
         self.assertEqual(len(lines({"box": [1, 1, 1]})), 12)
 
+    def test_a_file_is_read_as_json_reads_it_and_its_models_only_once(self):
+        site = {**sitefile.EMPTY, "things": {"stool": STOOL, "pot": {"en": "\u00e9 \n", "parts": [{"box": [1, 1.0, 1]}]}}, "elements": [{"id": "a", "name": "things"}]}
+        text = sitefile.text(site)
+        a, b = sitefile.parsed(text), sitefile.parsed(text.replace('"name": "things"', '"name": "b"'))
+        self.assertEqual(json.dumps(a), json.dumps(json.loads(text)))  # in the same order, and 1.0 is not 1
+        self.assertIs(a["things"]["pot"], b["things"]["pot"])
+        a["things"]["other"] = STOOL
+        self.assertEqual(list(sitefile.parsed(text)["things"]), ["stool", "pot"])
+        for other in (json.dumps(site), json.dumps(site, indent=1), json.dumps(site, indent=2), '{"a": [\n "things": {}\n]}'.replace("[", "{").replace("]", "}"), "[]"):
+            self.assertEqual(json.dumps(sitefile.parsed(other)), json.dumps(json.loads(other)))
+
+    def test_what_is_wrong_is_told_again_for_a_thing_seen_before(self):
+        e = {"id": "a", "name": "a", "does": "closed", "look": "wood", "thing": "stool", "shape": {"form": "ellipse", "x": 1, "y": 1, "length_m": 1, "width_m": 1, "angle_deg": 0}}
+        site = {**sitefile.EMPTY, "things": {"stool": STOOL}, "elements": [e]}
+        self.assertEqual(sitefile.errors(site), [])
+        self.assertIn("elements a: thing can only be one of", sitefile.errors({**site, "things": {}})[0])
+        self.assertIn("material is one of those made", sitefile.errors({**site, "elements": [{**e, "material": ""}]})[0])
+        self.assertEqual([len(solid.errors([o])) for o in ({"id": "a", "form": "flat"}, {"id": "a", "form": "x"}, {"id": "a", "form": "x"})], [0, 1, 1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,13 +32,37 @@ def _list(v, least, n):
 def _once(work):
     """Worked out once for each model, however often it is asked: a plan holds hundreds of them and is read at every call. Only to be read."""
     kept = functools.lru_cache(maxsize=2000)(lambda data, more: work(marshal.loads(data), *more))
-    return functools.wraps(work)(lambda model, *more: kept(marshal.dumps(model, 2), more))  # ten times quicker than as JSON; the 2nd form is the same bytes for the same model, and 1, 1.0 and true stay three
+    return functools.wraps(work)(lambda model, *more: kept(_data(model), more))
+
+
+_read = {}  # by identity, the models read from a file, and their bytes
+
+
+def _data(model):
+    had = _read.get(id(model))
+    return had[1] if had else marshal.dumps(model, 2)  # ten times quicker than as JSON; the 2nd form is the same bytes for the same model, and 1, 1.0 and true stay three
+
+
+def shared(models):
+    """These models, read from a file: what is worked out of one is from now on found without going through it. They serve all who read the plan: never to be changed in place."""
+    for m in models.values():
+        if id(m) not in _read:
+            _read[id(m)] = m, marshal.dumps(m, 2)  # itself too: as long as it is kept, no other has its identity
+    for k in list(_read)[:-4000]:  # as many plans as there may be, nearly the same
+        _read.pop(k, None)
+    return models
 
 
 @_once
 def told(model):
     """A model as text, always the same for the same one."""
     return json.dumps(model, sort_keys=True)
+
+
+@_once
+def written(model):
+    """A model as the site file holds it."""
+    return json.dumps(model, ensure_ascii=False)
 
 
 def own_colour(v):
