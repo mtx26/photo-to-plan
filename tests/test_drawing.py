@@ -75,3 +75,18 @@ class DrawingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node.js")
+class RealisticTest(unittest.TestCase):
+    """When the 3D is drawn realistically: at rest, on a machine that follows."""
+
+    def test_plain_while_it_moves_and_on_a_slow_machine(self):
+        consts = "\n".join(re.search(rf"^(?:const|function) {k}\b.*$", page(), re.M)[0] for k in ("LATE", "isReal", "real3", "time3"))
+        code = f"""const S3 = {{}}, said = [];\n{consts}
+said.push(real3()); S3.turning = true; said.push(real3()); S3.turning = false; S3.moving = {{}}; said.push(real3()); S3.moving = null;
+time3(LATE + 1); time3(LATE); time3(LATE + 1); said.push(real3()); // one long picture alone may be chance
+time3(LATE + 1); said.push(real3(), S3.again); S3.late = false; S3.plainly = true; said.push(real3());
+console.log(JSON.stringify(said))"""
+        said = json.loads(subprocess.run(["node", "-"], input=code, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(said, [True, False, False, True, False, True, False])
