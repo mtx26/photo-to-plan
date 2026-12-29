@@ -630,7 +630,10 @@ def _back_alone(h, n, steps, others):
 # --- what the tools share
 
 def _grounds(site):
-    return Ground(json.loads(site), views=False)
+    """A `Ground` only to ask what `hides` what. The rest weighs six times as much, and each call at work holds one."""
+    g = Ground(json.loads(site), views=False)
+    del g.site, g.zone, g.parked
+    return g
 
 
 @functools.lru_cache(maxsize=2)

@@ -15,8 +15,7 @@ from types import SimpleNamespace
 
 from . import beside, model, photos, shapes, share, solid, things
 from . import site as sitefile
-from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, of_zone, text, texts, two, yes
-from .ground import Ground
+from .ai import BLUE, GREEN, ORANGE, PILLOW, PINK, VERY_MIXED, WIDE, Image, _corners, _cross, _drawn, _each, _find, _grounds, _hex, _in_photo, _list, _mean, _open, _part, _past, _picture, _site, _some, _swatch, _tool, _with, _write, _zoned, number, of_zone, text, texts, two, yes
 from .walk import near, outline
 
 if Image:
@@ -52,13 +51,9 @@ TOOLS = {
 }
 
 
-def _ground(site):
-    return Ground(site, views=False)
-
-
 @functools.lru_cache(maxsize=2)  # seconds on a large plan, and asked for by each call
 def _hiding(workers, text):
-    return share.run(workers, _ground, json.loads(text))
+    return share.run(workers, _grounds, text)
 
 
 class _Best:
