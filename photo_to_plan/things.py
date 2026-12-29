@@ -200,9 +200,16 @@ def _shape(p):
     return _joined([[[*q, z] for q in P] for z in (0, p.get("thick", .02))]), "wall"
 
 
+@functools.lru_cache(4096)
+def _way(a):
+    return math.cos(math.radians(a)), math.sin(math.radians(a))
+
+
 def _spun(p, a, i, j):
+    if not a:  # most are not turned
+        return p
     p = list(p)
-    c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+    c, s = _way(a)
     p[i], p[j] = p[i] * c - p[j] * s, p[i] * s + p[j] * c
     return p
 
@@ -214,14 +221,18 @@ def built(model, own="wood"):
         F, kind = _shape(p)
         x, y, z = p.get("turn", (0, 0, 0))
         at = p.get("at", (0, 0, 0))
-        F = [[[a + b for a, b in zip(_spun(_spun(_spun(q, x, 1, 2), y, 2, 0), z, 0, 1), at)] for q in f] for f in F]
+        if x or y or z:
+            F = [[_spun(_spun(_spun(q, x, 1, 2), y, 2, 0), z, 0, 1) for q in f] for f in F]
+        F = [[[q[0] + at[0], q[1] + at[1], q[2] + at[2]] for q in f] for f in F]
         for r in _repeats(p):
             if "places" in r:
                 F = [[(lambda v: [a * (q[4:] or [1])[0] + b for a, b in zip(v, q)])(_spun(v, (q[3:] or [0])[0], 0, 1)) for v in f] for q in r["places"] for f in F]
                 continue
-            (cx, cy), step, s = r.get("about", (0, 0)), r.get("step", (0, 0, 0)), r.get("size", 1)
-            put = lambda q, i: (lambda v: [cx + v[0] * s ** i + step[0] * i, cy + v[1] * s ** i + step[1] * i, v[2] * s ** i + step[2] * i])(_spun([q[0] - cx, q[1] - cy, q[2]], r.get("turn", 0) * i, 0, 1))
-            F = [[put(q, i) for q in f] for i in range(r["n"]) for f in F]
+            (cx, cy), copies = r.get("about", (0, 0)), []
+            for i in range(r["n"]):  # what is the same for a whole copy is worked out once: a model has thousands of corners
+                (c, s), k, (dx, dy, dz) = _way(r.get("turn", 0) * i), r.get("size", 1) ** i, [v * i for v in r.get("step", (0, 0, 0))]
+                copies += [[[cx + (u * c - v * s) * k + dx, cy + (u * s + v * c) * k + dy, w * k + dz] for u, v, w in ((x - cx, y - cy, z) for x, y, z in f)] for f in F]
+            F = copies
         for k in p.get("mirror", ""):
             F = F + [[[-v if j == "xy".index(k) else v for j, v in enumerate(q)] for q in f[::-1]] for f in F]
         out += [(kind + SOFT * bool(p.get("smooth")), p.get("look", own), f) for f in F]
@@ -296,7 +307,9 @@ def view(model):
     of the thing, how it is lit from -1 to 1, whether its edges are drawn, rings of places from -1 to 1]."""
     F = built(model, None)
     lo, hi = ([f(p[k] for *_, g in F for p in g) for k in (0, 1)] for f in (min, max))
-    out, F = [], built({"parts": [p for p in model["parts"] if "above" not in p]}, None)
+    out = []
+    if any("above" in p for p in model["parts"]):
+        F = built({"parts": [p for p in model["parts"] if "above" not in p]}, None)
     for kind, look, f in sorted(F, key=lambda q: min(p[2] for p in q[2])):
         n = [sum((a[i] - b[i]) * (a[j] + b[j]) for a, b in zip(f, f[1:] + f[:1])) for i, j in ((1, 2), (2, 0), (0, 1))]
         m = math.hypot(*n) or 1
