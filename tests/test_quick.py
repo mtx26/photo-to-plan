@@ -1,4 +1,4 @@
-"""What beside.py draws in Python and what quick.c draws are the same to the byte."""
+"""What beside.py and net.py work out in Python, and quick.c and adjust.c, are the same to the last bit."""
 import array
 import inspect
 import math
@@ -8,7 +8,8 @@ import struct
 import unittest
 import unittest.mock
 
-from photo_to_plan import beside, materials, photos, quick
+from photo_to_plan import beside, materials, net, photos, quick
+from photo_to_plan import site as sitefile
 
 LENSES = ({}, {"distortion": -.12}, {"distortion": .05}, {"lens": "cylinder"}, {"lens": "fisheye", "distortion": -.03})
 
@@ -126,6 +127,84 @@ class Quick(unittest.TestCase):
                     good[:16] + array.array("d", [math.nan]).tobytes() + good[24:], good[:208] + array.array("d", [math.inf]).tobytes() + good[216:]):
             self.assertIsNone(draw([{**parts[0], "flat": [bad]}]))
         self.assertIsNone(draw([{"told": {"id": "old"}, "ready": parts[0]["ready"]}]))
+
+
+def site(r, wrong=math.inf):
+    """An adjustment with all that a photo can tell: every lens, a photo cropped, one from above, lines and uprights, tops, sides, a mark behind who looks."""
+    true = {f"m{i}": [r.uniform(0, 20), r.uniform(0, 20), 0.0, 1.8] for i in range(14)}
+    P = []
+    for i, (yaw, more) in enumerate(((0, {}), (90, {"lens": "cylinder"}), (180, {"lens": "fisheye", "distortion": -.03}), (270, {"cropped": True, "centre": [1010, 740]}), (45, {"distortion": .02}))):
+        c = {"id": f"p{i}", "name": f"p{i}", "image": [2000, 1500], "device": f"d{i}", "x": 10 - 18 * math.sin(math.radians(yaw)), "y": 10 + 18 * math.cos(math.radians(yaw)), "height_m": 1.6, "yaw_deg": yaw, "pitch_deg": 8, "roll_deg": 2, "focal_px": 1300, "distortion": -.04, **more}
+        e, M = photos.eye(c), []
+        for k, (x, y, z, top) in true.items():
+            for at in (None, "top", "side"):
+                if (uv := e.project(x, y, top if at else z)) and r.random() < .7:
+                    M.append({"mark": k, "image": [v + r.gauss(0, 60 if r.random() < .05 else 2) for v in uv], **({"at": at} if at else {}), **({"px": 5} if r.random() < .2 else {})})
+        P.append({**c, "marks": M, "lines": [[[x, 200 + .1 * x + r.gauss(0, 2)] for x in range(100, 1900, 300)]], "uprights": [[[700 + r.gauss(0, 2), y] for y in range(300, 1300, 200)]]})
+    P.append({"id": "sky", "name": "sky", "view": "above", "image": [800, 600], "x": 10, "y": 10, "metres_px": .05, "turn_deg": 12, "marks": [{"mark": k, "image": [400 + 20 * (x - 10), 300 + 20 * (y - 10)]} for k, (x, y, *_) in true.items()]})
+    marks = [{"id": k, "name": k, **({"ground": p[:2], "outline": "o", "sure_m": .1} if i < 5 else {})} for i, (k, p) in enumerate(true.items())]
+    ties = [{"kind": "tall", "marks": ["m6", "m7"], "metres": 1.8}, {"kind": "apart", "marks": ["m8", "m9"], "metres": math.dist(true["m8"][:2], true["m9"][:2])}, {"kind": "line", "marks": ["m1", "m2", "m3"]}]
+    return net.Net(P, marks, ties, {k: [v + r.gauss(0, .3) for v in p] for k, p in true.items()}, {**sitefile.SETTINGS, "heights": None}, wrong)
+
+
+@unittest.skipUnless(quick.LIB, "adjust.c is not built")
+class Adjust(unittest.TestCase):
+    def both(self, work):
+        """What this gives in C, after a check that Python gives the same and that nothing was left to it."""
+        with unittest.mock.patch.object(quick, "LIB", None):
+            slow = work()
+        with unittest.mock.patch.multiple(net, _factor=None, _inverse=None), unittest.mock.patch.object(net.Net, "_table", None):
+            fast = work()
+        self.assertEqual(repr(fast), repr(slow))
+        return fast
+
+    def test_the_rows_their_table_and_what_they_cost_are_the_same(self):
+        r, behind = random.Random(6), 0
+        for wrong in (math.inf, 4):
+            for _ in range(4):
+                n = site(r, wrong)
+                n.x[n.where["photo", "p1"] + 3] += r.choice((0, 180))  # turned round: all its marks are behind it
+                behind += sum(not d for _, d, _ in n.clicks(n.x))
+                for cut in (net.CLOSE, 15):
+                    def table():
+                        A, g = n._normal(n.x, cut, n._told())
+                        return [list(row) for row in (quick.Rows(A) if isinstance(A, array.array) else A)], list(g)
+                    self.both(table)
+                    self.assertGreater(self.both(lambda: n.cost(n.x, cut)), 0)
+        self.assertGreater(behind, 10)
+
+    def test_an_adjustment_its_covariance_and_what_is_left_out_are_the_same(self):
+        r = random.Random(7)
+        for wrong in (math.inf, 4):
+            n = site(r, wrong)
+            def all_():
+                q = site(random.Random(8), wrong)
+                q.run()
+                C = q.spread()
+                R = [(e, d, q.weight(e, who)) for e, d, who in q.clicks(q.x) if d and who and who[0] == "p2"]
+                return q.x, q.low, [list(row) for row in C], net.left_out(R, C, range(len(q.x))), net.left_out(R, C, [3, 1]), net._foreseen(q, C)
+            self.assertLess(self.both(all_)[1], n.cost(n.x, net.CLOSE))
+
+    def test_what_does_not_hold_together_is_left_to_python_or_told(self):
+        n = site(random.Random(9))
+        ints, nums = n._told()
+        A, g = n._normal(n.x, 2, (ints, nums))
+        known = n.known(n.x)
+        table = lambda ints=ints, nums=nums, x=n.x, known=known, rank=n.rank: quick.table(x, (ints, nums), known, 2, math.inf, rank)
+        put = lambda a, at, v: a[:at] + array.array(a.typecode, [v]) + a[at + 1:]
+        self.assertTrue(table())
+        last = len(ints) - 2
+        for bad in ({"ints": ints[:-1]}, {"ints": ints[:5]}, {"nums": nums[:-1]}, {"nums": put(nums, 0, math.nan)}, {"x": [math.nan] * len(n.x)}, {"rank": put(n.rank, 0, len(n.x))}, {"rank": put(n.rank, 0, -1)}, {"known": [(0, {len(n.x): 1}, None)]}, {"known": [(math.inf, {0: 1}, None)]},
+                    *({"ints": put(ints, at, v)} for at in (2, 3, last) for v in (-1, len(n.x) - 1, 1 << 30)), {"ints": put(ints, 4, -2)}, {"ints": put(ints, 5, -1)}, {"ints": put(ints, 6, 1 << 30)}, {"ints": put(ints, 8, 1 << 30)}, {"ints": put(ints, last + 1, 3)}):
+            self.assertIsNone(table(**bad), str(bad)[:80])
+        self.assertTrue(quick.step(A, g, 1e-3, n.flat))
+        for bad in (n.flat[:-1], n.flat[3:], put(n.flat, 0, 2), put(n.flat, 1, 9), put(n.flat, 2, -1), put(n.flat, 2, 1 << 30), put(n.flat, 3, len(n.x)), put(n.flat, 3, 0)):
+            self.assertIsNone(quick.step(A, g, 1e-3, bad))
+            self.assertIsNone(quick.spread(A[:], bad, n.rank))
+        self.assertRaises(ValueError, quick.step, array.array("d", [-1] * len(A)), g, 1e-3, n.flat)
+        self.assertRaises(ValueError, quick.spread, array.array("d", bytes(8 * len(A))), n.flat, n.rank)
+        self.assertIsNone(quick.left_out([(1, {len(n.x): 1}, 1)], quick.Rows(A), [0]))
+        self.assertIsNone(quick.left_out([(1, {0: math.nan}, 1)], quick.Rows(A), [0]))
 
 
 if __name__ == "__main__":
