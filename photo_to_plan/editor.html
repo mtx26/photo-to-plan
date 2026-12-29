@@ -210,17 +210,17 @@ let photosRead = false, doubt = {}, scaling = null, liningAs = "lines", drawnAs 
 
 let away = false, adjusting = false, todo = null; // the step that is missing first, as the program tells it: the lens, the place or the drawing
 let nextUp = null, asking = null, version = null, saving = false, clash = false; // what to do next, and which mark is being looked for; the files as last read
-let hand = false, lookOnly = false; // the AI does the work and the person watches: what changes the plan shows only to who asks to edit by hand
+let hand = false, lookOnly = false, noWrite = false; // the AI does the work and the person watches: what changes the plan shows only to who asks to edit by hand
 let acts = [], doing = null; // what the AI did, and what it is doing
 let given = [], seeing = true, seenAt = null, asked = null; // the pictures an AI got; whether they are shown as they come; the one gone back to; those asked by this page itself
 let follow = true, lastLook = 0, scenes = [], scene = null, busy = false, moving = null, active = 0; // what an AI or another page does, shown as it happens: the images it looks at, one after the other, and what moves on the plan
 
-const TRIAL = new URLSearchParams(location.search).get("trial")?.match(/^\d+$/)?.[0], own = u => TRIAL && u?.startsWith("/api/") ? `${u}${u.includes("?") ? "&" : "?"}trial=${TRIAL}` : u; // the copy of the plan this page shows, where an AI tries something: it is only looked at
+let TRIAL = new URLSearchParams(location.search).get("trial")?.match(/^\d+$/)?.[0], own = u => TRIAL && u?.startsWith("/api/") ? `${u}${u.includes("?") ? "&" : "?"}trial=${TRIAL}` : u; // the copy of the plan this page shows, where an AI tries something: it is only looked at
 const api = (method, path, body, more) => fetch(method === "GET" ? own(path) : path, { method, headers: { "X-From": "page", ...(body ? { "Content-Type": "application/json" } : {}), ...more }, body: body && JSON.stringify(body) }).then(async r => ({ ok: r.ok, ...(await r.json()) })).catch(() => ({ ok: false, errors: [t("away")] })); // stopped, or the network cut
 const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : "" };
 let ours = 0; // long calculations this page asked for: what the program does meanwhile is not the work of others
 const wait = async (said, work) => { ours++; const t0 = Date.now(), say = () => status(`${said} ${Math.round((Date.now() - t0) / 1000)} s`), every = setInterval(say, 1000); say(); try { return await work } finally { clearInterval(every); ours-- } }; // a long calculation: that it goes on is seen
-// lookOnly: behind a proxy that lets nothing be written: the tools stay in sight, and those that change something say so
+// lookOnly: behind a proxy that lets nothing be written (noWrite), or in a copy: the tools stay in sight, and those that change something say so
 let frozen = false; // the program writes the images and the clicks itself, then all is read again: what would be done here meanwhile would be lost, so nothing can be
 const rewrite = async (said, path, body) => {
   const hold = on => { frozen = on; for (const e of document.querySelectorAll("main, header > :not(#status)")) e.inert = on };
@@ -1104,9 +1104,10 @@ async function read() {
 // What an AI, or another page, does while this one is open is shown, not told: the part of the photo it looks at, its clicks,
 // then on the plan the marks that go to their new place, their margin that shrinks, and what was just drawn.
 let heard = false, elsewhere = [], trial = null; // the AIs at work on the plan or in another copy than the one shown; whose copy this is
+let beat = 0, beats = 0, copying = false; // one at a time: the last one asked for; whether another copy is on its way
 async function live() {
-  const later = [], was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}&acted=${acts.at(-1)?.t ?? 0}`);
-  if (TRIAL && r.gone) return location.replace("/"); if (r.ok) { elsewhere = r.elsewhere || []; trial = r.trial; for (const o of r.given || []) o.href = own(o.href) }
+  clearTimeout(beat); const turn = ++beats, later = [], was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}&acted=${acts.at(-1)?.t ?? 0}`);
+  if (turn !== beats) return; if (TRIAL && r.gone) return copyOf(); if (r.ok) { elsewhere = r.elsewhere || []; trial = r.trial; for (const o of r.given || []) o.href = own(o.href) }
   if (!r.ok !== away) { away = !r.ok; if (away) status(r.errors.join("; "), true); else refresh() }
   if (r.ok && !saving && !mine && !ours && was === version) {
     pillow = r.pillow; if ("step" in r && !dirty && JSON.stringify(todo) !== JSON.stringify(r.step)) { todo = r.step; if (mode === "photos" && idle()) panel() } if (busy !== r.busy) { busy = r.busy; livePanel() }
@@ -1117,9 +1118,17 @@ async function live() {
     if (r.given?.length) { const known = given.length || heard; if (seenAt != null) seenAt -= Math.max(0, given.length + r.given.length - 40); given = [...given, ...r.given].slice(-40); if (known) later.push(...r.given.filter(shown4).map(o => ({ given: o }))); livePanel() } if (!hand && (news || r.given?.length)) panel(); heard = true; // those from before this page was opened are only kept to go back to
     if (r.version !== version) { active = Date.now(); if (!dirty) await reread().catch(() => {}); else if (!clash) { clash = true; livePanel() } }
   }
-  if (!hand && later.length) scenes = scenes.slice(-1); for (const l of later) if (!l.camera) watchIt(l); else { const c = site.cameras.find(c => l.camera.some(k => k === c.name || k === c.id)); if (c) watchIt({ id: c.id, camera: true }) } // once the plan is read again: what they are about is in it
-  cards(); setTimeout(live, 1000);
+  if (turn !== beats) return; if (!hand && later.length) scenes = scenes.slice(-1); for (const l of later) if (!l.camera) watchIt(l); else { const c = site.cameras.find(c => l.camera.some(k => k === c.name || k === c.id)); if (c) watchIt({ id: c.id, camera: true }) } // once the plan is read again: what they are about is in it
+  copying = false; cards(); beat = setTimeout(live, 1000);
 }
+async function copyOf(n = "", w = null) { // the plan, or a copy of it where an AI tries something, in this same page: the view changes, nothing else is loaded again
+  const goes = led() || only == null && goOn, turn = ++beats; clearTimeout(beat); copying = true; TRIAL = n; lookOnly = noWrite || !!n;
+  history.pushState(null, "", location.pathname + (n || w != null ? `?${new URLSearchParams({ ...(n && { trial: n }), ...(goes && { led: 1 }), ...(w != null && { follow: w }) })}` : ""));
+  only = around = asked = seenAt = scene = doing = checks = null; acts = []; given = []; scenes = []; working = []; left = []; holes = []; zones = {}; heard = log = false; lastLook = 0; S3.data = S3.on = null; S3.plan = "";
+  try { await reread(true) } catch { return turn !== beats ? null : n ? copyOf() : location.reload() } if (turn !== beats) return; // that copy is over, or the program is away
+  await live(); if (turn + 1 !== beats) return; if (w != null && team().includes(w)) (goes ? followIt : zoneOf)(w); else wholePlan();
+}
+onpopstate = () => location.reload();
 function bounds() { const Z = area(), k = (f, n) => Math[f](...Z.map(p => p[n])); return Z ? [k("min", 0), k("min", 1), k("max", 0), k("max", 1)] : [0, 0, site.extent.width_m, site.extent.height_m] }
 function whole() { const [x0, y0, x1, y1] = bounds(), r = plan.clientWidth / plan.clientHeight || 1, w = Math.max(x1 - x0, (y1 - y0) * r) * 1.08; view = { x: (x0 + x1 - w) / 2, y: (y0 + y1 - w / r) / 2, w }; draw() } // all of it in sight
 const idle = () => !dirty && !(reading || pending || lining || marking || asking || offered || picking || draft.length || drag);
@@ -1195,10 +1204,10 @@ function play() { // each image long enough to be seen: from the whole photo, or
   };
   requestAnimationFrame(step);
 }
-async function reread() {
+async function reread(other) { // or another copy: what differs is not the work of an AI
   const id = cur()?.id, old = site; await read(); for (const c of old.photos) if (((n, k = c => JSON.stringify([c?.was, c?.name])) => k(c) !== k(n))(site.photos.find(n => n.id === c.id))) { delete shots[c.id]; delete righted[c.id]; delete layers[c.id] }
   past = []; future = []; dirty = clash = false; offered = nextUp = asking = null; seenBy = {}; sel = id ? find(id) : null;
-  if (follow && idle()) {
+  if (!other && follow && idle()) {
     const key = p => `${p.mark} ${p.at || ""} ${p.image}`, was = new Map(old.photos.map(c => [c.id, new Set((c.marks || []).map(key))])), had = new Map(old.elements.map(e => [e.id, JSON.stringify(e.shape)]));
     const clicked = site.photos.map(c => [c, (c.marks || []).filter(p => !was.get(c.id)?.has(key(p)))]).filter(([, P]) => P.length), drawn = site.elements.filter(e => had.get(e.id) !== JSON.stringify(e.shape)).map(e => e.id);
     for (const [c, P] of clicked) { const [W, H] = c.image, X = P.map(p => p.image[0]), Y = P.map(p => p.image[1]), mid = V => (Math.min(...V) + Math.max(...V)) / 2, w = Math.min(W, Math.max(W / 5, (Math.max(...X) - Math.min(...X)) * 1.4, (Math.max(...Y) - Math.min(...Y)) * 1.4 * W / H)); watchIt({ id: c.id, href: `/api/photo/${c.id}`, clicks: P, box: [mid(X) - w / 2, mid(Y) - w * H / W / 2, w] }) }
@@ -1208,7 +1217,7 @@ async function reread() {
     if (drawn.length || went || gone.length) { const move = () => { const t0 = performance.now(), step = t => { moving = { from: was0, gone, went, drawn: new Set(drawn), k: Math.min(1, (t - t0) / 1500), t: (t - t0) / 1000 }; if (t - t0 > 3000) moving = null; draw(!!moving); if (moving) weak() ? setTimeout(() => requestAnimationFrame(step), 700) : requestAnimationFrame(step) }; requestAnimationFrame(step) }; if (hand) move(); else if (only == null || [...working, ...acts.filter(a => a.t > Date.now() / 1000 - 6)].some(theirs4)) watchIt({ plan: { move, ids: drawn, at: went ? null : [...drawn.flatMap(k => corners(site.elements.find(e => e.id === k).shape)), ...gone.flat()], off: gone.length > 0 } }); else move() }
   }
   if (scene?.given?.tool === "add_photos") sawShow(scene.given); // its photos are known only now
-  livePanel(); refresh(); panel(); if (mode === "solid") load3();
+  livePanel(); refresh(); panel(); if (mode === "solid" && !other) load3();
 }
 function goTo(id) { const s = find(id); if (!s) return; if (!CAN[mode].includes(s.part)) mode = s.part === "cameras" ? "cameras" : CAN.photos.includes(s.part) ? "photos" : "plan"; sel = s; big = false; setMode(mode, true) }
 function show(id, image) { // a photo, close to one place of it
@@ -1221,9 +1230,12 @@ function sawShow(o) {
   const L = asked?.list || given, n = L.indexOf(o), [en, fr, ...K] = SAW[o.tool] || SAW[o.tool === "raise" ? "heights" : ""] || [o.tool, o.tool], about = (o.about || []).slice(0, 3).map(sawName).join(", ");
   const added = !hand && !sawBig && o.tool === "add_photos" && photoOf(o.about), alt = `${FR ? fr : en} ${about}`, [w, h] = o.size || [], half = x => `<svg viewBox="${x} 0 ${w / 2} ${h}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${esc(alt)}"><image href="${esc(o.src || o.href)}" width="${w}" height="${h}"/></svg>`, fill = !hand && !sawBig && (o.tool === "beside" && w ? "twin" : o.tool === "look" || added ? "one" : ""); // a photo fills its part of the screen; beside, it and the 3D have half of it each
   $("watch").hidden = !hand && !asked && o.tool === "make_model" && mode === "solid"; $("watch").innerHTML = `<div class="saw${fill ? " fill" : ""}">${fill === "twin" ? half(0) + half(w / 2) : `<img src="${esc(added ? own(`/api/photo/${added.id}/screen`) : o.src || o.href)}" alt="${esc(alt)}">`}</div><div class="cap">${!hand && asked ? `<button class="link" id="sawshut">✕ ${t("close")}</button> ` : ""}<div class="row"><span><b>${FR ? fr : en}</b>${about ? ` : ${esc(about)}` : ""}${o.t ? ` <small>${new Date(o.t * 1000).toLocaleTimeString()}</small>` : ""}</span><span class="keys">${L.length > 1 ? `<button data-saw="-1" title="${t("sawPrev")}" aria-label="${t("sawPrev")}" ${n > 0 ? "" : "disabled"}>‹</button><button data-saw="1" title="${t("sawNext")}" aria-label="${t("sawNext")}" ${n < L.length - 1 ? "" : "disabled"}>›</button>` : ""}<button data-saw="big" aria-pressed="${sawBig}">${t("sawBig")}</button><button data-saw="off">${t("sawOff")}</button></span></div>${hand && asked?.with.bare != null ? `<label><input type="checkbox" id="sawlines" ${asked.with.bare ? "" : "checked"}> ${t("sawLines")}</label>` : ""}${asked?.with.bare || !hand && K.length > 1 ? "" : `<p>${K.map(([c, en, fr]) => `<span><i style="background:${c}"></i>${FR ? fr : en}</span>`).join("")}</p>`}${asked && dirty ? `<p>${t("sawSaved")}</p>` : ""}</div>`;
-  for (const e of $("watch").querySelectorAll(".saw img,.saw image")) e.onerror = () => { $("watch").querySelector(".saw").textContent = t("sawGone") }; $("watch").classList.toggle("big", sawBig);
+  for (const e of $("watch").querySelectorAll(".saw img,.saw image")) e.onerror = () => { if (hand || asked) return void ($("watch").querySelector(".saw").textContent = t("sawGone")); if (given.includes(o)) goneBy(o) }; $("watch").classList.toggle("big", sawBig);
 }
 let sawBig = false;
+function goneBy(o) { // the program keeps the last pictures only, and none when it starts again: the place comes instead, and those before are gone too
+  given = given.filter(x => x.n > o.n); scenes = []; scene = null; if (only == null) return leave(); const p = paused; zoneOf(only); paused = p; cards();
+}
 function sawOpen(o) { scenes = []; if (!scene || scene.id) scene = null; big = false; $("bigshot").hidden = true; const on = document.body.classList.contains("live"); document.body.classList.add("live"); sawShow(o); if (!on) { mode === "solid" ? draw3() : draw() } livePanel() }
 function sawClose() { if (reading) return readClose(); const mine = asked; if (!mine) seeing = false; seenAt = asked = null; sawBig = false; $("watch").classList.remove("big"); leave() }
 async function see(tool, about, more) { // asked by the page: what an AI would get for the same thing
@@ -1329,20 +1341,22 @@ function followIt(w) { // what it did last is shown at once
   log = false; asked = seenAt = scene = sel = null; S3.on = null; paused = false; only = w; stay(zones[w]?.length ? w : null); ended = null; scenes = []; const o = given.findLast(shown4);
   if (o) { $("watch").innerHTML = ""; from = null; watchIt({ given: o }) } else { leave(); const its = itsObject(); if (makes() && its) { alone3(its); setMode("solid") } else { alone3(""); setMode("plan"); whole() } } panel();
 }
-$("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") location.assign("/"); else if (b?.dataset.at != null) location.assign(`/?${new URLSearchParams({ ...(b.dataset.at && { trial: b.dataset.at }), ...((led() || only == null && goOn) && { led: 1 }), follow: b.dataset.only })}`); else if (b) b.id === "direct" ? followIt(only) : b.id === "quit" ? quit() : b.id === "allplan" ? wholePlan() : (led() || only == null && goOn ? followIt : zoneOf)(b.dataset.only) }); // who follows an AI goes on with that of the zone chosen, who does not still does not
+$("who").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b?.id === "toplan") copyOf(); else if (b?.dataset.at != null) { for (const c of $("who").children) if (c.hasAttribute("aria-pressed")) c.setAttribute("aria-pressed", c === b); $("who").said = null; copyOf(b.dataset.at, b.dataset.only) } else if (b) b.id === "direct" ? followIt(only) : b.id === "quit" ? quit() : b.id === "allplan" ? wholePlan() : (led() || only == null && goOn ? followIt : zoneOf)(b.dataset.only) }); // who follows an AI goes on with that of the zone chosen, who does not still does not
 function menuShow(on) {
   $("menu").hidden = !on; $("more")?.setAttribute("aria-expanded", on); if (!on) return; if ($("side").innerHTML) { log = false; sel = null; S3.on = null; panel(); draw() }
   $("menu").innerHTML = ["walk", ...(site.cameras.length ? ["cameras"] : []), "object"].map(m => `<button data-go="${m}">${t(m)}</button>`).join("") + `<button data-go="log">${t("logT")}</button>` + (lookOnly || innerWidth < 801 ? "" : `<button data-go="hand">${t("byHand")}</button>`);
 }
 $("menu").addEventListener("click", ev => { const k = ev.target.dataset.go; if (!k) return; menuShow(false); if (k === "hand") return $("hand").click(); if (k === "log") { log = true; return panel() } $("modes").querySelector(`[data-m=${k}]`).click() });
 // The cards: how much is checked, who can be followed, and what is happening. Written again only when they change.
-let ended = null; const put = (id, h) => { const e = $(id); if (e.said !== h) { e.said = h; e.innerHTML = h } e.hidden = !h }, WORKS_S = 300; // an AI that thinks calls nothing for minutes
+let ended = null; const put = (id, h, whole = true) => { const e = $(id); if (e.said !== h) { e.said = h; if (whole) e.innerHTML = h; else { const now = e.cloneNode(false); now.innerHTML = h; patch(e, now) } } e.hidden = !h }, WORKS_S = 300; // an AI that thinks calls nothing for minutes
 const nameOf = w => { const n = named4(w); return n[0].toUpperCase() + n.slice(1) }, low = s => s[0].toLowerCase() + s.slice(1), ago = s => FR ? `il y a ${lasted(s)}` : `${lasted(s)} ago`;
 function cards() {
-  if (hand || !site) return; const now = Date.now() / 1000, n = checks?.all, E = elsewhere.filter(o => o.trial || o.since_s != null && o.since_s < WORKS_S), W = team().filter(w => !E.some(o => o.who === w)).filter(w => !left.includes(w) && (working.some(a => (a.who || "") === w) || acts.some(a => (a.who || "") === w && a.t > now - WORKS_S)) || w === only);
+  if (hand || !site || copying) return; const now = Date.now() / 1000, n = checks?.all, E = elsewhere.filter(o => o.trial || o.since_s != null && o.since_s < WORKS_S), W = team().filter(w => !E.some(o => o.who === w)).filter(w => !left.includes(w) && (working.some(a => (a.who || "") === w) || acts.some(a => (a.who || "") === w && a.t > now - WORKS_S)) || w === only);
   put("done", n?.drawn ? `${n.alike} ${say("of", "sur")} ${n.alike + n.left} ${t("doneOf")}<progress max="${n.alike + n.left || 1}" value="${n.alike}"></progress>` : "");
-  const chip = (w, more, tried) => `<button ${more} style="--hue:${hueOf(w)}"><i class="hue" style="background:${hueOf(w)}"></i>${esc(nameOf(w))}${tried ? ` <small class="tried">${t("trial")}</small>` : ""}</button>`;
-  put("who", W.length + E.length || TRIAL || area() ? (TRIAL ? "" : `<button id="allplan" aria-pressed="${only == null}">${t("allPlan")}</button>`) + W.map(w => chip(w, `data-only="${esc(w)}" aria-pressed="${w === only}"`, TRIAL)).join("") + E.map(o => chip(o.who, `data-at="${o.trial || ""}" data-only="${esc(o.who)}"`, o.trial)).join("") + (only != null ? paused ? `<button id="direct">${t("direct")}</button>` : `<button id="quit">${t("quit")}</button>` : "") + (TRIAL ? `<button id="toplan">${t("toPlan")}</button>` : "") : "");
+  const chip = (w, more, tried) => `<button ${more} style="--hue:${hueOf(w)}"><i class="hue" style="background:${hueOf(w)}"></i><span>${esc(nameOf(w))}</span>${tried ? ` <small class="tried">${t("trial")}</small>` : ""}</button>`;
+  put("who", W.length + E.length || TRIAL || area() ? (TRIAL ? `<button id="toplan">${t("toPlan")}</button>` : `<button id="allplan" aria-pressed="${only == null}">${t("allPlan")}</button>`)
+    + [...W.map(w => [w, chip(w, `data-only="${esc(w)}" aria-pressed="${w === only}"`, TRIAL)]), ...E.map(o => [o.who, chip(o.who, `data-at="${o.trial || ""}" data-only="${esc(o.who)}" aria-pressed="false"`, o.trial)])].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, h]) => h).join("")
+    + (only != null && paused ? `<button id="direct">${t("direct")}</button>` : `<button id="quit" ${only == null ? "hidden" : ""}>${t("quit")}</button>`) : "", false); // each at its place, from one zone or copy to another: only what differs is touched
   put("say", sayNow([...W, ...E.filter(o => o.since_s != null && o.since_s < WORKS_S)], now) + (trial ? `<small>${esc(trial.report ? `${t("reportT")} ${trial.report.slice(0, 300)}` : t("aCopy"))}</small>` : ""));
 }
 function sayNow(W, now) {
@@ -1371,7 +1385,7 @@ $("form").onchange = () => { draft = []; draw(); panel() };
 const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: 0, asked: 0, kept: new Map(), turning: false, light: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
 const isTop = () => !S3.plan && !S3.thing && S3.tilt > FLAT - .001 && Math.abs(Math.sin(S3.yaw / 2)) < .001;
 const MADE = ["grass", "gravel", "gravel_dark", "wood", "bark", "leaves", "water", "earth", "crops", "paving", "setts", "stone", "concrete", "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "steps", "asphalt", "paper", "pane", "frame", "brick", "slats", "timber"]; // the shader draws each by its place here, from 1
-const file3 = () => { const q = new URLSearchParams(S3.thing ? { thing: S3.thing } : { ...(S3.plan && { plan: S3.plan }), ...(area() && { zone: around }) }).toString(); return "/api/solid.glb" + (q && "?" + q) }; // the plan drawn here, or another one of the same place
+const file3 = () => own((() => { const q = new URLSearchParams(S3.thing ? { thing: S3.thing } : { ...(S3.plan && { plan: S3.plan }), ...(area() && { zone: around }) }).toString(); return "/api/solid.glb" + (q && "?" + q) })()); // the plan drawn here, or another one of the same place
 function readGlb(buffer) { // only what model.py writes
   const v = new DataView(buffer), n = v.getUint32(12, true), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, n))), from = 28 + n;
   const web = c => c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055;
@@ -1596,7 +1610,7 @@ async function load3() { // one at a time: a plan that changes all the time is a
   const n = ++S3.asked; S3.loading = what; S3.more = false; let later = 0;
   if (!S3.data && S3.kept.has(what)) show3(S3.kept.get(what), null, what); /* as it was last seen, until it comes: that takes seconds */ tell3();
   try {
-    const r = await fetch(own(file3()), { priority: "high", signal: AbortSignal.timeout(60000) }).catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) }); if (n !== S3.asked) return; // before the photos, which it does not wait for
+    const r = await fetch(file3(), { priority: "high", signal: AbortSignal.timeout(60000) }).catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) }); if (n !== S3.asked) return; // before the photos, which it does not wait for
     if (r.status === 400 && plan && !S3.thing) { S3.plan = ""; S3.more = true; return } // that plan was taken away
     if (!r.ok) { later = r.status === 400 ? 0 : 5000; throw Error((await r.json().catch(() => ({ errors: [`${r.status} ${r.statusText}`] }))).errors.join("; ")) }
     const got = await r.arrayBuffer().catch(e => { throw Error(t(e.name === "TimeoutError" ? "slow3" : "away")) }); if (n !== S3.asked) return;
@@ -1760,7 +1774,7 @@ $("side").addEventListener("change", ev => {
   $("form").innerHTML = FORMS.map(f => `<option value="${f}">${t(f)}</option>`).join(""); $("form").setAttribute("aria-label", t("form")); $("form").value = "rectangle";
   $("modes").innerHTML = [...Object.keys(MODES), "object"].map(m => `<button data-m="${m}">${t(m)}</button>`).join(" ") + ` <button id="more" aria-haspopup="true">${t("more")}</button>`;
   frigate = (await api("GET", "/api/frigate")).cameras || [];
-  lookOnly = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(async r => { await r.text(); /* or it stays open */ return r.status === 403 }, () => false) || !!TRIAL; try { hand = !lookOnly && innerWidth > 800 && !!localStorage.getItem("hand") } catch { /* watch */ }
+  noWrite = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).then(async r => { await r.text(); /* or it stays open */ return r.status === 403 }, () => false); lookOnly = noWrite || !!TRIAL; try { hand = !lookOnly && innerWidth > 800 && !!localStorage.getItem("hand") } catch { /* watch */ }
   follow = !hand; document.body.classList.toggle("hand", hand); $("hand").textContent = t(hand ? "justWatch" : "byHand");
   const wrong = await read().catch(e => status(e.message, true)); if (!wrong) return;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first

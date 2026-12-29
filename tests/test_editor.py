@@ -232,6 +232,34 @@ class EditorTest(unittest.TestCase):
             until("mode === 'plan' && $('watch').querySelector('.saw img')?.alt.includes('toad')")
             self.assertEqual(b.run("[$('watch').hidden, $('watch').clientWidth >= $('stage').clientWidth - 2].join()"), "false,true")
 
+    @unittest.skipUnless(any(map(shutil.which, BROWSERS)), "needs Chromium or Chrome")
+    @unittest.skipUnless(editor.PILLOW, "needs Pillow")
+    def test_a_copy_is_opened_in_the_same_page_and_a_picture_that_is_gone_leaves_no_empty_screen(self):
+        self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
+        tool = lambda who, tool, **args: self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {"who": who, **args}}})
+        chip = "$('who').querySelector('[data-only=%s]')"
+        tool("chief", "status")
+        tool("chief", "make_model", name="frog", parts=[{"ball": [.3, .3, .3], "look": "stone"}])
+        tool("paint", "trial", start=True)
+        tool("paint", "draw", things=[{"name": "red bench", "does": "closed", "points": [{"plan": p} for p in ([5, 2], [6, 2], [6, 3], [5, 3])]}])
+        bench = "site.elements.some(e => e.name === 'red bench')"
+        with self.page(hand=False) as (b, until):
+            until(chip % "chief" + " && " + chip % "paint")
+            b.run("window.button0 = " + chip % "chief")
+            b.run("document.querySelector('[data-m=solid]').click()")
+            until("S3.data")
+            b.run(chip % "paint" + ".click()")
+            self.assertEqual(b.run(chip % "paint" + ".getAttribute('aria-pressed')"), "true")  # told at once
+            until(f"TRIAL && {bench} && only === 'paint' && S3.data && S3.file.includes('trial=1')")
+            self.assertEqual(b.run("[button0 === " + chip % "chief" + ", location.search.includes('trial=1'), lookOnly].join()"), "true,true,true")  # neither the page nor its buttons were made again
+            b.run("$('toplan').click()")
+            until(f"!TRIAL && !{bench} && only == null && !!$('allplan')")
+            self.assertEqual(b.run("[button0 === " + chip % "chief" + ", location.search, lookOnly].join()"), "true,,false")
+            until("given.length")
+            self.srv.RequestHandlerClass.given.clear()  # as when the program starts again
+            b.run("given = [{ ...given[0], tool: 'look' }]; " + chip % "chief" + ".click(); $('direct')?.click()")
+            until("!given.length && $('watch').hidden && only === 'chief' && led()")
+
     @unittest.skipUnless(editor.PILLOW, "needs Pillow")
     def test_only_what_an_ai_does_from_now_on_is_followed_and_a_screen_that_was_chosen_stays(self):
         self.assertEqual(self.call("PUT", "/api/site", SITE)[0], 200)
