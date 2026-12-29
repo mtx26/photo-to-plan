@@ -88,7 +88,7 @@ def put(path, now):
 
 
 def back(t, path, plan, copy, past, apart):
-    """What the trial drew put on the plan, thing by thing: things, their heights and the models. `past` tells whether a thing, as it was
+    """What the trial drew put on the plan, thing by thing: things, their heights and the models. `past` tells how a thing, as it was
     and as it is, is out of the zone; `apart`, whether the zone holds only a part of the plan. Answers with what came, what stays in
     the trial with the reason, and what the plan keeps since both changed it."""
     base, read = Path(t["state"]["path_of_site"]).parent / "base", lambda p, none: json.loads(p.read_text(encoding="utf-8")) if p and p.exists() else none
@@ -105,8 +105,8 @@ def back(t, path, plan, copy, past, apart):
             changed = a.get(i) != z.get(i) or heights(low, i) != heights(high, i)
             if changed:
                 name = everything[i]["name"]
-                if past(a.get(i), z.get(i), n.get(i), *({"shape": o["shape"]} for L in (low, high) for o in heights(L, i) if "shape" in o)):
-                    stays[name] = "not all in your zone"
+                if far := past(a.get(i), z.get(i), n.get(i), *({"shape": o["shape"]} for L in (low, high) for o in heights(L, i) if "shape" in o)):
+                    stays[name] = far
                 elif any("photo" in r and r["photo"] not in seen for o in heights(high, i) for r in o.get("reads", [])):
                     stays[name] = "its height was clicked in a photo that only the trial has: add that photo to the plan, or give its height (tall_m, height_m)"
                 else:

@@ -2231,7 +2231,8 @@ def _trial(h, b):
         if t["state"]["doing"]:
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
         with t["state"]["lock"]:
-            came, stays, lost = trial.back(t, h.path_of_site, _files(h), _files(_copy(t)), lambda *L: zone is not None and bool(_past(h, zone, *L)), bool(zone))
+            came, stays, lost = trial.back(t, h.path_of_site, _files(h), _files(_copy(t)), lambda *L: _past(h, zone, *L), bool(zone))
+        t["back"] = True
 
         def brought():  # once it is kept: the copy starts again from the plan as it is now
             with h.lock, t["state"]["lock"]:
@@ -2249,10 +2250,14 @@ def _trial(h, b):
             raise ValueError(f"this trial is not yours: {h.trials[n]['who']} ends it, or an AI whose zone is the whole plan; nothing was changed")
         if h.trials[n]["state"]["doing"]:
             raise ValueError("a tool is still at work in this copy: wait for its answer; nothing was changed")
+        left = _some(_changed_there(h.trials[n]), 40)
+        if left and h.trials[n].get("back") and h.trials[n].get("warned") != left:  # it was meant for the plan, and a part never got there
+            h.trials[n]["warned"] = left
+            raise ValueError(f"only in this trial, not in the plan: {', '.join(map(str, left))}. Ending it erases them for good. Bring them with back, or ask the AI whose zone it is; to erase them all the same, call end again. Nothing was changed")
         with h.lock:
             solid_ai.forget(h.trials[n]["state"]["path_of_site"])
             trial.end(h.trials, n)
-        return [{"ended": b["end"]}]
+        return [{"ended": b["end"], **({"erased_with_it": left} if left else {})}]
     when = lambda t: time.strftime("%m-%d %H:%M", time.localtime(t))
     return [{"trials": [{"who": t["who"], "began": when(t["began"]), **({"updated": when(t["updated"])} if "updated" in t else {}), "changed": _some(_changed_there(t), 40), **({"report": t["report"]} if "report" in t else {})} for t in list(h.trials.values())]}]
 
