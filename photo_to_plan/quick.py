@@ -5,7 +5,7 @@ import ctypes
 import os
 from pathlib import Path
 
-VERSION = 1  # of what is passed: the same as in quick.c
+VERSION = 2  # of what is passed: the same as in quick.c
 
 
 def _built():
@@ -19,7 +19,9 @@ def _built():
     else:
         return None
     p, i, n = ctypes.c_void_p, ctypes.c_int, ctypes.c_int64
-    lib.quick_draw.restype, lib.quick_draw.argtypes = n, [p, i, i, i, i, n, p, p, p, ctypes.c_int32, p, p, p]
+    lib.quick_draw.restype, lib.quick_draw.argtypes = n, [p, i, i, i, i, n, p, p, p, ctypes.c_int32, p, p, p, p, p, p, p, p]
+    lib.quick_cover.restype, lib.quick_cover.argtypes = None, [p, p, n]
+    lib.quick_hypot.restype, lib.quick_hypot.argtypes = ctypes.c_double, [ctypes.c_double] * 2
     return lib
 
 
@@ -41,19 +43,35 @@ def flat(corners, faces, ends):
                      array.array("i", [v for P in (groups, [t[:3] for t in T], L) for p in P for v in p]).tobytes()))
 
 
-def draw(parts, eye, frame, size, close, limit, grid):
-    """How many pixels each thing has, or None when Python is to draw. `frame`: the picture of the perfect lens, its corner, its scale and
-    its size. `grid`: see quick.c."""
+def draw(parts, eye, frame, part, size, close, limit, grid, only):
+    """What `seen` has before the colours: what is seen in each pixel (what is plain, then what is clear, then what is cloudy: the inverse of
+    how far, and the number of a face), those faces, what puts the wires over the picture, and how many pixels each thing has; that alone with
+    `only`. None when Python is to draw. `frame`: the picture of the perfect lens, its corner, its scale and its size; `part`: the corner and the
+    scale of that of the photo. `grid`: see quick.c."""
     pieces = [(flat, o["told"].get("id")) for o in parts for flat in o.get("flat", (None,))]
     if not LIB or not all(b for b, _ in pieces):
         return None
     left, top, k, W_, H_ = frame
     names = list(dict.fromkeys(n for _, n in pieces if n is not None))
     number = {n: i for i, n in enumerate(names)}
-    view = array.array("d", (eye.x, eye.y, eye.height, eye.focal, eye.cos, eye.sin, *eye.fwd, *eye.right[:2], *eye.down, left, top, k, close, limit))
+    view = array.array("d", (eye.x, eye.y, eye.height, eye.focal, eye.cos, eye.sin, *eye.fwd, *eye.right[:2], *eye.down, left, top, k, close, limit, eye.bend, eye.tube, (eye.W / 2) ** 2, eye.cu, eye.cv, *part))
     data, sizes = (ctypes.c_char_p * len(pieces))(*(b for b, _ in pieces)), array.array("q", (len(b) for b, _ in pieces))
     things = array.array("i", (number.get(n, -1) for _, n in pieces))
     count, order = array.array("d", bytes(8 * len(names))), array.array("i", bytes(4 * len(names)))
     grid = grid and array.array("d", grid)
-    n = LIB.quick_draw(_at(view), W_, H_, *size, len(pieces), data, _at(sizes), _at(things), len(names), grid and _at(grid), _at(count), _at(order))
-    return None if n < 0 else {names[i]: count[i] for i in order[:n]}
+    N = size[0] * size[1]
+    out = () if only else [array.array(t, bytes(n)) for t, n in (("d", 24 * N), ("i", 12 * N), ("i", 36 * N + 12), ("d", 32 * N), ("q", 16))]
+    n = LIB.quick_draw(_at(view), W_, H_, *size, len(pieces), data, _at(sizes), _at(things), len(names), grid and _at(grid), _at(count), _at(order), *(map(_at, out) if out else [None] * 5))
+    if n < 0:
+        return None
+    count = {names[i]: count[i] for i in order[:n]}
+    if only:
+        return count
+    far, whose, shows, veil, (told, veiled) = out
+
+    def cover(data):
+        if veiled:
+            data = array.array("B", data)
+            LIB.quick_cover(_at(veil), _at(data), N)
+        return bytes(data)
+    return [(far[i:i + N].tolist(), whose[i:i + N].tolist()) for i in (0, N, 2 * N)], list(zip(*[iter(shows[3:3 * told])] * 3)), cover, count

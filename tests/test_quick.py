@@ -61,9 +61,25 @@ class Quick(unittest.TestCase):
                 found += n[only]
             self.assertGreater(found, 1000)
 
+    def test_a_picture_is_the_same_to_the_byte(self):
+        r, wires = random.Random(2), 0
+        for n, lens in enumerate((*LENSES, {}, *LENSES)):
+            parts, e = plan(r), eye(r, **lens)
+            called, (_, out, count) = self.same(parts, e, (0, 0, 2000, 1500) if n % 2 else (500, 400, 700, 500), across=256)
+            self.assertEqual(called, 1)
+            self.assertGreater(len(set(zip(*[iter(out)] * 3))), 200)
+            wires += sum(k.startswith("wire") for k in count)
+        self.assertGreater(wires, 5)
+
+    def test_the_root_of_two_squares_is_that_of_python(self):
+        r = random.Random(4)
+        for _ in range(50000):
+            x, y = (r.uniform(-1, 1) * 10 ** r.choice((0, 0, 1, 2, 3, r.uniform(-320, 308))) for _ in "xy")
+            self.assertEqual(quick.LIB.quick_hypot(x, y), math.hypot(x, y), (x, y))
+
     def test_what_does_not_hold_together_is_left_to_python(self):
         r = random.Random(3)
-        parts, e, draw = plan(r), eye(r), lambda parts: quick.draw(parts, e, (-1000, -750, .24, 480, 360), (480, 360), beside.CLOSE, math.inf, None)
+        parts, e, draw = plan(r), eye(r), lambda parts: quick.draw(parts, e, (-1000, -750, .24, 480, 360), (0, 0, .24), (480, 360), beside.CLOSE, math.inf, None, None)
         [beside._ready(o) for o in parts]
         self.assertTrue(draw(parts))
         good = parts[0]["flat"][0]

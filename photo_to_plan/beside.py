@@ -467,11 +467,22 @@ def seen(parts, eye, box, only=None, across=WIDE):
         k_ = min(k, 2 * W / (right_ - left_), 2 * H / (low_ - top_))
         W_, H_ = math.ceil((right_ - left_) * k_) + 1, math.ceil((low_ - top_) * k_) + 1
     limit = max((eye._ahead(*p)[0] for o in parts if o["told"].get("id") == only for p in _ready(o)[1]), default=0) if only else math.inf  # what is farther does not hide it
-    if quick.LIB and only and not W % 16:  # the same as what follows, in C: change both
+    if quick.LIB and not W % 16:  # the same as what follows, in C: change both
         [_ready(o) for o in parts]
         grid = lens and [v for y in range(H) for x in range(W // 16 + 1) for v in here(left + (16 * x + .5) / k, top + (y + .5) / k)]
-        if (count := quick.draw(parts, eye, (left_, top_, k_, W_, H_), (W, H), CLOSE, limit, grid or None)) is not None:
-            return None, None, {only: int(count.get(only, 0)) * ROUGH ** 2}
+        got = quick.draw(parts, eye, (left_, top_, k_, W_, H_), (left, top, k), (W, H), CLOSE, limit, grid or None, only)
+        if got is not None and only:
+            return None, None, {only: int(got.get(only, 0)) * ROUGH ** 2}
+        if got is not None:
+            (plain, *veils), faces, cover, count = got
+            pieces, opened, shown = [(o, data) for o in parts for data, _ in _ready(o)[0]], {}, [(None, None, SKY, None, 0)]
+            for n, group, t in faces:  # only the pieces that are seen are opened
+                o, data = pieces[n]
+                corners, F = opened.get(n) or opened.setdefault(n, marshal.loads(data))
+                paint, T, edge, *_ = F[group]
+                shown.append((o["told"].get("id"), paint, corners, T[t], 0) if t >= 0 else (None, None, edge, None, 0))
+            size, out = _coloured(eye, box, shown, plain, veils, W)
+            return size, cover(out), {k: math.ceil(n) for k, n in count.items()}
     # What each place shows is the number of a face in `shown`, and the inverse of how far it is; what it looks like is worked out at the
     # end, for what is left to see. What is seen through is kept apart: the nearest clear pane, and the nearest
     # of what is cloudy (water, frosted glass), which shows behind a clear one. shortcut: one of each, two alike one behind the other show as one.
