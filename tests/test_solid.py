@@ -500,6 +500,15 @@ class ToolsTest(unittest.TestCase):
         self.assertLess(lined, .7 * bare)
         self.assertEqual((n, hidden), (same, bare))  # a line takes nothing from what is counted as seen
 
+    def test_the_shade_is_that_of_the_page_and_leaves_a_warm_colour_warm(self):
+        page = (Path(beside.__file__).parent / "editor.html").read_text(encoding="utf-8")
+        shade, sun = ([round(v, 3) for v in beside._light(n, n, 1, None)] for n in (tuple(-v for v in beside.SUN), beside.SUN))
+        sun = [round(v - .03 * beside.SUN[2], 3) for v in sun]
+        drawn = [[float(v) for v in L.split(",")] for L in re.search(r"vec3 l=mix\(vec3\((.*?)\),vec3\((.*?)\),light", page).groups()]
+        self.assertEqual([shade, sun], drawn)
+        self.assertEqual([list(q) for q in zip(shade, sun)], json.loads(re.sub(r"(?<!\d)\.", "0.", re.search(r"rgb\(\.\.\.(\[\[.*?\]\])\.map\(\(\[dark, lit\]", page)[1])))  # without WebGL 2
+        self.assertLess(max(shade) - min(shade), .05)
+
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
     def test_a_model_is_shown_with_the_materials_of_the_page(self):
         site = {**sitefile.EMPTY, "things": {n: {"en": n, "look": n, "parts": [{"box": [1, 1, 1]}]} for n in ("wood", "brick", "frame")}}
