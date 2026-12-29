@@ -5,7 +5,7 @@ import math
 from . import things
 from .walk import inside, near, outline
 
-THIN = {"mesh": .3, "glass": .2}  # seen through: how much of its colour stays, in tenths
+THIN = {"mesh": .3, "glass": .2, "frosted": .7}  # seen through: how much of its colour stays, in tenths
 BARK = "#8a837a"  # of a trunk under its crown
 COVER = {"slate": "gravel_dark", "shingle": "gravel_dark", "glass": "glass", "sheet": "metal", "tarp": "tarp"}  # of a roof, in the colours of the plan
 RIM_M = {"go_around": .35, "closed": .08}  # what holds the water of a pond, of a pool
@@ -24,7 +24,15 @@ def dressed(S, t):
     """The faces of a thing, each with what it is and the look it is drawn with."""
     S = S.under(t["id"])
     F = _dressed(S, t)
-    return F + [f for o in t["openings"] if F for f in _opening(S, t, o)] + (_braces(S, t) if t["braces"] else [])
+    F = F + [f for o in t["openings"] if F for f in _opening(S, t, o)] + (_braces(S, t) if t["braces"] else [])
+    own = {"panel": t["panels_colour"], "frame": t["frames_colour"]}
+    return [(k, f, f"{look} {own[look]}") if own.get(look) else (k, f, look) for k, f, look in F]
+
+
+def _covered(t, cover, look):
+    """What the roof is drawn with: what covers it, in a colour of its own when it was told one."""
+    made, own = COVER.get(cover, look), t["cover_colour"]
+    return f"{made} {own}" if own and made != "brick" else own or made  # no roof is of bricks: it only takes the look of its walls
 
 
 def _dressed(S, t):
@@ -43,9 +51,9 @@ def _dressed(S, t):
         return _trunk(S, t, crowned) + (_ivy(S, t, crowned) if thing == "ivy_tree" else [])
     if t["does"] == "enclosed" and not t["part"]:
         cover = t["cover"] or roof.get("cover")
-        wall, top, patch = "glass" if t["glass"] or cover == "glass" else look, COVER.get(cover, look), "over" in roof and not S._over(t)
+        wall, top, patch = "glass" if t["glass"] or cover == "glass" else look, _covered(t, cover, look), "over" in roof and not S._over(t)
         G = [(k, f, wall if patch or k in ("wall", "curve") else top) for k, f in F]
-        return G + (_laid(F, roof["over"], top) if patch else []) + _panels(F, roof.get("panels", [])) + (_glazing(glass, [o[0][1] for o in (_opening(S, t, o) for o in t["openings"]) if o], t["bars"] or []) if (glass := [f for _, f, look in G if look == "glass"]) else [])
+        return G + (_laid(F, roof["over"], top) if patch else []) + _panels(F, roof.get("panels", [])) + (_glazing(glass, [o[0][1] for o in (_opening(S, t, o) for o in t["openings"]) if o], t["bars"] or []) if (glass := [f for _, f, look in G if look[:5] == "glass"]) else [])
     if t["glass"]:
         look = "glass"
     if hooped(e, t) or t["round_top"] and t["open"] and len(t["points"]) == 4:
@@ -53,7 +61,7 @@ def _dressed(S, t):
     if F and t["does"] == "covered" and t["open"] and len(t["points"]) == 4 and t["form"] == "flat":
         return _beams(S, t, F, look)
     if F and t["does"] in ("covered", "movable"):
-        return [(k, f, _grain(look) if k == "post" else COVER.get(t["cover"], look) if k == "top" else look) for k, f in F]
+        return [(k, f, _grain(look) if k == "post" else _covered(t, t["cover"], look) if k == "top" else look) for k, f in F]
     flat = t["form"] == "flat" and t["does"] in ("closed", "go_around") and t["under_m"] is None
     if flat and len(t["points"]) == 4 and (t["round_top"] or thing == "table" or thing == "tunnel" and t["does"] == "closed"):
         return (_arch if t["round_top"] or thing == "tunnel" else _table)(S, t, look)
