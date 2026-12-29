@@ -2651,7 +2651,7 @@ def _holes(h, b):
         zone = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
     L, parts = holes.empty(s, zone), holes.near_zone(solid_ai.built(h)[1], zone)
     with _one_search:  # each takes as much memory again as the whole plan
-        high, wrong = share.run(h.workers, holes.wrong, s, [o["packed"] for o in parts], zone, [o["place"] for o in L[:HOLES]])  # not here: every other call would go slower meanwhile
+        high, wrong = share.run(h.workers, holes.wrong, s, parts, zone, [o["place"] for o in L[:HOLES]], apart="holes")  # not here: every other call would go slower meanwhile; and always there, whatever plan or copy it is, where what was found before is kept
     for o, z in zip(L, high):
         o["z"] = z
     with h.lock:
