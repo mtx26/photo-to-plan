@@ -758,7 +758,7 @@ class ToolsTest(unittest.TestCase):
         self.plan()
         self.addCleanup(share.stop)
         s, S = sitefile.load(self.file), solid.scene(self.file)
-        alone, several = ((editor._checked.__wrapped__(json.dumps(s), n), ai.solid_ai.glb((r := share.run(n, ai.solid_ai._built, self.file))[0], [o["packed"] for o in r[1]]), ai.solid_ai._Best(s, S, n).g.c, ai._ground.__wrapped__(json.dumps(s), n).c) for n in (1, 2))
+        alone, several = ((editor._checked.__wrapped__(json.dumps(s), n), ai.solid_ai.glb((r := share.run(n, ai.solid_ai._built, self.file))[0], [o["packed"] for o in r[1]]), ai.solid_ai._Best(s, S, n).g.c, ai._hiding.__wrapped__(json.dumps(s), n).c) for n in (1, 2))
         self.assertEqual(alone, several)
         self.assertEqual(alone[1], model.glb(S))
         share.stop()

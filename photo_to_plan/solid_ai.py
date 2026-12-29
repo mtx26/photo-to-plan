@@ -55,7 +55,7 @@ TOOLS = {
 }
 
 
-@functools.lru_cache(maxsize=2)  # seconds on a large plan, and asked for by each call
+@share.once(2)  # seconds on a large plan, and asked for by each call
 def _hiding(workers, text):
     return share.run(workers, _grounds, text)
 
@@ -68,7 +68,7 @@ class _Best:
         for t in S.things:
             up[t["id"]] = max(up.get(t["id"], 0), t["ground_m"] + self.tall(t) * (1 if t["does"] == "enclosed" else .5) if t["high_m"] is None else t["high_m"])
         # a thing hides no more than it is tall, or than its kind mostly is when nobody knows, and a wire mesh hides nothing
-        self.g = _hiding(workers, json.dumps({**s, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}))
+        self.g = _hiding(workers, json.dumps({**{k: v for k, v in s.items() if k != "things"}, "elements": [{**e, **({"height_m": min(50, round(up[e["id"]], 2))} if e["id"] in up else {}), **({"fix": {**e.get("fix", {}), "see_through": True}} if e["look"] == "mesh" else {})} for e in s["elements"]]}))
         self.trees = list({t["id"]: t for t in S.things if solid.slender(t) and t["look"] in ("wood", "logs") or t["form"] == "round"}.values())
 
     def tall(self, t):
@@ -498,7 +498,7 @@ def _models(h, b):
         return [{**out, "to_see_them": "models with names, twelve at most"}]
     if Image is None:
         return [{**out, "pictures": PILLOW}]
-    return [out, *(_sides(s, n) for n in names)]
+    return [out, *(_sides(h, s, n) for n in names)]
 
 
 def pictured(text, name):
@@ -508,8 +508,17 @@ def pictured(text, name):
     return f.getvalue()
 
 
-def _sides(s, n):
-    F = catalogued(s, n)
+def _sides(h, s, n):
+    return _four(h.workers, json.dumps(s["things"][n]) if n in s.get("things", {}) else "", n)
+
+
+@share.once(32)  # by its text: several AIs look at the same ones
+def _four(workers, text, name):  # not here: seconds for a large model, during which every other call would wait
+    return share.run(workers, _sheet_of, text, name)
+
+
+def _sheet_of(text, n):
+    F = catalogued({"things": {n: json.loads(text)}} if text else {}, n)
     return _sheet([(f"{n}: {said}", _seen(F, 300, *way)) for said, *way in SEEN_FROM], 300, 4)
 
 
@@ -557,7 +566,7 @@ def _make_model(h, b):
         return [{**out, "pictures": PILLOW}]
     beside = ai._look(h, {"photo": b["photo"], "bare": True, **{k: b[k] for k in ("centre", "wide") if k in b}})[1:] if b.get("photo") else []
     stood, over = placed(h, [e["id"] for e in users][:3])
-    return [{**out, **{k: v for k, v in stood.items() if k != "then"}}, _sides(s, name), *beside, *over]
+    return [{**out, **{k: v for k, v in stood.items() if k != "then"}}, _sides(h, s, name), *beside, *over]
 
 
 PLAIN = 150  # pixels a thing has in a picture of `beside` for it to be seen there: some 12 x 12

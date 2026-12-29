@@ -664,9 +664,13 @@ def _grounds(site):
     return g
 
 
-@functools.lru_cache(maxsize=2)
-def _ground(site, workers):  # by its text: worked out again only when the plan changes
+@share.once(2)
+def _hiding(site, workers):  # by its text: worked out again only when the plan changes
     return share.run(workers, _grounds, site)
+
+
+def _ground(h, s):
+    return _hiding(json.dumps({k: v for k, v in s.items() if k != "things"}), h.workers)  # models hide nothing here, and are nearly all the weight of a plan
 
 
 def _same_name(L, name):
@@ -1160,7 +1164,7 @@ def _unseen(h, placed, x, y, do, far=math.inf, up=.05):
         return f"no placed photo shows this place: none is placed yet, adjust first; or {do}"
     z = photos.relief(net.load(h.path_of_site)["marks"])(x, y)
     near_by = sorted((math.dist((x, y), (c["x"], c["y"])), c["id"], c) for c in placed if c.get("view") != "above" and (uv := photos.eye(c).project(x, y, z)) and all(0 < v < w for v, w in zip(uv, c["image"])))
-    g = _ground(json.dumps(_site(h)), h.workers)
+    g = _ground(h, _site(h))
     wrong = lambda c, d: "too far" if d >= far else "something drawn stands before it" if g.hides(c, x, y, up) else "too near"
     why = "in " + ", in ".join(f"{c['name']}, {d:.0f} m away, {wrong(c, d)}" for d, _, c in near_by[:3]) if near_by else f"it is out of the picture in all {len(placed)} of them"
     return f"no placed photo shows this place: {why}; or {do}"
@@ -1173,7 +1177,7 @@ def _above(h, b):
     x, y, _ = _spot(h, b["at"])
     up, ground = b["at"].get("up_m", 0), photos.relief(kept)
     relief = lambda X, Y: ground(X, Y) + up
-    wide, g, size, seen = float(b["wide_m"]), _ground(json.dumps(s), h.workers), 390, []
+    wide, g, size, seen = float(b["wide_m"]), _ground(h, s), 390, []
     if b.get("photos"):
         P = [_find(P, n, "placed photo") for n in b["photos"]]
     for c in P:
@@ -1255,7 +1259,7 @@ def _look(h, b):
             eye, near, said = photos.eye(c), [], {(p["mark"], p.get("at")) for p in [*c.get("marks", []), *c.get("unseen", [])]}
             said |= {(k, None) for k, how in said if how == "side"}  # its foot is hidden, it was said
             tops = {p["mark"] for o in photos.load(h.path_of_site) for p in o.get("marks", []) if p.get("at") == "top"}
-            g = _ground(json.dumps(s), h.workers) if c.get("view") != "above" else None
+            g = _ground(h, s) if c.get("view") != "above" else None
             for m in kept:
                 for how in (None, "top") if "x" in m and c.get("view") != "above" and m["id"] in tops else (None,) if "x" in m else ():
                     z = m["top"] if how else m["z"]
@@ -1276,7 +1280,7 @@ def _look(h, b):
 def _sides(h, x, y, up, reach):
     """The placed photos that show what is `up` above a place, one of each side first, then the closest ones: [(pixels a metre takes there,
     the side it is seen from, its pixel, the photo)]. What is drawn there goes as far as `reach` round it, and does not hide itself."""
-    z, g, best = photos.relief(net.load(h.path_of_site)["marks"])(x, y), _ground(json.dumps(_site(h)), h.workers), []
+    z, g, best = photos.relief(net.load(h.path_of_site)["marks"])(x, y), _ground(h, _site(h)), []
     for c in photos.load(h.path_of_site):
         if not photos.laid(c) or c.get("view") == "above":
             continue
