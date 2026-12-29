@@ -1,11 +1,12 @@
 """Materials an AI makes for one plan: a colour, then up to four layers of plain shapes laid over it, each repeated as it says. They are
 data, under `materials` of the plan; the tool has none of its own there. On the disk they are apart from the site file (`apart`), which any older version then opens. `beside.py` and the page (FACES in editor.html) draw them
 the same way, from `packed`."""
+import copy
 import functools
 import json
 import math
 
-from .things import _num, _nums, made_of, own_colour
+from .things import _num, _nums, made_of, own_colour, shared
 
 SHAPES = {"round": "a pebble, a drop", "chip": "an uneven stone with straight sides", "leaf": "pointed at both ends", "box": "a brick, a slab, a strip", "line": "endless, one every `every_m`[1], as wide as `size_m`[1]; with `bend_m` it waves, once every `every_m`[0]", "cloud": "soft patches as large as `size_m`, all over"}
 AREA = {"round": (math.pi / 4, .59), "chip": (.6, .52), "leaf": (2 / 3, .66), "box": (1, .58)}  # the share of its length by its width that one covers, and how light it is as a whole when its rim is black: measured
@@ -58,7 +59,7 @@ def _token(name, m):
     return MARK + json.dumps({"name": name, **{k: m[k] for k in ("near", "colour", "layers", "roof") if k in m}}, sort_keys=True)
 
 
-@functools.lru_cache(1 << 10)
+@functools.lru_cache(1 << 14)
 def read(look):
     """The material a look tells in full, or None. Only to be read."""
     return json.loads(look[1:]) if look and look[0] == MARK else None
@@ -125,34 +126,48 @@ def _left(a, b):
     return a == b and (c == d or len(c) == len(d) == 6 and max(abs(i - j) for i, j in zip(_rgb("#" + c), _rgb("#" + d))) <= NEAR)
 
 
+_wholes = []  # the last models put back: (as the site file has them, what completes them, what came out)
+
+
 def whole(site, kept, looks):
     """The plan with its materials again. What an older version gave another look or colour meanwhile stays as it left it, and so does what
-    is made of a material this version cannot read."""
-    if soft := kept.get("smooth"):
-        site = whole(site, {k: v for k, v in kept.items() if k != "smooth"}, looks)
-        return {**site, "things": {n: {**m, "parts": [{**p, "smooth": True} if i in soft[n] else p for i, p in enumerate(m["parts"])]} if n in soft and "parts" in m else m for n, m in site.get("things", {}).items()}}
-    if not (stuffs := {k: m for k, m in kept.get("materials", {}).items() if not errors(m, looks)}):
+    is made of a material this version cannot read. Its models are kept, a call reading the same plan several times: never to be changed in place."""
+    stuffs = {k: m for k, m in kept.get("materials", {}).items() if not errors(m, looks)}
+    if stuffs:
+        made = {o["id"]: {k: o[k] for k in ("material", "colour") if k in o} for o in kept.get("elements", []) if o.get("material") in stuffs}
+        left = {o["id"]: o["left"] for o in kept.get("elements", []) if "left" in o}
+
+        def thing(e):
+            was = {**{k: v for k, v in e.items() if k != "colour"}, **made[e["id"]]} if e["id"] in made else e
+            return was if was is not e and _left(left.get(e["id"]) or _flat(was, stuffs)["colour"], e.get("colour")) else e
+        site = {**site, "materials": stuffs, "elements": [thing(e) for e in site.get("elements", [])]}
+    own, soft = kept.get("things", {}) if stuffs else {}, kept.get("smooth") or {}
+    if "things" not in site or not (own or soft):
         return site
-    made = {o["id"]: {k: o[k] for k in ("material", "colour") if k in o} for o in kept.get("elements", []) if o.get("material") in stuffs}
-    left = {o["id"]: o["left"] for o in kept.get("elements", []) if "left" in o}
-    own, site = kept.get("things", {}), {**site, "materials": stuffs}
+    more = stuffs, own, kept.get("left", {}), soft
+    for things, had, out in list(_wholes):
+        if had == more and things == site["things"]:
+            return {**site, "things": {n: out[n] for n in site["things"]}}
+    last = _wholes[-1][2] if _wholes else {}
+    out = {n: _whole(site, m, own.get(n), more[2].get(n, {}), soft.get(n)) if "parts" in m else m for n, m in site["things"].items()}
+    out = shared({n: last[n] if last.get(n) == m else m for n, m in out.items()})
+    _wholes[:] = [*_wholes[-7:], ({**site["things"]}, copy.deepcopy(more), out)]
+    return {**site, "things": {**out}}
 
-    def thing(e):
-        was = {**{k: v for k, v in e.items() if k != "colour"}, **made[e["id"]]} if e["id"] in made else e
-        return was if was is not e and _left(left.get(e["id"]) or _flat(was, stuffs)["colour"], e.get("colour")) else e
 
-    def model(m, L, seen):
-        was = {**m, "parts": [{**p, "look": L[str(i)]} if str(i) in L else p for i, p in enumerate(m["parts"])]}
+def _whole(site, m, own, left, soft):
+    if own is not None:
+        was = {**m, "parts": [{**p, "look": own[str(i)]} if str(i) in own else p for i, p in enumerate(m["parts"])]}
         flat = plain(site, was)["parts"]
-        return {**m, "parts": [w if _left(seen.get(str(i)) or f.get("look"), p.get("look")) else p for i, (w, f, p) in enumerate(zip(was["parts"], flat, m["parts"]))]}
-    return {**site, "elements": [thing(e) for e in site.get("elements", [])], **({"things": {n: model(m, own[n], kept.get("left", {}).get(n, {})) if n in own and "parts" in m else m for n, m in site["things"].items()}} if own and "things" in site else {})}
+        m = {**m, "parts": [w if _left(left.get(str(i)) or f.get("look"), p.get("look")) else p for i, (w, f, p) in enumerate(zip(was["parts"], flat, m["parts"]))]}
+    return m if soft is None else {**m, "parts": [{**p, "smooth": True} if i in soft else p for i, p in enumerate(m["parts"])]}
 
 
 _rgb = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)]
 _hex = lambda c: "#" + "".join(f"{min(255, max(0, round(v))):02x}" for v in c)
 
 
-@functools.lru_cache(1 << 10)
+@functools.lru_cache(1 << 14)
 def afar(look):
     """Its colour from so far that no shape shows."""
     c, L = packed(look)
@@ -162,7 +177,7 @@ def afar(look):
     return _hex(c)
 
 
-@functools.lru_cache(1 << 10)
+@functools.lru_cache(1 << 14)
 def tinted(look, colour):
     """The same material, all its colours moved so that it has this one from afar."""
     if not colour:
@@ -175,7 +190,7 @@ def tinted(look, colour):
     return MARK + json.dumps(m, sort_keys=True)
 
 
-@functools.lru_cache(1 << 10)
+@functools.lru_cache(1 << 14)
 def packed(look):
     """The numbers both programs draw it from: its colour, then seven times four for each layer."""
     m, out = read(look), []
