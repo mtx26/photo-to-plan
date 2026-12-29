@@ -1,13 +1,15 @@
-"""`quick.c`, when it was built: what `beside.seen` works out, a hundred times sooner and the same to the byte.
+"""`quick.c` and `adjust.c`, when they were built: what `beside.seen` works out, and the heavy sums of an adjustment (net.py), many times sooner and the
+same to the last bit.
 Without it, or with PHOTO_TO_PLAN_QUICK=0, Python does it all."""
 import array
 import ctypes
 import itertools
 import math
 import os
+import sys
 from pathlib import Path
 
-VERSION = 3  # of what is passed: the same as in quick.c
+VERSION = 4  # of what is passed: the same as in quick.c
 
 
 def _built():
@@ -25,6 +27,10 @@ def _built():
     lib.quick_cover.restype, lib.quick_cover.argtypes = None, [p, p, n]
     lib.quick_coloured.restype, lib.quick_coloured.argtypes = n, [p, i, i, p, p, p, ctypes.c_int32, p, p, ctypes.c_int32, p, p, p]
     lib.quick_hypot.restype, lib.quick_hypot.argtypes = ctypes.c_double, [ctypes.c_double] * 2
+    d = ctypes.c_double
+    for f, takes in ((lib.quick_table, [n, p, p, n, p, n, n, p, p, p, p, p, n, d, d, p, p, p]), (lib.quick_step, [n, p, p, n, d, p]), (lib.quick_spread, [n, p, p, n, p]), (lib.quick_left_out, [n, p, n, p, p, p, p, p, n, p, p])):
+        f.restype, f.argtypes = i, takes
+    lib.quick_sums(sys.version_info >= (3, 12))
     return lib
 
 
@@ -119,3 +125,63 @@ def coloured(eye, sun, scale, ways, size, shown, facing, pale, places):
     out = array.array("B", bytes(3 * size[0] * size[1]))
     n = LIB.quick_coloured(_at(view), *size, _at(ways), *map(_at, places), len(shown), _at(of), _at(numbers), len(starts) - 1, _at(at), _at(looks), _at(out))
     return None if n < 0 else bytes(out)
+
+
+class Rows(list):
+    """A square table as its rows, and all of it in one piece as well (`whole`)."""
+
+    def __init__(self, whole):
+        n = math.isqrt(len(whole))
+        super().__init__(whole[i:i + n] for i in range(0, n * n, n))
+        self.whole = whole
+
+
+def _held(answer):
+    """Whether C answered; 1 is what Python raises in the same case."""
+    if answer == 1:
+        raise ValueError("these clicks do not hold the photos")
+    return not answer
+
+
+def _cells(D):
+    """Rows of {column: number}, as C reads them: where each starts, the columns, the numbers, how many."""
+    starts, cols, vals = array.array("q", [0]), array.array("i"), array.array("d")
+    for d in D:
+        cols.extend(d)
+        vals.extend(d.values())
+        starts.append(len(cols))
+    return starts, cols, vals
+
+
+def _gaps(known):
+    return array.array("d", [e for e, *_ in known]), array.array("B", [not who or who[0] == "mark" for *_, who in known])
+
+
+def table(x, told, known, cut, wrong, rank):
+    """`Net._table` of the clicks and of these other rows, in one piece, with its right side; None when Python is to do it. `told`: see `Net._told`."""
+    n, x, (gaps, plain), (starts, cols, vals) = len(x), array.array("d", x), _gaps(known), _cells([d for _, d, _ in known])
+    A, g = array.array("d", bytes(8 * n * n)), array.array("d", bytes(8 * n))
+    ints, nums = told
+    return (A, g) if _held(LIB.quick_table(n, _at(x), _at(ints), len(ints), _at(nums), len(nums), len(known), _at(gaps), _at(plain), _at(starts), _at(cols), _at(vals), len(cols), cut, wrong, _at(rank), _at(A), _at(g))) else None
+
+
+def cost(x, told, known, cut, wrong):
+    n, x, (gaps, plain), out = len(x), array.array("d", x), _gaps(known), array.array("d", [0])
+    ints, nums = told
+    return out[0] if _held(LIB.quick_table(n, _at(x), _at(ints), len(ints), _at(nums), len(nums), len(known), _at(gaps), _at(plain), None, None, None, 0, cut, wrong, None, None, _at(out))) else None
+
+
+def step(A, g, damp, steps):
+    y = g[:]
+    return y if _held(LIB.quick_step(len(y), _at(A), _at(steps), len(steps), damp, _at(y))) else None
+
+
+def spread(A, steps, rank):
+    """The covariance of a table, which is used up."""
+    return Rows(A) if _held(LIB.quick_spread(len(rank), _at(A), _at(steps), len(steps), _at(rank))) else None
+
+
+def left_out(R, C, pose):
+    n, gaps, weights, (starts, cols, vals) = len(C), array.array("d", [e for e, *_ in R]), array.array("d", [w for *_, w in R]), _cells([d for _, d, _ in R])
+    moved, own = array.array("d", bytes(8 * n)), array.array("d", bytes(8 * len(R)))
+    return ([moved[k] for k in pose], list(own)) if not LIB.quick_left_out(n, _at(C.whole), len(R), _at(gaps), _at(weights), _at(starts), _at(cols), _at(vals), len(cols), _at(moved), _at(own)) else None  # Python tells what is wrong

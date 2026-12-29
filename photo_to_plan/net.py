@@ -4,6 +4,7 @@ The unknowns are where each photo was taken from, the lens of each device, and t
 the clicks, the marks known on the plan (an official outline, to its own precision), and what is known of the marks
 (how far apart, how tall, in line). Nothing drawn before is a support unless it is said to be one.
 """
+import array
 import itertools
 import json
 import math
@@ -17,7 +18,7 @@ from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from functools import lru_cache
 
-from . import photos
+from . import photos, quick
 from . import site as sitefile
 from .camera import Camera
 
@@ -36,30 +37,33 @@ FAR = 60  # metres: a mark first seen farther than this is not placed from one p
 def _order(sizes, pairs):
     """The order in which to leave the unknowns that fills their table the least: each time, those tied to the fewest others.
     `sizes` says how many numbers each holds, `pairs` which are tied. Each comes with those it is still tied to when it leaves."""
-    ties = {k: set() for k in sizes}
+    keys, number = list(sizes), {k: i for i, k in enumerate(sizes)}
+    ties = [0] * len(keys)  # those tied to each, one bit for each: many are joined at once
     for a, b in pairs:
         if a != b:
-            ties[a].add(b)
-            ties[b].add(a)
-    out, weight = [], {k: sum(sizes[j] for j in t) for k, t in ties.items()}
-    while ties:
-        k = min(ties, key=weight.__getitem__)
-        near = ties.pop(k)
-        out.append((k, near))
+            ties[number[a]] |= 1 << number[b]
+            ties[number[b]] |= 1 << number[a]
+    alike = {n: sum(1 << i for i, k in enumerate(keys) if sizes[k] == n) for n in set(sizes.values())}
+    weigh = lambda t: sum(n * (t & those).bit_count() for n, those in alike.items())
+    out, weight = [], dict(enumerate(map(weigh, ties)))
+    while weight:
+        i = min(weight, key=weight.__getitem__)
+        del weight[i]
+        near = [j for j in weight if ties[i] >> j & 1]
+        out.append((keys[i], {keys[j] for j in near}))
         for j in near:
-            ties[j] |= near
-            ties[j] -= {j, k}
-        for j in near:
-            weight[j] = sum(sizes[q] for q in ties[j])
+            ties[j] = (ties[j] | ties[i]) & ~(1 << i | 1 << j)
+            weight[j] = weigh(ties[j])
     return out
 
 
 def _steps(order, sizes):
     """The rows of the table that leave together, four at most, as (first, last + 1, the columns filled after them): rows one
     after the other that are filled at the same places. All unknowns come by two at least (`sizes` is even)."""
-    first, out = {}, []
+    first, out, at = {}, [], 0
     for k, _ in order:
-        first[k] = sum(sizes[j] for j in first)
+        first[k] = at
+        at += sizes[k]
     for k, near in order:
         end = first[k] + sizes[k]
         far = sorted(i for j in near for i in range(first[j], first[j] + sizes[j]))
@@ -179,8 +183,9 @@ class Net:
         size = {k: e - self.where[k] for k, e in zip(keys, [*list(self.where.values())[1:], len(self.x)])}
         order = _order(size, self._tied())
         self.steps = _steps(order, size)
+        self.flat = array.array("i", [v for i, end, J in self.steps for v in (i, end, len(J), *J)])  # the same as C reads them
         order = [i for k, _ in order for i in range(self.where[k], self.where[k] + size[k])]
-        self.rank = sorted(range(len(order)), key=order.__getitem__)  # the row of each unknown in the table
+        self.rank = array.array("i", sorted(range(len(order)), key=order.__getitem__))  # the row of each unknown in the table
 
     def _new(self, key, values):
         self.where[key] = len(self.x)
@@ -258,7 +263,7 @@ class Net:
                 see = (lambda e, P: e.upright(*p["image"], P[0], P[1])) if how == "side" else (lambda e, P: e.project(*P))
                 uv = see(eyes[0], P)
                 if uv is None:  # behind the photo: nothing to go by, but it must cost
-                    rows += [(50, {}, (c["id"], p["mark"], how))]
+                    rows += [(50.0, {}, (c["id"], p["mark"], how))]
                     continue
                 if slopes and how != "side" and not _over(c):  # the camera tells it at once, without a step for each unknown
                     J, wide = eyes[0].slopes(*P), max(c["image"])
@@ -403,8 +408,45 @@ class Net:
         far = e if e < self.wrong or not who or who[0] == "mark" else self.wrong * (1 + math.log(e / self.wrong))
         return 2 * cut * far - cut * cut
 
-    def cost(self, x, cut):
-        return sum(self.loss(e, who, cut) for e, _, who in self.clicks(x, False) + self.known(x))
+    def _told(self):
+        """The photos as adjust.c reads them (`photos` there), None without it: whole numbers, then the others."""
+        if not quick.LIB:
+            return None
+        ints, nums = array.array("i"), array.array("d")
+        for c in self.pics:
+            over, (W, H), share = _over(c), c["image"], _worth(c, self.s)
+            L = [] if over else [(up, l) for up, how in enumerate(("lines", "uprights")) for l in c.get(how, [])]
+            M = [p for p in c.get("marks", []) if ("mark", p["mark"]) in self.where and not (over and p.get("at"))]
+            lens = (self.where[self.lens(c)], self.where.get(("centre", c["id"]), -1)) if not over else (0, -1)
+            ints.extend((over, {"cylinder": 1, "fisheye": 2}.get(c.get("lens"), 0), self.where["photo", c["id"]], *lens, len(L), len(M)))
+            ints.extend(v for up, l in L for v in (up, len(l)))
+            ints.extend(v for p in M for v in (self.where["mark", p["mark"]], (None, *AT).index(p.get("at"))))
+            nums.extend((W, H, *(c.get("centre") or (W / 2, H / 2)), self._long(c), share))
+            nums.extend(v for _, l in L for q in l for v in q)
+            nums.extend(v for p in M for v in (*p["image"], p.get("px", share)))
+        return ints, nums
+
+    def _normal(self, x, cut, told):
+        """The normal equations of all that is known: from adjust.c, in one piece, or as `_table` gives them."""
+        known = self.known(x)
+        return told and quick.table(x, told, known, cut, self.wrong, self.rank) or self._table(self.clicks(x) + known, cut)
+
+    def _step(self, A, g, damp):
+        """Where these equations say to go, `damp` holding back."""
+        if isinstance(A, array.array):
+            if step := quick.step(A, g, damp, self.flat):
+                return step
+            A = quick.Rows(A)
+        B = [row[:] for row in A]
+        for i, row in enumerate(B):  # what nothing tells yet stays where it is
+            row[i] = row[i] * (1 + damp) + 1e-9
+        return _solve(_factor(B, self.steps), g)
+
+    def cost(self, x, cut, told=None):
+        known = self.known(x)
+        if (told := told or self._told()) and (c := quick.cost(x, told, known, cut, self.wrong)) is not None:
+            return c
+        return sum(self.loss(e, who, cut) for e, _, who in self.clicks(x, False) + known)
 
     def gaps_with(self, other):
         """All gaps but those of the marks `other` has no place for: with fewer marks placed, gaps are smaller for nothing."""
@@ -413,18 +455,15 @@ class Net:
     def run(self, cut=CLOSE, rounds=40):
         """Least squares by slopes (Levenberg-Marquardt). Past `cut` margins a gap counts for its size, no longer for
         its square: a wrong click, or a wrong support, does not carry the rest."""
-        x, damp = self.x, 1e-3
-        low = self.cost(x, cut)
+        x, damp, told = self.x, 1e-3, self._told()
+        low = self.cost(x, cut, told)
         for _ in range(rounds):
-            A, g = self._table(self.clicks(x) + self.known(x), cut)
+            A, g = self._normal(x, cut, told)
             for _ in range(10):
                 try:
-                    B = [row[:] for row in A]
-                    for i, row in enumerate(B):  # what nothing tells yet stays where it is
-                        row[i] = row[i] * (1 + damp) + 1e-9
-                    step = _solve(_factor(B, self.steps), g)
+                    step = self._step(A, g, damp)
                     y = [v + step[i] for v, i in zip(x, self.rank)]
-                    c, held = self.cost(y, cut), True
+                    c, held = self.cost(y, cut, told), True
                     if c < low:
                         break
                 except ValueError:  # too bold a step for the figures: a shorter one
@@ -481,7 +520,11 @@ class Net:
 
     def spread(self):
         """What the clicks and the supports promise: how each unknown may be off with each other (their covariance)."""
-        A, _g = self._table(self.clicks(self.x) + self.known(self.x), CLOSE)
+        A, _g = self._normal(self.x, CLOSE, self._told())
+        if isinstance(A, array.array):
+            if C := quick.spread(A[:], self.flat, self.rank):
+                return C
+            A = quick.Rows(A)
         Z = _inverse(_factor(A, self.steps))
         return [[row[j] for j in self.rank] for row in (Z[i] for i in self.rank)]
 
@@ -1022,6 +1065,8 @@ def _rest(what, done, every, ties, at, s):
 def left_out(R, C, pose):
     """What becomes of an adjustment when these rows are left out: how far the unknowns `pose` move, and the gaps of the rows
     themselves, which then no longer hold anything. Worked out from the slopes, without adjusting again."""
+    if quick.LIB and isinstance(C, quick.Rows) and (told := quick.left_out(R, C, pose)):
+        return told
     CJ = [{k: sum(v * C[i][k] for i, v in d.items()) for k in {*pose, *(k for _, q, _ in R for k in q)}} for _, d, _ in R]
     M = [[(i == j) * (1 + LEFT) / w - sum(v * CJ[j][k] for k, v in d.items()) for j in range(len(R))] for i, (_, d, w) in enumerate(R)]
     y = photos._solve(M, [e for e, *_ in R])

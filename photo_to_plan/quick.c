@@ -2,7 +2,7 @@
    that picture bent to the lens of the photo, the pixels of each thing counted, the wires and the lines, then the colours. It is the Python there, sum for sum and in the same
    order, so that a picture is the same to the byte: change both together (tests/test_quick.py draws with both). quick.py calls it.
 
-   cc -O2 -ffp-contract=off -shared -fPIC photo_to_plan/quick.c -o photo_to_plan/_quick.so -lm
+   cc -O2 -ffp-contract=off -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c -o photo_to_plan/_quick.so -lm
 
    `-ffp-contract=off`: a product and a sum made in one go are rounded once, not twice as in Python.
    What Python would refuse (a number that is not finite) or what does not hold together gives a negative answer: Python then draws. */
@@ -16,7 +16,7 @@
 #error "sums are not made in 64 bits here: they would not be those of Python"
 #endif
 
-#define VERSION 3 /* of what is passed between quick.py and here: a part built from an older file is not used */
+#define VERSION 4 /* of what is passed between quick.py and here: a part built from an older file is not used */
 #define LEAST .05 /* metres before the lens, under which `on` gives no place */
 
 typedef struct { /* in the order of quick.py */
