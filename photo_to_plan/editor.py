@@ -802,7 +802,7 @@ class Handler(BaseHTTPRequestHandler):
                 with self.making:  # some seconds of work for a large plan: once for all who look at it, even at the same time
                     made = self.model.get(now)
                     if made is None:
-                        made = share.run(self.workers, *((model.glb, *whole) if whole else (_solid, self.path_of_site, plan, zone)), apart=not whole)
+                        made = share.run(self.workers, *((ai.solid_ai.glb, *whole) if whole else (_solid, self.path_of_site, plan, zone)), apart=not whole)
                         for old in [k for k in self.model if k[0] != now[0] or k[1] == now[1]]:
                             del self.model[old]
                         self.model[now] = made

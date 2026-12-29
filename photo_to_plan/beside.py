@@ -35,27 +35,26 @@ def unpacked(data, old=()):
 
 def _seen(path, mark, data, without, c, box, only=None):
     """`seen`, in a process of its own, which keeps the parts it was given as long as the plan does not change."""
-    if _held.get(path, (None,))[0] != mark:
-        parts = unpacked(data, [o for _, L in _held.values() for o in L])
-        for o in parts:  # only what is painted is kept, not what it was made of: each process has its own
-            _ready(o)
-            for k in ("painted", "triangles", "lines"):
-                o.pop(k, None)
-        _keep(_held, path, (mark, parts))
-    return seen([o for o in _held[path][1] if o["told"].get("id") not in without], photos.eye(c), box, only)
+    with _lock:
+        kept = _held.get(path, (None,))
+        if kept[0] != mark:
+            parts = unpacked(data, [o for _, L in _held.values() for o in L])
+            for o in parts:  # only what is painted is kept, not what it was made of: each process has its own
+                _ready(o)
+                for k in ("painted", "triangles", "lines"):
+                    o.pop(k, None)
+            _keep(_held, path, kept := (mark, parts))
+    return seen([o for o in kept[1] if o["told"].get("id") not in without], photos.eye(c), box, only)
 
 
 def painter(path, parts, workers=1, without=()):
     """What draws the `parts` of a plan as a photo `c` shows them in `box`: asked for at once, shared between processes, and waited for by
     calling what it returns. `only`: just how much of this one thing is there, ten times sooner."""
-    here = lambda c, box, only: seen([o for o in parts if o["told"].get("id") not in without], photos.eye(c), box, only)
-    if workers < 2:
-        return lambda c, box, only=None: lambda: here(c, box, only)
     with _lock:
         if _packed.get(path, (None,))[0] is not parts:
             _keep(_packed, path, (parts, next(_marks), [o.get("packed") or pickle.dumps(o) for o in parts]))
         kept = _packed[path]
-    return lambda c, box, only=None: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, only, here=lambda: here(c, box, only))
+    return lambda c, box, only=None: share.ask(workers, _seen, path, *kept[1:], set(without), c, box, only)
 
 
 def _cut(P, far, least=0):
@@ -72,6 +71,11 @@ def _cut(P, far, least=0):
 
 TILE = 3  # metres: a ground or a long wall is told apart by squares of this size, since a photo shows few of them
 FEW = 60  # faces: what has fewer stays whole
+
+
+def ends(P):
+    """The corners of the box around these points, the lowest of all three first and the highest last."""
+    return [(x, y, z) for L in [[(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)]] for x in L[0] for y in L[1] for z in L[2]] if P else []
 
 
 def _ready(o):
@@ -91,9 +95,8 @@ def _ready(o):
                 for ps in L:
                     P, faces = pieces.setdefault(tile(ps), ({}, {}))  # each corner once, however many faces meet there
                     faces.setdefault(n, (paint, [], edge, []))[k].append(tuple([P.setdefault(tuple(p), len(P)) for p in ps]))
-        ends = lambda P: [(x, y, z) for L in [[(min(p[k] for p in P), max(p[k] for p in P)) for k in range(3)]] for x in L[0] for y in L[1] for z in L[2]]
         L = [(list(P), list(faces.values()), ends(P)) for P, faces in pieces.values()]
-        o["ready"] = L, ends([p for *_, E in L for p in E]) if L else []
+        o["ready"] = L, ends([p for *_, E in L for p in E])
     return o["ready"]
 
 

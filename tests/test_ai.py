@@ -11,6 +11,7 @@ import unittest
 import unittest.mock
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from photo_to_plan import ai, editor, net, photos, share, site, things
@@ -852,6 +853,23 @@ class AiTest(unittest.TestCase):
         self.tool("zones", who="a", set=[{"who": "a", "zone": [[-5, -5], [9, -5], [9, 9], [-5, 9]]}])  # beyond the edge there is no plan
         self.assertIn("no hole", self.tool("holes", who="a")["then"])
         self.assertEqual(len(json.loads(self.call("GET", "/api/live")[1])["holes"]), 2)  # those of elsewhere are still there
+
+    @unittest.skipUnless(Image, "needs Pillow")
+    def test_holes_are_searched_one_at_a_time(self):
+        self.scene()
+        at_once, most, run = [], [], ai.share.run
+
+        def watched(workers, work, *args, **more):
+            if work is not ai.holes.wrong:
+                return run(workers, work, *args, **more)
+            at_once.append(1)
+            most.append(len(at_once))
+            time.sleep(.2)
+            at_once.pop()
+            return run(workers, work, *args, **more)
+        with unittest.mock.patch.object(ai.share, "run", watched), ThreadPoolExecutor(3) as several:
+            told = list(several.map(lambda who: self.tool("holes", who=who), "abc"))
+        self.assertEqual(most, [1, 1, 1], told)
 
     def test_a_photo_is_found_by_a_part_of_its_long_name(self):
         L = [{"id": n, "name": f"2026-05-01 {n}.jpg"} for n in ("pond and shed", "gate")]

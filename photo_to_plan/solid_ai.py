@@ -563,7 +563,8 @@ def checked(h, zones):
 
 def _built(path, plan=""):
     S = solid.scene(path, plan=plan)
-    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [pickle.dumps(o) for o in model.parts(S)]  # what `model.glb` asks of a scene, which does not go from one process to another
+    return SimpleNamespace(site={"name": S.site.get("name")}, plans=S.plans), [  # what `model.glb` asks of a scene, which does not go from one process to another
+        {"told": o["told"], "ends": beside.ends([p for q in o.get("painted", [o]) for k in ("triangles", "lines") for t in q.get(k, ()) for p in t]), "packed": pickle.dumps(o)} for o in model.parts(S)]
 
 
 def _key(path, plan):
@@ -571,24 +572,28 @@ def _key(path, plan):
 
 
 def built(h, plan=""):
-    """The 3D: what its file needs, and its parts. Some seconds after a change, then kept."""
+    """The 3D: what its file needs, and of each part what is told of it, the corners of its box, and the rest as bytes: these take ten times
+    less room, and only who paints or searches needs what is in them. Some seconds after a change, then kept."""
     survey, key, of = Path(photos.folder(h.path_of_site), "heights.json"), _key(h.path_of_site, plan), solid.plans(h.path_of_site).get(plan)
     with h.making:
         if _made.get(key, (None,))[0] != (now := (h.version(), survey.exists() and survey.stat().st_mtime_ns, of and os.stat(of).st_mtime_ns)):
-            of_file, data = share.run(h.workers, _built, h.path_of_site, plan, apart=True)
-            beside._keep(_made, key, (now, of_file, beside.unpacked(data, [o for _, _, L in _made.values() for o in L])))
+            beside._keep(_made, key, (now, *share.run(h.workers, _built, h.path_of_site, plan, apart=True)))
         return _made[key][1:]
 
 
 def whole(h):
-    """What `model.glb` asks for, light enough to go to another process."""
+    """What `glb` asks for."""
     of_file, parts = built(h)
-    return of_file, [{k: v for k, v in o.items() if k not in ("packed", "ready", "box")} for o in parts]
+    return of_file, [o["packed"] for o in parts]
+
+
+def glb(of_file, data):
+    return model.glb(of_file, [pickle.loads(b) for b in data])
 
 
 def forget(path):
     """What is kept in memory of a plan that is no more."""
-    for kept in (_made, _told, beside._packed):
+    for kept in (_made, _told, beside._packed, beside._held):
         for k in [k for k in kept if k == path or k.startswith(path + "?")]:
             del kept[k]
 
@@ -628,7 +633,7 @@ def _framed(P, g, ends):
 def _all_sides(h, b):
     """A thing where it stands on the plan, from all around: what a photo does not show, such as a gap under it, is seen there."""
     e, parts = _which(_site(h), b["around"]), built(h)[1]
-    P = [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[1]]
+    P = [p for o in parts if o["told"].get("id") == e["id"] for p in o["ends"]]
     if not P:
         raise ValueError(f"{e['name']}: nothing of it is drawn in 3D")
     draw = beside.painter(_key(h.path_of_site, ""), parts, h.workers, {_which(_site(h), n)["id"] for n in b.get("without", [])})
@@ -708,7 +713,7 @@ def _beside(h, b):
         _, parts = built(h, plan)
         left_out = {_which(s, n)["id"] for n in b.get("without", [])}
         unsure = {o["told"].get("id") for o in parts if o["told"].get("state") in ("doubtful", "missing")}
-        solid_there = {o["told"].get("id") for o in parts if o.get("painted") or o.get("triangles")} - left_out
+        solid_there = {o["told"].get("id") for o in parts if o["ends"]} - left_out
 
         def drawn(name, uv, w, out, only=None):
             """The 3D from where a photo was taken, asked for: without the things `out`."""
@@ -764,7 +769,7 @@ def _beside(h, b):
             if e["id"] not in solid_there:
                 bare.append(e["name"])
                 continue
-            sides = [(*o, left_out) for o in _framed(P, g, [p for o in parts if o["told"].get("id") == e["id"] for p in beside._ready(o)[1]])]
+            sides = [(*o, left_out) for o in _framed(P, g, [p for o in parts if o["told"].get("id") == e["id"] for p in o["ends"]])]
             if (o := was.get(e["id"], {})).get("print") == prints.get(e["id"]) and "in" in o and any(c["name"] == o["in"][0] for c in P):
                 sides.insert(0, (*o["in"][:3], left_out.union(*o["in"][3:])))
             L.append((e, shown_by(e, sides, [drawn(*o, e["id"]) for o in sides[:enough]])))

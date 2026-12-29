@@ -2233,12 +2233,16 @@ def _erase(h, b):
         return [{"erased": o["name"], "from": "the photos", **lost}]
 
 
+_one_search = threading.Lock()
+
+
 def _holes(h, b):
     if Image is None:
         raise ValueError(PILLOW)
     s, zone = _site(h), None if b.get("everywhere") else _zoned(h).get(h.who) or None
     L, parts = holes.empty(s, zone), holes.near_zone(solid_ai.built(h)[1], zone)
-    high, wrong = share.run(h.workers, holes.wrong, s, [o["packed"] for o in parts], zone, [o["place"] for o in L[:HOLES]])  # not here: every other call would go slower meanwhile
+    with _one_search:  # each takes as much memory again as the whole plan
+        high, wrong = share.run(h.workers, holes.wrong, s, [o["packed"] for o in parts], zone, [o["place"] for o in L[:HOLES]])  # not here: every other call would go slower meanwhile
     for o, z in zip(L, high):
         o["z"] = z
     with h.lock:
