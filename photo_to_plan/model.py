@@ -320,7 +320,7 @@ def _shored(S, frame, ponds, slabs):
     # where a slab is level with the ground, it is so with the ground as it is drawn
     slabs = {i: (P, (*plane[:3], tuple((x, y, land.at(x, y) - _high(plane[:3], x, y) if level and i not in S.on else off, level) for x, y, off, level in plane[3])) if len(plane) > 3 else plane, covers) for i, (P, plane, covers) in slabs.items()}
     beds = {i: [[(x, y, (_high(below(i), x, y) if i in S.on else land.at(x, y)) - deep - d) for x, y, d in T] for T in bed(tuple(part), tuple(P), under)] for i, (P, deep, under) in ponds.items() if len(part := within(P, [(x0, y0), (W, y0), (W, H), (x0, H)])) > 2}
-    banks, rims, sides = [], {}, {}  # the edge of the surface, where the ground has two heights
+    banks, rims, sides, lips = [], {}, {}, {}  # the edge of the surface, where the ground has two heights
     for k in {k for P in (*(P for P, deep, _ in ponds.values() if deep), *(P for P, *_ in slabs.values())) for k in land._under(P)}:  # what is in the water goes down to its surface, and what is on a slab up to its top
         for m, T in enumerate(land.cells[k]):
             i, *_ = mine = top(*_mean(T))
@@ -339,7 +339,9 @@ def _shored(S, frame, ponds, slabs):
                         banks.append((i, u, v, q, p, past_it))
                     elif not less[2] and max(abs(u[2] - p[2]), abs(v[2] - q[2])) > LEVEL and (less[0] is None or u[2] + v[2] > p[2] + q[2]):  # the higher of two slabs shows its edge, and water its bank
                         sides.setdefault(i, []).append((u, v, q, p, past_it))
-    return land, beds, banks, rims, sides, slabs
+                    elif not less[2] and max(abs(u[2] - p[2]), abs(v[2] - q[2])) <= LEVEL:
+                        lips.setdefault(i, []).append((u, v, q, p, past_it))
+    return land, beds, banks, rims, sides, lips, slabs
 
 
 def parts(S, zone=None):
@@ -369,7 +371,7 @@ def parts(S, zone=None):
         had = S.rests_on, cut, _shored(S, (x0, y0, W, H), ponds, slabs), {}
     _lands.append(had)
     del _lands[:-LANDS]
-    (land, beds, banks, rims, sides, slabs), sheets = had[2:]
+    (land, beds, banks, rims, sides, lips, slabs), sheets = had[2:]
     beds = {i: [*F] for i, F in beds.items()}
     out = [{"name": "ground", "look": "paper", "fill": PAPER, "edge": CONTOUR, "triangles": _dry(land.laid(zone, 0) if zone else land.whole(), [P for P, *_ in (*ponds.values(), *slabs.values())]), "lines": land.line([*zone, zone[0]] if zone else [(x0, y0), (W, y0), (W, H), (x0, H), (x0, y0)], .01), "told": {"does": "land"}}]
     open_below = {t["id"] for t in S.things if t["id"] in up and (t["does"] == "movable" and t["under_m"] is not None or hooped(E[t["id"]], t))}  # the place of cars under their roof, a bed under hoops: the ground is seen
@@ -420,6 +422,16 @@ def parts(S, zone=None):
             u, v = ((*c[:2], c[2] + over) for c in (u, v))
             F += [(u, v, b), (u, b, a)]
         out.append({"name": q["name"] + " (edge)", "look": look, "fill": fill, "edge": edge, "triangles": F, "lines": [], "told": {"id": i, "does": q["does"], "state": "flat", "bed": True}})
+    for i, L in lips.items():  # level with what is beside it, a slab is drawn as many layers above as it covers: closed in its own colour, or the void shows there
+        q, F, over = E[i], [], next(_lift(n) for o, *_, n in laid if o["id"] == i)
+        for u, v, b, a, past_it in L:
+            a, b = beside_it(i, a, b, past_it)
+            u, v = ((*c[:2], c[2] + over) for c in (u, v))
+            if u[2] > a[2] + 1e-6 or v[2] > b[2] + 1e-6:
+                F += [(u, v, b), (u, b, a)]
+        if F:
+            _, fill, edge = paint(" ".join([q["look"], *([q["colour"]] if "colour" in q else [])]))
+            out.append({"name": q["name"] + " (lip)", "look": "concrete", "fill": fill, "edge": edge, "triangles": F, "lines": [], "told": {"id": i, "does": q["does"], "state": "flat", "bed": True}})
     for i, F in beds.items():
         look, fill, edge = paint(f"{(said := S.lies.get(i, {})).get('bed_look', 'earth')} {said.get('bed_colour', '')}".strip())
         out.append({"name": E[i]["name"] + " (bed)", "look": look, "fill": fill, "edge": edge, "triangles": F, "lines": [], "told": {"id": i, "does": E[i]["does"], "state": "flat", "bed": True}})

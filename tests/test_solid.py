@@ -1013,6 +1013,18 @@ class ToolsTest(unittest.TestCase):
         for told_ in (holes.floats, holes.buried):
             self.assertEqual(told_(*holes.pieces_of(P)), [])
 
+    def test_no_void_shows_under_a_slab_level_with_what_is_beside_it(self):
+        _, S = self.slab([{"what": "top", "metres": z, "at": [x, y]} for x, y, z in ((3, 3, .09), (3, 8, .09), (9, 3, 0), (9, 8, 0))])
+        P = {o["name"]: o for o in model.parts(S)}
+        side = lambda o: [p for T in o["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T) for p in T]
+        top = max(p[2] for T in P["slab"]["triangles"] for p in T if abs(p[0] - 9) < 1e-6)
+        lawn = max(p[2] for T in P["lawn"]["triangles"] for p in T)
+        self.assertGreater(top, lawn)  # drawn one layer above
+        heights = [p[2] for p in side(P["slab (lip)"])]
+        self.assertAlmostEqual(max(heights), top, places=6)
+        self.assertAlmostEqual(min(heights), lawn, places=6)
+        self.assertEqual(P["slab (lip)"]["fill"], P["slab"]["fill"])
+
     def test_a_slab_level_with_uneven_ground_on_one_side_has_no_edge_there(self):
         bumps = lambda x, y: .06 * math.sin(x) + .05 * math.cos(1.3 * y)
         rug = {**thing([[2.99, 3], [4, 3], [4, 8], [2.99, 8]], "ground", "stone"), "id": "rug", "name": "rug"}  # a hair beyond the slab it lies on
