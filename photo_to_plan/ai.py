@@ -209,6 +209,8 @@ def _wrong(v, s, name):
         return f"{name}: {s['type']} expected"
     if kind in (int, (int, float)) and not abs(v) <= 1e12:  # no pixel, metre or map coordinate is that large; drawing would fail on it
         return f"{name}: too large a number"
+    if (low := s.get("minimum", s.get("exclusiveMinimum"))) is not None and (v < low or v == low and "minimum" not in s or v > s.get("maximum", math.inf)):
+        return f"{name}: {low if 'minimum' in s else f'above {low}'}{f' to {top}' if (top := s.get('maximum')) else ' or more' if 'minimum' in s else ''} expected, not {v:g}"
     if "enum" in s and v not in s["enum"]:
         return f"{name}: one of {', '.join(s['enum'])}"
     if kind is dict and "properties" in s:  # else the tool itself says what it may hold

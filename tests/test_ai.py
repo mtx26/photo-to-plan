@@ -1728,6 +1728,13 @@ class AiTest(unittest.TestCase):
         self.tool("erase", name="Oak crown")
         self.assertEqual(told("Oak crown"), "Oak")  # as heights writes a part of it
 
+    def test_a_number_out_of_its_bounds_is_refused(self):
+        way = lambda **q: self.tool("beside", around="Oak", seen_from={"turn_deg": 0, "up_deg": 10, **q})[1]
+        self.assertIn("up_deg: 0 to 89 expected, not -45", way(up_deg=-45))
+        self.assertIn("wide_m: above 0 to 100 expected, not 0", way(wide_m=0))
+        self.assertIn("up_m: -20 to 100 expected, not 250", self.tool("measure", a={"plan": [1, 1], "up_m": 250})[1])
+        self.assertIn("part: 1 or more expected, not 0", self.tool("make_model", name="pot", drop=[], change=[{"part": 0, "to": {}}])[1])
+
     def test_nobody_s_work_is_overwritten(self):
         self.scene()
         version = json.loads(self.call("GET", "/api/live")[1])["version"]
