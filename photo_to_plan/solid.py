@@ -54,9 +54,9 @@ def errors(L):
         if "shape" in o:
             out += [f"{w}: {m}" for m in sitefile._shape(o["shape"])]
         for r in o.get("reads", []) if isinstance(o.get("reads", []), list) else [None]:
-            if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px", "panes"} or not (
+            if not isinstance(r, dict) or r.get("what") not in WHAT or set(r) - {"what", "photo", "image", "at", "metres", "sure_m", "px", "panes", "colour", "frame_colour"} or not (
                     num(r.get("metres")) and 0 <= r["metres"] <= TALLEST if "metres" in r else isinstance(r.get("photo"), str) and (point(r.get("image")) if r["what"] not in PAIRS else isinstance(r.get("image"), list) and len(r["image"]) == 2 and all(map(point, r["image"])))
-            ) or r["what"] in OPENINGS and "metres" in r or "panes" in r and not (r["what"] in OPENINGS and isinstance(r["panes"], list) and len(r["panes"]) == 2 and all(type(v) is int and 1 <= v <= 12 for v in r["panes"])) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
+            ) or r["what"] in OPENINGS and "metres" in r or {"colour", "frame_colour"} & set(r) and not (r["what"] in OPENINGS and all(sitefile.own_colour(r[k]) for k in ("colour", "frame_colour") if k in r)) or "panes" in r and not (r["what"] in OPENINGS and isinstance(r["panes"], list) and len(r["panes"]) == 2 and all(type(v) is int and 1 <= v <= 12 for v in r["panes"])) or "at" in r and not point(r["at"]) or not all(num(r[k]) and r[k] > 0 for k in ("sure_m", "px") if k in r):
                 out.append(f"{w}: a reading needs what ({', '.join(WHAT)}) and a photo with the pixel clicked, or metres above the ground (0 to {TALLEST})")
     return out
 

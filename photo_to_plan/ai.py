@@ -2003,6 +2003,8 @@ def _draw(h, b):
                     raise ValueError(f"{t['name']}: its new name is empty; nothing was drawn")
                 new["name"] = name
             if part == "openings":
+                if "colour" in t:
+                    raise ValueError(f"{t['name']}: an opening of the plan is a passage and has no colour: that of a door or a window seen in 3D is told by raise, with `colour` and `frame_colour` of its click on the building; nothing was drawn")
                 if len(P) not in (1, 2):
                     raise ValueError(f"{t['name']}: an opening is told by its two sides, or by its middle; nothing was drawn")
                 x, y = (statistics.mean(p[k] for p in P) for k in (0, 1))

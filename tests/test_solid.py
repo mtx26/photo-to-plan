@@ -784,6 +784,10 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual((o["look"], [r["what"] for r in o["reads"]], o["reads"][1]["image"][0][0]), ("brick", ["top", "window"], x - 3))
         self.tool("raise", things=[{"thing": "post", "height_m": 1.3}])
         self.assertEqual({r["what"]: r.get("metres") for r in solid.load(self.file)[0]["reads"]}, {"top": 1.3, "window": None})
+        had = self.tool("status", about=["post"])["about"][0]["openings"]  # as they are told, they can be given again, with what changes
+        self.tool("raise", things=[{"thing": "post", "clicks": [{**o, "frame_colour": "#303030"} for o in had]}])
+        self.assertEqual([r for r in solid.load(self.file)[0]["reads"] if r["what"] == "window"], [{"what": "window", "photo": o["reads"][1]["photo"], "image": o["reads"][1]["image"], "frame_colour": "#303030"}])
+        self.assertIn("told by raise", self.tool("draw", things=[{"name": "way in", "does": "opening", "colour": "#303030", "points": [{"plan": [1, 1]}, {"plan": [2, 1]}]}])[1])
 
     def test_a_wall_of_bricks_has_the_colours_it_was_told(self):
         self.plan()
@@ -1074,6 +1078,16 @@ class ToolsTest(unittest.TestCase):
             return sum(k == "frame" for *_, k in shapes._opening(S, S.things[0], {"what": "window", "photo": "south", "image": [seen("south", 9, 11, 1), seen("south", 11, 11, 1.8)], **more}))
         one = bars() // 5  # four sides, and an upright bar in the middle of a wide one
         self.assertEqual([bars(panes=p) // one for p in ([1, 1], [2, 1], [3, 2])], [4, 5, 7])
+
+    def test_a_door_and_its_frame_have_colours_of_their_own(self):
+        o = {"what": "door", "photo": "south", "image": [seen("south", 9, 11, .3), seen("south", 10, 11, 2)]}
+        S = told([("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5)], "flat", thing(BOX), frames_colour="#303030")
+        looks = lambda **more: (S.things[0].update(openings=[{**o, **more}]), {look for *_, look in shapes.dressed(S, S.things[0])} - {"building"})[1]
+        self.assertEqual(looks(), {"timber", "frame #303030"})
+        self.assertEqual(looks(colour="#6f7f8c", frame_colour="#f0f0f0"), {"timber #6f7f8c", "frame #f0f0f0"})
+        wrong = lambda what, **more: solid.errors([{"id": "t", "form": "flat", "reads": [{**o, "what": what, **more}]}])
+        self.assertEqual([bool(wrong("door", colour=c)) for c in ("#6f7f8c", "grey")], [False, True])
+        self.assertTrue(solid.errors([{"id": "t", "form": "flat", "reads": [{"what": "top", "photo": "south", "image": [1, 1], "colour": "#6f7f8c"}]}]))
 
     def test_a_roof_its_panels_and_the_frames_have_colours_of_their_own(self):
         clicks, roof = [("low", "south", 7, 11, 2.5), ("low", "south", 13, 11, 2.5), ("high", "south", 10, 9, 4)], {"form": "gable", "cover": "slate", "panels": [{"form": "rectangle", "x": 10, "y": 10, "length_m": 1, "width_m": .5, "angle_deg": 0}]}
