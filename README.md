@@ -4,7 +4,7 @@ Draws an exact plan of a place outdoors from ordinary photos: a garden, a yard, 
 
 An AI can do the work with the same tools, while you watch it live on the page.
 
-![The editor on the invented example](docs/editor.png)
+![The plan in 3D on an invented place, with the objects an AI made for it](docs/editor.png)
 
 - **Each photo is set right first**: the bend of its lens is measured and taken off. Phones, wide cameras, panoramas and fisheyes can be mixed.
 - **It grows from what is certain**: official outlines (GeoJSON), an aerial image with its world file, a survey of the heights (ESRI ASCII), known sizes. Sloping ground is taken into account.
@@ -50,7 +50,7 @@ Then, always in this order; the page and the tools say which step is missing:
 1. **The lens.** Each photo is set right when it is added. When too few straight things settle its lens, show it one to three long ones. Do it before clicking: what is clicked in a bent photo is read wrong.
 2. **The place.** Name things that several photos show (a post, the corner of a slab), a *mark*, and click each in every photo that shows it. Give the sizes you know. Then adjust all the photos together, look at what it doubts, and accept the result.
 3. **The drawing.** Draw over the photos; what stands on a mark takes its place. An object (bench, barbecue, statue...) that an AI has modelled from the photos is drawn as what it is: `thing` on the page, `models` and `draw` for an AI. Export the plan as SVG, or read the site file: it is plain JSON.
-4. **The heights**, for the plan in 3D: an AI reads them with `heights` and `raise`; the page shows them on its last screen. `photo-to-plan glb my-place.json plan.glb` writes the 3D for another program.
+4. **The heights**, for the plan in 3D: an AI reads them with `heights` and `raise`; the page shows them on its 3D screen, and the objects made from the photos as cards, each with its picture, under "More". `photo-to-plan glb my-place.json plan.glb` writes the 3D for another program.
 5. **Walking and cameras** are optional: where a person can walk, and what fixed cameras see. The cameras can come from [Frigate](https://frigate.video) (`--frigate=http://frigate:5000`): the best image of each is then looked for first, with nobody on it and as little in front as can be. One whose image is placed like a photo takes its position, direction, height and focal length from it, with how far each may be off.
 
 `photo-to-plan check my-place.json` says what is wrong with a plan. `photo-to-plan export my-place.json plan.json` writes the plan alone, for a program that reads it such as [footprint-map](https://github.com/mtx26/footprint-map). The rules and the file are described in the [design](docs/design.md).
@@ -63,7 +63,7 @@ The editor speaks the [Model Context Protocol](https://modelcontextprotocol.io) 
 claude mcp add --transport http photo-to-plan http://127.0.0.1:8377/mcp
 ```
 
-Give it your photos and what you know for certain, and keep the page open: choose an AI to follow, and what it does fills the screen: each photo before and after it is set right, what is looked at and clicked beside the place it was taken from, the photo beside the 3D, the plan as it changes. Leave it with one button to look around by yourself. On a computer, "Edit by hand", under "More", gives you the tools.
+Give it your photos and what you know for certain, and keep the page open: choose an AI to follow, and what it does fills the screen: each photo before and after it is set right, what is looked at and clicked beside the place it was taken from, the photo beside the 3D, the plan as it changes. Leave it with one button to look around by yourself. On a computer, "Edit by hand", under "More", gives you the tools. Several AIs can share the plan, each in a zone of its own (`zones`), and try things in a copy that you see beside the plan (`trial`).
 
 To follow the work without a hand on it, on a phone for example, `photo-to-plan follow my-place-work` serves a page to look at only, at `http://127.0.0.1:8379`: the very pictures the AI gets, what it clicks, places, corrects and gives up, live or gone back to. See [following the work](docs/design.md#following-the-work).
 
