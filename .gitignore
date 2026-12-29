@@ -10,3 +10,5 @@ CLAUDE.local.md
 *.egg-info/
 build/
 dist/
+# the quick part, built on this computer
+*.so

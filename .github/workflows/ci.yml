@@ -25,12 +25,18 @@ jobs:
           python-version: "3.11"
       - run: pip install "pillow>=10.1"  # optional: the pictures given to an AI
       - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg  # the test that writes a film, with the Chrome of the runner
+      - run: gcc -O2 -ffp-contract=off -Wall -Wextra -Werror -shared -fPIC photo_to_plan/quick.c -o photo_to_plan/_quick.so -lm && python -c "from photo_to_plan import quick; assert quick.LIB"
       - run: pip install pytest-xdist && python -m pytest -q -n auto --durations=10  # the tests are those of `python -m unittest`, shared between the cores
-      - name: The package installs and starts, page included
+      - name: Pictures drawn without the part in C
+        run: PHOTO_TO_PLAN_QUICK=0 python -m pytest -q -n auto tests/test_solid.py
+      - name: The package installs and starts, page included, with and without a compiler
         run: |
+          rm photo_to_plan/_quick.so
+          CC=false pip install . && (cd "$RUNNER_TEMP" && python -c "from photo_to_plan import quick; assert not quick.LIB")
+          pip uninstall -y photo-to-plan && rm -rf build
           pip install .
           cd "$RUNNER_TEMP" && photo-to-plan check "$GITHUB_WORKSPACE/examples/site.json"
-          python -c "import pathlib, photo_to_plan; assert (pathlib.Path(photo_to_plan.__file__).parent / 'editor.html').is_file(); assert 'site-packages' in photo_to_plan.__file__"
+          python -c "import pathlib, photo_to_plan; assert (pathlib.Path(photo_to_plan.__file__).parent / 'editor.html').is_file(); assert 'site-packages' in photo_to_plan.__file__; from photo_to_plan import quick; assert quick.LIB"
       - name: A vX.Y.Z tag is the version in pyproject.toml
         if: startsWith(github.ref, 'refs/tags/v')
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml

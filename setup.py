@@ -1,0 +1,5 @@
+# All the rest is in pyproject.toml, where setuptools still calls a part in C an experiment.
+from setuptools import Extension, setup
+
+# optional: with no compiler the install goes on without it, and Python draws the same, slower
+setup(ext_modules=[Extension("photo_to_plan._quick", ["photo_to_plan/quick.c"], extra_compile_args=["-O2", "-ffp-contract=off"], libraries=["m"], optional=True)])
