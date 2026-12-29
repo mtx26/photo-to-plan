@@ -978,6 +978,14 @@ class ToolsTest(unittest.TestCase):
         between = {o["name"] for o in P if o["name"].endswith("(edge)") for T in o["triangles"] if all(abs(p[0] - 9) < 1e-6 for p in T)}
         self.assertEqual((between, holes.slits(site, P)), ({"step (edge)"}, []))
 
+    def test_a_slab_whose_clicks_are_lost_lies_as_the_ground_and_carries_nothing(self):
+        step = {**thing([[4, 4], [6, 4], [6, 6], [4, 6]], "ground", "stone"), "id": "step", "name": "step"}
+        site, S = self.slab(({"what": "top", "photo": "gone", "image": [1, 1]},), [step])
+        S = solid.Scene(site, [], [], [*S.kept, {"id": "step", "form": "flat", "reads": [{"what": "top", "metres": .2}]}])
+        self.assertIsNone(S.slabs["slab"]["plane"])
+        self.assertAlmostEqual(S.slabs["step"]["plane"][2], .2)
+        self.assertEqual({o["name"] for o in model.parts(S) if o["name"].endswith("(edge)")}, {"step (edge)"})
+
     def test_a_pool_in_a_slab_is_below_its_top(self):
         pool = {**thing([[5, 4], [7, 4], [7, 6], [5, 6]], "go_around", "water"), "id": "pool", "name": "pool"}
         site, S = self.slab(more=[pool])

@@ -332,7 +332,7 @@ class Scene:
         slab each other thing lies or stands whole on. A slab may lie on another: its level counts from there."""
         self.slabs, self.on, order = {}, {}, {e["id"]: i for i, e in enumerate(self.site["elements"])}
         for e, P in slabs:
-            if (under := _on_one([s for s in slabs if order[s[0]["id"]] < order[e["id"]]], P)):
+            if (under := _on_one([s for s in slabs if order[s[0]["id"]] < order[e["id"]] and self.slabs[s[0]["id"]]["plane"]], P)):
                 self.on[e["id"]] = under, self.slabs[under]["plane"]
             S, o = self.under(e["id"]), self.kept_of(e["id"])
             reads = [S._read(r, S._sides(e, o)) for r in o["reads"] if r["what"] == "top"]
