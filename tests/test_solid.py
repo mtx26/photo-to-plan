@@ -587,6 +587,11 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(self.tool("beside", around="crate", without=["wall"]).get("hidden_from"), None)
         self.assertTrue(red(0))
         self.assertIn("around goes alone", self.tool("beside", around="crate", things=["wall"])[1])
+        reds = lambda: sum(r > 2 * g for r, g, _ in self.pictures[0].convert("RGB").resize((100, 102)).getdata())
+        near, far = (self.tool("beside", around="crate", seen_from={"turn_deg": 135, "up_deg": 30, **w}) and reds() for w in ({}, {"wide_m": 5}))
+        self.assertGreater(near, 5 * far)
+        self.assertGreater(far, 20)
+        self.assertIn("goes with around", self.tool("beside", things=["wall"], seen_from={"turn_deg": 0, "up_deg": 0})[1])
 
     def test_the_3d_is_kept_once_and_for_few_plans(self):
         self.plan()
