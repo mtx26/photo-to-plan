@@ -1608,7 +1608,12 @@ class AiTest(unittest.TestCase):
         self.assertAlmostEqual(r["shown"]["wide"] / r["pixels_per_metre"], 1.5, delta=.05)
         self.assertIn("no placed photo", self.tool("look", at={"plan": [900, 900]})[1])
         self.tool("draw", things=[{"name": name, "does": does, "tall_m": tall, "points": [{"plan": p} for p in ([10, 10], [14, 10], [14, 14], [10, 14])]} for name, does, tall in (("Mat", "closed", .1), ("House", "enclosed", 5))])
-        self.assertIn("House stands before it", self.tool("look", at={"plan": [12, 12]}, wide_m=.5)[1])
+        r = self.tool("look", at={"plan": [12, 12]}, wide_m=.5)  # what is drawn may be wrong: the photos are shown all the same
+        self.assertIn("House stands before it", r["hidden"])
+        self.assertIn(len(self.pictures), (1, 2))
+        r = self.tool("look", photo="south", at={"plan": [12, 12]}, wide_m=.5)
+        self.assertEqual((r["photo"], "hidden" in r, len(self.pictures)), ("south", False, 1))
+        self.assertIn("no placed photo", self.tool("look", photo="south", at={"plan": [900, 900]})[1])
         self.assertIn("0.05 to 50", self.tool("look", at={"plan": [12, 12]}, wide_m=0.001)[1])
 
     def test_an_ai_makes_a_model_of_its_own_then_draws_with_it(self):

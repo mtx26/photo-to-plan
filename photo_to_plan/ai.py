@@ -107,7 +107,7 @@ TOOLS = {
                                marks=texts, metres=number, size=_with(two, "Of a rectangle, in metres: first corner to second, second to third"), sure_m=_with(number, "How far off it may be (0.05)"), photo=_with(text, "Of a camera: its own image"), remove=yes)),
     "look": _tool("A photo, or a part of it enlarged, with a ruler in pixels of the full photo. See it whole, then by parts: `wide` 600 is enough to click, since click answers with each click enlarged; closer for what is far or not sharp. Green: marks clicked, with their gap. Once it is placed, pink rings: where marks not clicked in it should be, to check before naming anything; blue: the plan as it should show. With `files`, looks at files before adding them: several on one sheet, or one closely.", (),
                   photo=text, views={**_list("Several looks in one call, a picture each: all the photos at first, all the places to check later", ["photo"], photo=text, centre=two, wide=number), "maxItems": 10}, files=_with(texts, "Instead of photo: paths of files or folders; nothing is added"), centre=_with(two, "Middle of the part, in pixels of the full photo"), wide=_with(number, "Pixels of the photo shown across"), colour_of=colour_of, view=of_view, bare=_with(yes, "Only the ruler drawn over it"),
-                  at=_with(place, "Instead of photo: an object there, in the placed photos that show it, from as many sides as there are, the best first. To model it or to measure it"), wide_m=_with(number, "With at: metres shown across, the foot of the object in the lower half: half more than its width, or than its height (2)")),
+                  at=_with(place, "An object there, in the placed photos that show it, from as many sides as there are, the best first: to model it or to measure it. With photo, in that one alone, whatever is drawn before it"), wide_m=_with(number, "With at: metres shown across, the foot of the object in the lower half: half more than its width, or than its height (2)")),
     "click": _tool("Puts marks in a photo. One name for one exact thing (\"fence post 3 from the gate\"), the same in all photos. Answers with each click enlarged, a cross at the exact pixel: look, and click again if it is not right on it. `sharper`, the blue cross: a sharp corner or edge close by, not taken by itself: click again with its `image` only if it is on the very thing you mean, not on its shadow or on one in front. Only what you recognise for certain. For a round thing, standing or flat (trunk, post, pot, round stepping stone), give its `sides`, for a slab its `corners`: the mark is its middle. To draw a slab, give draw its four corners as seen in one placed photo, or make a mark of each. All photos in one call, each click with its `photo`: a picture comes back for each.", ["clicks"], photo=_with(text, "Of all these clicks, when they are in one"),
                    clicks=_list("", ["mark"], mark=text, photo=text, image=_with(two, "[x, y] in pixels of the full photo, decimals allowed; with `view`, in pixels of that picture"), view=_with({"type": "integer"}, "The `view` number of a picture given by look, 1200 pixels wide: all the pixels of this click are then those of that picture. The closer the picture, the more exact the click: never a whole photo"), sides={"type": "array", "items": two, "minItems": 2, "maxItems": 2, "description": "Instead of image: its left and its right edge at the level of the ground, where its foot is widest: halfway between its near and its far edge, not at the near one"},
                                 corners={"type": "array", "items": two, "minItems": 4, "maxItems": 4, "description": "Instead of image: the four corners in turn"}, at=at, px=_with(number, "How many pixels it may be off, when it is not sharp"), remove=_with(yes, "All its clicks in this photo, or only the one `at`"), **{"is": _with(text, "Its true name: the click stays where it is and changes name. A row clicked one post too far is set right in one call, all its marks together")}, unseen=_with(yes, "It cannot be seen in this photo: never proposed again"))),
@@ -1411,16 +1411,17 @@ def _look(h, b):
     return [out, _picture(im)]
 
 
-def _sides(h, x, y, up, reach):
+def _sides(h, x, y, up, reach, only=None, through=False):
     """The placed photos that show what is `up` above a place, one of each side first, then the closest ones: [(pixels a metre takes there,
-    the side it is seen from, its pixel, the photo)]. What is drawn there goes as far as `reach` round it, and does not hide itself."""
+    the side it is seen from, its pixel, the photo)]. What is drawn there goes as far as `reach` round it, and does not hide itself.
+    `only`: in that photo alone. `through`: whatever is drawn before it."""
     z, g, best = photos.relief(net.load(h.path_of_site)["marks"])(x, y), _ground(h, _site(h)), []
     for c in photos.load(h.path_of_site):
-        if not photos.laid(c) or c.get("view") == "above":
+        if not photos.laid(c) or c.get("view") == "above" or only not in (None, c["name"]):
             continue
         far = math.dist((x, y, z), (c["x"], c["y"], z + c["height_m"]))
         uv = photos.eye(c).project(x, y, z + up)
-        if far > .3 and uv and all(0 < v < w for v, w in zip(uv, c["image"])) and not g.hides(c, *(p + (q - p) * min(1, reach / far) for p, q in ((x, c["x"]), (y, c["y"]))), up):
+        if far > .3 and uv and all(0 < v < w for v, w in zip(uv, c["image"])) and (through or not g.hides(c, *(p + (q - p) * min(1, reach / far) for p, q in ((x, c["x"]), (y, c["y"]))), up)):
             best.append((c["focal_px"] / far, math.degrees(math.atan2(c["y"] - y, c["x"] - x)) % 360, uv, c["name"]))
     best.sort(key=lambda q: -q[0])
     sides = [int(q[1] // 45) for q in best]
@@ -1433,12 +1434,17 @@ def _around(h, b):
     if not .05 <= wide <= 50:
         raise ValueError("wide_m is 0.05 to 50 metres")
     x, y, _ = _spot(h, b["at"])
-    if not (best := _sides(h, x, y, wide / 5, wide / 2)):
-        raise ValueError(_unseen(h, [c for c in photos.load(h.path_of_site) if photos.laid(c)], x, y, "look at the photos one by one", up=wide / 5))
+    P = [c for c in photos.load(h.path_of_site) if photos.laid(c) and c.get("view") != "above"]
+    only, hidden = _find(P, b["photo"], "placed photo")["name"] if b.get("photo") else None, {}
+    if not (best := _sides(h, x, y, wide / 5, wide / 2, only, through=only is not None)):
+        why = lambda do: _unseen(h, [c for c in P if only in (None, c["name"])], x, y, do, up=wide / 5)
+        if not (best := _sides(h, x, y, wide / 5, wide / 2, only, through=True)):
+            raise ValueError(why("look at the photos one by one"))
+        best, hidden = best[:2], {"hidden": why("what is drawn is wrong: the closest are shown all the same, judge by them")}
     for k, way, uv, name in best[:8]:
         said, im = _look(h, {"photo": name, "centre": [round(v, 1) for v in uv], "wide": round(max(40, wide * k)), "bare": b.get("bare")})
         out += [{**said, "seen_from_deg": round(way), "pixels_per_metre": round(k, 1)}, im]
-    out[0] = {"place": [round(x, 2), round(y, 2)], "how": "seen_from_deg: on which side of the object the photo was taken, 0 along x, 90 down the plan, as front_deg. pixels_per_metre: of the full photo, at that place, for a size across the view; measure gives a distance on the ground", **({"also_in": [q[3] for q in best[8:]]} if len(best) > 8 else {}), **out[0]}
+    out[0] = {"place": [round(x, 2), round(y, 2)], "how": "seen_from_deg: on which side of the object the photo was taken, 0 along x, 90 down the plan, as front_deg. pixels_per_metre: of the full photo, at that place, for a size across the view; measure gives a distance on the ground", **({"also_in": [q[3] for q in best[8:]]} if len(best) > 8 else {}), **hidden, **out[0]}
     return out
 
 
