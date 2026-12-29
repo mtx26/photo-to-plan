@@ -8,6 +8,7 @@ import itertools
 import json
 import math
 import multiprocessing
+import operator
 import os
 import random
 import re
@@ -694,6 +695,43 @@ def _crossed(sights, flat=False):
         return None
     q = photos._solve(A, b)
     return q if all(math.dist(q[:2], (e.x, e.y)) < FAR for e, _ in sights) else None
+
+
+CLICK = 2  # pixels: how well an edge or a branch is followed by eye
+
+
+def followed(one, two):
+    """A line in the air (a trunk, a branch, a gutter) followed in two photos: its points, [x, y, height, margin], in the order of the first.
+    `one` and `two`: (eye, pixels along it); the clicks of one need not be those of the other. Each sight of one crosses the line in the
+    other at one place or more: what is kept goes along both without coming back. Nothing where the line runs along the sights."""
+    found = []
+    for turn, ((eye, L), (other, M)) in enumerate(((one, two), (two, one))):
+        rays = [other._sight(*p) for p in M]
+        past = other.W / 100  # an end is not clicked at the very same place in both
+        for i, uv in enumerate(L):
+            d = eye._sight(*uv)
+            for j, (e, f) in enumerate(zip(rays, rays[1:])):
+                n = (e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0])
+                across = abs(sum(map(operator.mul, n, d))) / ((math.hypot(*n) or 1e-9) * math.hypot(*d))
+                if across < .15:  # less than 9 degrees
+                    continue
+                t, a, b = photos._solve([[d[k], -e[k], -f[k]] for k in range(3)], [other.x - eye.x, other.y - eye.y, other.height - eye.height])
+                if t <= 0 or a + b <= 0:
+                    continue
+                q, more = b / (a + b), past / (math.dist(M[j], M[j + 1]) or 1e-9)
+                if -(more if j == 0 else 0) <= q <= 1 + (more if j == len(M) - 2 else 0):
+                    at = eye.x + t * d[0], eye.y + t * d[1], eye.height + t * d[2]
+                    off = CLICK / across * math.hypot(*(math.dist(at, (o.x, o.y, o.height)) / o.focal for o in (eye, other)))
+                    found.append(((i, j + q) if turn == 0 else (j + q, i), (*at, off)))
+    best = []
+    for way in (1, -1):  # the second may have been followed from the other end
+        chains = []
+        for (i, j), p in sorted(found):
+            before = [c for c in chains if c[2][0] < i - 1e-9 and c[2][1] * way < j * way - 1e-9]
+            n, less, _, L = max(before, key=lambda c: (c[0], c[1] - math.dist(c[3][-1][:3], p[:3])), default=(0, 0, None, []))
+            chains.append((n + 1, less - math.dist(L[-1][:3], p[:3]) if L else 0, (i, j), [*L, p]))
+        best += chains
+    return max(best, key=lambda c: c[:2])[3] if best else []
 
 
 def _met(eye, uv, a, b):
