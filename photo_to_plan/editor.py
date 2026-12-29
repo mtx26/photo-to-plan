@@ -19,6 +19,7 @@ import re
 import sys
 import threading
 import time
+import types
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -142,7 +143,7 @@ def check(site):
 
 
 def _check(site):
-    return check(json.loads(site))
+    return check(sitefile.parsed(site))
 
 
 @share.once(2)
@@ -152,23 +153,37 @@ def _checked(site, workers):
 
 def checked(site, workers=1):
     """`check`, worked out again only when the plan changes: the page asks for it after each click. Only to be read."""
-    return _checked(json.dumps(site), workers)
+    return _checked(json.dumps(site) if sitefile.errors(site) else sitefile.text(site), workers)  # as its file: read and written much sooner
 
 
-@functools.lru_cache(maxsize=2048)
-def _above(name, text):
-    """What the page needs of a model, and what tells it from another."""
-    m = json.loads(text)
-    return hashlib.sha1((name + text).encode()).hexdigest()[:12], {"view": things.view(m), "name": [m.get("en") or name, m.get("fr") or name], "size": things.usual(m), "parts": len(m["parts"])}
+def _above(models):
+    """What the page needs of each model, [(its name, itself as text)], and what tells it from another."""
+    return [(hashlib.sha1((name + text).encode()).hexdigest()[:12], {"view": things.view(m), "name": [m.get("en") or name, m.get("fr") or name], "size": things.usual(m), "parts": len(m["parts"])})
+            for name, text in models for m in [json.loads(text)]]
+
+
+ABOVE = {}  # what `_above` said of each, kept
+
+
+def _all_above(models, workers=1):
+    """`_above`, of what was not asked before: after a start that is every model, too long for the process that answers the AIs."""
+    new = [q for q in models if q not in ABOVE]
+    lots = [new[i:i + 32] for i in range(0, len(new), 32)]
+    for lot, wait in [(lot, share.ask(workers, _above, lot) if len(new) > 8 else functools.partial(_above, lot)) for lot in lots]:
+        ABOVE.update(zip(lot, wait()))
+    out = [ABOVE[q] for q in models]
+    for q in list(ABOVE)[:-2048]:
+        ABOVE.pop(q, None)
+    return out
 
 
 SENT = {}  # which models a page has, by the name given to the lot
 
 
-def _apart(site, has):
+def _apart(site, has, workers=1):
     """The plan and its models for the page. They weigh far more than the plan and few change at a time: a page that says which it has gets the others, and the names of all."""
     T = site.get("things", {})
-    seen = {k: _above(k, json.dumps(materials.plain(site, m))) for k, m in T.items()}
+    seen = dict(zip(T, _all_above([(k, json.dumps(materials.plain(site, m))) for k, m in T.items()], workers)))
     now = {k: tag for k, (tag, _) in seen.items()}
     lot = hashlib.sha1(json.dumps(now).encode()).hexdigest()[:12]
     old = SENT.get(has)
@@ -181,7 +196,7 @@ def _apart(site, has):
 
 @functools.lru_cache(maxsize=2)
 def _step(path, _version):  # asked every second, worked out again only when a file changes
-    return photos.step(photos.load(path), sitefile.load(path) if os.path.exists(path) else sitefile.EMPTY, PILLOW)
+    return photos.step(photos.load(path), ai._site(types.SimpleNamespace(path_of_site=path)), PILLOW)
 
 
 # The plan drawn over an image, by what each thing does: the colours of the page.
@@ -261,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
     quiet = None  # a list when the page asks for itself: its looks, not told to who follows
     given = None  # the last pictures given to an AI
     holes = ()  # those last found in the ground, shown in red
+    ended = None  # {a step kept before a change: when that change was done}
     acts = doing = None  # the tools an AI called, with what they answered in short, and those at work: for who follows
     files = None  # the only folder an AI that calls from elsewhere can read
     workers = 1  # processes that share a long calculation
@@ -884,7 +900,7 @@ class Handler(BaseHTTPRequestHandler):
             p = self.path_of_site
             try:
                 s = sitefile.load(p) if os.path.exists(p) else sitefile.EMPTY
-                self.reply(200, {"file": os.path.basename(p), **_apart(s, dict(urllib.parse.parse_qsl(url.query)).get("has"))})
+                self.reply(200, {"file": os.path.basename(p), **_apart(s, dict(urllib.parse.parse_qsl(url.query)).get("has"), self.workers)})
             except (OSError, ValueError) as e:
                 self.reply(400, {"errors": [str(e)]})
         elif self.path == "/api/check":  # of the plan as it is kept: a page that changes nothing does not send it back

@@ -199,7 +199,7 @@ const ICON = { // a small drawing of each tool
 const icon = k => `<svg class="ico" viewBox="0 0 20 16" aria-hidden="true">${ICON[k]}</svg>`;
 const BASE = { elements: "element", openings: "opening", spaces: "space", cameras: "camera", photos: "photo", marks: "mark" }, CAM = ["yaw_deg", "pitch_deg", "focal_px", "height_m", "roll_deg"];
 const plan = $("plan");
-let site, mode = "plan", tool = "select", sel = null, draft = [], hover = null, view = { x: -2, y: -2, w: 44 }, chk = null, fresh = false, grid = null, dirty = false, drag = null, seq = 0, timer = 0;
+let site, mode = "plan", tool = "select", sel = null, draft = [], hover = null, view = { x: -2, y: -2, w: 44 }, chk = null, fresh = false, cells = null, grid = null, dirty = false, drag = null, seq = 0, timer = 0;
 let frigate = [], adding = null, shotAt = {}, rec = {}; // the cameras Frigate knows; the one being placed; the moment of each image; the moments Frigate recorded // the cameras Frigate knows; the one being placed on the plan
 let alongMode = false; // the next point clicked in the image lies along a line of the plan, not on a point of it
 let seenBy = {}, looking = false, lining = null, big = false, overlay = true, lens = {}, zoom = null; // the cameras screen: the plan as each camera sees it, the straight line being clicked
@@ -255,12 +255,15 @@ function snapPt(p, but) { // to a point of another element when close, else to 5
 }
 
 /* DRAWING */
-// The plan drawn in detail, as pictures kept until something of it changes. While something is being moved the last one stays: what
+// The plan drawn in detail, as pictures: the last four are kept, to go from a zone to the whole plan and back at once. While something is being moved the last one stays: what
 // differs from it is drawn plainly over it.
-const drawn = { said: [], of: [], made: {} };
+let drawn = { said: [], of: [], made: {} }; const kept4 = new Map();
 function detailed(fine, live) {
-  const Z = area(), said = site.elements.map(e => JSON.stringify(Z && !touches(corners(e.shape), Z, e.does === "line") ? { ...e, look: "invisible" } : e)), same = said.length === drawn.said.length && said.every((v, i) => v === drawn.said[i]);
-  if (!same && !(live && drag?.moved)) { for (const m of Object.values(drawn.made)) URL.revokeObjectURL(m.url); drawn.said = said; drawn.made = {}; drawn.of = said.map(v => JSON.parse(v)) }
+  const Z = area(), said = site.elements.map(e => JSON.stringify(Z && !touches(corners(e.shape), Z, e.does === "line") ? { ...e, look: "invisible" } : e)), key = JSON.stringify([said, STUFF, had.has, site.extent]);
+  if (key !== drawn.key && !(live && drag?.moved)) {
+    drawn = kept4.get(key) || { key, said, made: {}, of: said.map(v => JSON.parse(v)) }; kept4.delete(key); kept4.set(key, drawn);
+    if (kept4.size > 4) { const [old, { made }] = kept4.entries().next().value; kept4.delete(old); for (const m of Object.values(made)) URL.revokeObjectURL(m.url) }
+  }
   const m = drawn.made[fine] ||= (({ svg, box }) => ({ box, url: URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })) }))(dressed(drawn.of.map(dyed), site.extent.width_m, site.extent.height_m, LOOK, fine)), [x, y, w, h] = m.box;
   return [`<image class="detailed" href="${m.url}" x="${x}" y="${y}" width="${w}" height="${h}" style="pointer-events:none"/>`, said.map((v, i) => v !== drawn.said[i])];
 }
@@ -324,7 +327,7 @@ function draw(moves) { // moves: only what is over the drawing, which stays as i
   for (const l of under) h += `<image href="${l.url}" x="${l.x}" y="${l.y}" width="${l.w}" height="${l.h}" opacity="${l.opacity}" preserveAspectRatio="none" style="pointer-events:none"/>`;
   h += `<g class="${under.length ? "over" : ""}"${Z ? ' clip-path="url(#only)"' : ""} opacity="${["plan", "photos", "solid"].includes(mode) ? 1 : .4}">${planSvg(u, true, under.length)}</g>`;
   if (mode === "walk" || mode === "cameras") {
-    if (grid) h += `<image href="${grid.url}" width="${grid.w}" height="${grid.h}" preserveAspectRatio="none" style="image-rendering:pixelated;pointer-events:none"/>`;
+    if (grid ||= cells && paint(cells)) h += `<image href="${grid.url}" width="${grid.w}" height="${grid.h}" preserveAspectRatio="none" style="image-rendering:pixelated;pointer-events:none"/>`;
     for (const e of site.elements) if (e.home) h += `<polygon points="${pts(corners(e.shape))}" fill="${HOME}" fill-opacity=".3" style="pointer-events:none"/>`;
     for (const P of Object.values(chk?.sees || {})) h += `<polygon class="view" points="${pts(P)}"/>`;
   }
@@ -834,12 +837,13 @@ function changed() {
 }
 function refresh() {
   fresh = false; $("undo").disabled = !past.length; $("redo").disabled = !future.length; draw(); clearTimeout(timer); status(t("computing"));
-  timer = setTimeout(async () => { const n = ++seq, r = await (dirty ? api("POST", "/api/check", { ...bare(), photos: site.photos }) : api("GET", "/api/check")); if (n !== seq || away) return; chk = r; if ("step" in r) todo = r.step; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); grid = r.grid ? paint(r.grid) : null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
+  timer = setTimeout(async () => { const n = ++seq, r = await (dirty ? api("POST", "/api/check", { ...bare(), photos: site.photos }) : api("GET", "/api/check")); if (n !== seq || away) return; chk = r; if ("step" in r) todo = r.step; fresh = true; r.passages?.forEach(p => { const o = site.openings.find(o => o.id === p.id); p.from = o ? [o.x, o.y] : [] }); cells = r.grid; grid = null; const bad = r.errors.length || r.problems?.length; status(bad ? `${t("problems")} : ${bad}` : dirty ? t("unsaved") : t("ok"), bad); draw(); panel() }, 500);
 }
 function back(from, to) { if (!from.length) return; to.push(last); last = from.pop(); site = JSON.parse(last); sel = offered = marking = asking = null; draft = []; pending = null; dirty = true; refresh(); panel() }
 function paint(g) { // cells: 0 free, 1 stepped over, 2 closed; +4 seen by a camera
-  const c = document.createElement("canvas"); c.width = g.w; c.height = g.h; const x = c.getContext("2d"), d = x.createImageData(g.w, g.h), b = atob(g.cells);
-  for (let k = 0; k < b.length; k++) { const v = b.charCodeAt(k), [r, gr, bl, a] = (v & 3) === 2 ? [20, 20, 20, 170] : (v & 3) === 1 ? [242, 163, 58, 190] : v & 4 ? [10, 132, 255, 40] : [0, 0, 0, 0]; d.data.set([r, gr, bl, a], k * 4) }
+  const c = document.createElement("canvas"); c.width = g.w; c.height = g.h; const x = c.getContext("2d"), d = x.createImageData(g.w, g.h), b = atob(g.cells), to = new Uint32Array(d.data.buffer);
+  const inks = new Uint32Array(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7].flatMap(v => (v & 3) === 2 ? [20, 20, 20, 170] : (v & 3) === 1 ? [242, 163, 58, 190] : v & 4 ? [10, 132, 255, 40] : [0, 0, 0, 0])).buffer);
+  for (let k = 0; k < b.length; k++) to[k] = inks[b.charCodeAt(k) & 7];
   x.putImageData(d, 0, 0); return { url: c.toDataURL(), w: g.w * g.step_m, h: g.h * g.step_m };
 }
 const form = () => tool === "line" ? "points" : $("form").value;
@@ -1847,7 +1851,7 @@ $("side").addEventListener("change", ev => {
   for (const k of ["undo", "redo"]) { $(k).title = t(k); $(k).setAttribute("aria-label", t(k)) }
   $("form").innerHTML = FORMS.map(f => `<option value="${f}">${t(f)}</option>`).join(""); $("form").setAttribute("aria-label", t("form")); $("form").value = "rectangle";
   $("modes").innerHTML = [...Object.keys(MODES), "object"].map(m => `<button data-m="${m}">${t(m)}</button>`).join(" ") + ` <button id="more" aria-haspopup="true">${t("more")}</button>`;
-  frigate = (await api("GET", "/api/frigate")).cameras || [];
+  api("GET", "/api/frigate").then(r => { frigate = r.cameras || []; if (site && frigate.length) panel() }); // the plan does not wait for it
   try { hand = !TRIAL && innerWidth > 800 && !!localStorage.getItem("hand") } catch { /* watch */ } if (hand) { await mayWrite(); hand = !noWrite }
   follow = !hand; document.body.classList.toggle("hand", hand); $("hand").textContent = t(hand ? "justWatch" : "byHand");
   const wrong = await read().catch(e => status(e.message, true)); $("wait3").hidden = true; if (!wrong) return; frozen = document.querySelector("main").inert = false;

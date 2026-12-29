@@ -184,6 +184,11 @@ class AiTest(unittest.TestCase):
         self.assertEqual(on["known"], {"lines": [{"between": ["c1", "c2"], "said": "5 m"}], "marks": ["c1"]})
         self.assertEqual(on["measure"]["lines"][0]["between"], [[0, 0], [3, 4]])
         self.assertTrue(on["measure"]["lines"][0]["said"].startswith("5.00 m"))
+        r = self.tool("measure", pairs=[{"a": {"plan": [0, 0]}, "b": {"plan": [3, 4]}}, {"a": {"mark": "nowhere"}}, {"a": {"plan": [1, 1]}, "b": {"plan": [1, 3]}}])  # several at once, what is wrong told alone
+        self.assertEqual([(o["pair"], o["metres"]) for o in r["measures"]], [(1, 5), (3, 2)])
+        self.assertEqual([o["name"] for o in r["refused"]], ["pair 2"])
+        self.assertEqual([o["between"] for o in acts()["measure"]["lines"]], [[[0, 0], [3, 4]], [[1, 1], [1, 3]]])
+        self.assertIn("pairs goes alone", self.tool("measure", a={"plan": [0, 0]}, pairs=[{"a": {"plan": [3, 4]}}])[1])
 
     @unittest.skipUnless(Image, "pictures need Pillow")
     def test_a_photo_set_right_is_still_shown_as_it_was_taken(self):
@@ -1708,6 +1713,20 @@ class AiTest(unittest.TestCase):
         self.assertEqual(list(got()["site"]["things"]), ["frog", "toad"])
         after = json.loads(self.call("GET", f"/api/site?has={had}")[1])
         self.assertEqual([after["names"], list(after["models"]), list(after["site"]["things"])], [["frog", "toad"], ["toad"], ["toad"]])
+
+    def test_several_models_are_made_in_one_call_and_what_is_wrong_is_refused_alone(self):
+        self.scene()
+        self.tool("adjust")
+        ball, own = {"ball": [.4, .4, .3], "look": "stone", "smooth": "true"}, lambda: json.loads(self.call("GET", "/api/site")[1])["site"].get("things", {})
+        photo = {"photo": "south", "centre": [900, 700], "wide": 400} if Image else {}
+        r = self.tool("make_model", name="frog", parts=[ball], **photo, more=[{"name": "toad", "parts": [ball, ball]}, {"name": "newt", "parts": [{"cube": 1}]}, {"name": "carp", "part": []}, *([{"name": "eel", "parts": [ball], "photo": "nowhere"}] if Image else [])])
+        self.assertEqual([(m["model"], m["parts"]) for m in r["models"]], [("frog", 1), ("toad", 2)])
+        self.assertEqual([o["name"] for o in r["refused"]], ["newt", "carp", *(["eel"] if Image else [])])
+        self.assertIn("no part here", r["refused"][1]["why"])
+        self.assertEqual(len(self.pictures), 3 if Image else 0)  # the sides of each, and the photo of the first
+        self.assertEqual(list(own()), ["frog", "toad"])
+        self.assertIs(own()["frog"]["parts"][0]["smooth"], True)
+        self.assertIn("nothing was kept", self.tool("make_model", name="newt", parts=[{"cube": 1}], more=[{"name": "carp", "parts": [{"cube": 1}]}])[1])
 
     def test_a_new_thing_has_nothing_of_one_that_was_taken_off(self):
         self.scene()
