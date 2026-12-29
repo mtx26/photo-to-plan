@@ -332,6 +332,8 @@ def _noted(h, name, b):
                 out = [*out, *solid_ai._beside(h, b["beside"])]
             except (ArithmeticError, LookupError, OSError, TypeError, ValueError) as e:  # what was drawn stays
                 out = [*out, {"beside": f"what you gave is kept, only this view failed: {e}"}]
+        elif name in LOOKS_AFTER and (name != "make_model" or "drawn_with_it" in out[0]) and any(map(photos.laid, photos.load(h.path_of_site))):  # who learnt the tools before `beside` was added does not know it
+            out = [{**out[0], "next_time": "`beside` {photo, centre, wide} in this same call shows the change beside its photo at once"}, *out[1:]]
         came = {**{k: out[0][k] for k in SAID if k in out[0]}, **_shown_on_plan(name, b, out[0])}
         _given(h, name, came.get("about", about), out, "files" in b)
         return out

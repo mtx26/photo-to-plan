@@ -1170,7 +1170,8 @@ class AiTest(unittest.TestCase):
         self.tool("adjust")
         photo = next(c["name"] for c in photos.load(self.file) if photos.laid(c))
         thing = {"name": "Box", "does": "closed", "points": [{"plan": p} for p in ([8, 8], [9, 8], [9, 9], [8, 9])]}
-        self.tool("draw", things=[thing], beside={"photo": photo})
+        self.assertIn("`beside`", self.tool("draw", things=[thing])["next_time"])
+        self.assertNotIn("next_time", self.tool("draw", things=[thing], beside={"photo": photo}))
         self.assertTrue(self.pictures)
         out = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "raise", "arguments": {"things": [{"thing": "Box", "height_m": 1}], "beside": {"photo": "none such"}}}})[1])["result"]
         self.assertFalse(out.get("isError"))
