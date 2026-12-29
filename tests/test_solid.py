@@ -433,6 +433,10 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual((r["left_side"], "too far right" in r["right_side"]), ("the same", True))
         self.assertIn("goes out", ask(box=[left, top, 50, 50], times=.5)["outline"][0]["the_3d_is"]["width"])
         self.assertNotIn("the_3d_is", ask()["outline"][0])
+        part = {"photo": "front", "colour_of": [round(left), round(top), 20, 20]}  # the picture is framed on it
+        both = self.tool("beside", **part, outline=[{"thing": "pot"}])
+        self.assertEqual(both["colour"], self.tool("beside", **part)["colour"])
+        self.assertIn("3d_box", both["outline"][0])
         self.assertIn("goes with photo", str(self.tool("beside", things=["pot"], outline=[{"thing": "pot"}])))
 
     @unittest.skipUnless(test_ai.Image, "needs Pillow")
