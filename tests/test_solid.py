@@ -4,6 +4,7 @@ import os
 import pickle
 import re
 import shutil
+import statistics
 import struct
 import tempfile
 import threading
@@ -359,6 +360,14 @@ class ToolsTest(unittest.TestCase):
                 self.assertAlmostEqual(sum(v) / len(v), w, delta=9, msg=shape)
             for a, b in zip(materials._rgb(materials.afar(materials.tinted(look, "#806040"))), (128, 96, 64)):
                 self.assertAlmostEqual(a, b, delta=2)
+
+    def test_a_gravel_keeps_its_lightness_and_some_grain_with_distance(self):
+        chips = {"shape": "chip", "size_m": [.023, .016], "every_m": [.02, .018], "colours": ["#7a7d82", "#c5c8cd"], "any_way": True, "jitter": 1, "rim": .3}
+        look = ("layers", *materials.packed(materials.token("m", {"near": "gravel", "colour": "#34353a", "layers": [chips]})))
+        light, grain = zip(*((statistics.mean(v), statistics.pstdev(v)) for px in (.001, .006, .01, .02, .04) for v in [[beside._made(look, (0, 0, 0), 1, (x * .137, y * .141, 0), (x * .137, y * .141), (0, 0, 1), px)[0] for x in range(45) for y in range(45)]]))
+        self.assertLess(max(light) - min(light), 9)
+        self.assertGreater(grain[3], grain[0] / 4)
+        self.assertLess(grain[4], grain[3])
 
     def test_the_lines_of_solar_panels_have_the_colour_and_the_width_told(self):
         F = [("top", [[0, 0, 1], [2, 0, 1], [2, 2, 1], [0, 2, 1]], "panel #101214")]

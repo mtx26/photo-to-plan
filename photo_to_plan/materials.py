@@ -154,7 +154,8 @@ def packed(look):
             cover, fine = share * b / y, y
         else:
             cover, fine = share * AREA[shape][0] * a * b / x / y, min(a, b)
-            cover = min(1, cover) if not l.get("jitter") and not l.get("any_way") else 1 - math.exp(-cover)  # laid at random, they cover one another
+            over = 1.25 + .75 * l.get("jitter", 0) ** 2 if l.get("jitter") or l.get("any_way") else 1  # laid at random, they cover one another: measured
+            cover = 1 - max(0, 1 - cover / over) ** over
         mean = [sum(v) / len(C) * (1 - l.get("rim", 0) * (1 - AREA[shape][1]) if shape in AREA else 1) for v in zip(*C)]
         C = [C[i % len(C)] for i in range(3)]
         out.append(tuple(round(v, 5) for v in (list(SHAPES).index(shape), l.get("strength", 1), cover, fine, x, y, a / 2, b / 2, math.radians(l.get("turn_deg", 0)), 2 * n + bool(l.get("any_way")), l.get("shift", 0), l.get("jitter", 0),
