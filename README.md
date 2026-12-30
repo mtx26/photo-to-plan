@@ -20,7 +20,7 @@ An AI can do the work with the same tools, while you watch it live on the page.
 Python 3.11 or later:
 
 ```sh
-pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.45.0"
+pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.45.1"
 photo-to-plan edit my-place.json       # then open http://127.0.0.1:8377
 ```
 
@@ -28,7 +28,7 @@ That is all it takes for one person and an AI or two. For a large plan with seve
 
 ```sh
 python -c "import secrets; print(secrets.token_urlsafe(32))" > token
-plan() { docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/data" ghcr.io/mtx26/photo-to-plan:0.45.0 "$@"; }
+plan() { docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/data" ghcr.io/mtx26/photo-to-plan:0.45.1 "$@"; }
 plan import /data/my-place.json /data/my-place
 plan serve /data/my-place --token=/data/token --edit=127.0.0.1:8377
 ```
