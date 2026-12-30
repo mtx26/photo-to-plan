@@ -163,7 +163,7 @@ fn a_thing_does_not_get_what_was_said_or_given_of_another() {
 
 #[test]
 fn going_back_stays_in_the_zone() {
-    let p = place("zone");
+    let p = place("zone-back");
     let zone = |z: Value| p.store.change(MAIN, "", "", |_| Ok::<_, Refused>((vec![(Key::new("", "zones", "c"), Some((1., z)))], ()))).map(drop).unwrap();
     zone(json!([[0, 0], [10, 0], [10, 10], [0, 10]]));
     let one = told(&p, "draw", json!({"who": "c", "things": [post("Stake", 3.)]}));
