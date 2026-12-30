@@ -132,7 +132,7 @@ pub fn take_back(place: &Place, who: &str, from: i64, everyone: bool) -> Result<
     }
     let branch = place.branch(who);
     let all = place.store.changes(&branch, None, i64::MAX as usize).map_err(|e| said(&e))?;
-    if !place.store.kept(from).map_err(|e| said(&e))? {
+    if !place.store.kept(&branch, from).map_err(|e| said(&e))? {
         return Err(format!("no step {from} is kept: call erase with steps true, it lists them"));
     }
     let those: Vec<i64> = all.iter().filter(|c| c.n >= from && (everyone || c.who == who)).map(|c| c.n).collect();
@@ -292,6 +292,7 @@ fn trial(place: &Place, q: Trial) -> Answer {
         if store.now(who).is_some() {
             return Err(format!("{who} has a trial already: update brings it up to date, end erases it"));
         }
+        let _idle = place.idle(who)?; // what waits to be written in the plan would go in the trial
         store.start(who).map_err(fail)?;
         place.tell(json!({"trial": who, "began": true}));
         return Ok(vec![Told::Json(json!({"trial_of": who, "then": "all you do with this `who` now goes into your copy. When done: trial with report"}))]);
@@ -421,13 +422,20 @@ pub fn call(place: &Place, name: &str, mut asked: Value) -> Answer {
         return Err("give `who`, your short name: it tells which copy is yours".into());
     }
     let began = std::time::Instant::now();
-    let (branch, _at_work) = place.at_work(&who, name);
+    let (branch, _at_work) = place.at_work(&who, name)?;
+    let number = || if branch == MAIN || name == "trial" { None } else { place.store.number(&branch).ok() };
+    let its = number();
+    let over = |r: Answer| if r.is_err() && number() != its { Err("your trial ended or was moved meanwhile: call again; nothing was changed".into()) } else { r };
     let out = native(place, name, &asked);
-    let Some(mut out) = out.transpose() else { return beyond(place, &branch, &who, name, asked) };
+    let Some(out) = out.transpose() else { return over(beyond(place, &branch, &who, name, asked)) };
+    let mut out = over(out);
     if let Some(b) = place.bridge() {
         tell_beside(place, &branch, &who, name, &asked, began.elapsed().as_secs_f64(), &out);
         if let Ok(all) = &mut out && remarked(place, &who) && let Some(Told::Json(Value::Object(first))) = all.first_mut() {
-            first.extend(b.remarks(&who)?);
+            match b.remarks(&who) {
+                Ok(said) => first.extend(said),
+                Err(e) => eprintln!("remarks not told to {who}: {e}"), // the work is done: it is not told as refused
+            }
         }
     }
     out

@@ -265,7 +265,7 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
                 let turns = if quick { (matches!(&*name, "beside" | "draw" | "make_model") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else if name == "holes" { Some(on.searches.clone()) } else { Some(on.long.clone()) };
                 let tool = name.clone();
                 let who = asked["who"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
-                let (branch, at_work) = place.at_work(&who, &tool); // from now on, not from its turn: its trial could be over by then, and it would write in the plan
+                let (branch, at_work) = match place.at_work(&who, &tool) { Ok(v) => v, Err(e) => return Arc::new(Err(e)) }; // from now on, not from its turn: its trial could be over by then, and it would write in the plan
                 tokio::spawn(async move {
                     // held until the work is done, even if who asked has left
                     let _turn = match turns { Some(t) => t.acquire_owned().await.ok(), None => None };

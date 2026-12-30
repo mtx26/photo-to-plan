@@ -1,7 +1,7 @@
 //! A place at work: what is kept of it, its 3D, its photos, and what goes on, for who follows.
 use crate::{bridge::Bridge, built::{Built, Ready3D}, images::{Image, Photos}, plane::{Point, dist}, scene::Scene, site::{Element, Photo}, store::{Key, MAIN, Refused, Store, Version}, zones::Held};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc::{RecvTimeoutError, SyncSender, sync_channel}}, time::{Duration, Instant}};
+use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, OnceLock, mpsc::{RecvTimeoutError, SyncSender, sync_channel}}, time::{Duration, Instant}};
 use tokio::sync::broadcast;
 
 pub struct Place {
@@ -14,7 +14,7 @@ pub struct Place {
     beside: OnceLock<(Arc<Bridge>, SyncSender<(String, Value)>)>, // the tools seldom called, and what is told to who follows there
 }
 
-type Busy = Arc<Mutex<HashMap<String, usize>>>; // tools that may write, at work or waiting for their turn, by trial
+type Busy = Arc<Mutex<HashMap<String, Option<usize>>>>; // by AI: its tools that may write, at work or waiting for their turn; None: its trial begins, ends or is moved
 const READS: [&str; 11] = ["above", "beside", "compare", "export", "heights", "holes", "look", "measure", "models", "next", "status"]; // these change nothing of the plan
 const TOGETHER: Duration = Duration::from_secs(3); // what was compared is told together, this often
 const TOLD: usize = 64; // things done that wait to be told: more are not
@@ -34,8 +34,7 @@ impl Place {
             let mut last = Instant::now();
             loop {
                 let done = match all.recv_timeout(TOGETHER) {
-                    Ok((branch, _)) if here.now(&branch).is_none() => Ok(()), // its trial is over: nobody follows there
-                    Ok((branch, what)) => to.did(&branch, what),
+                    Ok((branch, what)) => to.did(&branch, what).or_else(|e| if here.now(&branch).is_none() { Ok(()) } else { Err(e) }), // its trial is over: nobody follows there
                     Err(RecvTimeoutError::Timeout) => Ok(()),
                     Err(RecvTimeoutError::Disconnected) => return,
                 };
@@ -116,23 +115,28 @@ impl Place {
     }
 
     /// The plan this tool works on, that stays the same as long as what is given back is held.
-    pub fn at_work(&self, who: &str, name: &str) -> (String, Option<AtWork>) {
+    pub fn at_work(&self, who: &str, name: &str) -> Result<(String, Option<AtWork>), String> {
         if name == "zones" {
-            return (MAIN.into(), None); // who works where is of the plan
+            return Ok((MAIN.into(), None)); // who works where is of the plan
         }
-        let mut busy = self.busy.lock().unwrap(); // held: its trial cannot end in between
-        let trial = self.branch(who);
-        let writes = trial != MAIN && name != "trial" && !READS.contains(&name);
-        let at_work = writes.then(|| {
-            *busy.entry(trial.clone()).or_default() += 1;
-            AtWork { busy: self.busy.clone(), trial: trial.clone() }
-        });
-        (trial, at_work)
+        let mut busy = self.busy.lock().unwrap(); // held: its trial cannot begin nor end in between
+        if who.is_empty() || name == "trial" || READS.contains(&name) {
+            return Ok((self.branch(who), None));
+        }
+        match busy.entry(who.into()).or_insert(Some(0)) {
+            Some(n) => *n += 1,
+            None => return Err("your trial begins, ends or is moved right now: call again; nothing was changed".into()),
+        }
+        Ok((self.branch(who), Some(AtWork { busy: self.busy.clone(), who: who.into() })))
     }
-    /// A trial is not closed nor moved under a tool that will write in it: none begins there while what is given back is held.
-    pub fn idle(&self, trial: &str) -> Result<MutexGuard<'_, HashMap<String, usize>>, String> {
-        let busy = self.busy.lock().unwrap();
-        if busy.contains_key(trial) { Err("a tool is still at work in this copy: wait for its answer; nothing was changed".into()) } else { Ok(busy) }
+    /// The trial of this AI does not begin, end nor move under a tool of it that will write; and none begins to while what is given back is held.
+    pub fn idle(&self, who: &str) -> Result<AtWork, String> {
+        let mut busy = self.busy.lock().unwrap();
+        if busy.contains_key(who) {
+            return Err(format!("a tool of {who} is still at work: wait for its answer; nothing was changed"));
+        }
+        busy.insert(who.into(), None);
+        Ok(AtWork { busy: self.busy.clone(), who: who.into() })
     }
 
     pub fn tell(&self, what: Value) {
@@ -142,16 +146,14 @@ impl Place {
 
 pub struct AtWork {
     busy: Busy,
-    trial: String,
+    who: String,
 }
 impl Drop for AtWork {
     fn drop(&mut self) {
         let mut busy = self.busy.lock().unwrap();
-        if let Some(n) = busy.get_mut(&self.trial) {
-            *n -= 1;
-            if *n == 0 {
-                busy.remove(&self.trial);
-            }
+        match busy.get_mut(&self.who) {
+            Some(Some(n)) if *n > 1 => *n -= 1,
+            _ => { busy.remove(&self.who); }
         }
     }
 }

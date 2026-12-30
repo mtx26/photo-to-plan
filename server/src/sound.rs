@@ -68,23 +68,25 @@ fn needs(k: &Key, body: &Value) -> Vec<Key> {
 pub fn wrong(was: &Version, now: &Version, edits: &[Edit], marks: bool) -> Vec<String> {
     let mut out = vec![];
     let name = |k: &Key, b: &Value| b["name"].as_str().map_or_else(|| format!("{} {}", k.kind, k.id), String::from);
+    // the height of a thing that was erased since is drawn nowhere
+    let drawn = |k: &Key| k.kind != "height" || [&*k.plan, ""].iter().any(|p| now.get(&Key::new(p, "element", k.id.split('/').next().unwrap_or(""))).is_some());
     let mut lacks = |k: &Key, body: &Value, n: &Key| out.push(format!("{} needs the {} {}, which would not be there", name(k, body), n.kind, was.get(n).and_then(|r| r.body["name"].as_str()).unwrap_or(&n.id)));
     for (k, to) in edits {
         match to {
-            Some((_, body)) => {
+            Some((_, body)) if drawn(k) => {
                 needs(k, body).iter().filter(|n| (marks || n.kind != "mark") && now.get(n).is_none() && !(was.get(k).is_some_and(|r| r.body == *body) && was.get(n).is_none())).for_each(|n| lacks(k, body, n));
             }
             None if matches!(&*k.kind, "model" | "material") || marks && k.kind == "mark" => {
                 for kind in ["element", "model", "height", "photo", "tie"] {
                     for r in now.all(&k.plan, kind) {
                         let of = Key::new(&k.plan, kind, &r.id);
-                        if !edits.iter().any(|e| e.0 == of) && needs(&of, &r.body).contains(k) {
+                        if !edits.iter().any(|e| e.0 == of) && drawn(&of) && needs(&of, &r.body).contains(k) {
                             lacks(&of, &r.body, k);
                         }
                     }
                 }
             }
-            None => {}
+            _ => {}
         }
     }
     for (k, to) in edits.iter().filter(|e| e.0.kind == "element") {

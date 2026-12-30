@@ -146,17 +146,44 @@ fn a_plan_that_would_not_hold_together_is_refused() {
 }
 
 #[test]
-fn a_trial_does_not_end_under_a_tool_that_waits_to_write_in_it() {
+fn a_trial_does_not_begin_nor_end_under_a_tool_that_waits_to_write() {
     let p = place("waits");
+    let waits = p.at_work("a", "raise").unwrap();
+    assert!(refused(&p, "trial", json!({"who": "a", "start": true})).contains("still at work")); // it was asked for the plan
+    drop(waits);
     told(&p, "trial", json!({"who": "a", "start": true}));
-    let (branch, waits) = p.at_work("a", "raise");
-    assert_eq!((&*branch, waits.is_some()), ("a", true));
+    let (branch, waits) = p.at_work("a", "raise").unwrap();
+    assert_eq!(&*branch, "a");
     assert!(refused(&p, "trial", json!({"who": "a", "end": "a"})).contains("still at work"));
     drop(waits);
-    let reads = p.at_work("a", "compare").1;
-    assert!(reads.is_none()); // it writes nothing
+    let moved = p.idle("a").unwrap();
+    assert!(p.at_work("a", "raise").is_err() && p.at_work("b", "raise").is_ok());
+    drop(moved);
+    let _reads = p.at_work("a", "compare").unwrap(); // it writes nothing
     told(&p, "trial", json!({"who": "a", "end": "a"}));
-    assert_eq!(p.at_work("a", "raise").0, MAIN);
+    assert_eq!(p.at_work("a", "raise").unwrap().0, MAIN);
+}
+
+#[test]
+fn a_step_of_a_trial_is_no_longer_one_once_it_is_brought_up_to_date() {
+    let p = place("renewed");
+    told(&p, "trial", json!({"who": "a", "start": true}));
+    let old = told(&p, "draw", json!({"who": "a", "things": [post("One", 3.)]}));
+    told(&p, "draw", json!({"who": "b", "things": [post("Other", 5.)]}));
+    told(&p, "trial", json!({"who": "a", "update": true}));
+    let new = told(&p, "draw", json!({"who": "a", "things": [post("Two", 7.)]}));
+    assert!(refused(&p, "erase", json!({"who": "a", "back_to": step(&old)})).contains("is kept"));
+    told(&p, "erase", json!({"who": "a", "back_to": step(&new)}));
+}
+
+#[test]
+fn the_height_of_a_thing_erased_since_holds_nothing_back() {
+    let p = place("height");
+    let red = (1., json!({"id": "red"}));
+    let height = (1., json!({"id": "ghost", "cover_material": "red"}));
+    let put = |e| p.store.change(MAIN, "a", "test", |_| Ok::<_, Refused>((e, ())));
+    put(vec![(Key::new("", "material", "red"), Some(red)), (Key::new("", "height", "ghost"), Some(height))]).unwrap();
+    put(vec![(Key::new("", "material", "red"), None)]).unwrap();
 }
 
 #[test]

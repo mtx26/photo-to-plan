@@ -1135,7 +1135,7 @@ const hearken = () => { // told of a change at once, where the server tells it; 
 };
 document.addEventListener("visibilitychange", hearken);
 async function copyOf(n = "", w = null) { // the plan, or a copy of it where an AI tries something, in this same page: the view changes, nothing else is loaded again
-  const goes = led() || only == null && goOn, turn = ++beats; clearTimeout(beat); copying = true; TRIAL = n; lookOnly = noWrite !== false || !!n;
+  const goes = led() || only == null && goOn, turn = ++beats; clearTimeout(beat); beat = 0; copying = true; TRIAL = n; lookOnly = noWrite !== false || !!n;
   history.pushState(null, "", location.pathname + (n || w != null ? `?${new URLSearchParams({ ...(n && { trial: n }), ...(goes && { led: 1 }), ...(w != null && { follow: w }) })}` : ""));
   only = around = asked = seenAt = scene = doing = checks = null; acts = []; given = []; scenes = []; working = []; left = []; holes = []; zones = {}; heard = log = false; lastLook = 0; S3.data = S3.on = null; S3.plan = "";
   try { await reread(true) } catch { return turn !== beats ? null : n ? copyOf() : location.reload() } if (turn !== beats) return; // that copy is over, or the program is away

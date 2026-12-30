@@ -327,10 +327,11 @@ impl Store {
         Ok(n)
     }
 
-    /// Whether the steps still go back to this one: before that, what was done is not known, and all that is kept would be taken back.
-    pub fn kept(&self, n: i64) -> Done<bool> {
+    /// Whether this step is known, of the plan or of this branch. Going back to one that is not, such as that of a trial since it was brought up to date,
+    /// would take back something else.
+    pub fn kept(&self, branch: &str, n: i64) -> Done<bool> {
         let file = self.file.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(file.query_row("SELECT ?1 BETWEEN min(n) AND max(n) FROM change", [n], |r| r.get::<_, Option<bool>>(0))?.unwrap_or(false))
+        Ok(file.query_row("SELECT EXISTS (SELECT 1 FROM change WHERE n = ?1 AND branch IN ('', ?2))", params![n, branch], |r| r.get(0))?)
     }
 
     /// The last changes of a branch, the latest first; those of one AI alone when `who` is told.
