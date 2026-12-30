@@ -296,6 +296,8 @@ class EditorTest(unittest.TestCase):
             b.run("document.querySelector('[data-m=solid]').click()")
             until("S3.data")
             self.assertEqual(b.run("[site.elements[0].id, 'far'].map(k => S3.data.things.some(o => o.id === k)).join()"), "false,true")  # a finger that looks around stays in the zone
+            b.run("window.far3 = S3.data.things.findIndex(o => o.id === 'far'); pan3(150, 90); spin3(.5, -.2); window.real3 = pick3; pick3 = () => far3; tap3 = [1, 1]; drop3({ type: 'pointerup', pointerId: 1, offsetX: 1, offsetY: 1 }); pick3 = real3; spin3(1, .2)")
+            self.assertLess(b.run("(({ box: q, low, top }) => { const [x, y] = on3((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, (low + top) / 2); return Math.hypot(x - eye3.clientWidth / 2, y - eye3.clientHeight / 2) })(S3.data.things[far3])"), 1)  # what is clicked comes to the middle, and the view turns around it
             self.assertEqual(b.run("[only, paused, " + follow % "corner" + ".getAttribute('aria-pressed')].join()"), "corner,true,true")  # a zone is looked at; its AI is followed on demand
             # from one place to another in 3D: never the 3D of the first under the name of the second, and what was seen before is back at once
             b.run("window.real = window.fetch; window.fetch = (u, o) => String(u).includes('solid.glb') ? new Promise(() => {}) : real(u, o); " + follow % "chief" + ".click()")
@@ -330,6 +332,9 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(b.run("[$('watch').hidden, $('solid').clientWidth === $('stage').clientWidth].join()"), "true,true")
             b.run("S3.sought = null; view = { x: 500, y: 500, w: 1 }; draw3()")  # wherever the view was left, the object comes back in the middle
             until("!lost3()")
+            # the middle of the object is in the middle of the screen, and stays there however it is turned
+            b.run("window.off3 = i => { const { box: q, low, top } = S3.data.things[i], [x, y] = on3((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, (low + top) / 2); return Math.hypot(x - eye3.clientWidth / 2, y - eye3.clientHeight / 2) }; window.it3 = S3.data.things.findIndex(o => o.state && o.state !== 'flat'); fit3(); window.offs = [off3(it3)]; for (const d of [[1, -1], [2, .3], [-1, .9]]) { spin3(...d); offs.push(off3(it3)) }")
+            self.assertLess(b.run("Math.max(...offs)"), 1)
             # without WebGL 2, the processor paints it on a canvas of its own
             # the faces of one wall look one way, to the last bit, though its corners are to the millimetre; what has no stroke is left out
             self.assertEqual(b.run("(m => { const P = [[30,40,0],[34,43,0],[34,43,2.5], [30,40,0],[34.001,43,2.5],[30,40.001,2.5], [31,40.751,1],[31.05,40.787,1],[31.05,40.788,1.03]], T = m => new Float32Array(P.flatMap(p => [...p, 0, 0, 0, 100 * m, 7])), N = facings(T(26)), one = [0, 1, 2].map(k => N[6 * k] + '/' + N[6 * k + 1]); return [new Set(one).size, Math.abs(Math.abs(N[0] / 32767 * 180) % 180 - 126.87) < .1 || Math.abs(Math.abs(N[0] / 32767 * 180) - 53.13) < .1, Math.abs(N[1]) < 20, facings(T(25)).some(v => v)] })().join()"), "1,true,true,false")
