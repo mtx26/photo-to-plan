@@ -204,7 +204,11 @@ fn erase(place: &Place, mut q: Erase) -> Result<Option<Vec<Told>>, String> {
         o
     };
     let mut told = if one { too(&called[0]) } else { json!({"erased": called.iter().map(|n| too(n)).collect::<Vec<_>>()}) };
-    let edits: Vec<_> = keys.into_iter().map(|k| (k, None)).collect();
+    // a thing goes with its heights, unless it is still drawn in another plan, that reads them here
+    let v = &b.version;
+    let others = |id: &str| q.plan.is_empty() && v.plans().iter().any(|p| v.get(&Key::new(p, "element", id)).is_some());
+    let heights = v.all(&q.plan, "height").iter().filter(|r| r.id.split('/').next().is_some_and(|id| keys.iter().any(|k| k.id == id) && !others(id))).map(|r| Key::new(&q.plan, "height", &r.id));
+    let edits: Vec<_> = heights.collect::<Vec<_>>().into_iter().chain(keys.iter().cloned()).map(|k| (k, None)).collect();
     if let Some(far) = place.zone(&q.who, "erase")?.map(|z| z.outside(&b.version, &edits)).filter(|f| !f.is_empty()) {
         return Err(format!("outside the zone of {}: {}. Nothing was erased; ask an AI whose zone holds it, or whose thing it is", q.who, some(far)));
     }
@@ -270,6 +274,10 @@ fn stays(from: &Version, there: &Version, zone: Option<&Held>, e: &Edit) -> Opti
     let unknown = |r: &Value| r["photo"].as_str().is_some_and(|p| from.get(&Key::new("", "photo", p)).is_none());
     if k.kind == "height" && e.1.as_ref().is_some_and(|v| v.1["reads"].as_array().into_iter().flatten().any(unknown)) {
         return Some("its height was clicked in a photo that only the trial has: add that photo to the plan, or give its height (tall_m, height_m)".into());
+    }
+    let drawn = |v: &Version| [&*k.plan, ""].iter().any(|p| v.get(&Key::new(p, "element", k.id.split('/').next().unwrap_or(""))).is_some());
+    if k.kind == "height" && e.1.is_some() && !drawn(there) && !drawn(from) {
+        return Some(String::new()); // that of a thing erased since
     }
     let zone = zone?;
     if matches!(&*k.kind, "model" | "material") {
@@ -358,6 +366,9 @@ fn trial(place: &Place, q: Trial) -> Answer {
                 one["report"] = json!(r);
             }
             all.push(one);
+        }
+        if there.is_some() && zone.is_none() && let Some(main) = store.now(MAIN) && !main.all("", "zones").is_empty() {
+            o["no_zone"] = json!("you have none in the plan, so back may be refused: before that, ask an AI whose zone holds the place to give you one (zones, set)");
         }
         o["trials"] = json!(all);
         return Ok(vec![Told::Json(o)]);
