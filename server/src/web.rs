@@ -56,6 +56,11 @@ pub fn router(served: Arc<Served>, edits: bool) -> Router {
     all.with_state(served)
 }
 
+/// The address of the tools when the page to look at has its own: nothing of the plan is seen here without a token.
+pub fn tools_only(served: Arc<Served>) -> Router {
+    Router::new().route("/mcp", post(mcp)).route("/health", get(async || Json(json!({"status": "ok"})))).with_state(served)
+}
+
 async fn no_change() -> Response {
     (StatusCode::FORBIDDEN, Json(json!({"errors": ["here the plan is only looked at"]}))).into_response()
 }

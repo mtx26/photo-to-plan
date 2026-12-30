@@ -13,6 +13,7 @@ photo-to-plan export FOLDER SITE.json [--trial=NAME]
 photo-to-plan serve FOLDER --token=FILE [options]
   --token=FILE            what the AIs show to call the tools at /mcp; one for each caller
   --listen=127.0.0.1:8400 the tools, and the page, where everyone looks and nobody changes anything
+  --look=ADDRESS          that page here instead: --listen then has the tools alone, and shows nothing without a token
   --edit=ADDRESS          the page where the plan is set right by hand; without a token: for this machine only
   --files=FOLDER          the only folder where the AIs find files to add; none without it
   --frigate=URL           takes the cameras and their images from Frigate
@@ -171,11 +172,12 @@ fn export(folder: &Path, site: &Path, branch: &str) -> Result<(), String> {
 }
 
 fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
-    let (mut listen, mut edits, mut tokens, mut python, mut within) = ("127.0.0.1:8400", None, vec![], "python3", 50.);
+    let (mut listen, mut look, mut edits, mut tokens, mut python, mut within) = ("127.0.0.1:8400", None, None, vec![], "python3", 50.);
     let mut how = Started { python: String::new(), files: None, frigate: None, workers: std::thread::available_parallelism().map_or(1, |n| n.get().min(4)), cameras: false };
     for a in more {
         match a.split_once('=') {
             Some(("--listen", v)) => listen = v,
+            Some(("--look", v)) => look = Some(v),
             Some(("--edit", v)) => edits = Some(v),
             Some(("--token", v)) => {
                 let token = fs::read_to_string(v).map_err(|e| format!("{v}: {e}"))?.trim().to_string();
@@ -198,7 +200,7 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     }
     // held before any other process of this program asks for a free port
     let bind = |at: &str| std::net::TcpListener::bind(at).and_then(|l| l.set_nonblocking(true).map(|()| l)).map_err(|e| format!("{at}: {e}"));
-    let (on, own) = (bind(listen)?, edits.map(bind).transpose()?);
+    let (on, seen, own) = (bind(listen)?, look.map(bind).transpose()?, edits.map(bind).transpose()?);
     let new = !folder.join("plan.db").exists();
     fs::create_dir_all(folder.join("photos")).map_err(|e| format!("{}: {e}", folder.display()))?;
     let place = Arc::new(Place::open(folder)?);
@@ -225,6 +227,11 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
     let done = run.block_on(async {
         let held = |l| tokio::net::TcpListener::from_std(l).map_err(|e| e.to_string());
         let on = held(on)?;
+        let tools = if seen.is_some() { web::tools_only(served.clone()) } else { web::router(served.clone(), false) };
+        if let Some(seen) = seen {
+            let (seen, served) = (held(seen)?, served.clone());
+            tokio::spawn(async move { axum::serve(seen, web::router(served, false)).await });
+        }
         if let Some(own) = own {
             let (own, served) = (held(own)?, served.clone());
             tokio::spawn(async move { axum::serve(own, web::router(served, true)).await });
@@ -235,7 +242,7 @@ fn serve(folder: &Path, more: &[&str]) -> Result<(), String> {
             tokio::select! { _ = told.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
         };
         // every change is on the disk before it is answered: nothing to write here, and a page that follows would hold the end for ever
-        tokio::select! { r = axum::serve(on, web::router(served, false)) => r.map_err(|e| e.to_string()), () = stop => Ok(()) }
+        tokio::select! { r = axum::serve(on, tools) => r.map_err(|e| e.to_string()), () = stop => Ok(()) }
     });
     run.shutdown_background(); // a long calculation is given up
     done

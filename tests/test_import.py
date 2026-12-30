@@ -1,10 +1,13 @@
 import concurrent.futures
 import json
 import os
+import socket
 import subprocess
 import tempfile
 import unittest
 import unittest.mock
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from photo_to_plan import ai, photos
@@ -33,8 +36,8 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
-    def start(self):
-        self.srv = Beside(PROGRAM, str(self.there))
+    def start(self, *more):
+        self.srv = Beside(PROGRAM, str(self.there), *more)
         self.addCleanup(self.srv.stop)
 
     def has(self, site):
@@ -101,6 +104,18 @@ class ImportTest(unittest.TestCase):
         there = {e["name"]: e["id"] for e in json.loads(self.call("GET", "/api/site")[1])["site"]["elements"]}
         self.assertLessEqual({f"{w} {n}" for w in ways for n in range(6)}, set(there))
         self.assertEqual([there[f"{w} 0"].startswith("b-") for w in ways], [False, True])  # one by each
+
+    def test_the_address_of_the_tools_shows_nothing_when_the_page_has_its_own(self):
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        self.start(f"--look=127.0.0.1:{port}")
+        code = lambda p, path: urllib.request.urlopen(f"http://127.0.0.1:{p}{path}").status
+        self.assertEqual([code(port, "/"), code(port, "/plan.json"), code(self.srv.tools, "/health")], [200, 200, 200])
+        for path in ("/", "/plan.json", "/api/site", "/seen/photo-1", "/light", "/events"):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                code(self.srv.tools, path)
+            self.assertEqual(e.exception.code, 404)
+        self.assertIn("zones", self.tool("zones"))
 
     def test_a_step_that_cannot_be_read_does_not_hold_the_rest(self):
         self.scene()
