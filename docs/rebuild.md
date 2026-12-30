@@ -139,5 +139,5 @@ So the aim is not only quick answers: fewer calls for the same result, less text
 
 ## Not known yet
 
-- Hours of work: being measured.
+- 24 hours of work, the goal: stopped after 10, on 30 December 2026. In those, ten AIs that call every 30 s each, on the private copy, 11,858 calls and none refused: the memory rose from 0.9 GB to 1.14 in three hours, then stayed between 1.12 and 1.18; the database, 12 MB. For the first six hours `beside` took 0.16 to 0.18 s and `draw` 0.07 to 0.08 (medians of an hour). After that they rose, to 0.8 and 0.24 in the tenth, coming back at times to 0.2 and 0.1. The server had by then much else to do, before this test that had the lowest priority: the likely cause, not a proven one.
 - An old computer without WebGL 2, and a weak tablet: nothing measured on the real ones.
