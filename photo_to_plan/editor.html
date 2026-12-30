@@ -1412,7 +1412,7 @@ $("form").onchange = () => { draft = []; draw(); panel() };
 
 // --- The plan in 3D: the file the export gives (GLB), drawn without a library. Seen flat on, along no perspective, as the plan is: from
 // right above it is the plan itself that shows. What nobody read the height of stays an outline on the ground.
-const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: 0, asked: 0, kept: new Map(), turning: false, light: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
+const S3 = { yaw: -.6, tilt: .6, data: null, at: null, on: null, z0: null, asked: 0, kept: new Map(), turning: false, light: 0 }, FLAT = Math.PI / 2, eye3 = $("solid"), said3 = $("solidsaid");
 const isTop = () => !S3.plan && !S3.thing && S3.tilt > FLAT - .001 && Math.abs(Math.sin(S3.yaw / 2)) < .001;
 const MADE = ["grass", "gravel", "gravel_dark", "wood", "bark", "leaves", "water", "earth", "crops", "paving", "setts", "stone", "concrete", "logs", "mesh", "glass", "panel", "metal", "building", "tarp", "steps", "asphalt", "paper", "pane", "frame", "brick", "slats", "timber", "frosted"]; // the shader draws each by its place here, from 1
 const file3 = () => own((() => { const q = new URLSearchParams(S3.thing ? { thing: S3.thing } : { ...(S3.plan && { plan: S3.plan }), ...(area() && { zone: around }) }).toString(); return "/api/solid.glb" + (q && "?" + q) })()); // the plan drawn here, or another one of the same place
@@ -1702,7 +1702,7 @@ async function load3() { // one at a time: a plan that changes all the time is a
 }
 function show3(got, v, what) {
   const id = S3.data?.things[S3.on]; S3.data = readGlb(got); S3.wrong = null; S3.at = v; S3.file = what; S3.on = id ? S3.data.things.findIndex(o => o.id === id.id && o.name === id.name) : null; if (S3.on < 0) S3.on = null;
-  const land = S3.data.things[0]; S3.z0 = (land.low + land.top) / 2;
+  S3.z0 ??= land3();
   try { S3.g ||= start3() || soft3() } catch (e) { S3.wrong = e.message } if (S3.g?.gl?.isContextLost()) { S3.g = null; S3.wrong = t("lost3") } if (!S3.g) S3.wrong ||= t("no3d"); else S3.g.fill(S3.data);
   if (S3.g && mode === "solid" && (S3.fresh || S3.thing && led())) fit3(); draw3(); near3();
 }
@@ -1710,15 +1710,18 @@ function tell3() { // nothing to see yet, or no more: what is waited for, or wha
   const bare = !S3.data || !S3.g; $("wait3").hidden = mode !== "solid" || !bare; $("wait3").innerHTML = S3.wrong && S3.loading == null ? `<p>${esc(S3.wrong)}</p><button id="again3">${t("again3")}</button>` : `<p>${t("load3")}</p>`;
 }
 $("wait3").onclick = ev => { if (ev.target.id === "again3") load3() };
-const fit3 = () => { S3.fresh = false; whole(); if (S3.thing || area()) whole3() }; // what was asked for, in the middle of the screen
+const land3 = () => (S3.data.things[0].low + S3.data.things[0].top) / 2;
+const fit3 = () => { S3.fresh = false; S3.z0 = land3(); whole(); if (S3.thing || area()) whole3() }; // what was asked for, in the middle of the screen
 function lost3() { // nothing of it on the screen, or a view that is no place: the plan and an object share one view, and what moves it for one can lose the other
   const W = eye3.clientWidth, H = eye3.clientHeight, over = (a, b, n) => Math.max(0, Math.min(n, b) - Math.max(0, a)) / n;
   return !frames3(seen3()).some(([a, b, c, d]) => over(a, b, W) * over(c, d, H) > .002);
 }
-function whole3() { // all of it in sight, seen from where it is
-  const c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, all = S3.data.things, up = all.filter(o => o.state && o.state !== "flat"), F = frames3(seen3()).filter((_, j) => !up.length || up.includes(all[j])); // what stands: the paper goes on around it
-  const [x0, x1, y0, y1] = [0, 1, 2, 3].map(k => Math[k % 2 ? "max" : "min"](...F.map(f => f[k]))); pan3(c - (x0 + x1) / 2, h - (y0 + y1) / 2); zoom3(Math.max((x1 - x0) / c, (y1 - y0) / h) / 2 * 1.06, c, h, pan3); // at once, not as under a finger: one picture, and a whole one
+function whole3() { // all of it in sight, seen from where it is, its middle in the middle of the screen: it is also what the view turns around
+  const c = eye3.clientWidth / 2, h = eye3.clientHeight / 2, all = S3.data.things, up = all.filter(o => o.state && o.state !== "flat"), L = up.length ? up : all; // what stands: the paper goes on around it
+  const mid = (a, b) => (Math.min(...L.map(a)) + Math.max(...L.map(b))) / 2; around3([mid(o => o.box[0], o => o.box[2]), mid(o => o.box[1], o => o.box[3]), mid(o => o.low, o => o.top)]); frame();
+  const F = frames3(seen3()).filter((_, j) => L.includes(all[j])); zoom3(Math.max(...F.map(([a, b, d, e]) => Math.max((c - a) / c, (b - c) / c, (h - d) / h, (e - h) / h))) * 1.06, c, h, pan3); // at once, not as under a finger: one picture, and a whole one
 }
+const around3 = ([x, y, z]) => { view.x = x - view.w / 2; view.y = y - view.w * plan.clientHeight / plan.clientWidth / 2; S3.z0 = z };
 function pick3(px, py, standing, on3 = seen3(), F = frames3(on3)) { // the closest face under a place of the screen
   const T = S3.data.T; let best = null, close = -Infinity;
   for (const [j, o] of S3.data.things.entries()) {
@@ -1752,7 +1755,7 @@ eye3.addEventListener("pointermove", ev => {
   const other = [...held3].find(([k]) => k !== ev.pointerId)[1], far = p => Math.hypot(p[0] - other[0], p[1] - other[1]) || 1, mid = p => [(p[0] + other[0]) / 2, (p[1] + other[1]) / 2], a = mid(was), b = mid(now);
   slide3(b[0] - a[0], b[1] - a[1]); zoom3(far(was) / far(now), ...b);
 });
-const drop3 = ev => { held3.delete(ev.pointerId); if (ev.type === "pointerup" && tap3 && S3.data) { S3.on = pick3(ev.offsetX, ev.offsetY); panel(); draw3(); if (!hand) touched() } tap3 = null };
+const drop3 = ev => { held3.delete(ev.pointerId); if (ev.type === "pointerup" && tap3 && S3.data) { const i = pick3(ev.offsetX, ev.offsetY), o = S3.data.things[i]; if (o && !S3.thing && o.does !== "land" && o.state !== "flat") on3d(i); else { S3.on = i; panel() } draw3(); if (!hand) touched() } tap3 = null };
 for (const k of ["pointerup", "pointercancel"]) eye3.addEventListener(k, drop3);
 eye3.addEventListener("contextmenu", ev => ev.preventDefault());
 eye3.addEventListener("wheel", ev => { ev.preventDefault(); if (S3.data) zoom3(Math.exp(ev.deltaY * (ev.deltaMode ? .05 : .0015)), ev.offsetX, ev.offsetY) }, { passive: false });
@@ -1776,7 +1779,7 @@ function near3() { // what the AI has just looked at, or changed, in 3D: brought
   if (hand || mode !== "solid" || !S3.look || !S3.data) return; const i = S3.data.things.findIndex(o => o.id === S3.look), b = S3.data.things[i]?.box; if (!b || !b.every(Number.isFinite)) return;
   S3.look = null; view.w = Math.max(12, 4 * Math.max(b[2] - b[0], b[3] - b[1])); on3d(i); draw3();
 }
-function on3d(i) { S3.on = i; const b = S3.data.things[S3.on].box; view.x = (b[0] + b[2] - view.w) / 2; view.y = (b[1] + b[3] - view.w * plan.clientHeight / plan.clientWidth) / 2; panel(); draw() }
+function on3d(i) { S3.on = i; const { box: b, low, top } = S3.data.things[i]; around3([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (low + top) / 2]); panel(); draw() }
 
 // --- a height read or corrected by the person: the picture `heights` gives an AI, clicked in as a photo is, then `raise`
 const FORM3 = ["flat", "lean", "gable", "hip", "round"], WHAT3 = ["top", "low", "high", "under", "sides", "foot", "window", "door", "gate", "skylight"], PAIR3 = ["sides", "window", "door", "gate", "skylight"], FLAG3 = ["posts", "glass", "round_top", "open", "braces"], COVER3 = ["slate", "shingle", "glass", "sheet", "tarp"];
