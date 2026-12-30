@@ -43,21 +43,32 @@ The whole round took 40 s for one AI and 113 s for twelve at once; most memory 1
 
 Every tool of 0.44.1 and its page are served. What the AIs ask all the time (`beside`, `draw`, `erase`, `trial`, `holes`, `make_model`) is worked out by the server itself; the rest, by one Python process that the server starts, keeps and asks (`photo_to_plan/bridge.py`), on files that mirror the plan (`FOLDER/work`). What that process changes is taken in as one change, or not at all. What it refuses says why; so does what the server refuses, which is asked of it for the words. The heavy sums of that Python are in Rust too (`quick/`).
 
-Same private copy, bench and limits as above, 29 December 2026, one round each:
+Same private copy, bench and limits as above, 29 December 2026, one round each; the third column again on the 30th, three rounds, once the independent reviews were followed:
 
 | Seconds as an AI waits, median (nine in ten) | 0.44.1, twelve without a pause | new, twelve without a pause | new, twelve that think 5 s between two calls |
 |---|---|---|---|
-| compare | 9.11 (12.13) | 2.23 (3.50) | 0.18 (0.40) |
-| draw | 11.27 (12.10) | 1.58 (2.31) | 0.07 (0.11) |
-| make a model | 5.75 (7.96) | 1.67 (2.96) | 0.02 (0.04) |
-| holes around a thing | 11.72 (20.61) | 2.44 (6.21) | 0.13 (0.30) |
-| holes everywhere | 8.46 (11.38) | 6.24 (7.31) | 0.65 (1.06) |
-| the whole round | 113 s | 57.6 s | |
-| most memory | 1,326 MB | 875 MB | 872 MB |
+| compare | 9.11 (12.13) | 1.99 (worst 3.59) | 0.18 (0.40) |
+| draw | 11.27 (12.10) | 1.34 (worst 2.55) | 0.07 (0.11) |
+| make a model | 5.75 (7.96) | 1.28 (worst 2.43) | 0.02 (0.04) |
+| holes around a thing | 11.72 (20.61) | 2.73 (worst 6.91) | 0.13 (0.30) |
+| holes everywhere | 8.46 (11.38) | 4.56 (worst 5.71) | 0.65 (1.06) |
+| the whole round, on the 29th | 113 s | 57.6 s | |
+| most memory | 1,326 MB | 880 MB | 872 MB |
 
 The load was 5, against 8.3 for 0.44.1, so part of the gain is the machine's. One AI alone, with `--workers=4`: `adjust` 3.6 to 3.7 s (5.4 the first time), `next` 2.6 to 2.7 s, `status` 0.1 to 0.6 s, but 5 to 7 s when it is the first thing asked after a start.
 
 A plan three times as large (`bench/larger.py`: 3,141 things, 2,226 models), twelve AIs that think 5 s between two calls: compare 0.26 s (nine in ten 0.59), draw 0.35 (0.41), make a model 0.15, holes around a thing 0.33 (0.48). Beyond the goals there: holes everywhere, 1.5 s alone but 4.2 (6.9) when the twelve ask at once; `adjust` 5.1 to 5.2 s, 19 the first time; memory, 1.9 to 2.0 GB for 1.5.
+
+The page, same script and same copy on both, in a browser on the server, 30 December 2026:
+
+| Median (least to most) | 0.44.1 | new |
+|---|---|---|
+| open it | 6.0 s (5.0 to 13.3) | 0.7 s (0.6 to 2.2) |
+| show the 3D | 10.4 s (9.1 to 16.7) | 0.8 s (0.7 to 2.4) |
+| see what an AI has just drawn, once it has its answer | 2.6 s (1.6 to 4.5) | 1.3 s (1.2 to 1.6) |
+| see that a thing was erased, the same | 3.0 s (1.1 to 6.9) | 1.7 s (1.5 to 2.1) |
+
+The first page opened after a start took up to 3.2 s, for a goal of 2. The page is told of a change at once (`/events`) and no longer finds it on its own within a second; what is left is the copy of the plan for the Python process, 0.8 s.
 
 Known differences:
 
