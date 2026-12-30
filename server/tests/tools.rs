@@ -222,3 +222,32 @@ fn going_back_stays_in_the_zone() {
     zone(json!([[20, 0], [30, 0], [30, 10], [20, 10]]));
     assert!(refused(&p, "erase", json!({"who": "c", "back_to": step(&one)})).contains("outside the zone of c: Stake"));
 }
+
+#[test]
+fn a_thing_goes_with_its_heights() {
+    let p = place("heights");
+    let heights = |b: &str| p.store.now(b).unwrap().all("", "height").len();
+    let first = heights(MAIN);
+    told(&p, "trial", json!({"who": "a", "start": true}));
+    told(&p, "draw", json!({"who": "a", "things": [post("Stake", 3.)]}));
+    assert_eq!(heights("a"), first + 1);
+    let gone = told(&p, "erase", json!({"who": "a", "name": "Stake"}));
+    assert_eq!(heights("a"), first);
+    assert_eq!(told(&p, "trial", json!({"who": "a"}))["trials"][0]["changed"], json!([]));
+    told(&p, "erase", json!({"who": "a", "back_to": step(&gone)}));
+    assert_eq!(heights("a"), first + 1); // both come again
+
+    // one left alone, as a plan made before may have, does not come in the plan
+    p.store.change("a", "a", "test", |_| Ok::<_, Refused>((vec![(Key::new("", "height", "ghost"), Some((1., json!({"id": "ghost", "tall_m": 1}))))], ()))).unwrap();
+    told(&p, "trial", json!({"who": "a", "back": true}));
+    assert_eq!(heights(MAIN), first + 1);
+}
+
+#[test]
+fn a_trial_tells_beforehand_that_its_ai_has_no_zone() {
+    let p = place("no-zone");
+    told(&p, "trial", json!({"who": "a", "start": true}));
+    assert!(told(&p, "trial", json!({"who": "a"}))["no_zone"].is_null()); // alone: it will have the whole plan
+    p.store.change(MAIN, "", "zones", |_| Ok::<_, Refused>((vec![(Key::new("", "zones", "b"), Some((1., Value::Null)))], ()))).unwrap();
+    assert!(told(&p, "trial", json!({"who": "a"}))["no_zone"].as_str().unwrap().contains("ask an AI"));
+}
