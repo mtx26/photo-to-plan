@@ -648,7 +648,7 @@ pub fn holes(place: &Site, q: Asked) -> Answer {
     }
     let b = place.built(&q.who, &q.plan)?;
     let site = &b.scene.plan.site;
-    let own = if q.everywhere { None } else { place.store.now(MAIN).and_then(|v| Held::of(&v, &q.who)).and_then(|h| if let Zone::Within(ring) = h.zone { Some(ring) } else { None }) };
+    let own = if q.everywhere || place.branch(&q.who) != MAIN { None } else { place.store.now(MAIN).and_then(|v| Held::of(&v, &q.who)).and_then(|h| if let Zone::Within(ring) = h.zone { Some(ring) } else { None }) };
     let only = q.about.iter().map(|n| element(&b.scene, n)).collect::<Result<Vec<_>, _>>()?;
     let zone = if only.is_empty() { own } else {
         let [[x0, x1], [y0, y1], _] = ends(only.iter().flat_map(|e| std::iter::once(&e.shape).chain(&e.crown).flat_map(|s| s.outline())).map(|p| [p[0], p[1], 0.]));

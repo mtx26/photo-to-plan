@@ -132,14 +132,15 @@ pub fn take_back(place: &Place, who: &str, from: i64, everyone: bool) -> Result<
     }
     let branch = place.branch(who);
     let all = place.store.changes(&branch, None, i64::MAX as usize).map_err(|e| said(&e))?;
+    if !place.store.kept(from).map_err(|e| said(&e))? {
+        return Err(format!("no step {from} is kept: call erase with steps true, it lists them"));
+    }
     let those: Vec<i64> = all.iter().filter(|c| c.n >= from && (everyone || c.who == who)).map(|c| c.n).collect();
     if those.is_empty() {
         let mut others: Vec<&str> = all.iter().filter(|c| c.n >= from).map(|c| &*c.who).collect();
         others.sort_unstable();
         others.dedup();
-        return Err(if others.is_empty() { format!("no step {from} is kept: call erase with steps true, it lists them") } else {
-            format!("since step {from} only others changed the plan ({}): nothing of yours to undo. everyone undoes theirs, once the person agrees", others.join(", "))
-        });
+        return Err(format!("since step {from} only others changed the plan ({}): nothing of yours to undo. everyone undoes theirs, once the person agrees", others.join(", ")));
     }
     // who has no zone, such as the person, takes back what is theirs
     let zone = if branch == MAIN { place.store.now(MAIN).and_then(|v| Held::of(&v, who)) } else { None };
@@ -302,7 +303,7 @@ fn trial(place: &Place, q: Trial) -> Answer {
         if end != who && !own_zone.is_some_and(|h| matches!(h.zone, Zone::Whole)) {
             return Err(format!("this trial is not yours: {end} ends it, or an AI whose zone is the whole plan; nothing was changed"));
         }
-        place.idle(end)?;
+        let _idle = place.idle(end)?;
         let left = listed(&*store.now(MAIN).ok_or("no plan")?, &v, &store.own(end).map_err(fail)?);
         if !left.is_empty() && !place.warned(end, &left) { // told once, before it is lost
             return Err(format!("only in this trial, not in the plan: {}. Ending it erases them for good. Bring them with back, or ask the AI whose zone it is; when nothing of it is to be kept, to erase them all the same, call end again. Nothing was changed", left.join(", ")));
@@ -365,7 +366,7 @@ fn trial(place: &Place, q: Trial) -> Answer {
         store.report(who, &said.chars().take(4000).collect::<String>()).map_err(fail)?;
         return Ok(vec![Told::Json(json!({"kept": true, "then": "tell the AI that asked for this trial: it reads the report with trial, then ends it"}))]);
     }
-    place.idle(who)?;
+    let _idle = place.idle(who)?;
     if q.update {
         let (now, lost) = store.update(who).map_err(fail)?;
         let main = store.now(MAIN).ok_or("no plan")?;
@@ -420,8 +421,7 @@ pub fn call(place: &Place, name: &str, mut asked: Value) -> Answer {
         return Err("give `who`, your short name: it tells which copy is yours".into());
     }
     let began = std::time::Instant::now();
-    let branch = if name == "zones" { MAIN.to_string() } else { place.branch(&who) }; // who works where is of the plan
-    let _at_work = (name != "trial" && branch != MAIN).then(|| place.at_work(&branch));
+    let (branch, _at_work) = place.at_work(&who, name);
     let out = native(place, name, &asked);
     let Some(mut out) = out.transpose() else { return beyond(place, &branch, &who, name, asked) };
     if let Some(b) = place.bridge() {

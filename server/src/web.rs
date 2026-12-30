@@ -35,11 +35,12 @@ const QUICK: [&str; 12] = ["beside", "click", "draw", "erase", "known", "look", 
 const SOON: Duration = Duration::from_millis(400); // a plan that is given whole in less is never given as it was
 const SOLIDS: usize = 4; // 3D files kept: 5 to 15 MB each for a large plan
 const PHOTO: usize = 50 << 20; // bytes of a photo sent by the page
+const KEPT: Duration = Duration::from_secs(120); // for who asks again for the answer of a quick call: later the same words are a new call
 const WAITING: usize = 64; // long calls, at work or done, whose answer nobody took yet
 type On = State<Arc<Served>>;
 type Reply = Arc<Result<Value, String>>;
-/// An answer, and the plan it was worked out on: its trial, and its step.
-type Made = (Reply, String, i64);
+/// An answer, the plan it was worked out on, its trial and its step, and when it was ready.
+type Made = (Reply, String, i64, Instant);
 
 /// `edits`: the address where the person changes the plan. It has no token: it is for this machine, or for what stands before it and knows who asks.
 pub fn router(served: Arc<Served>, edits: bool) -> Router {
@@ -252,6 +253,7 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
     let mut late = false;
     let mut job = {
         let mut jobs = on.jobs.lock().unwrap();
+        jobs.retain(|k, j| j.borrow().as_ref().is_none_or(|m| m.3.elapsed() < KEPT || !k.split(' ').next().is_some_and(|k| QUICK.contains(&k))));
         match jobs.get(&key) {
             Some(job) => {
                 late = true;
@@ -263,10 +265,12 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
                 let turns = if quick { (matches!(&*name, "beside" | "draw" | "make_model") || !asked["beside"].is_null()).then(|| on.looks.clone()) } else if name == "holes" { Some(on.searches.clone()) } else { Some(on.long.clone()) };
                 let tool = name.clone();
                 let who = asked["who"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+                let (branch, at_work) = place.at_work(&who, &tool); // from now on, not from its turn: its trial could be over by then, and it would write in the plan
                 tokio::spawn(async move {
-                    // held until the work is done, even if who asked has left
+                    // both held until the work is done, even if who asked has left
+                    let _at_work = at_work;
                     let _turn = match turns { Some(t) => t.acquire_owned().await.ok(), None => None };
-                    let (branch, on) = (place.branch(&who), place.clone());
+                    let on = place.clone();
                     let step = |b: &str| on.store.now(b).map_or(0, |v| v.n);
                     let began = step(&branch);
                     let all = apart(move || tools::call(&place, &tool, asked)).await;
@@ -277,21 +281,21 @@ async fn answer(on: &Arc<Served>, name: String, asked: Value) -> Reply {
                         Told::Picture(p) => json!({"type": "image", "mimeType": "image/jpeg", "data": base64(&p)}),
                         Told::Sent(v) => v,
                     }).collect());
-                    let _ = done.send(Some((Arc::new(all), branch, n)));
+                    let _ = done.send(Some((Arc::new(all), branch, n, Instant::now())));
                 });
+                if jobs.len() >= WAITING {
+                    jobs.retain(|_, j| j.borrow().is_none()); // answers nobody came back for
+                }
                 if !quick {
-                    if jobs.len() >= WAITING {
-                        jobs.retain(|_, j| j.borrow().is_none()); // answers nobody came back for
-                    }
                     jobs.insert(key.clone(), job.clone());
                 }
                 job
             }
         }
     };
-    let got = tokio::time::timeout(on.within, job.wait_for(Option::is_some)).await.map(|r| r.map_or_else(|_| (Arc::new(Err("the program failed on this call: its log says why".into())), String::new(), i64::MAX), |v| v.clone().unwrap()));
+    let got = tokio::time::timeout(on.within, job.wait_for(Option::is_some)).await.map(|r| r.map_or_else(|_| (Arc::new(Err("the program failed on this call: its log says why".into())), String::new(), i64::MAX, Instant::now()), |v| v.clone().unwrap()));
     match got {
-        Ok((r, branch, n)) => {
+        Ok((r, branch, n, _)) => {
             on.jobs.lock().unwrap().remove(&key);
             if late { dated(on, &name, r, &branch, n) } else { r }
         }

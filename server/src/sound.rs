@@ -43,7 +43,7 @@ pub fn thing(e: &Value) -> Option<&'static str> {
 /// The models, materials and marks that a line of the plan names.
 fn needs(k: &Key, body: &Value) -> Vec<Key> {
     let mut out = vec![];
-    let mut add = |kind: &str, n: &Value| if let Some(n) = n.as_str().and_then(|n| n.split(' ').next()).filter(|n| !n.is_empty()) {
+    let mut add = |kind: &str, n: &Value| if let Some(n) = n.as_str().and_then(|n| n.split(' ').next()).filter(|n| !n.is_empty() && !n.starts_with('#')) { // a coat of paint is no material
         let own = match kind { "model" => TOOL.contains(&n), "material" => LOOKS.contains(&n) || PARTS.contains(&n), _ => false };
         if !own {
             out.push(Key::new(&k.plan, kind, n));
@@ -64,17 +64,17 @@ fn needs(k: &Key, body: &Value) -> Vec<Key> {
     out
 }
 
-/// What these edits leave wrong in `now`, in words; not what was wrong already.
-pub fn wrong(was: &Version, now: &Version, edits: &[Edit]) -> Vec<String> {
+/// What these edits leave wrong in `now`, in words; not what was wrong already. `marks`: a mark that is named and not there is wrong too.
+pub fn wrong(was: &Version, now: &Version, edits: &[Edit], marks: bool) -> Vec<String> {
     let mut out = vec![];
     let name = |k: &Key, b: &Value| b["name"].as_str().map_or_else(|| format!("{} {}", k.kind, k.id), String::from);
     let mut lacks = |k: &Key, body: &Value, n: &Key| out.push(format!("{} needs the {} {}, which would not be there", name(k, body), n.kind, was.get(n).and_then(|r| r.body["name"].as_str()).unwrap_or(&n.id)));
     for (k, to) in edits {
         match to {
             Some((_, body)) => {
-                needs(k, body).iter().filter(|n| now.get(n).is_none() && !(was.get(k).is_some_and(|r| r.body == *body) && was.get(n).is_none())).for_each(|n| lacks(k, body, n));
+                needs(k, body).iter().filter(|n| (marks || n.kind != "mark") && now.get(n).is_none() && !(was.get(k).is_some_and(|r| r.body == *body) && was.get(n).is_none())).for_each(|n| lacks(k, body, n));
             }
-            None if matches!(&*k.kind, "model" | "material" | "mark") => {
+            None if matches!(&*k.kind, "model" | "material") || marks && k.kind == "mark" => {
                 for kind in ["element", "model", "height", "photo", "tie"] {
                     for r in now.all(&k.plan, kind) {
                         let of = Key::new(&k.plan, kind, &r.id);

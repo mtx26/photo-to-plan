@@ -1,7 +1,7 @@
 //! A place at work: what is kept of it, its 3D, its photos, and what goes on, for who follows.
 use crate::{bridge::Bridge, built::{Built, Ready3D}, images::{Image, Photos}, plane::{Point, dist}, scene::Scene, site::{Element, Photo}, store::{Key, MAIN, Refused, Store, Version}, zones::Held};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, OnceLock, mpsc::{RecvTimeoutError, SyncSender, sync_channel}}, time::{Duration, Instant}};
+use std::{collections::HashMap, path::Path, sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc::{RecvTimeoutError, SyncSender, sync_channel}}, time::{Duration, Instant}};
 use tokio::sync::broadcast;
 
 pub struct Place {
@@ -10,28 +10,31 @@ pub struct Place {
     pub photos: Arc<Photos>,
     pub live: broadcast::Sender<Arc<str>>, // what goes on, as JSON
     warned: Mutex<HashMap<String, Vec<String>>>, // what an AI was told it would lose with a trial
-    busy: Mutex<HashMap<String, usize>>, // tools at work, by trial
+    busy: Busy,
     beside: OnceLock<(Arc<Bridge>, SyncSender<(String, Value)>)>, // the tools seldom called, and what is told to who follows there
 }
 
+type Busy = Arc<Mutex<HashMap<String, usize>>>; // tools that may write, at work or waiting for their turn, by trial
+const READS: [&str; 11] = ["above", "beside", "compare", "export", "heights", "holes", "look", "measure", "models", "next", "status"]; // these change nothing of the plan
 const TOGETHER: Duration = Duration::from_secs(3); // what was compared is told together, this often
 const TOLD: usize = 64; // things done that wait to be told: more are not
 
 impl Place {
     pub fn open(folder: &Path) -> Result<Self, String> {
         let store = Arc::new(Store::open(&folder.join("plan.db")).map_err(|e| said(&e))?);
-        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Arc::new(Photos::new(folder.join("photos"))), live: broadcast::channel(256).0, warned: Mutex::default(), busy: Mutex::default(), beside: OnceLock::new() })
+        Ok(Place { ready: Ready3D::new(store.clone()), store, photos: Arc::new(Photos::new(folder.join("photos"))), live: broadcast::channel(256).0, warned: Mutex::default(), busy: Busy::default(), beside: OnceLock::new() })
     }
 
     /// The other program goes with this place from now on.
     pub fn with(&self, bridge: Bridge) {
         let (send, all) = sync_channel::<(String, Value)>(TOLD);
         let bridge = Arc::new(bridge);
-        let to = bridge.clone();
+        let (to, here) = (bridge.clone(), self.store.clone());
         std::thread::spawn(move || {
             let mut last = Instant::now();
             loop {
                 let done = match all.recv_timeout(TOGETHER) {
+                    Ok((branch, _)) if here.now(&branch).is_none() => Ok(()), // its trial is over: nobody follows there
                     Ok((branch, what)) => to.did(&branch, what),
                     Err(RecvTimeoutError::Timeout) => Ok(()),
                     Err(RecvTimeoutError::Disconnected) => return,
@@ -112,14 +115,24 @@ impl Place {
         self.warned.lock().unwrap().insert(trial.into(), of.to_vec()).is_some_and(|had| had == of)
     }
 
-    /// A tool at work in this trial, as long as what is given back is held.
-    pub fn at_work<'a>(&'a self, trial: &str) -> AtWork<'a> {
-        *self.busy.lock().unwrap().entry(trial.into()).or_default() += 1;
-        AtWork { place: self, trial: trial.into() }
+    /// The plan this tool works on, that stays the same as long as what is given back is held.
+    pub fn at_work(&self, who: &str, name: &str) -> (String, Option<AtWork>) {
+        if name == "zones" {
+            return (MAIN.into(), None); // who works where is of the plan
+        }
+        let mut busy = self.busy.lock().unwrap(); // held: its trial cannot end in between
+        let trial = self.branch(who);
+        let writes = trial != MAIN && name != "trial" && !READS.contains(&name);
+        let at_work = writes.then(|| {
+            *busy.entry(trial.clone()).or_default() += 1;
+            AtWork { busy: self.busy.clone(), trial: trial.clone() }
+        });
+        (trial, at_work)
     }
-    /// A trial is not closed nor moved under a tool that will write in it.
-    pub fn idle(&self, trial: &str) -> Result<(), String> {
-        if self.busy.lock().unwrap().contains_key(trial) { Err("a tool is still at work in this copy: wait for its answer; nothing was changed".into()) } else { Ok(()) }
+    /// A trial is not closed nor moved under a tool that will write in it: none begins there while what is given back is held.
+    pub fn idle(&self, trial: &str) -> Result<MutexGuard<'_, HashMap<String, usize>>, String> {
+        let busy = self.busy.lock().unwrap();
+        if busy.contains_key(trial) { Err("a tool is still at work in this copy: wait for its answer; nothing was changed".into()) } else { Ok(busy) }
     }
 
     pub fn tell(&self, what: Value) {
@@ -127,13 +140,13 @@ impl Place {
     }
 }
 
-pub struct AtWork<'a> {
-    place: &'a Place,
+pub struct AtWork {
+    busy: Busy,
     trial: String,
 }
-impl Drop for AtWork<'_> {
+impl Drop for AtWork {
     fn drop(&mut self) {
-        let mut busy = self.place.busy.lock().unwrap();
+        let mut busy = self.busy.lock().unwrap();
         if let Some(n) = busy.get_mut(&self.trial) {
             *n -= 1;
             if *n == 0 {

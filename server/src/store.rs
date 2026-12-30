@@ -300,7 +300,15 @@ impl Store {
         if edits.is_empty() {
             return Ok((from, out)); // nothing to undo either
         }
-        let what = if edits.iter().all(|e| QUIET.contains(&&*e.0.kind)) { "" } else { what };
+        let quiet = edits.iter().all(|e| QUIET.contains(&&*e.0.kind));
+        if !quiet {
+            // what `work` relied on may have gone while it was worked out. The page writes the clicks, then the marks they are on
+            let wrong = crate::sound::wrong(&from, &from.with(from.n, &edits), &edits, false);
+            if !wrong.is_empty() {
+                return Err(Refused::Unsound(wrong).into());
+            }
+        }
+        let what = if quiet { "" } else { what };
         let n = self.keep(&mut file, branch, &from, who, what, &edits)?;
         Ok((self.set(branch, &from, n, &edits), out))
     }
@@ -317,6 +325,12 @@ impl Store {
         let n = write(&t, branch, from, who, what, edits)?;
         t.commit()?;
         Ok(n)
+    }
+
+    /// Whether the steps still go back to this one: before that, what was done is not known, and all that is kept would be taken back.
+    pub fn kept(&self, n: i64) -> Done<bool> {
+        let file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(file.query_row("SELECT ?1 BETWEEN min(n) AND max(n) FROM change", [n], |r| r.get::<_, Option<bool>>(0))?.unwrap_or(false))
     }
 
     /// The last changes of a branch, the latest first; those of one AI alone when `who` is told.
@@ -641,7 +655,7 @@ fn now() -> i64 {
 
 /// Refuses a plan that would not hold together: `from` with these edits. What was wrong already in `was` is not told.
 fn stands(was: &Version, from: &Version, edits: &[Edit]) -> Done<()> {
-    let wrong = crate::sound::wrong(was, &from.with(from.n, edits), edits);
+    let wrong = crate::sound::wrong(was, &from.with(from.n, edits), edits, true);
     if wrong.is_empty() { Ok(()) } else { Err(Refused::Unsound(wrong)) }
 }
 

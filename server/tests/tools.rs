@@ -46,6 +46,7 @@ fn drawn_changed_and_taken_back() {
     told(&p, "erase", json!({"who": "a", "back_to": step(&one)}));
     assert_eq!(told(&p, "status", json!({}))["things"].as_u64(), Some(first + 1)); // that of b stays
     assert!(refused(&p, "erase", json!({"who": "a", "back_to": 1})).contains("of yours"));
+    assert!(refused(&p, "erase", json!({"who": "a", "back_to": 0})).contains("no step 0 is kept"));
     assert!(refused(&p, "draw", json!({"who": "a", "things": [], "zorg": 1})).contains("zorg"));
     assert!(refused(&p, "draw", json!({"things": [post("Stake", 3.)]})).contains("who"));
     assert!(refused(&p, "draw", json!({"who": "a", "plan": "nowhere", "things": [post("Stake", 3.)]})).contains("nowhere"));
@@ -132,6 +133,30 @@ fn a_plan_that_would_not_hold_together_is_refused() {
     told(&p, "draw", json!({"who": "a", "things": [post("Stake", 3.)]}));
     assert!(refused(&p, "draw", json!({"who": "a", "things": [{"name": "Stake", "does": "line"}]})).contains("a line is made of points"));
     assert!(refused(&p, "draw", json!({"who": "a", "things": [{"name": "Far", "does": "ground", "middle": {"plan": [3, 3]}, "size_m": [1, 1], "front_deg": 1e13}]})).contains("too large"));
+
+    // a colour alone is a coat of paint, not a material that is missing
+    let red = told(&p, "make_model", json!({"who": "a", "name": "red_box", "parts": [{"box": [1, 1, 1], "look": "#c04040"}]}));
+    let gone = told(&p, "erase", json!({"who": "a", "back_to": step(&red)}));
+    told(&p, "erase", json!({"who": "a", "back_to": step(&gone)}));
+
+    // what a change relies on is looked at again when it is written
+    let names = |thing: &str| vec![(Key::new("", "element", "late"), Some((99., json!({"id": "late", "name": "Late", "does": "closed", "thing": thing, "shape": {"points": [[1, 1], [2, 1], [2, 2]]}}))))];
+    assert!(p.store.change(MAIN, "a", "draw", |_| Ok::<_, Refused>((names("crate_a"), ()))).is_err());
+    assert!(p.store.change(MAIN, "a", "draw", |_| Ok::<_, Refused>((names("red_box"), ()))).is_ok());
+}
+
+#[test]
+fn a_trial_does_not_end_under_a_tool_that_waits_to_write_in_it() {
+    let p = place("waits");
+    told(&p, "trial", json!({"who": "a", "start": true}));
+    let (branch, waits) = p.at_work("a", "raise");
+    assert_eq!((&*branch, waits.is_some()), ("a", true));
+    assert!(refused(&p, "trial", json!({"who": "a", "end": "a"})).contains("still at work"));
+    drop(waits);
+    let reads = p.at_work("a", "compare").1;
+    assert!(reads.is_none()); // it writes nothing
+    told(&p, "trial", json!({"who": "a", "end": "a"}));
+    assert_eq!(p.at_work("a", "raise").0, MAIN);
 }
 
 #[test]

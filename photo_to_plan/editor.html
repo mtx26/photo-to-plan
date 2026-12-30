@@ -1113,9 +1113,9 @@ async function read() {
 // What an AI, or another page, does while this one is open is shown, not told: the part of the photo it looks at, its clicks,
 // then on the plan the marks that go to their new place, their margin that shrinks, and what was just drawn.
 let heard = false, elsewhere = [], trial = null; // the AIs at work on the plan or in another copy than the one shown; whose copy this is
-let beat = 0, beats = 0, copying = false; // one at a time: the last one asked for; whether another copy is on its way
+let beat = 0, beats = 0, again = false, tidings = null, copying = false; // one at a time: the last one asked for; whether another copy is on its way
 async function live() {
-  clearTimeout(beat); const turn = ++beats, later = [], was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}&acted=${acts.at(-1)?.t ?? 0}`);
+  clearTimeout(beat); beat = 0; again = false; const turn = ++beats, later = [], was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}&acted=${acts.at(-1)?.t ?? 0}`);
   if (turn !== beats) return; if (TRIAL && r.gone) return copyOf(); if (r.ok) { elsewhere = r.elsewhere || []; trial = r.trial; for (const o of r.given || []) o.href = own(o.href) }
   if (!r.ok !== away) { away = !r.ok; if (away) status(r.errors.join("; "), true); else refresh() }
   if (r.ok && !saving && !mine && !ours && was === version) {
@@ -1128,8 +1128,12 @@ async function live() {
     if (r.version !== version) { active = Date.now(); if (!dirty) await reread().catch(() => {}); else if (!clash) { clash = true; livePanel() } }
   }
   if (turn !== beats) return; if (!hand && later.length) scenes = scenes.slice(-1); for (const l of later) if (!l.camera) watchIt(l); else { const c = site.cameras.find(c => l.camera.some(k => k === c.name || k === c.id)); if (c) watchIt({ id: c.id, camera: true }) } // once the plan is read again: what they are about is in it
-  copying = false; cards(); beat = setTimeout(live, 1000);
+  copying = false; cards(); beat = setTimeout(live, again ? 50 : 1000);
 }
+const hearken = () => { // told of a change at once, where the server tells it; else it is seen within the second. Not by a page nobody sees: a browser holds few of these open
+  tidings?.close(); tidings = document.hidden ? null : new EventSource("/events"); if (tidings) tidings.onmessage = () => { if (beat) live(); else again = true };
+};
+document.addEventListener("visibilitychange", hearken);
 async function copyOf(n = "", w = null) { // the plan, or a copy of it where an AI tries something, in this same page: the view changes, nothing else is loaded again
   const goes = led() || only == null && goOn, turn = ++beats; clearTimeout(beat); copying = true; TRIAL = n; lookOnly = noWrite !== false || !!n;
   history.pushState(null, "", location.pathname + (n || w != null ? `?${new URLSearchParams({ ...(n && { trial: n }), ...(goes && { led: 1 }), ...(w != null && { follow: w }) })}` : ""));
@@ -1857,6 +1861,6 @@ $("side").addEventListener("change", ev => {
   follow = !hand; document.body.classList.toggle("hand", hand); $("hand").textContent = t(hand ? "justWatch" : "byHand");
   const wrong = await read().catch(e => status(e.message, true)); $("wait3").hidden = true; if (!wrong) return; frozen = document.querySelector("main").inert = false;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first
-  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); await live(); const asks = new URLSearchParams(location.search), w = asks.get("follow"); if (w && !hand && team().includes(w)) (asks.has("led") ? followIt : zoneOf)(w);
+  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); await live(); hearken(); const asks = new URLSearchParams(location.search), w = asks.get("follow"); if (w && !hand && team().includes(w)) (asks.has("led") ? followIt : zoneOf)(w);
 })();
 </script></body></html>
