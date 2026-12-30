@@ -257,7 +257,7 @@ function snapPt(p, but) { // to a point of another element when close, else to 5
 /* DRAWING */
 // The plan drawn in detail, as pictures: the last four are kept, to go from a zone to the whole plan and back at once. While something is being moved the last one stays: what
 // differs from it is drawn plainly over it.
-let drawn = { said: [], of: [], made: {} }; const kept4 = new Map();
+let drawn = { said: [], of: [], made: {} }, blunt = false; const kept4 = new Map();
 function detailed(fine, live) {
   const Z = area(), said = site.elements.map(e => JSON.stringify(Z && !touches(corners(e.shape), Z, e.does === "line") ? { ...e, look: "invisible" } : e)), key = JSON.stringify([said, STUFF, had.has, site.extent]);
   if (key !== drawn.key && !(live && drag?.moved)) {
@@ -270,7 +270,8 @@ function detailed(fine, live) {
 // The plan as it is drawn. u: metres per pixel on screen. live: selectable. plain: only its outlines and colours, to see what is under it.
 let STUFF = {}; const dyed = e => e.material && !e.colour ? { ...e, colour: STUFF[e.material] } : e; // the materials made for this plan, each by its colour from afar
 function planSvg(u, live, plain) {
-  let [h, moved] = plain ? ["", []] : detailed(u < .075, live);
+  if (live && !plain && !drawn.key && !kept4.size && !blunt) { blunt = true; setTimeout(() => { blunt = false; draw(!hand) }, 30) } // the first time its outlines come at once, and the detail right after
+  plain ||= live && blunt; let [h, moved] = plain ? ["", []] : detailed(u < .075, live);
   const Z = live && area(); site.elements.map((e, i) => [e, i]).filter(([e]) => !Z || touches(corners(e.shape), Z, e.does === "line")).sort((a, b) => RANK[a[0].does] - RANK[b[0].does]).forEach(([e, i]) => {
     e = dyed(e); const s = e.shape, [fill, edge] = e.colour ? [e.colour, e.colour] : LOOK[e.look], hid = e.look === "invisible", isLine = e.does === "line", on = sel?.part === "elements" && sel.i === i && live, seen = plain || moved[i] || hid;
     if (!live && (hid || !seen)) return;
@@ -1102,7 +1103,7 @@ async function save(over) { // refused when someone else, another page or an AI,
 $("save").onclick = () => save();
 async function read() {
   const now = await api("GET", "/api/live?after=9000000000"); pillow = now.pillow; todo = now.step ?? null; // before reading: what is written meanwhile will show as a change
-  const before = had, [r, kept, tied] = await Promise.all([`/api/site?has=${before.has}`, "/api/photos", "/api/marks"].map(p => api("GET", p))); if (!now.ok || !r.ok) throw Error((r.errors || now.errors).join("; ")); version = now.version; photosRead = kept.ok && tied.ok;
+  const before = had, [r, kept, tied] = await Promise.all([`/api/site?has=${before.has}`, "/api/photos", "/api/marks"].map(p => api("GET", p))); if (!now.ok || !r.ok) throw Error((r.errors || now.errors).join("; ")); version = r.version || now.version; photosRead = kept.ok && tied.ok;
   if (r.names) for (const [now, old] of [[r.models, before.models], [r.site.things, before.things]]) for (const k of r.names) { const m = now[k] ?? old[k]; delete now[k]; now[k] = m } // the others are as this page has them; in their order
   STUFF = r.stuff || {}; models = r.models || {}; had = { has: r.has || "", models, things: r.site.things || {} }; for (const [k, m] of Object.entries(models)) { VIEWS[k] = m.view; THINGS[k] = m.name }
   site = { ...r.site, photos: kept.photos || [], marks: tied.marks || [], ties: tied.ties || [] }; last = JSON.stringify(site); $("file").textContent = r.file;
@@ -1112,9 +1113,9 @@ async function read() {
 // What an AI, or another page, does while this one is open is shown, not told: the part of the photo it looks at, its clicks,
 // then on the plan the marks that go to their new place, their margin that shrinks, and what was just drawn.
 let heard = false, elsewhere = [], trial = null; // the AIs at work on the plan or in another copy than the one shown; whose copy this is
-let beat = 0, beats = 0, copying = false; // one at a time: the last one asked for; whether another copy is on its way
+let beat = 0, beats = 0, again = false, tidings = null, copying = false; // one at a time: the last one asked for; whether another copy is on its way
 async function live() {
-  clearTimeout(beat); const turn = ++beats, later = [], was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}&acted=${acts.at(-1)?.t ?? 0}`);
+  clearTimeout(beat); beat = 0; again = false; const turn = ++beats, later = [], was = version, mine = ours, r = await api("GET", `/api/live?after=${lastLook || 9000000000}&given=${given.at(-1)?.n ?? 0}&acted=${acts.at(-1)?.t ?? 0}`);
   if (turn !== beats) return; if (TRIAL && r.gone) return copyOf(); if (r.ok) { elsewhere = r.elsewhere || []; trial = r.trial; for (const o of r.given || []) o.href = own(o.href) }
   if (!r.ok !== away) { away = !r.ok; if (away) status(r.errors.join("; "), true); else refresh() }
   if (r.ok && !saving && !mine && !ours && was === version) {
@@ -1127,10 +1128,14 @@ async function live() {
     if (r.version !== version) { active = Date.now(); if (!dirty) await reread().catch(() => {}); else if (!clash) { clash = true; livePanel() } }
   }
   if (turn !== beats) return; if (!hand && later.length) scenes = scenes.slice(-1); for (const l of later) if (!l.camera) watchIt(l); else { const c = site.cameras.find(c => l.camera.some(k => k === c.name || k === c.id)); if (c) watchIt({ id: c.id, camera: true }) } // once the plan is read again: what they are about is in it
-  copying = false; cards(); beat = setTimeout(live, 1000);
+  copying = false; cards(); beat = setTimeout(live, again ? 50 : 1000);
 }
+const hearken = () => { // told of a change at once, where the server tells it; else it is seen within the second. Not by a page nobody sees: a browser holds few of these open
+  tidings?.close(); tidings = document.hidden ? null : new EventSource("/events"); if (tidings) tidings.onmessage = () => { if (beat) live(); else again = true };
+};
+document.addEventListener("visibilitychange", hearken);
 async function copyOf(n = "", w = null) { // the plan, or a copy of it where an AI tries something, in this same page: the view changes, nothing else is loaded again
-  const goes = led() || only == null && goOn, turn = ++beats; clearTimeout(beat); copying = true; TRIAL = n; lookOnly = noWrite !== false || !!n;
+  const goes = led() || only == null && goOn, turn = ++beats; clearTimeout(beat); beat = 0; copying = true; TRIAL = n; lookOnly = noWrite !== false || !!n;
   history.pushState(null, "", location.pathname + (n || w != null ? `?${new URLSearchParams({ ...(n && { trial: n }), ...(goes && { led: 1 }), ...(w != null && { follow: w }) })}` : ""));
   only = around = asked = seenAt = scene = doing = checks = null; acts = []; given = []; scenes = []; working = []; left = []; holes = []; zones = {}; heard = log = false; lastLook = 0; S3.data = S3.on = null; S3.plan = "";
   try { await reread(true) } catch { return turn !== beats ? null : n ? copyOf() : location.reload() } if (turn !== beats) return; // that copy is over, or the program is away
@@ -1664,7 +1669,7 @@ const hueOf = w => { if (left.includes(w)) return "#8a8f8a"; if (!hues.has(w)) {
 const team = () => [...new Set([...acts, ...working].map(a => a.who || "").concat(Object.keys(zones)))].sort();
 function countRow() { // how far each zone is: a zone is finished when nothing is left to check
   if (!checks?.all.drawn || only != null && objectsOnly(only)) return ""; const L = only != null && checks.zones[only] ? [[named4(only), checks.zones[only]]] : [[t("allAis"), checks.all], ...Object.entries(checks.zones).filter(([w]) => zones[w]?.length).map(([w, n]) => [named4(w), n])];
-  return `<table class="tally"><tr><th></th>${["cDrawn", "cAlike", "cNone", "cLeft"].map(k => `<th scope="col">${t(k)}</th>`).join("")}</tr>${L.map(([w, n]) => `<tr><th scope="row">${esc(w)}</th><td>${n.drawn}</td><td>${n.alike}</td><td>${n.no_photo}</td><td>${n.left || "✓"}</td></tr>`).join("")}</table>`;
+  return `<table class="tally"><tr><th></th>${["cDrawn", "cAlike", "cNone", "supposed", "cLeft"].map(k => `<th scope="col">${t(k)}</th>`).join("")}</tr>${L.map(([w, n]) => `<tr><th scope="row">${esc(w)}</th><td>${n.drawn}</td><td>${n.alike}</td><td>${n.no_photo}</td><td>${n.supposed}</td><td>${n.left || "✓"}</td></tr>`).join("")}</table>`;
 }
 let holes = []; // the places without a ground that an AI found, until something is drawn there
 const holesOver = (on, form, r) => holes.filter(({ place: [x, y] }) => (!area() || within(area(), x, y)) && !site.elements.some(e => /^(ground|go_around|closed|enclosed)$/.test(e.does) && !/^(invisible|steps)$/.test(e.look) && within(corners(e.shape), x, y))).map(o => { const [x, y] = on(...o.place, o.z); return `<path class="hole" d="${o.d}" fill="#d62828"${form && ` transform="${form(o.z)}"`}/><circle class="hole" cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#d62828" stroke-width="${r / 4}"/>` }).join("");
@@ -1856,6 +1861,6 @@ $("side").addEventListener("change", ev => {
   follow = !hand; document.body.classList.toggle("hand", hand); $("hand").textContent = t(hand ? "justWatch" : "byHand");
   const wrong = await read().catch(e => status(e.message, true)); $("wait3").hidden = true; if (!wrong) return; frozen = document.querySelector("main").inert = false;
   if (!site.elements.length) mode = "photos"; // nothing drawn yet: the photos come first
-  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); await live(); const asks = new URLSearchParams(location.search), w = asks.get("follow"); if (w && !hand && team().includes(w)) (asks.has("led") ? followIt : zoneOf)(w);
+  setTool("select"); whole(); if (mode === "solid") { S3.shown = false; draw3(); load3() } refresh(); for (const k of wrong) status(k.errors.join("; "), true); await live(); hearken(); const asks = new URLSearchParams(location.search), w = asks.get("follow"); if (w && !hand && team().includes(w)) (asks.has("led") ? followIt : zoneOf)(w);
 })();
 </script></body></html>

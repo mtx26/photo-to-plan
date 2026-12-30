@@ -8,6 +8,7 @@ import json
 from array import array
 import math
 
+from . import quick
 from .camera import Camera
 from .site import SETTINGS, fitted
 from .walk import model, nearest, outline
@@ -271,6 +272,15 @@ class Ground:
         """What a camera is in: under a roof by its beams, or in a room. It is a frame or walls there, not a block: it does not hide what this one sees."""
         return {i for at in ((c["x"], c["y"]), self._eye(c)) for low, up, i in self.over.get(self.at(*at), ()) if low < c["height_m"] < up} if self.over else set()
 
+    def _hung(self):
+        """The cells something hangs over, for C."""
+        if self.over and not hasattr(self, "_marked"):
+            marked = array("B", bytes(self.w * self.h))
+            for k in self.over:
+                marked[k] = 1
+            self._marked = marked  # whole at once: several threads may ask
+        return self._marked if self.over else None
+
     def hides(self, c, x, y, z=0):
         """Whether something of the plan stands between a camera and a point at height z: taller, where the line of
         sight passes, than that line. The feet of a person (z = 0) behind a crate are hidden while the person is seen. Answers with
@@ -281,13 +291,16 @@ class Ground:
         ox, oy = (e - v for e, v in zip(self._eye(c), (cx, cy)))
         clears = max(1, ((x - cx) * ox + (y - cy) * oy) / (ox * ox + oy * oy or 1))
         d, up = math.hypot(x - cx, y - cy), c["height_m"]
-        q, was, around = self.step, up, self._around(c)
-        while q < d - 2 * self.set["person_radius_m"]:  # what the person stands against does not hide them
+        q, was, around, end = self.step, up, self._around(c), d - 2 * self.set["person_radius_m"]  # what the person stands against does not hide them
+        between = lambda k, now, was: any(low < max(was, now) and top > min(was, now) and i not in around for low, top, i in self.over.get(k, ()))
+        if quick.LIB:
+            return quick.hides((cx, cy, x - cx, y - cy, ox, oy, clears, d, up, z, self.step, end, self.w, self.h), self.tall, self._hung(), between)
+        while q < end:
             out = max(0, 1 - q / d * clears)
             px, py = cx + (x - cx) * q / d + ox * out, cy + (y - cy) * q / d + oy * out
             k = self.at(px, py)
             now = up + (z - up) * q / d
-            if k >= 0 and (self.tall[k] > now or self.over and any(low < max(was, now) and top > min(was, now) and i not in around for low, top, i in self.over.get(k, ()))):
+            if k >= 0 and (self.tall[k] > now or self.over and between(k, now, was)):
                 return px, py
             was = now
             q += self.step * .7

@@ -5,20 +5,18 @@ the clicks, the marks known on the plan (an official outline, to its own precisi
 (how far apart, how tall, in line). Nothing drawn before is a support unless it is said to be one.
 """
 import array
+import collections
 import itertools
 import json
 import math
-import multiprocessing
 import operator
 import os
 import random
 import re
 import statistics
-from concurrent.futures import ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
 from functools import lru_cache
 
-from . import photos, quick
+from . import photos, quick, share
 from . import site as sitefile
 from .camera import Camera
 
@@ -183,7 +181,7 @@ class Net:
         size = {k: e - self.where[k] for k, e in zip(keys, [*list(self.where.values())[1:], len(self.x)])}
         order = _order(size, self._tied())
         self.steps = _steps(order, size)
-        self.flat = array.array("i", [v for i, end, J in self.steps for v in (i, end, len(J), *J)])  # the same as C reads them
+        self.flat = array.array("i", [v for i, end, J in self.steps for v in (i, end, len(J), *J)])  # the same as Rust reads them
         order = [i for k, _ in order for i in range(self.where[k], self.where[k] + size[k])]
         self.rank = array.array("i", sorted(range(len(order)), key=order.__getitem__))  # the row of each unknown in the table
 
@@ -409,7 +407,7 @@ class Net:
         return 2 * cut * far - cut * cut
 
     def _told(self):
-        """The photos as adjust.c reads them (`photos` there), None without it: whole numbers, then the others."""
+        """The photos as clicks.rs reads them (`read` there), None without it: whole numbers, then the others."""
         if not quick.LIB:
             return None
         ints, nums = array.array("i"), array.array("d")
@@ -427,7 +425,7 @@ class Net:
         return ints, nums
 
     def _normal(self, x, cut, told):
-        """The normal equations of all that is known: from adjust.c, in one piece, or as `_table` gives them."""
+        """The normal equations of all that is known: from quick/src/net.rs, in one piece, or as `_table` gives them."""
         known = self.known(x)
         return told and quick.table(x, told, known, cut, self.wrong, self.rank) or self._table(self.clicks(x) + known, cut)
 
@@ -1083,26 +1081,19 @@ def _foreseen(n, C):
     return {what: left_out(R, C, every)[0] for what, R in of.items()}
 
 
-def _share(*work):  # in a process of its own: told once, not again for each
-    global _work
-    _work = work
+Left = collections.namedtuple("Left", "low places strayed")  # what the whole tells once something is left out: the rest of it is long to send
 
 
-def _shared(what):
-    return _rest(what, *_work)
+def _lot(whats, *work):
+    return [n and Left(n.low, n.places(), n.strayed()) for what in whats for n in [_rest(what, *work)]]
 
 
 def _each(whats, workers, *work):
-    """`_rest` of each in turn, over several processes when they are asked for and there is enough to do for them."""
-    if min(workers, len(whats)) < 2 or len(work[0]) < MANY:
-        yield from (_rest(what, *work) for what in whats)
-        return
-    # started afresh, not copied: a copy of a server with threads can stop for ever
-    with ProcessPoolExecutor(min(workers, len(whats)), multiprocessing.get_context("spawn"), _share, work) as pool:
-        try:
-            yield from pool.map(_shared, whats)
-        except BrokenProcessPool:
-            raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
+    """What `_rest` of each tells, over several processes when they are asked for and there is enough to do for them."""
+    most = min(workers, len(whats)) if len(work[0]) >= MANY else 1
+    lots = [share.ask(workers if most > 1 else 1, _lot, whats[i::most], *work) for i in range(most)]
+    lots = [wait() for wait in lots]
+    return [lots[i % most][i // most] for i in range(len(whats))]
 
 
 def _choice(work):
@@ -1114,13 +1105,8 @@ def _choice(work):
 
 def choices(works, workers=1):
     """Several adjustments (what `adjust` is given), shared between processes. Returns the result of each, or why it failed."""
-    if min(workers, len(works)) < 2 or len(works[0][0]) < MANY:
-        return [_choice(w) for w in works]
-    with ProcessPoolExecutor(min(workers, len(works)), multiprocessing.get_context("spawn")) as pool:
-        try:
-            return list(pool.map(_choice, works))
-        except BrokenProcessPool:
-            raise ValueError("a calculation was stopped, for want of memory perhaps: ask for fewer --workers") from None
+    most = min(workers, len(works)) if works and len(works[0][0]) >= MANY else 1
+    return [wait() for wait in [share.ask(workers if most > 1 else 1, _choice, w) for w in works]]
 
 
 def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1):
@@ -1181,11 +1167,11 @@ def adjust(P, marks, ties, settings=None, control=True, heights=None, workers=1)
         for what, rest in itertools.chain(zip(whats, _each([(what, first.get(what)) for what in whats], workers, done, every, ties, at, s)), places.items()):
             if not rest:
                 continue
-            there = places.get(what) or rest.places()
+            there = places.get(what) or rest.places
             if what[0] == "photo":
                 alike[what[1]] = rest.low
             if strayed and what[0] in ("photo", "tie") and not places.get(what):
-                still = rest.strayed()
+                still = rest.strayed
                 for k, o in strayed.items():  # the photo, or the size told, without which it goes back to its place the most
                     if (d := still.get(k, (0, 0))[0]) < .7 * least[k]:
                         least[k] = d

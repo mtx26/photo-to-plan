@@ -804,13 +804,18 @@ def _seen_as(o):
     return o["print"] if isinstance(o, dict) else o  # a version before 0.30 kept that alone
 
 
+def _is_supposed(e):
+    return e.get("note", {}).get("is") == "supposed"
+
+
 def to_check(h, mine):
-    """Of the things of an AI, those left to check and those in no photo: by name, or by identifier when several have that name."""
+    """Of the things of an AI, those left to check, those in no photo and those no photo shows well enough: by name, or by identifier when several have that name."""
     s, prints, (alike, none) = _site(h), _prints(h), _state(h)
     names = [e["name"].strip().lower() for e in s["elements"]]
     L = [(e["id"] if names.count(e["name"].strip().lower()) > 1 else e["name"], e) for e in s["elements"] if e["id"] in prints and mine(e)]
-    left = [(n, e) for n, e in L if e["id"] not in alike | none]
-    return {"drawn": len(L), "like_their_photo": sum(e["id"] in alike for _, e in L), "left_to_check": [n for n, _ in left], "in_no_photo": [n for n, e in L if e["id"] in none], **({"of_one_name": same} if (same := {n: e["name"] for n, e in left if n != e["name"]}) else {})}
+    supposed = {n: e["note"].get("why", "") for n, e in L if e["id"] not in alike | none and _is_supposed(e)}  # apart: nobody can check them, and the rest could never come to an end
+    left = [(n, e) for n, e in L if e["id"] not in alike | none and n not in supposed]
+    return {"drawn": len(L), "like_their_photo": sum(e["id"] in alike for _, e in L), "left_to_check": [n for n, _ in left], "in_no_photo": [n for n, e in L if e["id"] in none], **({"supposed": supposed} if supposed else {}), **({"of_one_name": same} if (same := {n: e["name"] for n, e in left if n != e["name"]}) else {})}
 
 
 def _laid(h):
@@ -835,10 +840,11 @@ def checked(h, zones):
         alike, none = _state(h)
         s = _site(h)
         E = [e for e in s["elements"] if e["look"] != "invisible"]
+        guess = {e["id"] for e in E if _is_supposed(e)} - alike - none
 
         def count(zone):
             ids = {e["id"] for e in E if of_zone(zone, e, s)}
-            return {"drawn": len(ids), "alike": len(ids & alike), "no_photo": len(ids & none), "left": len(ids - alike - none)}
+            return {"drawn": len(ids), "alike": len(ids & alike), "no_photo": len(ids & none), "supposed": len(ids & guess), "left": len(ids - alike - none - guess)}
         _told[h.path_of_site] = now, {"all": count(None), "zones": {w: count(P) for w, P in zones.items()}}
     return _told[h.path_of_site][1]
 
@@ -1004,6 +1010,46 @@ def _gaps(there, read, box, size, m_px):
                 ("top", {"top"}, said(top - t, "too low", "too high")), ("bottom", {"bottom"}, said(low - t - high, "too low", "too high")))}, "told_to_px": math.ceil(2 * k)}
 
 
+def _seen_now(h, prints, saw, keep):
+    """Keeps what pictures of `beside` showed an AI (`saw`), and what is known of things beside their photos (`keep`)."""
+    if saw:
+        with h.lock:
+            kept = _shown(h)
+            known = {i: o for i, o in kept.get(h.who or "", {}).items() if prints.get(i) == _seen_as(o)}
+            kept[h.who or ""] = {**known, **{i: _more(known[i], o) if isinstance(known.get(i), dict) else o for i, o in saw.items()}}
+            sitefile.write(os.path.join(photos.folder(h.path_of_site), "shown.json"), json.dumps(kept))
+    if keep:
+        with h.lock:
+            kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}
+            path = os.path.join(photos.folder(h.path_of_site), "alike.json")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            sitefile.write(path, json.dumps(kept))
+
+
+def _shot(photo, box, n, print_, close):
+    return {"print": print_, "seen": [photo, [round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)], round(box[2]), n], **({"close": True} if close else {})}
+
+
+def saw(h, shots, nowhere):
+    """The same, of pictures made elsewhere: each its photo and its part, how many pixels of each thing, and the one it was made for."""
+    prints, was, P, new, keep, looked = _prints(h), _alike(h), {c["id"]: c for c in photos.load(h.path_of_site)}, {}, {}, []
+    for q in shots:
+        if not (c := P.get(q["photo"])):
+            continue
+        box = q["box"]
+        looked.append((c, box))
+        for i, n in q["count"].items():
+            if i in prints:
+                o = _shot(c["name"], box, n, prints[i], i == q["of"])
+                new[i] = _more(new.get(i, o), o)
+                if "unseen" in was.get(i, {}):
+                    keep.setdefault(i, {"in": [c["name"], [box[0] + box[2] / 2, box[1] + box[3] / 2], box[2], sorted(q["without"])]})
+    done = set().union(*_state(h))
+    keep.update({i: {"unseen": _laid(h)} for i in nowhere if i not in done})
+    compared.keep(h, looked)
+    _seen_now(h, prints, new, keep)
+
+
 def _beside(h, b):
     from . import ai
     if Image is None:
@@ -1109,7 +1155,7 @@ def _beside(h, b):
             _write(ImageDraw.Draw(both), (k + 6, 4), "3D" + _less([E[i]["name"] for i in sorted(without) if i in E]), (255, 255, 255), 14)
             if not plan:  # what is said of the plan itself is of its own pictures
                 for i in shows:
-                    o = {"print": prints[i], "seen": [name, [round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)], round(box[2]), count[i]], **({"close": True} if i == of else {})}
+                    o = _shot(name, box, count[i], prints[i], i == of)
                     saw[i] = _more(saw.get(i, o), o)
             for i in shows:  # told to be in no photo, for what hides it: without that, or closer, this one shows it all the same
                 if "unseen" in was.get(i, {}):
@@ -1166,18 +1212,7 @@ def _beside(h, b):
                 compared.keep(h, looked[-1:], b["off_subject"])
         if not plan:
             compared.keep(h, looked)
-    if saw:
-        with h.lock:
-            kept = _shown(h)
-            known = {i: o for i, o in kept.get(h.who or "", {}).items() if prints.get(i) == _seen_as(o)}
-            kept[h.who or ""] = {**known, **{i: _more(known[i], o) if isinstance(known.get(i), dict) else o for i, o in saw.items()}}
-            sitefile.write(os.path.join(photos.folder(h.path_of_site), "shown.json"), json.dumps(kept))
-    if keep:
-        with h.lock:
-            kept = {**{i: o for i, o in _alike(h).items() if i in prints}, **{i: {"print": prints[i], "who": h.who, **o} for i, o in keep.items() if i in prints}}
-            path = os.path.join(photos.folder(h.path_of_site), "alike.json")
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            sitefile.write(path, json.dumps(kept))
+    _seen_now(h, prints, saw, keep)
     if plan:
         return [{"plan": plan, **({"no_height_yet": bare} if bare else {}), **(out[0] if out else {})}, *out[1:]]
     now, none = to_check(h, mine), _state(h)[1]

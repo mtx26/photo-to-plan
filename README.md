@@ -20,16 +20,22 @@ An AI can do the work with the same tools, while you watch it live on the page.
 Python 3.11 or later:
 
 ```sh
-pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.44.1"
+pip install "photo-to-plan[photos] @ git+https://github.com/mtx26/photo-to-plan@v0.45.0"
 photo-to-plan edit my-place.json       # then open http://127.0.0.1:8377
 ```
 
-Or with Docker, on Linux. The page answers its own machine only, hence the host network; the folder must be writable by the user given:
+That is all it takes for one person and an AI or two. For a large plan with several AIs at work, or a plan kept on a Linux server and seen from another computer, the Docker image holds the plan in memory and in a database, and answers much sooner ([measures](docs/rebuild.md#all-the-capabilities)). It takes in a site file, once, then serves it; the folder must be writable by the user given:
 
 ```sh
-docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/plan:/data" \
-  ghcr.io/mtx26/photo-to-plan:0.44.1 edit /data/my-place.json
+python -c "import secrets; print(secrets.token_urlsafe(32))" > token
+plan() { docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/data" ghcr.io/mtx26/photo-to-plan:0.45.0 "$@"; }
+plan import /data/my-place.json /data/my-place
+plan serve /data/my-place --token=/data/token --edit=127.0.0.1:8377
 ```
+
+Set the plan right at `http://127.0.0.1:8377`, on that machine only. The page to look at, and the tools at `/mcp` for who has the token, are at `--listen` (`127.0.0.1:8400`; `0.0.0.0:8400` opens them to the network, in plain HTTP). `plan export /data/my-place /data/my-place.json` gives the site file back; the image without anything tells its other options.
+
+Until 0.44.1 the image ran `edit`: its plans are taken in by `import`, with their steps and trials, and are left as they were.
 
 To look around first, open a copy of the invented example, [`examples/site.json`](examples/site.json).
 
@@ -92,7 +98,7 @@ The film is drawn again from what was done, without the idle time: the photos lo
 
 ```sh
 pip install "pillow>=10.1"
-cc -O2 -ffp-contract=off -shared -fPIC photo_to_plan/quick.c photo_to_plan/adjust.c photo_to_plan/faces.c photo_to_plan/places.c -o photo_to_plan/_quick.so -lm   # optional: pictures, adjustments and 3D sooner
+cargo build --release --manifest-path quick/Cargo.toml && cp quick/target/release/libquick.so photo_to_plan/_quick.so   # optional: pictures, adjustments and 3D sooner
 python -m unittest                      # or, on several cores: pip install pytest-xdist && python -m pytest -n auto
 ```
 

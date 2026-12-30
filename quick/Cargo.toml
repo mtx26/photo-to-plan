@@ -1,0 +1,14 @@
+[package]
+name = "quick"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "The heavy sums of photo_to_plan, called by quick.py"
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

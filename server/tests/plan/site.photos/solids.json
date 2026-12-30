@@ -1,0 +1,529 @@
+[
+ {
+  "id": "x-house",
+  "form": "gable",
+  "reads": [
+   {
+    "what": "low",
+    "photo": "photo-1",
+    "image": [
+     219.5,
+     473.5
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-2",
+    "image": [
+     492.9,
+     478.5
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-2",
+    "image": [
+     110.9,
+     486.0
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-3",
+    "image": [
+     193.4,
+     518.8
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-1",
+    "image": [
+     292.2,
+     381.3
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-2",
+    "image": [
+     471.4,
+     383.8
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-1",
+    "image": [
+     40.3,
+     395.9
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-2",
+    "image": [
+     127.1,
+     385.7
+    ]
+   },
+   {
+    "what": "door",
+    "photo": "photo-2",
+    "image": [
+     [
+      600,
+      560
+     ],
+     [
+      640,
+      480
+     ]
+    ],
+    "colour": "#406080"
+   }
+  ]
+ },
+ {
+  "id": "x-barn",
+  "form": "hip",
+  "reads": [
+   {
+    "what": "low",
+    "photo": "photo-1",
+    "image": [
+     484.8,
+     443.5
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-2",
+    "image": [
+     713.8,
+     458.2
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-1",
+    "image": [
+     739.3,
+     441.4
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-2",
+    "image": [
+     889.0,
+     466.1
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-1",
+    "image": [
+     959.4,
+     457.2
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-2",
+    "image": [
+     909.7,
+     477.6
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-1",
+    "image": [
+     612.3,
+     316.0
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-2",
+    "image": [
+     809.0,
+     356.6
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-1",
+    "image": [
+     948.3,
+     369.7
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-2",
+    "image": [
+     862.9,
+     401.5
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-lean-to",
+  "form": "lean",
+  "posts": true,
+  "braces": true,
+  "reads": [
+   {
+    "what": "low",
+    "photo": "photo-1",
+    "image": [
+     1172.6,
+     496.8
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-2",
+    "image": [
+     1095.3,
+     513.8
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-1",
+    "image": [
+     1395.5,
+     497.9
+    ]
+   },
+   {
+    "what": "low",
+    "photo": "photo-2",
+    "image": [
+     1187.6,
+     517.7
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-1",
+    "image": [
+     1119.4,
+     455.9
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-2",
+    "image": [
+     1009.3,
+     483.2
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-1",
+    "image": [
+     1315.7,
+     461.6
+    ]
+   },
+   {
+    "what": "high",
+    "photo": "photo-2",
+    "image": [
+     1103.4,
+     486.7
+    ]
+   },
+   {
+    "what": "under",
+    "photo": "photo-1",
+    "image": [
+     1170.8,
+     502.4
+    ]
+   },
+   {
+    "what": "under",
+    "photo": "photo-2",
+    "image": [
+     1095.1,
+     516.3
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-fence",
+  "reads": [
+   {
+    "what": "top",
+    "photo": "photo-2",
+    "image": [
+     3.3,
+     553.2
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-4",
+    "image": [
+     510.3,
+     558.6
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-1",
+    "image": [
+     74.4,
+     523.2
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-2",
+    "image": [
+     1041.3,
+     539.6
+    ]
+   },
+   {
+    "what": "foot",
+    "photo": "photo-2",
+    "image": [
+     739.9,
+     745.6
+    ]
+   },
+   {
+    "what": "foot",
+    "photo": "photo-4",
+    "image": [
+     402.2,
+     620.4
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-wall",
+  "reads": [
+   {
+    "what": "top",
+    "photo": "photo-2",
+    "image": [
+     1370.4,
+     576.3
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-3",
+    "image": [
+     1032.5,
+     595.0
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-2",
+    "image": [
+     1441.3,
+     576.5
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-3",
+    "image": [
+     1371.3,
+     605.9
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-tree",
+  "part": "crown",
+  "form": "round",
+  "look": "leaves",
+  "reads": [
+   {
+    "what": "top",
+    "photo": "photo-1",
+    "image": [
+     1349.4,
+     348.1
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-2",
+    "image": [
+     1059.5,
+     402.4
+    ]
+   },
+   {
+    "what": "under",
+    "photo": "photo-1",
+    "image": [
+     1347.0,
+     515.6
+    ]
+   },
+   {
+    "what": "under",
+    "photo": "photo-2",
+    "image": [
+     1056.4,
+     521.0
+    ]
+   },
+   {
+    "what": "sides",
+    "photo": "photo-3",
+    "image": [
+     [
+      700,
+      400
+     ],
+     [
+      800,
+      402
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-terrace",
+  "reads": [
+   {
+    "what": "top",
+    "metres": 0.3,
+    "at": [
+     21.68382474026595,
+     21.789721246947362
+    ]
+   },
+   {
+    "what": "top",
+    "metres": 0.3,
+    "at": [
+     26.66479823072468,
+     22.225499960685656
+    ]
+   },
+   {
+    "what": "top",
+    "metres": 0,
+    "at": [
+     26.31617525973405,
+     26.210278753052638
+    ]
+   },
+   {
+    "what": "top",
+    "metres": 0,
+    "at": [
+     21.33520176927532,
+     25.774500039314344
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-table",
+  "reads": [
+   {
+    "what": "top",
+    "metres": 0.75
+   }
+  ]
+ },
+ {
+  "id": "x-pond",
+  "flat": true,
+  "deep_m": 0.4,
+  "bed_m": 0.9,
+  "bed_look": "gravel",
+  "bed_colour": "#807060"
+ },
+ {
+  "id": "x-raft",
+  "reads": [
+   {
+    "what": "top",
+    "metres": 0.2
+   }
+  ]
+ },
+ {
+  "id": "x-tunnel",
+  "round_top": true,
+  "reads": [
+   {
+    "what": "top",
+    "metres": 1.4,
+    "sure_m": 0.02
+   }
+  ]
+ },
+ {
+  "id": "x-lost",
+  "reads": [
+   {
+    "what": "top",
+    "photo": "photo-9",
+    "image": [
+     3,
+     4
+    ]
+   }
+  ]
+ },
+ {
+  "id": "x-odd",
+  "reads": [
+   {
+    "what": "top",
+    "photo": "photo-2",
+    "image": [
+     1410.3,
+     630.2
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-4",
+    "image": [
+     132.7,
+     583.7
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-1",
+    "image": [
+     33.0,
+     446.0
+    ]
+   },
+   {
+    "what": "top",
+    "photo": "photo-2",
+    "image": [
+     1449.9,
+     526.8
+    ]
+   }
+  ]
+ }
+]

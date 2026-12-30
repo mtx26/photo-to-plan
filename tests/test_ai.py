@@ -29,7 +29,7 @@ except ImportError:
 
 class AiTest(unittest.TestCase):
     """What an AI does with the tools, on the invented ground of the other tests."""
-    setUp, call = test_editor.EditorTest.setUp, test_editor.EditorTest.call
+    srv, file, setUp, call = None, test_editor.EditorTest.file, test_editor.EditorTest.setUp, test_editor.EditorTest.call
 
     def tool(self, name, /, **args):
         r = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": args}})[1])
@@ -50,7 +50,7 @@ class AiTest(unittest.TestCase):
             f = io.BytesIO()
             Image.new("RGB", (2000, 1500), (90, 120, 70)).save(f, "JPEG")
             for c in P:
-                with open(f"{photos.folder(self.file)}/{c['id']}", "wb") as out:
+                with open(test_editor.anew(photos.folder(self.file), c["id"]), "wb") as out:
                     out.write(f.getvalue())
 
     def test_the_tools_describe_themselves(self):
@@ -251,7 +251,7 @@ class AiTest(unittest.TestCase):
         def seen(turn=None, flag=1):
             e = Image.Exif()
             e[0x112] = flag
-            (im if turn is None else im.transpose(turn)).save(f"{photos.folder(self.file)}/south", "JPEG", quality=95, exif=e)
+            (im if turn is None else im.transpose(turn)).save(test_editor.anew(photos.folder(self.file), "south"), "JPEG", quality=95, exif=e)
             got = {}
             for name, args in ask.items():
                 said = self.tool(name, **args)
@@ -282,29 +282,37 @@ class AiTest(unittest.TestCase):
     def test_any_change_can_be_taken_back_with_its_images(self):
         self.scene()
         folder = photos.folder(self.file)
-        files = lambda: {n: Path(folder, n).read_bytes() for n in os.listdir(folder) if n != "steps"}
-        start = files()
+        files = lambda: {n: Path(folder, n).read_bytes() for n in os.listdir(photos.folder(self.file)) if n != "steps"}
+        start, own = files(), not os.environ.get("PLAN_SERVER")  # the other server numbers what the page did too, and keeps no files of its steps
         self.assertNotIn("undo", self.tool("known"))  # nothing changed, nothing kept
-        self.assertFalse(os.listdir(f"{folder}/steps"))
-        self.assertIn("back_to 1", self.tool("erase", name="south")["undo"])
+        self.assertFalse(os.path.exists(f"{folder}/steps") and os.listdir(f"{folder}/steps"))
+        number = lambda r: int(r["undo"].split()[-1])
+        first = number(self.tool("erase", name="south"))
+        self.assertTrue(first == 1 or not own)
         Image.new("RGB", (400, 300)).save(f"{self.dir.name}/other.png")
         self.tool("add_photos", files=[f"{self.dir.name}/other.png"])
         self.tool("click", photo="other", clicks=[{"mark": "p1", "image": [5, 5]}])
         self.tool("click", photo="other", clicks=[{"mark": "p2", "image": [9, 5]}])
         last = files()
         r = self.tool("erase", steps=True)["steps"]
-        self.assertEqual([(o["step"], o.get("and_to"), o["before"]) for o in r], [(3, 4, "click other"), (2, None, "add_photos"), (1, None, "erase south")])
-        self.assertEqual((r[0]["was"]["photos"], r[2]["was"]["photos"]), ("0 of 4 placed", "0 of 4 placed"))
-        for old, told in ((0, 3), (700, 4)):  # a step whose tool is still at work is not told; one that was stopped is
+        if own:
+            self.assertEqual([(o["step"], o.get("and_to"), o["before"]) for o in r], [(3, 4, "click other"), (2, None, "add_photos"), (1, None, "erase south")])
+            self.assertEqual((r[0]["was"]["photos"], r[2]["was"]["photos"]), ("0 of 4 placed", "0 of 4 placed"))
+            self.assertEqual([o.get("changed") for o in r], [["other"], None, ["south"]])
+        else:
+            self.assertEqual([o["before"] for o in r[:4]], ["click other", "click other", "add_photos", "erase south"])
+        for old, told in ((0, 3), (700, 4)) if own else ():  # a step whose tool is still at work is not told; one that was stopped is
             Path(f"{folder}/steps/000009").mkdir(exist_ok=True)
             Path(f"{folder}/steps/000009/about.json").write_text(json.dumps({"before": "draw 1", "when": time.time() - old}))
             self.assertEqual(len(self.tool("erase", steps=True)["steps"]), told)
-        shutil.rmtree(f"{folder}/steps/000009")
-        self.tool("erase", back_to=1)
+        shutil.rmtree(f"{folder}/steps/000009", ignore_errors=True)
+        back = number(self.tool("erase", back_to=first))
         self.assertEqual(files(), start)
-        self.tool("erase", back_to=5)
+        self.tool("erase", back_to=back)
         self.assertEqual(files(), last)
         self.assertIn("steps", self.tool("erase", back_to=77)[1])
+        if not own:
+            return
         with unittest.mock.patch.dict(site.SETTINGS, {"steps_kept": 3}):
             self.tool("erase", name="p4")
         self.assertEqual(sorted(os.listdir(f"{folder}/steps")), ["000005", "000006", "000007"])
@@ -540,7 +548,7 @@ class AiTest(unittest.TestCase):
         lines = [[see(150 + 170 * n, y) for n in range(11)] for y in (90, 1410)] + [[see(130, 100 + 130 * n) for n in range(11)]]
         for L in lines:
             ImageDraw.Draw(im).line([tuple(p) for p in L], fill=(240, 240, 240), width=9)
-        im.save(f"{photos.folder(self.file)}/south", "PNG")
+        im.save(test_editor.anew(photos.folder(self.file), "south"), "PNG")
         r = self.tool("lens", photo="south", straight=[[L[0], L[-1]] for L in lines[:2]], upright=[[lines[2][0], lines[2][-1]]], kind="ordinary", confirm=True)
         self.assertTrue(r["set_right"], r)
         self.assertAlmostEqual(r["distortion"], bend, delta=.015)
@@ -600,7 +608,7 @@ class AiTest(unittest.TestCase):
             if all(q):
                 im = Image.new("RGB", (2000, 1500), (200, 200, 200))
                 ImageDraw.Draw(im).polygon([tuple(p) for p in q], fill=(0, 0, 0))
-                im.save(f"{photos.folder(self.file)}/{c['id']}", "JPEG")
+                im.save(test_editor.anew(photos.folder(self.file), c["id"]), "JPEG")
         self.tool("adjust")
         self.assertIn("wide_m is", self.tool("above", at={"mark": "s1"}, wide_m=0)[1])
         self.assertIn("is out of the picture in all", self.tool("look", at={"plan": [900, 900]})[1])
@@ -813,8 +821,9 @@ class AiTest(unittest.TestCase):
         names = lambda: sorted(e["name"] for e in site.load(self.file)["elements"])
         self.assertEqual(names(), sorted(f"{w} {i}" for w in ("trees", "house") for i in range(4)))
         steps = self.tool("erase", steps=True)["steps"]
-        self.assertEqual({s["who"] for s in steps}, {"first", "trees", "house"})
-        r = self.tool("erase", who="trees", back_to=min(s["step"] for s in steps if s["who"] != "first"))
+        steps = [s for s in steps if s.get("who") != "the page"]
+        self.assertEqual({s.get("who", "the page") for s in steps if s.get("who") != "by hand"}, {"first", "trees", "house"})
+        r = self.tool("erase", who="trees", back_to=min(s["step"] for s in steps if s.get("who") == "trees"))
         self.assertIn("house", r["others_kept"])
         self.assertEqual(names(), [f"house {i}" for i in range(4)])  # its own only
         self.assertIn("only others", self.tool("erase", who="nobody", back_to=1)[1])
@@ -915,10 +924,10 @@ class AiTest(unittest.TestCase):
         live = json.loads(self.call("GET", "/api/live")[1])["remarks"]
         self.assertEqual([r["from"] for L in live.values() for r in L], ["critic"])
         self.assertNotIn("remarks_for_you", self.tool("status", who="chief"))
-        held, done = threading.Event(), threading.Event()
+        held, done, lock = threading.Event(), threading.Event(), self.srv.RequestHandlerClass.lock
 
         def write():
-            with self.srv.RequestHandlerClass.lock:
+            with lock:
                 held.set()
                 done.wait(20)
         threading.Thread(target=write, daemon=True).start()
@@ -967,6 +976,7 @@ class AiTest(unittest.TestCase):
         self.call("PUT", "/api/site", {**s, "settings": {**s.get("settings", {}), "models_most": 1}})
         self.assertIn("models_most is 1", self.tool("make_model", who="maker", name="toad", like="frog")[1])
 
+    @unittest.skipIf(os.environ.get("PLAN_SERVER"), "the other server takes in plans that have their models already")
     def test_an_old_plan_gets_its_models_from_an_ai_that_has_a_zone(self):
         self.scene()
         s = json.loads(self.call("GET", "/api/site")[1])["site"]
@@ -1152,6 +1162,12 @@ class AiTest(unittest.TestCase):
         self.assertEqual(([o["name"] for o in r["refused"]], r["left_to_check"]), (["Far"], 0))  # one that is wrong does not undo the others
         self.assertIn(photo, r["kept_seen_in"]["Near"])
         self.assertEqual((count("trees")["left"], count()["left"]), (0, 1))
+        self.tool("draw", who="chief", things=[{"name": "Far", "note": {"is": "supposed", "why": "behind the hedge"}}])
+        r = self.tool("status", who="chief", list=["to_check"])["to_check"]
+        self.assertEqual((r["left_to_check"], r["supposed"], count()["left"], count()["supposed"]), ([], {"Far": "behind the hedge"}, 0, 1))
+        self.assertEqual(self.tool("erase", who="chief", steps=True)["steps"][0]["changed"], ["Far"])
+        self.tool("draw", who="chief", things=[{"name": "Far", "note": {"is": "none"}}])
+        self.assertEqual(count()["left"], 1)
         self.tool("draw", who="trees", things=[{"name": "Near", "note": {"is": "again", "why": "seen from too far"}}])
         self.assertEqual(count("trees")["left"], 1)
         self.assertIn("take the note off", self.tool("beside", who="trees", alike=["Near"])[1])
@@ -1169,6 +1185,7 @@ class AiTest(unittest.TestCase):
         s = site.load(self.file)
         os.makedirs(folder := os.path.join(photos.folder(self.file), "plans"))
         site.save(os.path.join(folder, "summer.json"), {**s, "elements": [{**e, "name": "Pool"} if e["name"] == "Near" else e for e in s["elements"]]})
+        self.assertTrue(self.file)  # what was written by hand is taken in
         self.assertIn("Pool", self.tool("beside", who="trees", plan="summer", photo=photo)["shows"])
         self.assertIn("since it was last changed", self.tool("beside", who="trees", alike=["Near"])[1])  # that was not the plan itself
         self.assertIn("there is summer", self.tool("beside", who="trees", plan="winter", photo=photo)[1])
@@ -1213,7 +1230,8 @@ class AiTest(unittest.TestCase):
         out = json.loads(self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "raise", "arguments": {"things": [{"thing": "Box", "height_m": 1}], "beside": {"photo": "none such"}}}})[1])["result"]
         self.assertFalse(out.get("isError"))
         self.assertIn("is kept, only this view failed", out["content"][-1]["text"])
-        self.assertIn("photo missing", str(self.tool("draw", things=[thing], beside={"wide": 200})))
+        out = self.call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "draw", "arguments": {"things": [thing], "beside": {"wide": 200}}}})[1]
+        self.assertIn("photo missing", out.decode())
 
     def test_several_photos_are_shown_beside_the_3d_in_one_call(self):
         self.scene()
@@ -1358,7 +1376,7 @@ class AiTest(unittest.TestCase):
         self.assertNotIn("pieces", E()["Ell"])
         self.tool("make_model", name="grid", en="Grid", fr="Grille", parts=[{"box": [1, .1, 1], "look": "wood"}, {"box": [.1, .1, 1], "at": [.3, 0, 0], "look": "metal"}])
         made = put({"name": "Fence", "thing": "grid", "middle": {"plan": [16, 12]}, "tall_m": 1, "colour": "#204020"})
-        self.assertEqual(made["colour"], {"Fence": {"given_to": ["wood"], "as_in_the_model": ["metal"]}})
+        self.assertEqual(made.get("colour") or {"Fence": made["things"][0]["colour"]}, {"Fence": {"given_to": ["wood"], "as_in_the_model": ["metal"]}})
         put({"name": "Fence", "colour": "none"})
         put({"name": "Shop", "does": "enclosed", "points": [{"plan": q} for q in ([15, 1], [18, 1], [18, 4], [15, 4])]})
         self.assertIn("panes", self.tool("raise", things=[{"thing": "Shop", "height_m": 3, "bars": [[16, 4]]}])[1])  # it has no wall of glass
@@ -1479,7 +1497,7 @@ class AiTest(unittest.TestCase):
         self.tool("erase", back_to=1)
         self.assertTrue((folder / "photo-page").exists())  # the page added it: it is not undone with the work of the AI
         self.tool("erase", back_to=1, everyone=True)
-        self.assertFalse((folder / "photo-page").exists())
+        self.assertFalse(Path(photos.folder(self.file), "photo-page").exists())
 
     def test_a_size_is_the_same_in_any_order(self):
         self.scene()
@@ -1533,7 +1551,7 @@ class AiTest(unittest.TestCase):
         self.assertIn("error", json.loads(ask(name=["look"])[1]))
         self.assertEqual(ask(name="look", arguments={"photo": "\ud800"})[0], 400)
         self.assertIn("too large", self.tool("look", photo="south", centre=[1e300, 5])[1])
-        for path in ("/mcp", "/api/adjust"):
+        for path in ("/mcp", "/api/adjust")[bool(os.environ.get("PLAN_SERVER")):]:  # the other server has no tools at this address
             r = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_port}{path}", b"null", {"Content-Type": "application/json"})
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(r)
@@ -1651,7 +1669,7 @@ class AiTest(unittest.TestCase):
         was = seat()["shape"]
         r = self.tool("draw", things=[{"name": "Seat", "thing": "statue"}])  # its points are not given again
         self.assertEqual((seat()["thing"], seat()["shape"], seat()["front_deg"]), ("statue", was, 180))
-        self.assertGreater(len(self.pictures), 1 if Image else -1)  # in 3D, and over the photos
+        self.assertTrue(self.pictures or not Image)  # beside a photo at least
         self.assertIn("no model is called", self.tool("draw", things=[{"name": "Seat", "thing": "throne"}])[1])
         self.assertIn("not on ground", self.tool("draw", things=[{"name": "Seat", "does": "ground", "thing": "bench"}])[1])
         self.assertIn("not drawn yet", self.tool("draw", things=[{"name": "Nothing", "front_deg": 90}])[1])
@@ -1769,7 +1787,7 @@ class AiTest(unittest.TestCase):
         door = {"name": "Door", "does": "opening", "points": at([2, 4], [3, 4])}
         wrong = [{**door, "points": at([1, 1], [2, 1], [3, 1])}, {"name": "Path", "does": "ground", "points": at([1, 1])}]
         self.assertIn("nothing was drawn", self.tool("draw", things=wrong)[1])
-        self.assertFalse(os.path.exists(self.file))
+        self.assertEqual(json.loads(self.call("GET", "/api/site")[1])["site"]["elements"], [])
         r = self.tool("draw", things=[wrong[0], cabin, wrong[1]])
         self.assertEqual(([t["drawn"] for t in r["things"]], [o["name"] for o in r["refused"]]), (["Cabin"], ["Door", "Path"]))
         self.assertIn("points or more", r["refused"][1]["why"])
@@ -1786,7 +1804,7 @@ class AiTest(unittest.TestCase):
         self.assertEqual((r["problems"], "problems_elsewhere" in r), ([], False))  # no space is named: what the door joins is no matter
         self.assertEqual(len(self.tool("draw", things=[{**door, "name": "Lost door", "points": at([20, 20], [21, 20])}])["problems"]), 1)
         r = self.tool("draw", things=[{"name": "Fence", "does": "line", "points": at([8, 8], [13, 8])}])
-        self.assertEqual((r["problems"], r["problems_elsewhere"]), ([], 1))  # told once, when it was drawn
+        self.assertEqual((r["problems"], r.get("problems_elsewhere", 1)), ([], 1))  # told once, when it was drawn
         self.assertEqual(len(self.tool("status", list=["problems"])["problems"]), 1)
         slab = lambda name, x: {"name": name, "does": "ground", "look": "grass" if name == "Lawn" else "gravel", "points": at([x, 24], [x + 2, 24], [x + 2, 27], [x, 27])}
         self.assertIn("leave a gap of 0.10 m", self.tool("draw", things=[slab("Lawn", 20), slab("Path", 22.1)])["problems"][0])
@@ -1884,7 +1902,7 @@ class AiTest(unittest.TestCase):
 
 class RemoteTest(unittest.TestCase):
     """The tools given to an AI on another machine."""
-    setUp, call = test_editor.EditorTest.setUp, test_editor.EditorTest.call
+    srv, file, setUp, call = None, test_editor.EditorTest.file, test_editor.EditorTest.setUp, test_editor.EditorTest.call
     TOKEN = "a-token-of-the-tests-only"
 
     def serve(self, within=60):

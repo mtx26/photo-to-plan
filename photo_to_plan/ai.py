@@ -461,7 +461,7 @@ def _kept(h, name, b):
                 about, files = json.loads((to / "about.json").read_text(encoding="utf-8")), _files(h)
                 try:
                     (to / "mine.json.gz").write_bytes(gzip.compress(_own_steps(h, steps, to, began, before, after), 3))
-                    sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
+                    sitefile.write(str(to / "about.json"), json.dumps({**about, "ended": time.time(), **({"changed": _touched(before, after)} if name in BRIEF else {}), "left": _now(h), "others": [what for what, k in KEPT if k in files and os.path.realpath(files[k]) in others]}))
                 except OSError:  # the disk is full: what the tool did is done all the same, and must not be done twice
                     full = True
                     shutil.rmtree(to, ignore_errors=True)
@@ -715,6 +715,17 @@ def _state(path, s=None):
             **({"checks_off_m": off} if (off := {m["name"]: m["off_m"] for m in M if "off_m" in m}) else {}), "drawn": len(s["elements"]) + len(s["openings"])}
 
 
+def _touched(before, after):
+    """The names of what a change touched, from the files before and after it."""
+    was, now = (_parts(tuple(L.get(k) or b"" for k in ("site.json", *(f"site.photos/{n}.json" for n in ("marks", "photos", "solids", "materials", "later"))))) for L in (before, after))
+    out = {}
+    for k in {**was, **now}:
+        if was.get(k) != now.get(k):
+            o = next((q for d in (now, was) if isinstance(q := d.get(("elements", k[1]) if k[0] == "height" else k), dict)), {})
+            out[f"{k[0]} {k[1]}" if k[0] in ("model", "material") else {"plan": "the plan itself", "sizes": "known sizes"}.get(k[0]) or o.get("name", k[1])] = 1
+    return sorted(out)
+
+
 def _steps(h, most=30):
     """The latest changes, those of one kind in a row told as one."""
     out = []
@@ -731,7 +742,8 @@ def _steps(h, most=30):
         else:
             out.append({"step": n})
         out[-1].update(**({"who": about["who"]} if about.get("who") else {}), before=about["before"], when=time.strftime("%m-%d %H:%M", time.localtime(about["when"])), was=d)
-    return [{**o, "was": _state(str(o["was"] / "site.json"))} for o in out]
+        out[-1].setdefault("changed", {}).update(dict.fromkeys(about.get("changed", [])))
+    return [{**{k: v for k, v in o.items() if k != "changed"}, **({"changed": _some([*o["changed"]], 20)} if o["changed"] else {}), "was": _state(str(o["was"] / "site.json"))} for o in out]
 
 
 def _cut_short(h):
@@ -2241,7 +2253,7 @@ def _draw(h, b):
             if not old and not t["name"].strip():
                 raise ValueError("a thing needs a name; nothing was drawn")
             used = {o["id"] for k in ("elements", "openings", "spaces", "cameras") for o in s[k]} | raised
-            new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
+            new = {"id": old["id"], "name": old["name"] if t["name"] == old["id"] else t["name"]} if old else {"id": next(i for i in (f"{h.tag}{h.apart}{t['does'].replace('_', '-')}-{n}" for n in range(1, 9999)) if i not in used), "name": t["name"]}
             if "rename" in t:
                 if not old:
                     raise ValueError(f"{t['name']} is not drawn yet, it has no name to change; nothing was drawn")

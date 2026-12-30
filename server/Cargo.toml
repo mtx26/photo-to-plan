@@ -1,0 +1,34 @@
+[package]
+name = "photo-to-plan"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "Photos in, an exact plan out: the server"
+
+[lib]
+name = "plan"
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+rayon = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+font8x8 = "0.3"
+sha1 = "0.10"
+flate2 = "1"
+
+[lints.clippy]
+approx_constant = "allow" # the numbers of the page and of the Python, as they are written there
+manual_clamp = "allow" # not the same for what is not a number
+large_enum_variant = "allow" # one for each face seen, made once
+needless_range_loop = "allow" # the same places of several rows at once
+neg_cmp_op_on_partial_ord = "allow" # `!(a < b)` holds for what is not a number, `a >= b` does not
+too_many_arguments = "allow"
+type_complexity = "allow"

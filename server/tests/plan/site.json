@@ -1,0 +1,1043 @@
+{
+ "version": 1,
+ "extent": {
+  "width_m": 40,
+  "height_m": 34
+ },
+ "settings": {},
+ "elements": [
+  {
+   "id": "road",
+   "name": "Road",
+   "does": "ground",
+   "look": "asphalt",
+   "shape": {
+    "form": "rectangle",
+    "x": 15,
+    "y": 2,
+    "length_m": 30,
+    "width_m": 4,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "lawn",
+   "name": "Lawn",
+   "does": "ground",
+   "look": "grass",
+   "shape": {
+    "form": "rectangle",
+    "x": 15,
+    "y": 12,
+    "length_m": 30,
+    "width_m": 16,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "path",
+   "name": "Path",
+   "does": "ground",
+   "look": "setts",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      13.5,
+      4
+     ],
+     [
+      16.5,
+      4
+     ],
+     [
+      16,
+      8
+     ],
+     [
+      14,
+      8
+     ]
+    ]
+   }
+  },
+  {
+   "id": "parking",
+   "name": "Parking space",
+   "does": "movable",
+   "look": "gravel",
+   "shape": {
+    "form": "rectangle",
+    "x": 5,
+    "y": 7,
+    "length_m": 4.5,
+    "width_m": 2.2,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "street-fence",
+   "name": "Street fence",
+   "does": "line",
+   "look": "mesh",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      0,
+      4
+     ],
+     [
+      30,
+      4
+     ]
+    ]
+   },
+   "fix": {
+    "see_through": true
+   }
+  },
+  {
+   "id": "side-fence",
+   "name": "Side fence",
+   "does": "line",
+   "look": "wood",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      0,
+      11
+     ],
+     [
+      10,
+      11
+     ]
+    ]
+   }
+  },
+  {
+   "id": "house",
+   "name": "House",
+   "does": "enclosed",
+   "look": "building",
+   "thickness_m": 0.3,
+   "shape": {
+    "form": "rectangle",
+    "x": 15,
+    "y": 11,
+    "length_m": 10,
+    "width_m": 6,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "shed",
+   "name": "Shed",
+   "does": "closed",
+   "look": "wood",
+   "thing": "shed",
+   "shape": {
+    "form": "rectangle",
+    "x": 25.5,
+    "y": 16.5,
+    "length_m": 3,
+    "width_m": 3,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "bed",
+   "name": "Flower bed",
+   "does": "go_around",
+   "look": "earth",
+   "shape": {
+    "form": "rectangle",
+    "x": 25.3,
+    "y": 9.3,
+    "length_m": 9.4,
+    "width_m": 0.6,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "pond",
+   "name": "Pond",
+   "does": "go_around",
+   "look": "water",
+   "shape": {
+    "form": "ellipse",
+    "x": 8,
+    "y": 18,
+    "length_m": 3,
+    "width_m": 2,
+    "angle_deg": 20
+   }
+  },
+  {
+   "id": "pergola",
+   "name": "Pergola",
+   "does": "covered",
+   "look": "wood",
+   "shape": {
+    "form": "rectangle",
+    "x": 4,
+    "y": 14,
+    "length_m": 3,
+    "width_m": 3,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "t0",
+   "name": "crate 0",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "rectangle",
+    "length_m": 2,
+    "width_m": 1,
+    "angle_deg": 0,
+    "x": 3,
+    "y": 3
+   },
+   "thing": "crate"
+  },
+  {
+   "id": "t1",
+   "name": "crate 1",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "ellipse",
+    "length_m": 2,
+    "width_m": 1.6,
+    "angle_deg": 25,
+    "x": 7,
+    "y": 3
+   },
+   "thing": "crate",
+   "front_deg": 200
+  },
+  {
+   "id": "t2",
+   "name": "crate 2",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      10,
+      2.4
+     ],
+     [
+      12.2,
+      2.6
+     ],
+     [
+      11.8,
+      3.9
+     ],
+     [
+      10.3,
+      3.7
+     ]
+    ]
+   },
+   "thing": "crate",
+   "front_deg": 70
+  },
+  {
+   "id": "t3",
+   "name": "lamp 3",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "rectangle",
+    "length_m": 2,
+    "width_m": 1,
+    "angle_deg": 0,
+    "x": 15,
+    "y": 3
+   },
+   "thing": "lamp"
+  },
+  {
+   "id": "t4",
+   "name": "lamp 4",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "ellipse",
+    "length_m": 2,
+    "width_m": 1.6,
+    "angle_deg": 25,
+    "x": 19,
+    "y": 3
+   },
+   "thing": "lamp",
+   "front_deg": 200
+  },
+  {
+   "id": "t5",
+   "name": "lamp 5",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      22,
+      2.4
+     ],
+     [
+      24.2,
+      2.6
+     ],
+     [
+      23.8,
+      3.9
+     ],
+     [
+      22.3,
+      3.7
+     ]
+    ]
+   },
+   "thing": "lamp",
+   "front_deg": 70
+  },
+  {
+   "id": "t6",
+   "name": "rack 6",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "rectangle",
+    "length_m": 2,
+    "width_m": 1,
+    "angle_deg": 0,
+    "x": 3,
+    "y": 7
+   },
+   "thing": "rack"
+  },
+  {
+   "id": "t7",
+   "name": "rack 7",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "ellipse",
+    "length_m": 2,
+    "width_m": 1.6,
+    "angle_deg": 25,
+    "x": 7,
+    "y": 7
+   },
+   "thing": "rack",
+   "front_deg": 200
+  },
+  {
+   "id": "t8",
+   "name": "rack 8",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      10,
+      6.4
+     ],
+     [
+      12.2,
+      6.6
+     ],
+     [
+      11.8,
+      7.9
+     ],
+     [
+      10.3,
+      7.7
+     ]
+    ]
+   },
+   "thing": "rack",
+   "front_deg": 70
+  },
+  {
+   "id": "t9",
+   "name": "cover 9",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "rectangle",
+    "length_m": 2,
+    "width_m": 1,
+    "angle_deg": 0,
+    "x": 15,
+    "y": 7
+   },
+   "thing": "cover"
+  },
+  {
+   "id": "t10",
+   "name": "cover 10",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "ellipse",
+    "length_m": 2,
+    "width_m": 1.6,
+    "angle_deg": 25,
+    "x": 19,
+    "y": 7
+   },
+   "thing": "cover",
+   "front_deg": 200
+  },
+  {
+   "id": "t11",
+   "name": "cover 11",
+   "look": "wood",
+   "does": "closed",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      22,
+      6.4
+     ],
+     [
+      24.2,
+      6.6
+     ],
+     [
+      23.8,
+      7.9
+     ],
+     [
+      22.3,
+      7.7
+     ]
+    ]
+   },
+   "thing": "cover",
+   "front_deg": 70
+  },
+  {
+   "id": "x-house",
+   "name": "house",
+   "does": "enclosed",
+   "look": "building",
+   "shape": {
+    "form": "rectangle",
+    "x": 8,
+    "y": 14,
+    "length_m": 6,
+    "width_m": 4,
+    "angle_deg": 8
+   }
+  },
+  {
+   "id": "x-barn",
+   "name": "barn",
+   "does": "enclosed",
+   "look": "wood",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      15,
+      8
+     ],
+     [
+      23,
+      8
+     ],
+     [
+      23,
+      12
+     ],
+     [
+      19,
+      12
+     ],
+     [
+      19,
+      16
+     ],
+     [
+      15,
+      16
+     ]
+    ]
+   }
+  },
+  {
+   "id": "x-lean-to",
+   "name": "lean-to",
+   "does": "covered",
+   "look": "metal",
+   "shape": {
+    "form": "rectangle",
+    "x": 28,
+    "y": 14,
+    "length_m": 4,
+    "width_m": 3,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "x-fence",
+   "name": "fence",
+   "does": "line",
+   "look": "wood",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      2,
+      24
+     ],
+     [
+      10,
+      25
+     ],
+     [
+      18,
+      24.5
+     ]
+    ]
+   }
+  },
+  {
+   "id": "x-wall",
+   "name": "wall",
+   "does": "line",
+   "look": "stone",
+   "shape": {
+    "form": "points",
+    "points": [
+     [
+      30,
+      20
+     ],
+     [
+      38,
+      21
+     ]
+    ]
+   },
+   "thickness_m": 0.4
+  },
+  {
+   "id": "x-tree",
+   "name": "tree",
+   "does": "closed",
+   "look": "wood",
+   "shape": {
+    "form": "ellipse",
+    "x": 33,
+    "y": 8,
+    "length_m": 0.3,
+    "width_m": 0.3,
+    "angle_deg": 0
+   },
+   "thing": "fruit_tree"
+  },
+  {
+   "id": "x-terrace",
+   "name": "terrace",
+   "does": "ground",
+   "look": "paving",
+   "shape": {
+    "form": "rectangle",
+    "x": 24,
+    "y": 24,
+    "length_m": 5,
+    "width_m": 4,
+    "angle_deg": 5
+   },
+   "pieces": {
+    "size_m": [
+     0.5,
+     0.5
+    ],
+    "joint": "#555555"
+   }
+  },
+  {
+   "id": "x-table",
+   "name": "table",
+   "does": "closed",
+   "look": "wood",
+   "shape": {
+    "form": "rectangle",
+    "x": 24,
+    "y": 24,
+    "length_m": 1.6,
+    "width_m": 0.8,
+    "angle_deg": 5
+   },
+   "thing": "table"
+  },
+  {
+   "id": "x-pond",
+   "name": "pond",
+   "does": "ground",
+   "look": "water",
+   "shape": {
+    "form": "ellipse",
+    "x": 12,
+    "y": 20,
+    "length_m": 5,
+    "width_m": 3,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "x-raft",
+   "name": "raft",
+   "does": "closed",
+   "look": "wood",
+   "shape": {
+    "form": "rectangle",
+    "x": 12,
+    "y": 20,
+    "length_m": 0.6,
+    "width_m": 0.3,
+    "angle_deg": 0
+   },
+   "thing": "crate"
+  },
+  {
+   "id": "x-tunnel",
+   "name": "tunnel",
+   "does": "closed",
+   "look": "tarp",
+   "shape": {
+    "form": "rectangle",
+    "x": 6,
+    "y": 29,
+    "length_m": 3,
+    "width_m": 1.2,
+    "angle_deg": 0
+   },
+   "thing": "tunnel"
+  },
+  {
+   "id": "x-post",
+   "name": "post",
+   "does": "closed",
+   "look": "wood",
+   "shape": {
+    "form": "rectangle",
+    "x": 30,
+    "y": 28,
+    "length_m": 0.12,
+    "width_m": 0.12,
+    "angle_deg": 0
+   },
+   "height_m": 2.4
+  },
+  {
+   "id": "x-lost",
+   "name": "lost",
+   "does": "closed",
+   "look": "wood",
+   "shape": {
+    "form": "rectangle",
+    "x": 33,
+    "y": 28,
+    "length_m": 2,
+    "width_m": 1,
+    "angle_deg": 0
+   }
+  },
+  {
+   "id": "x-odd",
+   "name": "odd",
+   "does": "closed",
+   "look": "metal",
+   "shape": {
+    "form": "rectangle",
+    "x": 16,
+    "y": 29,
+    "length_m": 1,
+    "width_m": 1,
+    "angle_deg": 0
+   }
+  }
+ ],
+ "openings": [
+  {
+   "id": "gate",
+   "name": "Gate",
+   "x": 15,
+   "y": 4,
+   "width_m": 3
+  },
+  {
+   "id": "front-door",
+   "name": "Front door",
+   "x": 15,
+   "y": 8,
+   "width_m": 1
+  },
+  {
+   "id": "back-door",
+   "name": "Back door",
+   "x": 13,
+   "y": 14,
+   "width_m": 1
+  }
+ ],
+ "spaces": [
+  {
+   "id": "street",
+   "name": "Street",
+   "x": 15,
+   "y": 2
+  },
+  {
+   "id": "garden",
+   "name": "Garden",
+   "x": 15,
+   "y": 6
+  }
+ ],
+ "cameras": [
+  {
+   "id": "front",
+   "name": "Front camera",
+   "x": 12,
+   "y": 7.8,
+   "image": [
+    1280,
+    720
+   ],
+   "range_m": 15,
+   "yaw_deg": 20,
+   "pitch_deg": 25,
+   "focal_px": 800,
+   "height_m": 2.5,
+   "roll_deg": 0,
+   "points": []
+  },
+  {
+   "id": "back",
+   "name": "Back camera",
+   "x": 17,
+   "y": 14.2,
+   "image": [
+    1280,
+    720
+   ],
+   "range_m": 15,
+   "yaw_deg": 180,
+   "pitch_deg": 25,
+   "focal_px": 800,
+   "height_m": 2.5,
+   "roll_deg": 0,
+   "points": []
+  }
+ ],
+ "things": {
+  "crate": {
+   "en": "crate",
+   "look": "wood",
+   "parts": [
+    {
+     "box": [
+      1,
+      0.6,
+      0.4
+     ]
+    },
+    {
+     "box": [
+      1.1,
+      0.7,
+      0.05
+     ],
+     "top": [
+      0.9,
+      0.5
+     ],
+     "at": [
+      0,
+      0,
+      0.4
+     ],
+     "look": "#c04040"
+    },
+    {
+     "plate": [
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0.3
+      ],
+      [
+       0.3,
+       0
+      ]
+     ],
+     "thick": 0.01,
+     "at": [
+      0.5,
+      0.3,
+      0.1
+     ],
+     "turn": [
+      90,
+      0,
+      20
+     ],
+     "look": "metal #808890",
+     "mirror": "xy"
+    }
+   ]
+  },
+  "lamp": {
+   "en": "lamp",
+   "parts": [
+    {
+     "lathe": [
+      [
+       0.2,
+       0
+      ],
+      [
+       0.03,
+       0.1
+      ],
+      [
+       0.03,
+       1.6
+      ]
+     ],
+     "sides": 10,
+     "smooth": true,
+     "look": "metal"
+    },
+    {
+     "ball": [
+      0.3,
+      0.3,
+      0.4
+     ],
+     "sides": 9,
+     "at": [
+      0,
+      0,
+      1.6
+     ],
+     "look": "glass"
+    },
+    {
+     "lathe": [
+      [
+       0.1,
+       0
+      ],
+      [
+       0,
+       0.2
+      ]
+     ],
+     "sides": 4,
+     "at": [
+      0,
+      0,
+      2
+     ]
+    }
+   ]
+  },
+  "rack": {
+   "en": "rack",
+   "parts": [
+    {
+     "bar": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0.1,
+       0.8
+      ],
+      [
+       0.3,
+       0.1,
+       1
+      ]
+     ],
+     "r": [
+      0.03,
+      0.02,
+      0.01
+     ],
+     "repeat": [
+      {
+       "n": 4,
+       "step": [
+        0.4,
+        0,
+        0
+       ],
+       "size": 0.9
+      },
+      {
+       "n": 2,
+       "turn": 35,
+       "about": [
+        0.2,
+        0.1
+       ]
+      }
+     ]
+    },
+    {
+     "bar": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0.5
+      ]
+     ],
+     "sides": 2,
+     "r": 0.05,
+     "look": "leaves #2f3b2c"
+    },
+    {
+     "bar": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       1,
+       0,
+       0
+      ]
+     ],
+     "sides": 7,
+     "mirror": "y",
+     "at": [
+      0,
+      0.3,
+      0.2
+     ]
+    }
+   ]
+  },
+  "cover": {
+   "en": "cover",
+   "parts": [
+    {
+     "cloth": [
+      [
+       [
+        0,
+        0,
+        0.2
+       ],
+       [
+        1,
+        0,
+        0.5
+       ],
+       [
+        2,
+        0,
+        0.2
+       ]
+      ],
+      [
+       [
+        0,
+        1,
+        0.1
+       ],
+       [
+        1,
+        1,
+        0.6
+       ],
+       [
+        2,
+        1,
+        0.1
+       ]
+      ],
+      [
+       [
+        0,
+        1,
+        0.1
+       ],
+       [
+        1,
+        2,
+        0.2
+       ],
+       [
+        2,
+        2,
+        0
+       ]
+      ]
+     ],
+     "smooth": true,
+     "look": "tarp"
+    },
+    {
+     "box": [
+      0.1,
+      0.1,
+      0.2
+     ],
+     "repeat": {
+      "places": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        2,
+        0,
+        0,
+        45
+       ],
+       [
+        2,
+        2,
+        0,
+        30,
+        1.5
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

@@ -58,8 +58,8 @@ def _drop(pool):
 
 def ask(workers, work, *args, here=None, apart=None):
     """Gives this work to a process that is free, and returns what waits for its result. With one worker it is done by who waits, by `here`
-    when that is quicker. `apart`, the file of a plan or the name of a work: always by the same process, which kept what it worked out before for that one. Half of
-    the processes are for that, each with its share of the plans: the copies where AIs try something would otherwise wait for one another."""
+    when that is quicker. `apart`, the file of a plan or the name of a work: always by the same process, which kept what it worked out before for that one. Half as
+    many more processes are for that, each with its share of the plans: the copies where AIs try something would otherwise wait for one another."""
     here = here or (lambda: work(*args))
     if workers < 2:
         return here
@@ -67,7 +67,7 @@ def ask(workers, work, *args, here=None, apart=None):
         half = workers // 2
         which = 1 + _plans.setdefault(apart, len(_plans)) % half if apart else 0
         if which not in _pools:
-            _pools[which] = ProcessPoolExecutor(1 if apart else workers - half, multiprocessing.get_context("spawn"), _ready)
+            _pools[which] = ProcessPoolExecutor(1 if apart else workers, multiprocessing.get_context("spawn"), _ready)
         pool = _pools[which]
 
     def wait():
